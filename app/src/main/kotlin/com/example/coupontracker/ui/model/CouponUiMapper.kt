@@ -4,11 +4,15 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.res.stringResource
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.model.CouponFieldKey
+import com.example.coupontracker.data.model.FieldTrust
+import com.example.coupontracker.data.model.FieldTrustSnapshot
 import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.ui.components.CouponCardModel
 import com.example.coupontracker.ui.components.CouponCardState
 import com.example.coupontracker.ui.components.DateFormatter
 import com.example.coupontracker.util.CleanupStatusFreshness
+import com.example.coupontracker.worker.CouponVerificationQueueState
 import java.util.Date
 
 @Composable
@@ -18,20 +22,31 @@ fun Coupon.toCouponCardModel(
         storeName = storeName,
         redeemCode = redeemCode,
     ),
+    verificationQueueState: CouponVerificationQueueState = CouponVerificationQueueState.IDLE,
 ): CouponCardModel {
     val initial = storeName.firstOrNull { it.isLetterOrDigit() } ?: DEFAULT_COUPON_INITIAL
     return CouponCardModel(
-        brandName = storeName,
+        brandName = brandDisplayName(),
         brandInitial = initial,
         brandColor = null,
         valueLabel = cardOfferSummary(displayDescription),
         code = codeDisplayText(),
         expiresAt = expiryDisplayText(),
-        statusLabel = cleanupStatusLabel(),
-        statusInProgress = CleanupStatusFreshness.isFreshInProgress(this),
+        statusLabel = cleanupStatusLabel(verificationQueueState),
+        statusInProgress = isVerificationInProgress(verificationQueueState),
         state = cardState(),
-        codeIsActionable = !redeemCode.isNullOrBlank(),
+        codeIsActionable = isCodeActionable(),
     )
+}
+
+private fun Coupon.brandDisplayName(): String {
+    return storeName
+}
+
+private fun Coupon.isCodeActionable(): Boolean {
+    if (redeemCode.isNullOrBlank()) return false
+    val codeTrust = FieldTrustSnapshot.trustFor(fieldTrustJson, CouponFieldKey.REDEEM_CODE)
+    return codeTrust != FieldTrust.OCR_GUESS && cleanupStatus != Coupon.CleanupStatus.FAILED
 }
 
 @Composable
@@ -62,7 +77,10 @@ fun Coupon.cardState(now: Date = Date()): CouponCardState {
 }
 
 @Composable
-private fun Coupon.cleanupStatusLabel(): String? {
+private fun Coupon.cleanupStatusLabel(
+    verificationQueueState: CouponVerificationQueueState
+): String? {
+    verificationQueueState.queueStatusLabel()?.let { return it }
     val freshInProgress = CleanupStatusFreshness.isFreshInProgress(this)
     return when (cleanupStatus) {
         Coupon.CleanupStatus.PENDING -> if (freshInProgress) {
@@ -77,6 +95,33 @@ private fun Coupon.cleanupStatusLabel(): String? {
         }
         Coupon.CleanupStatus.FAILED -> stringResource(R.string.coupon_status_needs_clean)
         else -> null
+    }
+}
+
+@Composable
+private fun CouponVerificationQueueState.queueStatusLabel(): String? {
+    return when (this) {
+        CouponVerificationQueueState.QUEUED,
+        CouponVerificationQueueState.BLOCKED -> stringResource(R.string.coupon_status_queued)
+        CouponVerificationQueueState.RUNNING -> stringResource(R.string.coupon_status_cleaning)
+        CouponVerificationQueueState.IDLE,
+        CouponVerificationQueueState.SUCCEEDED,
+        CouponVerificationQueueState.FAILED,
+        CouponVerificationQueueState.CANCELLED -> null
+    }
+}
+
+private fun Coupon.isVerificationInProgress(
+    verificationQueueState: CouponVerificationQueueState
+): Boolean {
+    return when (verificationQueueState) {
+        CouponVerificationQueueState.QUEUED,
+        CouponVerificationQueueState.RUNNING,
+        CouponVerificationQueueState.BLOCKED -> true
+        CouponVerificationQueueState.IDLE,
+        CouponVerificationQueueState.SUCCEEDED,
+        CouponVerificationQueueState.FAILED,
+        CouponVerificationQueueState.CANCELLED -> CleanupStatusFreshness.isFreshInProgress(this)
     }
 }
 

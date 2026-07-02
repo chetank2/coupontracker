@@ -11,7 +11,7 @@ class VisionFieldJsonParser @Inject constructor() {
 
     fun parse(raw: String): VisionFieldExtraction {
         val root = JSONObject(extractJsonObject(raw, "vision field response"))
-        if (root.has("ls") || root.has("s") || root.has("cs") || root.has("es")) {
+        if (root.has("ls") || root.has("s") || root.has("sv") || root.has("cs") || root.has("es")) {
             val labels = parseCompactFieldLabels(root, raw)
             val card = labels.toLegacyCard()
             return VisionFieldExtraction(
@@ -113,7 +113,7 @@ class VisionFieldJsonParser @Inject constructor() {
         }
         val rawExpiryState = root.optNullableToken("es", "expiryState")
         val malformedExpiryState = !rawExpiryState.isNullOrBlank() &&
-            rawExpiryState.normalizeToken() !in VALID_EXPIRY_STATES
+            rawExpiryState.normalizeCompactExpiryToken() !in VALID_EXPIRY_STATES
         val expiryState = if (isReviewOnly) {
             Coupon.ExpiryState.UNKNOWN
         } else {
@@ -126,16 +126,18 @@ class VisionFieldJsonParser @Inject constructor() {
         val rawCode = root.optNullableString("c")
         val rawExpiry = root.optNullableString("e")
             ?.takeUnless { malformedExpiryState }
+        val storeVisible = root.optNullableBoolean("sv", "storeVisible")
+        val descriptionVisible = root.optNullableBoolean("dv", "descriptionVisible", "offerVisible")
+        val codeVisible = root.optNullableBoolean("cv", "codeVisible")
+        val expiryVisible = root.optNullableBoolean("ev", "expiryVisible")
         val code = rawCode?.takeUnless { isReviewOnly || codeState != Coupon.CodeState.PRESENT }
         val expiry = rawExpiry?.takeUnless { isReviewOnly }
         val safeCodeState = when {
             isReviewOnly -> Coupon.CodeState.UNKNOWN
-            codeState == Coupon.CodeState.PRESENT && code.isNullOrBlank() -> Coupon.CodeState.UNKNOWN
             else -> codeState
         }
         val safeExpiryState = when {
             isReviewOnly -> Coupon.ExpiryState.UNKNOWN
-            expiryState == Coupon.ExpiryState.PRESENT && expiry.isNullOrBlank() -> Coupon.ExpiryState.UNKNOWN
             else -> expiryState
         }
         return VisionFieldLabelResult(
@@ -144,25 +146,29 @@ class VisionFieldJsonParser @Inject constructor() {
                     state = if (store.isNullOrBlank()) Coupon.ExpiryState.UNKNOWN else "PRESENT",
                     text = store,
                     evidence = listOfNotNull(store),
-                    confidence = confidence
+                    confidence = confidence,
+                    visible = storeVisible
                 ),
                 description = VisionFieldLabel(
                     state = if (description.isNullOrBlank()) Coupon.ExpiryState.UNKNOWN else "PRESENT",
                     text = description,
                     evidence = listOfNotNull(description),
-                    confidence = confidence
+                    confidence = confidence,
+                    visible = descriptionVisible
                 ),
                 code = VisionFieldLabel(
                     state = safeCodeState,
                     text = code,
                     evidence = listOfNotNull(code),
-                    confidence = confidence
+                    confidence = confidence,
+                    visible = codeVisible
                 ),
                 expiry = VisionFieldLabel(
                     state = safeExpiryState,
                     text = expiry,
                     evidence = listOfNotNull(expiry),
-                    confidence = confidence
+                    confidence = confidence,
+                    visible = expiryVisible
                 )
             ),
             noise = emptyList(),
@@ -230,6 +236,7 @@ class VisionFieldJsonParser @Inject constructor() {
                 context = "Vision card"
             ),
             fieldEvidence = parseFieldEvidence(fields),
+            fieldVisibility = parseFieldVisibility(fields),
             noise = json.optJSONArray("noise").toStringList()
         )
     }
@@ -304,7 +311,8 @@ class VisionFieldJsonParser @Inject constructor() {
             state = state,
             text = text,
             evidence = evidence,
-            confidence = parseConfidence(json, 0.5f)
+            confidence = parseConfidence(json, 0.5f),
+            visible = json.optNullableBoolean("visible", "isVisible", "visuallyVisible")
         )
     }
 
@@ -333,6 +341,12 @@ class VisionFieldJsonParser @Inject constructor() {
                 "code" to fields.code.evidence,
                 "expiry" to fields.expiry.evidence
             ),
+            fieldVisibility = buildMap {
+                fields.store.visible?.let { put("store", it) }
+                fields.description.visible?.let { put("description", it) }
+                fields.code.visible?.let { put("code", it) }
+                fields.expiry.visible?.let { put("expiry", it) }
+            },
             noise = noise
         )
     }
@@ -345,10 +359,18 @@ class VisionFieldJsonParser @Inject constructor() {
 
     private fun parseCompactExpiryState(raw: String?): String {
         if (raw.isNullOrBlank()) return Coupon.ExpiryState.UNKNOWN
-        val normalized = raw.normalizeToken()
+        val normalized = raw.normalizeCompactExpiryToken()
         return when {
             normalized in VALID_EXPIRY_STATES -> normalized
             else -> Coupon.ExpiryState.UNKNOWN
+        }
+    }
+
+    private fun String.normalizeCompactExpiryToken(): String {
+        return when (normalizeToken()) {
+            "TRUE", "VISIBLE" -> Coupon.ExpiryState.PRESENT
+            "FALSE", "HIDDEN", "ABSENT" -> Coupon.ExpiryState.NOT_VISIBLE
+            else -> normalizeToken()
         }
     }
 
@@ -465,6 +487,17 @@ class VisionFieldJsonParser @Inject constructor() {
         }
     }
 
+    private fun parseFieldVisibility(fields: JSONObject?): Map<String, Boolean> {
+        if (fields == null) return emptyMap()
+        return buildMap {
+            for (field in listOf("store", "description", "code", "expiry")) {
+                fields.optJSONObject(field)
+                    ?.optNullableBoolean("visible", "isVisible", "visuallyVisible")
+                    ?.let { put(field, it) }
+            }
+        }
+    }
+
     private fun rejectFinalFields(json: JSONObject) {
         val forbidden = listOf("storeName", "merchant", "brand", "description", "offer", "benefit", "redeemCode", "code", "couponCode", "promoCode", "expiry", "expiryText", "validUntil", "fields")
         val found = forbidden.firstOrNull { json.has(it) }
@@ -496,6 +529,27 @@ class VisionFieldJsonParser @Inject constructor() {
         for (key in keys) {
             val value = optNullableString(key)
             if (!value.isNullOrBlank()) return value
+        }
+        return null
+    }
+
+    private fun JSONObject.optNullableBoolean(vararg keys: String): Boolean? {
+        for (key in keys) {
+            if (!has(key) || isNull(key)) continue
+            return when (val value = opt(key)) {
+                is Boolean -> value
+                is String -> when (value.trim().lowercase(Locale.ROOT)) {
+                    "true" -> true
+                    "false" -> false
+                    else -> null
+                }
+                is Number -> when (value.toInt()) {
+                    1 -> true
+                    0 -> false
+                    else -> null
+                }
+                else -> null
+            }
         }
         return null
     }

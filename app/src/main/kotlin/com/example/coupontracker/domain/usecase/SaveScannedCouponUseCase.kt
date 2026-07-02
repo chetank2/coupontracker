@@ -1,6 +1,5 @@
 package com.example.coupontracker.domain.usecase
 
-import android.content.Context
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.debug.ExtractionDebugRepository
@@ -8,16 +7,15 @@ import com.example.coupontracker.debug.ExtractionDebugSnapshot
 import com.example.coupontracker.util.AnalyticsTracker
 import com.example.coupontracker.util.CouponExtractionConfidenceScorer
 import com.example.coupontracker.util.ExtractionRecommendation
-import com.example.coupontracker.worker.VerifyCouponWorker
-import dagger.hilt.android.qualifiers.ApplicationContext
+import com.example.coupontracker.worker.CouponVerificationScheduler
 import java.util.Date
 import javax.inject.Inject
 
 class SaveScannedCouponUseCase @Inject constructor(
-    @ApplicationContext private val context: Context,
     private val couponRepository: CouponRepository,
     private val debugRepository: ExtractionDebugRepository,
-    private val analyticsTracker: AnalyticsTracker
+    private val analyticsTracker: AnalyticsTracker,
+    private val verificationScheduler: CouponVerificationScheduler
 ) {
 
     suspend operator fun invoke(
@@ -89,7 +87,7 @@ class SaveScannedCouponUseCase @Inject constructor(
             )
         )
 
-        VerifyCouponWorker.enqueueAutomaticVerification(context, coupon.id)
+        verificationScheduler.enqueueAutomatic(coupon.id)
     }
 
     private fun Coupon.hasTrustedCleanup(): Boolean {

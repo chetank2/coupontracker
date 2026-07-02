@@ -51,7 +51,11 @@ class CouponDatabaseMigrationTest {
                 CouponDatabase.MIGRATION_9_10,
                 CouponDatabase.MIGRATION_10_11,
                 CouponDatabase.MIGRATION_11_12,
-                CouponDatabase.MIGRATION_12_13
+                CouponDatabase.MIGRATION_12_13,
+                CouponDatabase.MIGRATION_13_14,
+                CouponDatabase.MIGRATION_14_15,
+                CouponDatabase.MIGRATION_15_16,
+                CouponDatabase.MIGRATION_16_17
             )
             .allowMainThreadQueries()
             .build()
@@ -60,6 +64,7 @@ class CouponDatabaseMigrationTest {
             assertColumnExistsWithDefault(migratedDb)
             assertExistingRowsReceiveDefault(migratedDb)
             assertCashbackColumnsRemoved(migratedDb)
+            assertFieldTrustColumnExistsWithDefault(migratedDb)
         }
 
         database.close()
@@ -70,7 +75,13 @@ class CouponDatabaseMigrationTest {
         createVersion12DatabaseWithCashbackRow()
 
         val database = Room.databaseBuilder(context, CouponDatabase::class.java, dbName)
-            .addMigrations(CouponDatabase.MIGRATION_12_13)
+            .addMigrations(
+                CouponDatabase.MIGRATION_12_13,
+                CouponDatabase.MIGRATION_13_14,
+                CouponDatabase.MIGRATION_14_15,
+                CouponDatabase.MIGRATION_15_16,
+                CouponDatabase.MIGRATION_16_17
+            )
             .allowMainThreadQueries()
             .build()
 
@@ -84,6 +95,7 @@ class CouponDatabaseMigrationTest {
                     cursor.getString(1)
                 )
             }
+            assertFieldTrustColumnExistsWithDefault(migratedDb)
         }
 
         database.close()
@@ -267,6 +279,27 @@ class CouponDatabaseMigrationTest {
             assertTrue("cashbackType column should be removed", "cashbackType" !in columnNames)
             assertTrue("cashbackValueNum column should be removed", "cashbackValueNum" !in columnNames)
             assertTrue("cashbackCurrency column should be removed", "cashbackCurrency" !in columnNames)
+        }
+    }
+
+    private fun assertFieldTrustColumnExistsWithDefault(db: SupportSQLiteDatabase) {
+        db.query("PRAGMA table_info(`coupons`)").use { cursor ->
+            var found = false
+            val nameIndex = cursor.getColumnIndex("name")
+            val notNullIndex = cursor.getColumnIndex("notnull")
+            val defaultIndex = cursor.getColumnIndex("dflt_value")
+            while (cursor.moveToNext()) {
+                if (cursor.getString(nameIndex).equals("fieldTrustJson", ignoreCase = true)) {
+                    found = true
+                    assertEquals(1, cursor.getInt(notNullIndex))
+                    assertEquals("'{}'", cursor.getString(defaultIndex))
+                }
+            }
+            assertTrue("Expected fieldTrustJson column to exist", found)
+        }
+        db.query("SELECT fieldTrustJson FROM coupons").use { cursor ->
+            assertTrue(cursor.moveToFirst())
+            assertEquals("{}", cursor.getString(0))
         }
     }
 

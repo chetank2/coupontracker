@@ -370,7 +370,7 @@ fun BatchScanningUnavailableWarning(
                 )
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    text = "This build can review one coupon most reliably. Use a clear single-coupon screenshot when possible.",
+                    text = "This build checks one coupon most reliably. Use a clear single-coupon screenshot for best results.",
                     style = MaterialTheme.typography.bodyMedium
                 )
                 Spacer(modifier = Modifier.height(12.dp))

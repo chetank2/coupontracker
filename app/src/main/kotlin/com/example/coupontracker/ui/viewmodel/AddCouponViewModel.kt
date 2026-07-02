@@ -167,6 +167,10 @@ class AddCouponViewModel @Inject constructor(
                         reminderLeadTimeMinutes = resolvedReminderLeadTime,
                         reminderDate = currentReminderDate,
                         platformType = platformType ?: existingCoupon.platformType,
+                        extractionSource = Coupon.ExtractionSource.USER_EDITED,
+                        cleanupStatus = Coupon.CleanupStatus.NONE,
+                        cleanupError = null,
+                        needsAttention = false,
                         updatedAt = Date()
                     )
 
@@ -192,7 +196,8 @@ class AddCouponViewModel @Inject constructor(
                         usageCount = 0,
                         reminderDate = currentReminderDate,
                         reminderLeadTimeMinutes = resolvedReminderLeadTime,
-                        platformType = platformType
+                        platformType = platformType,
+                        extractionSource = Coupon.ExtractionSource.USER_EDITED
                     )
                     couponId = repository.insertCoupon(coupon)
                 }

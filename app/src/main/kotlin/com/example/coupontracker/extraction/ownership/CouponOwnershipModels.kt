@@ -1,0 +1,66 @@
+package com.example.coupontracker.extraction.ownership
+
+import android.graphics.Rect
+import com.example.coupontracker.ocr.OcrTextSpan
+
+data class CouponOwnershipGroup(
+    val groupId: String = "",
+    val bounds: Rect,
+    val ocrSpans: List<OcrTextSpan>,
+    val groupType: CouponGroupType,
+    val signal: CouponOwnershipSignal,
+    val couponLikeScore: Int,
+    val ownershipConfidence: Float,
+    val proofReason: String,
+    val ambiguous: Boolean = false
+)
+
+data class CouponOwnershipResult(
+    val groups: List<CouponOwnershipGroup>,
+    val activeGroupId: String?,
+    val unownedSpans: List<OcrTextSpan>,
+    val fieldCandidates: List<CouponFieldCandidate> = emptyList(),
+    val diagnostics: List<String> = emptyList()
+)
+
+data class CouponFieldCandidate(
+    val field: CouponFieldType,
+    val text: String,
+    val ocrSpans: List<OcrTextSpan>,
+    val sourceGroupId: String,
+    val supportCount: Int,
+    val ambiguous: Boolean,
+    val rejectionReason: String? = null,
+    val exactCodeEvidence: Boolean = false
+)
+
+data class OwnedOcrSpan(
+    val span: OcrTextSpan,
+    val groupId: String,
+    val membershipConfidence: Float
+)
+
+enum class CouponFieldType {
+    STORE,
+    CODE,
+    EXPIRY,
+    DESCRIPTION
+}
+
+enum class CouponGroupType {
+    CARD,
+    MODAL,
+    LIST_ITEM,
+    EMAIL_BLOCK,
+    SCRATCH_CARD,
+    BANNER,
+    UNKNOWN
+}
+
+enum class CouponOwnershipSignal {
+    OCR_NO_CODE_CLUSTER,
+    OCR_CODE_CLUSTER,
+    VLM_LAYOUT,
+    DETECTOR_REGION,
+    HEURISTIC_REGION
+}

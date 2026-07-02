@@ -14,6 +14,7 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlin.system.measureTimeMillis
 
 /**
  * Reflection-backed Gemma vision verifier using MediaPipe GenAI sessions.
@@ -44,7 +45,7 @@ class GemmaVisionRuntime @Inject constructor(
             }
             mutex.withLock {
                 try {
-                    generateVision(engine, bitmap, prompt)
+                    generateVision(engine, bitmap, prompt, VisionRequestOptions())
                 } catch (e: Exception) {
                     Log.w(TAG, "Gemma vision inference failed", e)
                     null
@@ -53,12 +54,45 @@ class GemmaVisionRuntime @Inject constructor(
         }
 
     suspend fun runVisionInferenceOrThrow(bitmap: Bitmap, prompt: String): String =
+        runVisionInferenceOrThrow(bitmap, prompt, RESPONSE_TIMEOUT_MS)
+
+    suspend fun runVisionInferenceOrThrow(
+        bitmap: Bitmap,
+        prompt: String,
+        responseTimeoutMs: Long
+    ): String = runVisionInferenceOrThrow(
+        bitmap = bitmap,
+        prompt = prompt,
+        options = VisionRequestOptions(responseTimeoutMs = responseTimeoutMs)
+    )
+
+    suspend fun runVisionInferenceOrThrow(
+        bitmap: Bitmap,
+        prompt: String,
+        options: VisionRequestOptions
+    ): String =
         withContext(Dispatchers.IO) {
             val engine = acquireOrThrow()
+            val lockStartMs = System.currentTimeMillis()
             mutex.withLock {
-                generateVision(engine, bitmap, prompt)
+                val lockWaitMs = System.currentTimeMillis() - lockStartMs
+                Log.i(
+                    TAG,
+                    "GEMMA_VISION_STAGE_STARTED stage=${options.stage} image=${bitmap.width}x${bitmap.height} " +
+                        "promptChars=${prompt.length} maxImageEdge=${options.maxImageEdge} " +
+                        "responseTimeoutMs=${options.responseTimeoutMs} lockWaitMs=$lockWaitMs"
+                )
+                generateVision(engine, bitmap, prompt, options, lockWaitMs)
             }
         }
+
+    suspend fun prepare(stage: String = "vision") = withContext(Dispatchers.IO) {
+        if (inference != null) return@withContext
+        val elapsedMs = measureTimeMillis {
+            acquireOrThrow()
+        }
+        Log.i(TAG, "GEMMA_VISION_RUNTIME_READY stage=$stage elapsedMs=$elapsedMs")
+    }
 
     fun isReady(): Boolean = inference != null
 
@@ -96,17 +130,29 @@ class GemmaVisionRuntime @Inject constructor(
         }
     }
 
-    private fun generateVision(engine: Any, bitmap: Bitmap, prompt: String): String {
+    private fun generateVision(
+        engine: Any,
+        bitmap: Bitmap,
+        prompt: String,
+        requestOptions: VisionRequestOptions,
+        lockWaitMs: Long = 0L
+    ): String {
+        val startedAt = System.currentTimeMillis()
         val sessionClass = Class.forName(GemmaRuntime.LLM_SESSION_CLASS)
-        val options = GemmaRuntime.buildSessionOptions(enableVision = true)
+        val sessionOptions = GemmaRuntime.buildSessionOptions(enableVision = true)
+        val sessionStartMs = System.currentTimeMillis()
         val session = sessionClass
             .getMethod(
                 "createFromOptions",
                 Class.forName(GemmaRuntime.LLM_INFERENCE_CLASS),
                 Class.forName(GemmaRuntime.LLM_SESSION_OPTIONS_CLASS)
             )
-            .invoke(null, engine, options)
-        val scaledBitmap = bitmap.scaleForVision()
+            .invoke(null, engine, sessionOptions)
+        val sessionMs = System.currentTimeMillis() - sessionStartMs
+        val scaleStartMs = System.currentTimeMillis()
+        val scaledBitmap = bitmap.scaleForVision(requestOptions.maxImageEdge)
+        val scaleMs = System.currentTimeMillis() - scaleStartMs
+        val bridgeStartMs = System.currentTimeMillis()
         val mpImage = runCatching { buildMpImage(scaledBitmap) }
             .getOrElse { error ->
                 throw IllegalStateException(
@@ -114,22 +160,45 @@ class GemmaVisionRuntime @Inject constructor(
                     error
                 )
             }
+        val bridgeMs = System.currentTimeMillis() - bridgeStartMs
 
         try {
+            val enqueueStartMs = System.currentTimeMillis()
             sessionClass.getMethod("addImage", Class.forName(MP_IMAGE_CLASS)).invoke(session, mpImage)
             sessionClass.getMethod("addQueryChunk", String::class.java).invoke(session, prompt)
             val future = sessionClass.getMethod("generateResponseAsync").invoke(session)
+            val enqueueMs = System.currentTimeMillis() - enqueueStartMs
             return try {
+                val waitStartMs = System.currentTimeMillis()
                 val response = future.javaClass
                     .getMethod("get", Long::class.javaPrimitiveType, TimeUnit::class.java)
-                    .invoke(future, RESPONSE_TIMEOUT_MS, TimeUnit.MILLISECONDS) as String
-                Log.d(TAG, "Gemma vision response chars=${response.length}")
+                    .invoke(future, requestOptions.responseTimeoutMs, TimeUnit.MILLISECONDS) as String
+                val waitMs = System.currentTimeMillis() - waitStartMs
+                val elapsedMs = System.currentTimeMillis() - startedAt
+                Log.i(
+                    TAG,
+                    "GEMMA_VISION_STAGE_COMPLETED stage=${requestOptions.stage} chars=${response.length} " +
+                        "elapsedMs=$elapsedMs lockWaitMs=$lockWaitMs sessionMs=$sessionMs scaleMs=$scaleMs " +
+                        "bridgeMs=$bridgeMs enqueueMs=$enqueueMs waitMs=$waitMs"
+                )
+                Log.d(
+                    TAG,
+                    "Gemma vision response chars=${response.length} elapsedMs=$elapsedMs " +
+                        "timeoutMs=${requestOptions.responseTimeoutMs}"
+                )
                 response
             } catch (error: Throwable) {
                 val cause = error.cause ?: error
                 if (cause is TimeoutException) {
                     runCatching { sessionClass.getMethod("cancelGenerateResponseAsync").invoke(session) }
-                    throw TimeoutException("Gemma Vision timed out after ${RESPONSE_TIMEOUT_MS}ms")
+                    val elapsedMs = System.currentTimeMillis() - startedAt
+                    Log.w(
+                        TAG,
+                        "GEMMA_VISION_STAGE_TIMEOUT stage=${requestOptions.stage} elapsedMs=$elapsedMs " +
+                            "lockWaitMs=$lockWaitMs sessionMs=$sessionMs scaleMs=$scaleMs " +
+                            "bridgeMs=$bridgeMs enqueueMs=$enqueueMs responseTimeoutMs=${requestOptions.responseTimeoutMs}"
+                    )
+                    throw TimeoutException("Gemma Vision ${requestOptions.stage} timed out after ${requestOptions.responseTimeoutMs}ms")
                 }
                 throw cause
             }
@@ -142,10 +211,10 @@ class GemmaVisionRuntime @Inject constructor(
         }
     }
 
-    private fun Bitmap.scaleForVision(): Bitmap {
+    private fun Bitmap.scaleForVision(maxImageEdge: Int): Bitmap {
         val longest = maxOf(width, height)
-        if (longest <= MAX_VISION_IMAGE_EDGE) return this
-        val scale = MAX_VISION_IMAGE_EDGE.toFloat() / longest.toFloat()
+        if (longest <= maxImageEdge) return this
+        val scale = maxImageEdge.toFloat() / longest.toFloat()
         val targetWidth = (width * scale).toInt().coerceAtLeast(1)
         val targetHeight = (height * scale).toInt().coerceAtLeast(1)
         Log.d(TAG, "Scaling Gemma vision bitmap ${width}x$height -> ${targetWidth}x$targetHeight")
@@ -190,4 +259,10 @@ class GemmaVisionRuntime @Inject constructor(
             "com.google.mediapipe.framework.image.BitmapImageBuilder"
         )
     }
+
+    data class VisionRequestOptions(
+        val stage: String = "vision",
+        val maxImageEdge: Int = 512,
+        val responseTimeoutMs: Long = 130_000L
+    )
 }

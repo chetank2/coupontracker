@@ -40,6 +40,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.model.CouponFieldKey
+import com.example.coupontracker.data.model.FieldTrust
+import com.example.coupontracker.data.model.FieldTrustSnapshot
 import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
@@ -54,6 +57,12 @@ fun CouponItem(
 ) {
     val clipboardManager = LocalClipboardManager.current
     val descriptionExpanded = remember { mutableStateOf(false) }
+    val codeTrust = remember(coupon.fieldTrustJson) {
+        FieldTrustSnapshot.trustFor(coupon.fieldTrustJson, CouponFieldKey.REDEEM_CODE)
+    }
+    val codeIsActionable = !coupon.redeemCode.isNullOrBlank() &&
+        codeTrust != FieldTrust.OCR_GUESS &&
+        coupon.cleanupStatus != Coupon.CleanupStatus.FAILED
     val displayDescription = remember(coupon.description, coupon.storeName, coupon.redeemCode) {
         DescriptionUtils.formatDisplayDescription(
             description = coupon.description,
@@ -177,9 +186,9 @@ fun CouponItem(
                         Coupon.CodeState.NO_CODE_NEEDED -> stringResource(R.string.coupon_no_code_needed)
                         Coupon.CodeState.NOT_VISIBLE -> stringResource(R.string.coupon_field_not_visible)
                         else -> null
-                    }
+                }
                 codeDisplay?.let { code ->
-                    val actionableCode = coupon.redeemCode?.takeIf { it.isNotBlank() }
+                    val actionableCode = coupon.redeemCode?.takeIf { codeIsActionable }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier

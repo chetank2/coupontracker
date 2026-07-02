@@ -21,7 +21,7 @@ class MissingFieldPolicyTest {
     fun `review defaults use durable coupon constants`() {
         assertEquals(Coupon.Defaults.UNKNOWN_STORE, MissingFieldPolicy.unknownStoreName())
         assertEquals(Coupon.CodeState.NO_CODE_NEEDED, MissingFieldPolicy.explicitNoCodeValue())
-        assertEquals("Needs review: description not visible", MissingFieldPolicy.reviewDescription())
+        assertEquals("Description not visible", MissingFieldPolicy.reviewDescription())
     }
 
     @Test

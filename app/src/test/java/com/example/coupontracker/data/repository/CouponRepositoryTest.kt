@@ -2,13 +2,17 @@ package com.example.coupontracker.data.repository
 
 import com.example.coupontracker.data.local.CouponDao
 import com.example.coupontracker.data.model.Coupon
-import com.example.coupontracker.data.repository.CouponReminderScheduler
+import com.example.coupontracker.data.model.CouponFieldKey
+import com.example.coupontracker.data.model.FieldTrust
+import com.example.coupontracker.data.model.FieldTrustSnapshot
 import com.example.coupontracker.data.util.CouponDedupUtils
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.slot
 import io.mockk.mockk
 import io.mockk.verify
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
@@ -46,10 +50,10 @@ class CouponRepositoryTest {
         coEvery { couponDao.getAllCoupons() } returns flowOf(coupons)
 
         // When
-        val result = repository.getAllCoupons()
+        val result = repository.getAllCoupons().first()
 
         // Then
-        assert(result == couponDao.getAllCoupons())
+        assert(result.single().id == 1L)
     }
 
     @Test
@@ -94,6 +98,82 @@ class CouponRepositoryTest {
         // Then
         coVerify { couponDao.deleteCoupon(coupon) }
         verify { reminderScheduler.cancel(coupon.id) }
+    }
+
+    @Test
+    fun `replaceAllCoupons backfills missing legacy field trust before dao insert`() = runBlocking {
+        val legacyCoupon = Coupon(
+            id = 99,
+            storeName = "Legacy Store",
+            description = "Legacy offer",
+            redeemCode = "LEGACY99",
+            imageUri = null
+        )
+        Coupon::class.java.getDeclaredField("fieldTrustJson").apply {
+            isAccessible = true
+            set(legacyCoupon, null)
+        }
+        val capturedCoupons = slot<List<Coupon>>()
+        coEvery { couponDao.replaceAllCoupons(capture(capturedCoupons)) } returns listOf(1L)
+
+        val restoredCount = repository.replaceAllCoupons(listOf(legacyCoupon))
+
+        assert(restoredCount == 1)
+        val inserted = capturedCoupons.captured.single()
+        assert(inserted.id == 0L)
+        assert(inserted.fieldTrustJson == FieldTrustSnapshot.emptyJson())
+    }
+
+    @Test
+    fun `getCouponById downgrades stale user-confirmed trust on OCR sourced coupon`() = runBlocking {
+        val stale = Coupon(
+            id = 7,
+            storeName = "IKEA",
+            description = "Mixed OCR offer",
+            redeemCode = "HOME15",
+            imageUri = null,
+            rawOcrText = "IKEA\nMixed OCR offer\nCode HOME15",
+            extractionSource = Coupon.ExtractionSource.OCR_FAST,
+            cleanupStatus = Coupon.CleanupStatus.CLEANED,
+            fieldTrustJson = FieldTrustSnapshot.markUserConfirmed(FieldTrustSnapshot.emptyJson())
+        )
+        coEvery { couponDao.getCouponById(7L) } returns stale
+
+        val repaired = repository.getCouponById(7L)!!
+
+        assert(repaired.needsAttention)
+        assert(repaired.cleanupStatus == Coupon.CleanupStatus.FAILED)
+        assert(repaired.cleanupError == "Some saved fields need checking")
+        assert(
+            FieldTrustSnapshot.trustFor(repaired.fieldTrustJson, CouponFieldKey.STORE_NAME) ==
+                FieldTrust.OCR_GUESS
+        )
+        assert(
+            FieldTrustSnapshot.trustFor(repaired.fieldTrustJson, CouponFieldKey.REDEEM_CODE) ==
+                FieldTrust.OCR_GUESS
+        )
+    }
+
+    @Test
+    fun `getAllCoupons keeps explicit user edited trust confirmed`() = runBlocking {
+        val userEdited = Coupon(
+            id = 8,
+            storeName = "Manual Store",
+            description = "Manual offer",
+            redeemCode = "MANUAL8",
+            imageUri = null,
+            extractionSource = Coupon.ExtractionSource.USER_EDITED,
+            fieldTrustJson = FieldTrustSnapshot.markUserConfirmed(FieldTrustSnapshot.emptyJson())
+        )
+        coEvery { couponDao.getAllCoupons() } returns flowOf(listOf(userEdited))
+
+        val loaded = repository.getAllCoupons().first().single()
+
+        assert(!loaded.needsAttention)
+        assert(
+            FieldTrustSnapshot.trustFor(loaded.fieldTrustJson, CouponFieldKey.STORE_NAME) ==
+                FieldTrust.USER_CONFIRMED
+        )
     }
 
     @Test
@@ -203,6 +283,172 @@ class CouponRepositoryTest {
                         it.storeName == incoming.storeName &&
                         it.redeemCode == "PHTB2ATAQQ2DCY" &&
                         it.createdAt == existing.createdAt
+                }
+            )
+        }
+    }
+
+    @Test
+    fun `saveOrMergeCoupon initializes OCR fields as guesses`() = runBlocking {
+        val description = "Flat 40% Off"
+        val normalized = CouponDedupUtils.normalizeDescription(description)
+        val incoming = Coupon(
+            id = 0,
+            storeName = "PUI",
+            description = description,
+            normalizedDescription = null,
+            expiryDate = null,
+            redeemCode = "RZ4KFBXGGFG",
+            imageUri = null,
+            category = "Test",
+            rawOcrText = "PUI Flat 40% Off Code RZ4KFBXGGFG",
+            extractionSource = Coupon.ExtractionSource.OCR_VERIFIED,
+            storeNameSource = "ocr",
+            codeState = Coupon.CodeState.PRESENT,
+            expiryState = Coupon.ExpiryState.UNKNOWN
+        )
+
+        coEvery {
+            couponDao.findByStoreAndDescription(
+                storeName = incoming.storeName,
+                normalizedDescription = normalized,
+                imagePhash = null,
+                imageSignature = null
+            )
+        } returns null
+        coEvery { couponDao.findByRedeemCode("RZ4KFBXGGFG") } returns null
+        coEvery { couponDao.insertCoupon(any()) } returns 16L
+
+        repositoryImpl.saveOrMergeCoupon(incoming, normalized, null, null)
+
+        coVerify {
+            couponDao.insertCoupon(
+                match {
+                    FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.STORE_NAME) == FieldTrust.OCR_GUESS &&
+                        FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.DESCRIPTION) == FieldTrust.OCR_GUESS &&
+                        FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.REDEEM_CODE) == FieldTrust.OCR_GUESS &&
+                        FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.EXPIRY_DATE) == FieldTrust.UNKNOWN
+                }
+            )
+        }
+    }
+
+    @Test
+    fun `saveOrMergeCoupon preserves stronger existing field trust during merge`() = runBlocking {
+        val description = "Flat 40% Off"
+        val normalized = CouponDedupUtils.normalizeDescription(description)
+        val existing = Coupon(
+            id = 16,
+            storeName = "PUMA",
+            description = description,
+            normalizedDescription = normalized,
+            expiryDate = null,
+            redeemCode = "R74KFBXQGF",
+            imageUri = null,
+            category = "Test",
+            extractionSource = Coupon.ExtractionSource.USER_EDITED,
+            fieldTrustJson = FieldTrustSnapshot.markUserConfirmed(null),
+            createdAt = Date(0),
+            updatedAt = Date(0)
+        )
+        val incoming = existing.copy(
+            id = 0,
+            storeName = "PUI",
+            redeemCode = "RZ4KFBXGGFG",
+            extractionSource = Coupon.ExtractionSource.OCR_VERIFIED,
+            storeNameSource = "ocr",
+            rawOcrText = "PUI Flat 40% Off Code RZ4KFBXGGFG",
+            fieldTrustJson = FieldTrustSnapshot.emptyJson(),
+            createdAt = Date(),
+            updatedAt = Date()
+        )
+
+        coEvery {
+            couponDao.findByStoreAndDescription(
+                storeName = incoming.storeName,
+                normalizedDescription = normalized,
+                imagePhash = null,
+                imageSignature = null
+            )
+        } returns existing
+        coEvery { couponDao.updateCoupon(any()) } returns Unit
+
+        repositoryImpl.saveOrMergeCoupon(incoming, normalized, null, null)
+
+        coVerify {
+            couponDao.updateCoupon(
+                match {
+                    it.id == existing.id &&
+                        FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.STORE_NAME) == FieldTrust.USER_CONFIRMED &&
+                        FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.REDEEM_CODE) == FieldTrust.USER_CONFIRMED
+                }
+            )
+        }
+    }
+
+    @Test
+    fun `updateCoupon marks user edited fields as user confirmed`() = runBlocking {
+        val coupon = Coupon(
+            id = 16,
+            storeName = "PUMA",
+            description = "Flat 40% Off",
+            expiryDate = Date(),
+            redeemCode = "R74KFBXQGF",
+            imageUri = null,
+            category = "Test",
+            extractionSource = Coupon.ExtractionSource.USER_EDITED,
+            fieldTrustJson = FieldTrustSnapshot.initializeOcrGuess(
+                Coupon(
+                    storeName = "PUI",
+                    description = "Flat 40% Off",
+                    redeemCode = "RZ4KFBXGGFG",
+                    expiryDate = null,
+                    imageUri = null,
+                    category = "Test",
+                    rawOcrText = "PUI Flat 40% Off Code RZ4KFBXGGFG",
+                    extractionSource = Coupon.ExtractionSource.OCR_VERIFIED
+                )
+            )
+        )
+
+        repository.updateCoupon(coupon)
+
+        coVerify {
+            couponDao.updateCoupon(
+                match {
+                    it.extractionSource == Coupon.ExtractionSource.USER_EDITED &&
+                        FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.STORE_NAME) == FieldTrust.USER_CONFIRMED &&
+                        FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.REDEEM_CODE) == FieldTrust.USER_CONFIRMED &&
+                        FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.EXPIRY_DATE) == FieldTrust.USER_CONFIRMED
+                }
+            )
+        }
+    }
+
+    @Test
+    fun `insertCoupon keeps OCR capture fields as guesses`() = runBlocking {
+        val coupon = Coupon(
+            id = 0,
+            storeName = "PUI",
+            description = "Flat 40% Off",
+            expiryDate = null,
+            redeemCode = "RZ4KFBXGGFG",
+            imageUri = null,
+            category = "Test",
+            rawOcrText = "PUI Flat 40% Off Code RZ4KFBXGGFG",
+            extractionSource = Coupon.ExtractionSource.OCR_VERIFIED,
+            storeNameSource = "ocr"
+        )
+        coEvery { couponDao.insertCoupon(any()) } returns 16L
+
+        repository.insertCoupon(coupon)
+
+        coVerify {
+            couponDao.insertCoupon(
+                match {
+                    FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.STORE_NAME) == FieldTrust.OCR_GUESS &&
+                        FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.REDEEM_CODE) == FieldTrust.OCR_GUESS &&
+                        FieldTrustSnapshot.trustFor(it.fieldTrustJson, CouponFieldKey.EXPIRY_DATE) == FieldTrust.UNKNOWN
                 }
             )
         }

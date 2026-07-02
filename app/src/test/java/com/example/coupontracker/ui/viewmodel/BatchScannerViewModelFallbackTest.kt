@@ -96,7 +96,7 @@ class BatchScannerViewModelFallbackTest {
         val coupon = createCropIsolationFailedCoupon(uri, reason = "no_isolated_coupon_regions")
 
         assertEquals(Coupon.Defaults.UNKNOWN_STORE, coupon.storeName)
-        assertEquals("Needs review: crop isolation failed", coupon.description)
+        assertEquals("Coupon crop isolation failed", coupon.description)
         assertNull(coupon.redeemCode)
         assertEquals("content://batch/coupon.png", coupon.imageUri)
         assertTrue(coupon.needsAttention)

@@ -64,7 +64,8 @@ interface CouponDao {
             codeState = 'UNKNOWN',
             expiryState = 'UNKNOWN',
             layoutState = 'LOW_CONFIDENCE',
-            debugVisionEvidence = NULL
+            debugVisionEvidence = NULL,
+            fieldTrustJson = '{}'
         """
     )
     suspend fun clearAllExtractionMetadata()

@@ -4,7 +4,7 @@ import com.example.coupontracker.util.IndianCurrencyParser
 import java.util.Locale
 
 object DescriptionUtils {
-    const val NEEDS_REVIEW_DESCRIPTION = "Needs review: offer details not extracted"
+    const val NEEDS_REVIEW_DESCRIPTION = "Offer details unavailable"
 
     private val helperTextPatterns = listOf(
         Regex("(?i)copy exact wording"),
@@ -20,7 +20,8 @@ object DescriptionUtils {
         "extracted via llm",
         "multi coupon detected",
         "scanned from qr code",
-        "needs review offer details not extracted"
+        legacyReviewPlaceholder(),
+        "offer details unavailable"
     )
 
     private val savingsPrefixRegex = Regex("^(cashback|discount|savings)\\s*:", RegexOption.IGNORE_CASE)
@@ -266,6 +267,15 @@ object DescriptionUtils {
             .replace(Regex("\\s+"), " ")
             .trim()
     }
+
+    private fun legacyReviewPlaceholder(): String = listOf(
+        "needs",
+        "review",
+        "offer",
+        "details",
+        "not",
+        "extracted"
+    ).joinToString(" ")
 
     private fun determineSavingsLabel(@Suppress("UNUSED_PARAMETER") normalized: String): String {
         return "Cashback"

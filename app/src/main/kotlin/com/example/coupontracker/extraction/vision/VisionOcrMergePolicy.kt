@@ -20,15 +20,31 @@ open class VisionOcrMergePolicy {
         val evidence = LabeledEvidence.from(card.evidence)
         val codeFromOcr = base.redeemCode
             ?.trim()
+            ?.takeIf { card.isFieldVisible(FIELD_CODE) }
             ?.takeIf { isOcrCodeSupported(it, ocr) }
-        val visionCode = card.redeemCode?.trim()?.takeIf { it.isNotBlank() }
+        val visionCode = card.redeemCode
+            ?.trim()
+            ?.takeIf { card.isFieldVisible(FIELD_CODE) }
+            ?.takeIf { it.isNotBlank() }
         val supportedVisionCode = visionCode?.takeIf { isVisionCodeSupported(it, ocr, evidence) }
         val codeState = inferCodeState(card, codeFromOcr, supportedVisionCode)
         val expiryDate = resolveExpiryDate(base, card, evidence, ocr)
         val expiryState = inferExpiryState(card, expiryDate)
         val layoutState = card.layoutState
-        val storeResolution = selectVisionStore(card.storeName, base.storeName, evidence, ocr)
-        val description = selectEvidenceDescription(card.description, base.description, evidence, ocr)
+        val storeResolution = selectVisionStore(
+            candidate = card.storeName,
+            current = base.storeName,
+            evidence = evidence,
+            ocr = ocr,
+            visible = card.isFieldVisible(FIELD_STORE)
+        )
+        val description = selectEvidenceDescription(
+            candidate = card.description,
+            current = base.description,
+            evidence = evidence,
+            ocr = ocr,
+            visible = card.isFieldVisible(FIELD_DESCRIPTION)
+        )
 
         val merged = base.copy(
             storeName = storeResolution.value,
@@ -65,6 +81,7 @@ open class VisionOcrMergePolicy {
 
     private fun inferCodeState(card: VisionCouponCard, ocrCode: String?, supportedVisionCode: String?): String {
         if (ocrCode != null || supportedVisionCode != null) return Coupon.CodeState.PRESENT
+        if (!card.isFieldVisible(FIELD_CODE)) return Coupon.CodeState.NOT_VISIBLE
         if (card.codeState == Coupon.CodeState.NO_CODE_NEEDED) return Coupon.CodeState.NO_CODE_NEEDED
         if (card.codeState == Coupon.CodeState.PRESENT) return Coupon.CodeState.UNKNOWN
         return card.codeState.takeIf { it in VALID_CODE_STATES } ?: Coupon.CodeState.UNKNOWN
@@ -79,8 +96,10 @@ open class VisionOcrMergePolicy {
         candidate: String?,
         current: String,
         evidence: LabeledEvidence,
-        ocr: String
+        ocr: String,
+        visible: Boolean
     ): StoreResolution {
+        if (!visible) return StoreResolution(current)
         val trimmed = candidate?.trim()?.takeIf { it.isNotBlank() } ?: return StoreResolution(current)
         if (GenericFieldHeuristics.isGenericOrMissing(trimmed)) return StoreResolution(current)
         if (!StoreCandidateValidator.isAcceptable(trimmed)) return StoreResolution(current)
@@ -100,8 +119,10 @@ open class VisionOcrMergePolicy {
         candidate: String?,
         current: String,
         evidence: LabeledEvidence,
-        ocr: String
+        ocr: String,
+        visible: Boolean
     ): String {
+        if (!visible) return current
         val candidates = evidence.values(DESCRIPTION_LABELS) + listOfNotNull(candidate)
         val selected = candidates
             .mapNotNull { it.trim().takeIf(String::isNotBlank) }
@@ -132,6 +153,7 @@ open class VisionOcrMergePolicy {
         ocr: String
     ): Date? {
         val zone = ZoneId.systemDefault()
+        if (!card.isFieldVisible(FIELD_EXPIRY)) return null
         val baseDate = base.extractionTimestamp
             ?.toInstant()
             ?.atZone(zone)
@@ -145,6 +167,10 @@ open class VisionOcrMergePolicy {
             if (parsed != null) return Date.from(parsed.atStartOfDay(zone).toInstant())
         }
         return base.expiryDate
+    }
+
+    private fun VisionCouponCard.isFieldVisible(field: String): Boolean {
+        return fieldVisibility[field] != false
     }
 
     private fun isOcrCodeSupported(
@@ -209,6 +235,10 @@ open class VisionOcrMergePolicy {
         private val DESCRIPTION_LABELS = setOf("description", "offer", "benefit")
         private val CODE_LABELS = setOf("code", "redeemcode", "couponcode", "promocode")
         private val EXPIRY_LABELS = setOf("expiry", "expirytext", "expires", "validuntil")
+        private const val FIELD_STORE = "store"
+        private const val FIELD_DESCRIPTION = "description"
+        private const val FIELD_CODE = "code"
+        private const val FIELD_EXPIRY = "expiry"
     }
 
     private data class StoreResolution(

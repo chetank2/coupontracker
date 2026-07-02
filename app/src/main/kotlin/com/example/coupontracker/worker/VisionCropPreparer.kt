@@ -5,7 +5,11 @@ import android.graphics.Rect
 import android.util.Log
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.extraction.model.GemmaVisionCouponModel
+import com.example.coupontracker.extraction.ownership.CouponOwnershipGrouper
+import com.example.coupontracker.extraction.ownership.CouponOwnershipGroup
 import com.example.coupontracker.extraction.rules.TextExtractor
+import com.example.coupontracker.extraction.vision.OcrFallbackAmbiguity
+import com.example.coupontracker.extraction.vision.OcrTargetedFallbackBoundaryPolicy
 import com.example.coupontracker.extraction.vision.VisionEvidenceMergePolicy
 import com.example.coupontracker.extraction.vision.VisionFieldJsonParser
 import com.example.coupontracker.extraction.vision.VisionFieldMergeInput
@@ -15,10 +19,13 @@ import com.example.coupontracker.ocr.OcrEngine
 import com.example.coupontracker.ocr.OcrTextSpan
 import com.example.coupontracker.util.GenericFieldHeuristics
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.TimeoutException
+import kotlin.system.measureTimeMillis
 
 internal data class VisionInput(
     val bitmap: Bitmap,
@@ -27,7 +34,8 @@ internal data class VisionInput(
     val normalizedBoundsJson: String?,
     val pixelCrop: Rect?,
     val layoutState: String?,
-    val debugEvidence: String?
+    val debugEvidence: String?,
+    val ownershipGroup: CouponOwnershipGroup? = null
 ) {
     fun toMergeInput(): VisionFieldMergeInput {
         return VisionFieldMergeInput(
@@ -46,42 +54,53 @@ internal class VisionCropPreparer(
     private val gemmaVisionCouponModel: GemmaVisionCouponModel,
     private val visionFieldJsonParser: VisionFieldJsonParser,
     private val visionEvidenceMergePolicy: VisionEvidenceMergePolicy,
-    private val textExtractor: TextExtractor
+    private val textExtractor: TextExtractor,
+    private val couponOwnershipGrouper: CouponOwnershipGrouper = CouponOwnershipGrouper(),
+    private val fallbackBoundaryPolicy: OcrTargetedFallbackBoundaryPolicy = OcrTargetedFallbackBoundaryPolicy(),
+    private val layoutDetectorTimeoutMs: Long = VisionVerificationConfig.LAYOUT_DETECTOR_TIMEOUT_MS
 ) {
     suspend fun prepareTwoPassVisionInput(source: Bitmap, coupon: Coupon, rawOcr: String): VisionInput? {
         Log.i(TAG, "GEMMA_LAYOUT_STARTED image=${source.width}x${source.height}")
         var layoutFailureEvidence: String? = null
         var layoutRawJson: String? = null
         val layoutCrop = runCatching {
-            val result = withTimeout(VisionVerificationConfig.LAYOUT_TIMEOUT_MS) {
-                gemmaVisionCouponModel.extractRawFromImage(
+            withTimeout(layoutDetectorTimeoutMs) {
+                val warmupMs = measureTimeMillis {
+                    gemmaVisionCouponModel.prepareVisionRuntime("layout")
+                }
+                Log.i(TAG, "GEMMA_LAYOUT_WARMUP_DONE elapsedMs=$warmupMs")
+                val result = gemmaVisionCouponModel.extractLayoutFromImage(
                     image = source,
-                    ocrText = null,
                     prompt = VisionVerificationPrompts.layout()
                 )
-            }
-            layoutRawJson = result.canonicalJson
-            val detection = visionFieldJsonParser.parseLayout(result.canonicalJson)
-            val selected = detection.activeCard
-            Log.i(
-                TAG,
-                "GEMMA_LAYOUT_PARSED cards=${detection.cards.size} confidence=${"%.2f".format(detection.confidence)} " +
-                    "selectedConfidence=${"%.2f".format(selected?.confidence ?: 0f)} bounds=${selected?.bounds}"
-            )
-            if (
-                selected == null ||
-                detection.confidence < VisionVerificationConfig.MIN_LAYOUT_CONFIDENCE ||
-                selected.confidence < VisionVerificationConfig.MIN_LAYOUT_CONFIDENCE
-            ) {
-                Log.w(TAG, "GEMMA_LAYOUT_REJECTED reason=low_confidence")
-                null
-            } else {
-                cropBitmapToLayoutCard(source, selected)
+                layoutRawJson = result.canonicalJson
+                Log.i(
+                    TAG,
+                    "GEMMA_LAYOUT_RAW_DONE latencyMs=${result.latencyMs} responseChars=${result.canonicalJson.length}"
+                )
+                val detection = visionFieldJsonParser.parseLayout(result.canonicalJson)
+                val selected = detection.activeCard
+                Log.i(
+                    TAG,
+                    "GEMMA_LAYOUT_PARSED cards=${detection.cards.size} confidence=${"%.2f".format(detection.confidence)} " +
+                        "selectedConfidence=${"%.2f".format(selected?.confidence ?: 0f)} bounds=${selected?.bounds}"
+                )
+                if (
+                    selected == null ||
+                    detection.confidence < VisionVerificationConfig.MIN_LAYOUT_CONFIDENCE ||
+                    selected.confidence < VisionVerificationConfig.MIN_LAYOUT_CONFIDENCE
+                ) {
+                    Log.w(TAG, "GEMMA_LAYOUT_REJECTED reason=low_confidence")
+                    null
+                } else {
+                    cropBitmapToLayoutCard(source, selected)
+                }
             }
         }.onFailure { error ->
-            Log.w(TAG, "GEMMA_LAYOUT_REJECTED reason=${error.javaClass.simpleName} message=${error.message}")
+            val stage = layoutFailureStage(error)
+            Log.w(TAG, "GEMMA_LAYOUT_REJECTED stage=$stage reason=${error.javaClass.simpleName} message=${error.message}")
             layoutFailureEvidence = visionEvidenceMergePolicy.buildFailureEvidence(
-                stage = "layout_parse_failed",
+                stage = stage,
                 visionInput = null,
                 error = error,
                 rawVisionJson = layoutRawJson
@@ -124,7 +143,8 @@ internal class VisionCropPreparer(
             normalizedBoundsJson = buildNormalizedBoundsJson(card).toString(),
             pixelCrop = pixelCrop,
             layoutState = card.layoutState,
-            debugEvidence = null
+            debugEvidence = null,
+            ownershipGroup = null
         )
     }
 
@@ -154,20 +174,28 @@ internal class VisionCropPreparer(
             "Gemma Vision using OCR-targeted crop ${source.width}x${source.height} -> " +
                 "${crop.bitmap.width}x${crop.bitmap.height} pixelCrop=${crop.rect.flattenToString()}"
         )
+        val fallbackEvidence = fallbackBoundaryPolicy.buildEvidence(debugEvidence, crop.ambiguity, crop.rect)
         return VisionInput(
             bitmap = crop.bitmap,
             usedTargetedCrop = true,
             source = "ocr_targeted_fallback",
             normalizedBoundsJson = null,
             pixelCrop = crop.rect,
-            layoutState = null,
-            debugEvidence = debugEvidence
+            layoutState = when {
+                crop.ambiguity.boundaryProof?.proven == true -> Coupon.LayoutState.MODAL_FOREGROUND
+                crop.ambiguity.ambiguous -> Coupon.LayoutState.MULTI_CARD
+                else -> null
+            },
+            debugEvidence = fallbackEvidence,
+            ownershipGroup = crop.ownershipGroup
         )
     }
 
     private data class TargetedCrop(
         val bitmap: Bitmap,
-        val rect: Rect
+        val rect: Rect,
+        val ambiguity: OcrFallbackAmbiguity,
+        val ownershipGroup: CouponOwnershipGroup?
     )
 
     private suspend fun cropBitmapToCouponEvidence(source: Bitmap, coupon: Coupon, rawOcr: String): TargetedCrop? {
@@ -180,7 +208,12 @@ internal class VisionCropPreparer(
             ?.takeIf { !GenericFieldHeuristics.isGenericOrMissingCode(it) }
             ?.let { code -> anchorSpans.count { normalizeEvidence(it.text).contains(normalizeEvidence(code)) } }
             ?: 0
-        if (anchorSpans.size < VisionVerificationConfig.MIN_OCR_CROP_ANCHORS && exactCodeAnchors == 0) return null
+        if (exactCodeAnchors == 0) {
+            detectForegroundNoCodeModalCrop(source, spans)?.let { return it }
+        }
+        if (anchorSpans.size < VisionVerificationConfig.MIN_OCR_CROP_ANCHORS && exactCodeAnchors == 0) {
+            return null
+        }
 
         val minAnchorY = anchorSpans.minOf { it.boundingBox.top }
         val maxAnchorY = anchorSpans.maxOf { it.boundingBox.bottom }
@@ -210,10 +243,46 @@ internal class VisionCropPreparer(
         if (cropWidth <= 0) return null
 
         val rect = Rect(cropLeft, cropTop, cropRight, cropBottom)
-        return TargetedCrop(
-            bitmap = Bitmap.createBitmap(source, rect.left, rect.top, rect.width(), rect.height()),
-            rect = rect
+        val cropSpans = spans.filter { span ->
+            val centerY = centerY(span.boundingBox)
+            centerY in rect.top..rect.bottom &&
+                span.boundingBox.right >= rect.left &&
+                span.boundingBox.left <= rect.right
+        }
+        val ambiguity = fallbackBoundaryPolicy.evaluate(
+            cropSpans = cropSpans,
+            anchorSpans = anchorSpans,
+            coupon = coupon
         )
+        val anchoredCrop = TargetedCrop(
+            bitmap = Bitmap.createBitmap(source, rect.left, rect.top, rect.width(), rect.height()),
+            rect = rect,
+            ambiguity = ambiguity,
+            ownershipGroup = null
+        )
+        if (ambiguity.boundaryProof?.proven == true) return anchoredCrop
+        return detectForegroundNoCodeModalCrop(source, spans) ?: anchoredCrop
+    }
+
+    private fun detectForegroundNoCodeModalCrop(source: Bitmap, spans: List<OcrTextSpan>): TargetedCrop? {
+        val group = couponOwnershipGrouper.selectBestNoCodeGroup(source, spans) ?: return null
+        val ambiguity = fallbackBoundaryPolicy.evaluateNoCodeOwnershipGroup(group)
+        return TargetedCrop(
+            bitmap = Bitmap.createBitmap(source, group.bounds.left, group.bounds.top, group.bounds.width(), group.bounds.height()),
+            rect = group.bounds,
+            ambiguity = ambiguity,
+            ownershipGroup = group.takeIf { ambiguity.boundaryProof?.proven == true }
+        )
+    }
+
+    private fun layoutFailureStage(error: Throwable): String {
+        return when (error) {
+            is TimeoutCancellationException -> "layout_timeout"
+            is TimeoutException -> "layout_timeout"
+            is kotlinx.coroutines.CancellationException -> "layout_cancelled"
+            is IllegalArgumentException -> "layout_parse_failed"
+            else -> "layout_failed"
+        }
     }
 
     private fun isCouponAnchorSpan(span: OcrTextSpan, coupon: Coupon, rawOcr: String): Boolean {

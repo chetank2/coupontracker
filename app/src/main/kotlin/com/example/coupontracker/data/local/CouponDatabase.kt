@@ -15,7 +15,7 @@ import com.example.coupontracker.data.util.CouponDedupUtils
         ExtractionFeedback::class,      // V2: Feedback & telemetry
         ValidatorFeedbackRecord::class  // Validator override & correction dataset
     ],
-    version = 16,
+    version = 17,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -757,6 +757,12 @@ abstract class CouponDatabase : RoomDatabase() {
                 database.execSQL("ALTER TABLE coupons ADD COLUMN expiryState TEXT NOT NULL DEFAULT 'UNKNOWN'")
                 database.execSQL("ALTER TABLE coupons ADD COLUMN layoutState TEXT NOT NULL DEFAULT 'LOW_CONFIDENCE'")
                 database.execSQL("ALTER TABLE coupons ADD COLUMN debugVisionEvidence TEXT")
+            }
+        }
+
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE coupons ADD COLUMN fieldTrustJson TEXT NOT NULL DEFAULT '{}'")
             }
         }
     }

@@ -152,7 +152,7 @@ fun CouponFormScreen(
     Scaffold(
         topBar = {
             BrandTopBar(
-                title = if ((editCouponId ?: 0L) > 0L) "Edit coupon" else "Review coupon",
+                title = if ((editCouponId ?: 0L) > 0L) "Edit coupon" else "Check coupon",
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")

@@ -5,17 +5,20 @@ import android.graphics.Rect
 import android.util.Log
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
+import com.example.coupontracker.extraction.model.GemmaVisionCouponModel
 import com.example.coupontracker.extraction.model.ModelRole
 import com.example.coupontracker.extraction.model.ModelSelector
 import com.example.coupontracker.extraction.model.RawVisionExtractionModel
 import com.example.coupontracker.extraction.vision.VisionFieldJsonParser
 import com.example.coupontracker.extraction.vision.VisionLayoutCard
+import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
 
 class VlmCouponLayoutDetector(
     private val modelSelector: ModelSelector,
     private val securePreferencesManager: SecurePreferencesManager? = null,
     private val parser: CouponLayoutJsonParser = CouponLayoutJsonParser(),
-    private val visionParser: VisionFieldJsonParser = VisionFieldJsonParser()
+    private val visionParser: VisionFieldJsonParser = VisionFieldJsonParser(),
+    private val runtimePolicy: VisionRuntimePolicy = VisionRuntimePolicy.default()
 ) : CouponLayoutDetector {
 
     override val name: String = "vlm_layout"
@@ -66,11 +69,19 @@ class VlmCouponLayoutDetector(
         }
 
         val detection = runCatching {
-                val result = rawAdapter.extractRawFromImage(
-                    image = bitmap,
-                    ocrText = context.ocrText.takeIf { it.isNotBlank() },
-                    prompt = PROMPT
-                )
+                val result = when (rawAdapter) {
+                    is GemmaVisionCouponModel -> rawAdapter.extractLayoutFromImage(
+                        image = bitmap,
+                        prompt = PROMPT,
+                        ocrText = context.ocrText.takeIf { it.isNotBlank() },
+                        policy = runtimePolicy
+                    )
+                    else -> rawAdapter.extractRawFromImage(
+                        image = bitmap,
+                        ocrText = context.ocrText.takeIf { it.isNotBlank() },
+                        prompt = PROMPT
+                    )
+                }
                 parseLayoutResult(result.canonicalJson, bitmap)
             }.onFailure { error ->
                 failures += "${adapter.mode.name}:${error.javaClass.simpleName}"

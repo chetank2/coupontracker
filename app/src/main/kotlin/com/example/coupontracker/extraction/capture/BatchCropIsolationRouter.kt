@@ -50,7 +50,7 @@ fun createCropIsolationFailedCoupon(
 ): Coupon {
     return Coupon(
         storeName = Coupon.Defaults.UNKNOWN_STORE,
-        description = "Needs review: crop isolation failed",
+        description = "Coupon crop isolation failed",
         redeemCode = null,
         imageUri = uri.toString(),
         status = Coupon.Status.ACTIVE,

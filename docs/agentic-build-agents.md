@@ -8,12 +8,37 @@ artifacts.
 Use one primary agent per task. Hand off only when the task crosses a boundary.
 Each agent must preserve the root `AGENTS.md` rules.
 
+For operational gates, proof packets, shortcut audits, and KB decision
+templates, use `docs/agents/orchestration-workflow.md` and
+`docs/agents/templates/`. These files make the roster below executable in
+practice rather than roleplay.
+
+Pre-change gates include product intake, engineering ownership, the agent
+intake note, current-behavior evidence, knowledge-base ideal-flow comparison,
+first-loss/root-cause gate, and shortcut audit. The first-loss/root-cause gate
+must identify the first failing stage, direct root cause, evidence for that
+cause, rejected alternate causes, and why the fix belongs at that layer before
+implementation begins.
+
+Proof report output must include product acceptance criteria, evidence before
+change, evidence after change, QA evidence, validation commands/results, KB
+decision, release decision, postmortem/prevention when relevant, and remaining
+risk.
+
 ## Shared Rules
 
 - Read `AGENTS.md` first.
+- Read `docs/agents/orchestration-workflow.md` before starting code-changing
+  agent work.
+- Use `docs/agents/static-architecture-scanner.md` when codebase-memory-mcp is
+  used for structural scans, call tracing, hotspot discovery, or modularity
+  audits.
 - Read `docs/knowledge-base/high-level/README.md` and
   `docs/knowledge-base/static-memory.md` before extraction, model, worker, or UI
   state changes.
+- Complete the pre-change gates: product intake, engineering ownership, agent
+  intake note, current-behavior evidence, knowledge-base ideal-flow comparison,
+  first-loss/root-cause gate, and shortcut audit.
 - Keep changes narrow and behavior-preserving unless the task explicitly asks
   for a migration.
 - Preserve crop-first extraction.
@@ -26,6 +51,8 @@ Each agent must preserve the root `AGENTS.md` rules.
   protocol. Do not leave why/what/quality/risk only in chat.
 - Keep saved coupons traceable to screenshot, crop, OCR text, model output,
   validator decision, final database row, and review state.
+- For extraction, VLM, OCR, and merge bugs, block downstream patches until the
+  first failing stage and direct root cause are proven with evidence.
 - Never duplicate a coupon only because the screenshot URI, filename, or scroll
   position differs.
 - Never invent expiry dates. Parse exact dates directly; calculate relative
@@ -33,6 +60,10 @@ Each agent must preserve the root `AGENTS.md` rules.
   when expiry is not visible.
 - Brand-specific logic is allowed only as a documented, test-backed adapter or
   normalizer. Do not hide brand patches inside general extraction flow.
+- End with a proof report that lists product acceptance criteria, evidence
+  before change, evidence after change, QA evidence, validation
+  commands/results, KB decision, release decision, postmortem/prevention when
+  relevant, and remaining risk.
 
 ## Agent Roster
 
@@ -270,6 +301,11 @@ Responsibilities:
 - Prefer signed release artifacts for distribution tasks.
 - Verify version, target SDK, package name, and signing before reporting done.
 - If a store rejects an upload, fix the blocking field and rebuild.
+- Produce a release readiness checklist covering version, release notes,
+  artifact provenance, signing proof, store metadata, rollback criteria, and
+  post-release verification.
+- Mark release status as ready, partial, blocked, or docs-only; do not call a
+  release ready when required device, signing, or store checks are missing.
 
 Primary docs:
 
@@ -449,6 +485,7 @@ Responsibilities:
 
 Primary docs:
 
+- `docs/agents/static-architecture-scanner.md`
 - `docs/knowledge-base/high-level/README.md`
 - `docs/knowledge-base/static-memory.md`
 - `docs/knowledge-base/refactor-roadmap.md`

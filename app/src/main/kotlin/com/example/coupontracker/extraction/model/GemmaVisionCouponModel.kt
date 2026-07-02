@@ -3,7 +3,9 @@ package com.example.coupontracker.extraction.model
 import android.graphics.Bitmap
 import android.util.Log
 import com.example.coupontracker.contract.CouponJsonContract
+import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntime.VisionRequestOptions
 import javax.inject.Inject
 import kotlin.system.measureTimeMillis
 
@@ -45,13 +47,76 @@ class GemmaVisionCouponModel @Inject constructor(
         ocrText: String?,
         prompt: String
     ): ModelExtractionResult {
+        return extractRawFromImage(
+            image = image,
+            ocrText = ocrText,
+            prompt = prompt,
+            responseTimeoutMs = null
+        )
+    }
+
+    suspend fun prepareVisionRuntime(stage: String = "vision") {
+        runtime.prepare(stage)
+    }
+
+    suspend fun extractLayoutFromImage(
+        image: Bitmap,
+        prompt: String,
+        ocrText: String? = null,
+        policy: VisionRuntimePolicy = VisionRuntimePolicy.default()
+    ): ModelExtractionResult {
+        return extractRawFromImage(
+            image = image,
+            ocrText = ocrText,
+            prompt = prompt,
+            options = VisionRequestOptions(
+                stage = "layout",
+                maxImageEdge = policy.layoutMaxImageEdge,
+                responseTimeoutMs = policy.layoutResponseTimeoutMs
+            )
+        )
+    }
+
+    suspend fun extractRawFromImage(
+        image: Bitmap,
+        ocrText: String?,
+        prompt: String,
+        responseTimeoutMs: Long?
+    ): ModelExtractionResult {
+        return extractRawFromImage(
+            image = image,
+            ocrText = ocrText,
+            prompt = prompt,
+            options = responseTimeoutMs?.let { VisionRequestOptions(responseTimeoutMs = it) } ?: VisionRequestOptions()
+        )
+    }
+
+    suspend fun extractRawFromImage(
+        image: Bitmap,
+        ocrText: String?,
+        prompt: String,
+        options: VisionRequestOptions
+    ): ModelExtractionResult {
         lateinit var raw: String
         val latency = measureTimeMillis {
-            val multimodalPrompt = buildMultimodalPrompt(prompt, ocrText)
-            Log.d(TAG, "Running Gemma Vision with compact prompt chars=${multimodalPrompt.length}")
+            val preserveFieldLabelContext = isFieldLabelPrompt(prompt)
+            val ocrAnchors = compactOcrAnchors(
+                ocrText = ocrText,
+                preserveFieldLabelContext = preserveFieldLabelContext
+            )
+            val multimodalPrompt = buildPromptWithAnchors(prompt, ocrAnchors)
+            Log.d(
+                TAG,
+                "Running Gemma Vision with compact prompt chars=${multimodalPrompt.length} " +
+                    "anchorChars=${ocrAnchors.length} fieldLabelContext=$preserveFieldLabelContext"
+            )
+            if (preserveFieldLabelContext && ocrAnchors.isNotBlank()) {
+                Log.i(TAG, "GEMMA_FIELD_LABEL_OCR_ANCHORS:${ocrAnchors.take(MAX_ANCHOR_LOG_CHARS)}")
+            }
             raw = runtime.runVisionInferenceOrThrow(
                 bitmap = image,
-                prompt = multimodalPrompt
+                prompt = multimodalPrompt,
+                options = options
             )
         }
         val rawResponse = raw.takeIf { it.isNotBlank() }
@@ -66,13 +131,27 @@ class GemmaVisionCouponModel @Inject constructor(
     companion object {
         internal fun buildMultimodalPrompt(basePrompt: String, ocrText: String?): String = buildString {
             append(basePrompt)
-            compactOcrAnchors(ocrText).takeIf { it.isNotBlank() }?.let { anchors ->
+            compactOcrAnchors(
+                ocrText = ocrText,
+                preserveFieldLabelContext = isFieldLabelPrompt(basePrompt)
+            ).takeIf { it.isNotBlank() }?.let { anchors ->
                 append("\nOCR:")
                 append(anchors)
             }
         }
 
-        internal fun compactOcrAnchors(ocrText: String?): String {
+        private fun buildPromptWithAnchors(basePrompt: String, compactOcrAnchors: String): String = buildString {
+            append(basePrompt)
+            compactOcrAnchors.takeIf { it.isNotBlank() }?.let { anchors ->
+                append("\nOCR:")
+                append(anchors)
+            }
+        }
+
+        internal fun compactOcrAnchors(
+            ocrText: String?,
+            preserveFieldLabelContext: Boolean = false
+        ): String {
             if (ocrText.isNullOrBlank()) return ""
             val normalized = ocrText
                 .replace(Regex("""[ \t]+"""), " ")
@@ -82,7 +161,14 @@ class GemmaVisionCouponModel @Inject constructor(
                 .filterNot(::isUiOrChromeNoise)
 
             val relevant = normalized.filter(::isCouponRelevantAnchor)
-            val selected = (relevant.ifEmpty { normalized })
+            val fieldLabelContext = if (preserveFieldLabelContext) {
+                normalized
+                    .filter(::isLikelyFieldLabelContextLine)
+                    .take(MAX_FIELD_LABEL_CONTEXT_LINES)
+            } else {
+                emptyList()
+            }
+            val selected = (fieldLabelContext + relevant.ifEmpty { normalized })
                 .distinctBy { it.lowercase() }
                 .take(MAX_ANCHOR_LINES)
 
@@ -91,11 +177,53 @@ class GemmaVisionCouponModel @Inject constructor(
                 .take(MAX_ANCHOR_CHARS)
         }
 
+        internal fun isFieldLabelPrompt(prompt: String): Boolean {
+            val normalized = prompt.lowercase()
+            return "field" in normalized &&
+                "cs" in normalized &&
+                "es" in normalized &&
+                "no_code_needed" in normalized
+        }
+
         private fun isCouponRelevantAnchor(line: String): Boolean {
             val lower = line.lowercase()
             return COUPON_ANCHOR_KEYWORDS.any(lower::contains) ||
                 COUPON_CODE_PATTERN.containsMatchIn(line) ||
                 MONEY_OR_PERCENT_PATTERN.containsMatchIn(line)
+        }
+
+        private fun isLikelyFieldLabelContextLine(line: String): Boolean {
+            if (isCouponRelevantAnchor(line)) return true
+            if (looksLikeExpiryOrMetadata(line)) return false
+            val letters = line.filter(Char::isLetter)
+            if (letters.length < 3) return false
+            val tokens = line.split(Regex("""\s+"""))
+                .map { it.trim(',', '.', ':', ';') }
+                .filter { it.any(Char::isLetter) }
+            if (tokens.isEmpty() || tokens.size > MAX_FIELD_LABEL_CONTEXT_TOKENS) return false
+            val alphaNumeric = line.filter { it.isLetterOrDigit() || it.isWhitespace() }
+            val allCapsWords = tokens.count { token ->
+                token.filter(Char::isLetter).let { word ->
+                    word.length >= 3 && word.all(Char::isUpperCase)
+                }
+            }
+            val titleCaseWords = tokens.count { token ->
+                token.firstOrNull(Char::isLetter)?.isUpperCase() == true &&
+                    token.dropWhile { !it.isLetter() }.drop(1).all { !it.isLetter() || it.isLowerCase() }
+            }
+            val compact = alphaNumeric.replace(Regex("""\s+"""), "")
+            return allCapsWords >= 1 ||
+                titleCaseWords >= 1 ||
+                (tokens.size <= 4 && compact.length in 4..36)
+        }
+
+        private fun looksLikeExpiryOrMetadata(line: String): Boolean {
+            val lower = line.lowercase()
+            return lower.contains("expires") ||
+                lower.contains("valid") ||
+                lower.contains("terms") ||
+                lower.contains("conditions") ||
+                Regex("""^\d{1,2}\s*(?:days?|hours?|hrs?)$""", RegexOption.IGNORE_CASE).matches(line)
         }
 
         private fun isUiOrChromeNoise(line: String): Boolean {
@@ -112,6 +240,9 @@ class GemmaVisionCouponModel @Inject constructor(
         private const val MIN_ANCHOR_LENGTH = 3
         private const val MAX_ANCHOR_LINES = 8
         private const val MAX_ANCHOR_CHARS = 360
+        private const val MAX_ANCHOR_LOG_CHARS = 500
+        private const val MAX_FIELD_LABEL_CONTEXT_LINES = 5
+        private const val MAX_FIELD_LABEL_CONTEXT_TOKENS = 5
         private val COUPON_ANCHOR_KEYWORDS = listOf(
             "you won",
             "cashback",

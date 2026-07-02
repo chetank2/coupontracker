@@ -1,14 +1,12 @@
 package com.example.coupontracker.domain.usecase
 
 import android.graphics.Bitmap
-import android.util.Log
 import com.example.coupontracker.extraction.MultiCouponExtractionService
 import com.example.coupontracker.extraction.TextBlock
-import com.example.coupontracker.extraction.capture.FullImageFallbackProbe
 import com.example.coupontracker.extraction.capture.FullImageFallbackProbeResult
+import com.example.coupontracker.extraction.capture.OcrInputScope
 import com.example.coupontracker.extraction.capture.OcrFirstCouponExtractor
 import com.example.coupontracker.extraction.capture.OcrFirstExtractionResult
-import com.example.coupontracker.extraction.capture.shouldBlockFullImageFallback
 import com.example.coupontracker.ml.CouponInstance
 import com.example.coupontracker.util.MultiEngineOCR
 import java.util.Date
@@ -16,14 +14,9 @@ import javax.inject.Inject
 
 class ExtractCouponUseCase @Inject constructor(
     private val extractor: OcrFirstCouponExtractor,
-    private val multiCouponExtractionService: MultiCouponExtractionService,
     private val routingUseCase: SingleScanRoutingUseCase,
-    private val fullImageFallbackProbe: FullImageFallbackProbe
+    private val layoutFallbackRouter: SingleScanLayoutFallbackRouter
 ) {
-    private companion object {
-        const val TAG = "ExtractCouponUseCase"
-    }
-
     suspend operator fun invoke(
         bitmap: Bitmap,
         imageUri: String?,
@@ -49,7 +42,8 @@ class ExtractCouponUseCase @Inject constructor(
                 ocrHints = request.ocrHints,
                 ocrBlocks = request.ocrBlocks,
                 imageUri = request.imageUri,
-                captureTimestamp = request.captureTimestamp
+                captureTimestamp = request.captureTimestamp,
+                inputScope = OcrInputScope.SCOPED_CROP
             )
         }
     }
@@ -75,88 +69,9 @@ class ExtractCouponUseCase @Inject constructor(
                 couponInstances = cropInstances,
                 events = listOf(initialAction.toEvent())
             )
-            is SingleScanRouteAction.TryLayoutThenGuardedFallback -> routeLayoutThenGuardedFallback(
+            is SingleScanRouteAction.TryLayoutThenGuardedFallback -> layoutFallbackRouter.route(
                 request = request,
                 initialAction = initialAction
-            )
-        }
-    }
-
-    private suspend fun routeLayoutThenGuardedFallback(
-        request: SingleScanExtractionRequest,
-        initialAction: SingleScanRouteAction.TryLayoutThenGuardedFallback
-    ): SingleScanExtractionOutcome {
-        val events = mutableListOf(initialAction.toEvent())
-        val multiResult = runCatching {
-            multiCouponExtractionService.extractMultipleCoupons(
-                bitmap = request.bitmap,
-                imageUri = request.imageUri,
-                captureTimestamp = request.captureTimestamp,
-                allowProgressiveFallback = false
-            )
-        }.getOrElse { error ->
-            Log.e(TAG, "Layout multi-coupon probe failed", error)
-            null
-        }
-
-        val extractedCoupons = multiResult?.coupons.orEmpty()
-        if (extractedCoupons.isNotEmpty()) {
-            events += SingleScanRouteEvent(
-                executedStrategy = if (extractedCoupons.size > 1) {
-                    "layout_multi_coupon_extraction"
-                } else {
-                    "layout_single_coupon_extraction"
-                },
-                reason = "${initialAction.reason}_layout_detected_${extractedCoupons.size}"
-            )
-            return SingleScanExtractionOutcome.LayoutCoupons(
-                multiResult = multiResult!!,
-                events = events
-            )
-        }
-
-        events += SingleScanRouteEvent(
-            executedStrategy = "ocr_first_manual_clean",
-            reason = "${initialAction.reason}_layout_no_candidates"
-        )
-
-        if (shouldBlockFullImageFallback(multiResult)) {
-            return SingleScanExtractionOutcome.FullImageReviewFallback(
-                rawOcrText = "",
-                reason = "${initialAction.reason}_layout_${multiResult?.screenshotType}_detected_${multiResult?.totalDetected ?: 0}",
-                events = events
-            )
-        }
-
-        val probeResult = fullImageFallbackProbe.evaluate(request.bitmap, request.processFullImageOcr)
-        val fallbackReason = "${initialAction.reason}_${probeResult.decision.reason}"
-        events += SingleScanRouteEvent(
-            executedStrategy = if (probeResult.decision.allowDirectOcr) {
-                "ocr_first_full_image_guarded"
-            } else {
-                "full_image_review_only"
-            },
-            reason = fallbackReason
-        )
-
-        return if (probeResult.decision.allowDirectOcr) {
-            SingleScanExtractionOutcome.FullImageOcr(
-                extraction = extract(
-                    ExtractCouponRequest.BitmapInput(
-                        bitmap = request.bitmap,
-                        imageUri = request.imageUri,
-                        captureTimestamp = request.captureTimestamp
-                    )
-                ),
-                probeResult = probeResult,
-                events = events
-            )
-        } else {
-            SingleScanExtractionOutcome.FullImageReviewFallback(
-                rawOcrText = probeResult.rawOcrText,
-                reason = fallbackReason,
-                ocrErrorMessage = probeResult.ocrErrorMessage,
-                events = events
             )
         }
     }
@@ -229,7 +144,7 @@ sealed class SingleScanExtractionOutcome {
     ) : SingleScanExtractionOutcome()
 }
 
-private fun SingleScanRouteAction.toEvent(): SingleScanRouteEvent =
+internal fun SingleScanRouteAction.toEvent(): SingleScanRouteEvent =
     SingleScanRouteEvent(
         executedStrategy = executedStrategy,
         reason = reason

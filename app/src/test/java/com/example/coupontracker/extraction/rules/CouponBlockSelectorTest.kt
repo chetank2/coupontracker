@@ -73,4 +73,35 @@ class CouponBlockSelectorTest {
             block
         )
     }
+
+    @Test
+    fun `selects foreground modal occurrence over background MakeMyTrip card`() {
+        val text = """
+            IDFC FIRST BANK
+            Monthly Interest
+            NO CODE NEEDED
+            OPEN N NOW >
+            MAKEMYTRIP FLIGHTS
+            Flat 15% off*
+            FLYMART
+            Book Now!
+            IIl use it later!
+            MAKEMYTRIP FLIGHTS
+            Flat 15% off
+            SCRATCH HERE FLYMARTO
+            BOOK NOW! >
+        """.trimIndent()
+
+        val block = CouponBlockSelector.selectForStore(text, "MAKEMYTRIP FLIGHTS")
+
+        assertEquals(
+            """
+            MAKEMYTRIP FLIGHTS
+            Flat 15% off*
+            FLYMART
+            Book Now!
+            """.trimIndent(),
+            block
+        )
+    }
 }

@@ -23,7 +23,7 @@ class FullImageFallbackReviewCouponFactoryTest {
 
         assertEquals("content://persisted/coupon", coupon.imageUri)
         assertEquals(Coupon.Defaults.UNKNOWN_STORE, coupon.storeName)
-        assertEquals("Needs review: multiple coupons could not be isolated", coupon.description)
+        assertEquals("Multiple coupons could not be isolated", coupon.description)
         assertEquals(null, coupon.redeemCode)
         assertEquals(Coupon.CleanupStatus.FAILED, coupon.cleanupStatus)
         assertEquals(Coupon.LayoutState.LOW_CONFIDENCE, coupon.layoutState)

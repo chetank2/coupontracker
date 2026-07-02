@@ -1,0 +1,285 @@
+# Agent Orchestration Workflow
+
+The main thread is the orchestrator. It chooses the agent, verifies gate output,
+and refuses handoffs that lack evidence. Implementation agents make file edits.
+
+AI Orch should run like a small software product company. The orchestrator is
+accountable for product intent, engineering ownership, QA evidence, release
+readiness, documentation, and postmortem learning. Delegation does not remove
+that accountability.
+
+## 1. Product Intake Gate
+
+Before assigning implementation, the orchestrator must turn the request into a
+small product brief:
+
+```text
+User problem:
+User-visible outcome:
+Primary user/workflow:
+Acceptance criteria:
+Non-goals:
+Risk class:
+Release target:
+Rollback or containment plan:
+```
+
+Acceptance criteria must be observable from code, tests, logs, database rows,
+screenshots, device behavior, or release artifacts. If the task is exploratory,
+the release target is a decision/report rather than code.
+
+## 2. Agent Intake
+
+Before an implementation agent edits code, it must produce an intake note:
+
+```text
+Goal:
+User-visible failure or requested change:
+Selected agent:
+Why this agent owns it:
+Knowledge-base ideal flow checked:
+Files/entrypoints inspected:
+Evidence already available:
+Missing evidence:
+Planned validation:
+```
+
+The selected agent must be one of the roles in `docs/agentic-build-agents.md`.
+Use one primary agent unless the task crosses a clear boundary.
+
+## 3. Engineering Ownership Gate
+
+Before editing, assign one technical owner for the change and one reviewer role
+for acceptance. The owner must state the layer they are allowed to change:
+
+```text
+Product owner:
+Engineering owner:
+Reviewer/QA owner:
+Owned layer:
+Files likely in scope:
+Files explicitly out of scope:
+Cross-functional handoff needed:
+```
+
+The orchestrator should reject changes that span product, UI, extraction,
+persistence, worker, and release code without either a scoped owner split or a
+written reason why one owner is safer.
+
+## 4. Pre-Change Evidence Gate
+
+No code change is accepted until the implementation agent records evidence from
+the current system. Evidence can be code-path traces, failing tests, fixture
+output, logs, database rows, screenshots, or current docs.
+
+For extraction work, the evidence must compare the code to this ideal flow:
+
+```text
+full screenshot
+-> layout ownership
+-> crop active coupon/card/modal
+-> crop OCR exact text
+-> VLM field labels/states
+-> merge
+-> validation/scoring
+-> save or review
+```
+
+The agent must explicitly say whether the bug or request touches crop routing,
+OCR exact text, VLM layout/state labels, merge policy, validation/scoring,
+persistence, UI state, worker cleanup, or release packaging.
+
+## 5. First-Loss Root-Cause Gate
+
+No implementation may start until the agent completes the first-loss
+root-cause gate. The orchestrator must block downstream patches when this gate
+is incomplete, vague, or only describes symptoms.
+
+The gate must record:
+
+- first failing stage in the active flow,
+- direct root cause at that stage,
+- evidence proving that cause,
+- rejected alternate causes and why the evidence rules them out,
+- why the fix belongs at the proposed layer instead of a downstream patch.
+
+For extraction, VLM, OCR, and merge bugs, the first failing stage must be named
+against the extraction flow:
+
+```text
+full screenshot
+-> layout ownership
+-> crop active coupon/card/modal
+-> crop OCR exact text
+-> VLM field labels/states
+-> merge
+-> validation/scoring
+-> save or review
+```
+
+Examples of blocked downstream patches include tuning merge thresholds before
+proving OCR support exists, adding parser tolerance before proving the VLM
+schema is the first loss, changing UI copy before proving save/review state is
+wrong, or adding brand rules before proving generic routing and evidence failed.
+
+## 6. Shortcut Blocker Gate
+
+Before editing, the agent must complete
+`docs/agents/templates/shortcut-audit.md`. The orchestrator should reject plans
+that:
+
+- add brand-specific branches outside documented adapters or normalizers,
+- send full multi-card screenshots into final field extraction when a crop is
+  available,
+- let VLM/model output become final coupon text without OCR or visible evidence,
+- save before validator/scorer trust is known,
+- hide business behavior inside ViewModels or workers when a use case, policy,
+  parser, or validator is the right owner,
+- tune timeouts, thresholds, regex piles, or phrase lists as a substitute for
+  routing, fixtures, or validation.
+
+## 7. Implementation Gate
+
+Implementation must be narrow and owned by the selected agent. The agent must
+state why each edited file is in scope.
+
+If new behavior is needed, prefer this order:
+
+1. routing or ownership fix,
+2. parser/schema fix,
+3. merge or validation policy fix,
+4. use case or domain boundary fix,
+5. UI state rendering fix,
+6. documented adapter/config rule.
+
+Hardcoded patches are allowed only when they are explicitly product-owned,
+isolated behind an adapter/config, and covered by regression evidence.
+
+## 8. QA Gate
+
+QA must connect validation to the product acceptance criteria, not only to build
+success. Before handoff, record:
+
+```text
+Acceptance criteria covered:
+Regression tests added or reused:
+Manual/device evidence:
+Negative cases checked:
+Known untested risk:
+```
+
+For Android behavior visible on a phone, device proof is required when the user
+asks about phone behavior, screenshots, logcat, installed app behavior, release
+artifacts, or store upload readiness. If the device is unavailable, mark the
+release decision as blocked or partially verified.
+
+## 9. Validation Gate
+
+Run the smallest meaningful checks first, then the required project checks when
+Android code changed:
+
+```bash
+git diff --check
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:assembleDebug
+```
+
+For documentation-only framework changes, run:
+
+```bash
+python3 scripts/check_agent_framework.py
+git diff --check
+```
+
+If a required check is not run, the handoff must say why and what risk remains.
+
+## 10. Release Decision Gate
+
+Every handoff must make an explicit release decision:
+
+```text
+Release decision: ready | blocked | partial | docs-only
+Why:
+Artifact or evidence:
+Install/device/store verification:
+Rollback/containment:
+Follow-up owner:
+```
+
+Use `ready` only when acceptance criteria and required checks are satisfied.
+Use `partial` when code/docs are improved but device, store, or data migration
+proof is still missing. Use `blocked` when a required external condition, such
+as an unauthorized device, prevents honest completion.
+
+## 11. Knowledge-Base Gate
+
+After every non-trivial code change, run the Knowledge Base Agent protocol from
+`docs/knowledge-base/knowledge-base-contract.md` and fill
+`docs/agents/templates/kb-update-decision.md`.
+
+The agent must update `docs/knowledge-base/static-memory.md`,
+`docs/knowledge-base/dynamic-memory.md`, or a detailed topic doc when the change
+creates a durable lesson. If no KB update is needed, the handoff must say why.
+
+Documentation-only framework changes that alter agent behavior should also be
+recorded in dynamic memory because they affect future execution.
+
+## 12. Postmortem Gate
+
+When the task fixes a real bug, logcat issue, failed extraction, review comment,
+release blocker, or data corruption risk, the handoff must include a short
+postmortem:
+
+```text
+Incident/failure:
+First loss:
+Root cause:
+Why previous process missed it:
+Prevention added:
+Remaining prevention gap:
+```
+
+The postmortem can live in the final handoff for small fixes. If it creates a
+durable lesson, mirror it into dynamic memory or the relevant detailed
+knowledge-base page.
+
+## 13. Handoff Gate
+
+The final handoff must include:
+
+```text
+Changed files:
+Agent used:
+Product acceptance criteria:
+Current behavior:
+Engineering owner/layer:
+First-loss/root-cause gate:
+Shortcut audit result:
+QA evidence:
+Knowledge-base decision:
+Evidence before change:
+Evidence after change:
+Validation commands and results:
+Release decision:
+Postmortem/prevention:
+Remaining risk:
+Next recommended agent:
+```
+
+The orchestrator should reject handoffs that use words like "should work" when
+tests, code references, logs, or documented evidence were available.
+
+## Definition Of Done
+
+A task is done only when:
+
+- product acceptance criteria are met or honestly marked blocked/partial,
+- engineering scope and architecture layer ownership are respected,
+- QA evidence covers the acceptance criteria and known failure mode,
+- validation commands pass or blocked checks are explicitly explained,
+- release decision is ready, partial, blocked, or docs-only,
+- evidence packet links claims to tests, logs, screenshots, database rows, code
+  paths, or artifacts,
+- knowledge base is updated or the no-update reason is recorded,
+- postmortem/prevention is recorded for real bugs and release blockers,
+- one owner remains accountable for any follow-up risk.

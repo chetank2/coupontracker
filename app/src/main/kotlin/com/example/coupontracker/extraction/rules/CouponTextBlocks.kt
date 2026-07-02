@@ -16,6 +16,12 @@ object CouponTextBlocks {
             .find()
     }
 
+    fun isNoCodeLine(line: String): Boolean {
+        return Pattern.compile("(?i)\\bno\\s+cod(?:e)?(?:\\s+needed|required)?\\b", Pattern.UNICODE_CASE)
+            .matcher(line)
+            .find()
+    }
+
     fun isExpiryLine(line: String): Boolean {
         return Pattern.compile(
             "(?i)\\bexpires?\\s+in\\s+\\d+\\s+(?:days?|hours?)\\b|\\bexpires?\\b|\\bvalid\\s+(?:till|until|through)\\b",
@@ -25,7 +31,7 @@ object CouponTextBlocks {
 
     fun isActionLine(line: String): Boolean {
         return Pattern.compile(
-            "(?i)^(details|offer\\s+details|redeem|redeem\\s+now|copy|copy\\s+code|tap\\s+to\\s+copy|view\\s+details|claim\\s+now)(?:\\s+\\d+)?$",
+            "(?i)^(details|offer\\s+details|redeem|redeem\\s+now|copy|copy\\s+code|tap\\s+to\\s+copy|view\\s+details|claim\\s+(?:now|iow)|open\\s+(?:n\\s*)?now|book\\s+now|i'?ll\\s+use\\s+it\\s+later|iil\\s+use\\s+it\\s+later)(?:\\s*[!>›]\\s*)?(?:\\s+\\d+)?$",
             Pattern.UNICODE_CASE
         )
             .matcher(line.trim())
@@ -51,7 +57,7 @@ object CouponTextBlocks {
 
     fun looksLikeSelectedCardOfferLine(line: String): Boolean {
         return Pattern.compile(
-            "(?i)\\b(you\\s+won|get|save|flat|off|cashback|discount|bonus|reward|products?|membership|voucher)\\b|₹|rs\\.?",
+            "(?i)\\b(you\\s+won|get|save|flat|off|cashback|discount|bonus|reward|products?|membership|voucher|free)\\b|₹|rs\\.?",
             Pattern.UNICODE_CASE
         ).matcher(line).find()
     }

@@ -78,7 +78,8 @@ data class VisionFieldLabel(
     val state: String,
     val text: String?,
     val evidence: List<String>,
-    val confidence: Float
+    val confidence: Float,
+    val visible: Boolean? = null
 )
 
 data class VisionFieldExtraction(
@@ -111,6 +112,7 @@ data class VisionCouponCard(
     val active: Boolean,
     val normalizedBounds: VisionNormalizedBounds? = null,
     val fieldEvidence: Map<String, List<String>> = emptyMap(),
+    val fieldVisibility: Map<String, Boolean> = emptyMap(),
     val noise: List<String> = emptyList()
 )
 

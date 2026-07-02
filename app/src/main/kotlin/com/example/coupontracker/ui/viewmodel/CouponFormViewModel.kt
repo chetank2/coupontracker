@@ -14,7 +14,7 @@ import com.example.coupontracker.extraction.rules.CouponInfo
 import com.example.coupontracker.util.CouponExtractionConfidenceScorer
 import com.example.coupontracker.util.CouponInputManager
 import com.example.coupontracker.util.ExtractionRecommendation
-import com.example.coupontracker.worker.VerifyCouponWorker
+import com.example.coupontracker.worker.CouponVerificationScheduler
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -31,6 +31,7 @@ class CouponFormViewModel @Inject constructor(
     application: Application,
     private val couponRepository: CouponRepository,
     private val couponInputManager: CouponInputManager,
+    private val verificationScheduler: CouponVerificationScheduler,
     savedStateHandle: SavedStateHandle
 ) : AndroidViewModel(application) {
 
@@ -265,27 +266,15 @@ class CouponFormViewModel @Inject constructor(
         category: String,
         imageUri: String?
     ): Coupon {
-        val now = Date()
-        return (baseline ?: Coupon(
+        return buildCouponForFormSave(
+            baseline = baseline,
             storeName = storeName,
             description = description,
-            redeemCode = code.takeIf { it.isNotBlank() },
+            code = code,
             expiryDate = expiryDate,
-            category = category.takeIf { it.isNotBlank() },
+            category = category,
             imageUri = imageUri,
-            createdAt = now,
-            updatedAt = now
-        )).copy(
-            id = 0,
-            storeName = storeName,
-            description = description,
-            redeemCode = code.takeIf { it.isNotBlank() },
-            expiryDate = expiryDate,
-            category = category.takeIf { it.isNotBlank() },
-            imageUri = imageUri ?: baseline?.imageUri,
-            normalizedDescription = CouponDedupUtils.normalizeDescription(description),
-            createdAt = now,
-            updatedAt = now
+            now = Date()
         )
     }
 
@@ -309,7 +298,7 @@ class CouponFormViewModel @Inject constructor(
             updatedAt = Date()
         )
         couponRepository.updateCoupon(pendingCoupon)
-        VerifyCouponWorker.enqueueAutomaticVerification(getApplication(), coupon.id)
+        verificationScheduler.enqueueAutomatic(coupon.id)
     }
 
     private fun Coupon.hasTrustedCleanup(): Boolean {
@@ -394,6 +383,57 @@ data class CouponFormUiState(
     val editingCoupon: Coupon? = null,
     val extractedCoupon: Coupon? = null
 )
+
+internal fun buildCouponForFormSave(
+    baseline: Coupon?,
+    storeName: String,
+    description: String,
+    code: String,
+    expiryDate: Date?,
+    category: String,
+    imageUri: String?,
+    now: Date = Date()
+): Coupon {
+    val redeemCode = code.takeIf { it.isNotBlank() }
+    val normalizedCategory = category.takeIf { it.isNotBlank() }
+    val base = baseline ?: Coupon(
+        storeName = storeName,
+        description = description,
+        redeemCode = redeemCode,
+        expiryDate = expiryDate,
+        category = normalizedCategory,
+        imageUri = imageUri,
+        createdAt = now,
+        updatedAt = now
+    )
+    val fieldsChanged = baseline != null && (
+        baseline.storeName != storeName ||
+            baseline.description != description ||
+            baseline.redeemCode != redeemCode ||
+            baseline.expiryDate != expiryDate ||
+            baseline.category != normalizedCategory
+        )
+    val extractionSource = when {
+        baseline == null -> Coupon.ExtractionSource.USER_EDITED
+        baseline.extractionSource == Coupon.ExtractionSource.USER_EDITED -> Coupon.ExtractionSource.USER_EDITED
+        fieldsChanged -> Coupon.ExtractionSource.USER_EDITED
+        else -> baseline.extractionSource
+    }
+
+    return base.copy(
+        id = 0,
+        storeName = storeName,
+        description = description,
+        redeemCode = redeemCode,
+        expiryDate = expiryDate,
+        category = normalizedCategory,
+        imageUri = imageUri ?: baseline?.imageUri,
+        normalizedDescription = CouponDedupUtils.normalizeDescription(description),
+        extractionSource = extractionSource,
+        createdAt = now,
+        updatedAt = now
+    )
+}
 
 enum class CouponSaveResult {
     SAVED,

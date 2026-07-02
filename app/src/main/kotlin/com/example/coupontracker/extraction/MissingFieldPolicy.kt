@@ -10,7 +10,7 @@ import java.util.Locale
  * Centralizes review-safe defaults for fields the OCR-first pipeline could not prove.
  */
 object MissingFieldPolicy {
-    const val REVIEW_DESCRIPTION_NOT_VISIBLE = "Needs review: description not visible"
+    const val REVIEW_DESCRIPTION_NOT_VISIBLE = "Description not visible"
     const val EXPLICIT_NO_CODE_SOURCE = "explicit_no_code_evidence"
 
     private val placeholderValues = setOf(

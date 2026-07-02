@@ -29,11 +29,15 @@ class ExtractCouponUseCaseSingleScanRouteTest {
     private val extractor = mockk<OcrFirstCouponExtractor>()
     private val multiCouponExtractionService = mockk<MultiCouponExtractionService>()
     private val fallbackProbe = mockk<FullImageFallbackProbe>()
-    private val useCase = ExtractCouponUseCase(
+    private val layoutFallbackRouter = SingleScanLayoutFallbackRouter(
         extractor = extractor,
         multiCouponExtractionService = multiCouponExtractionService,
-        routingUseCase = SingleScanRoutingUseCase(),
         fullImageFallbackProbe = fallbackProbe
+    )
+    private val useCase = ExtractCouponUseCase(
+        extractor = extractor,
+        routingUseCase = SingleScanRoutingUseCase(),
+        layoutFallbackRouter = layoutFallbackRouter
     )
 
     @Test

@@ -12,11 +12,13 @@ import com.example.coupontracker.extraction.model.ModelStrategyConfig
 import com.example.coupontracker.extraction.model.RawVisionExtractionModel
 import com.example.coupontracker.extraction.region.CouponRegionizer
 import com.example.coupontracker.extraction.region.CouponRegionizerConfig
+import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
 import com.example.coupontracker.ml.HybridCouponDetector
 import com.example.coupontracker.ml.ScreenshotClassifier
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -100,6 +102,34 @@ class CouponLayoutDetectionPipelineTest {
 
         assertEquals(LayoutDetectionSource.VLM, result.source)
         assertEquals(1, result.cards.size)
+    }
+
+    @Test
+    fun `detector timeout comes from runtime policy`() = runBlocking {
+        val pipeline = CouponLayoutDetectionPipeline(
+            detectors = listOf(SlowDetector),
+            validator = CouponLayoutValidator(
+                CouponLayoutValidationConfig(minCardAreaPx = 100)
+            ),
+            runtimePolicy = VisionRuntimePolicy(
+                fieldLabelResponseTimeoutMs = 130_000L,
+                fieldLabelTimeoutGraceMs = 5_000L,
+                layoutResponseTimeoutMs = 60_000L,
+                layoutMaxImageEdge = 384,
+                layoutDetectorTimeoutMs = 25L
+            )
+        )
+
+        val result = pipeline.detect(
+            bitmap = bitmap(),
+            context = LayoutDetectionContext(
+                screenshotType = ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP,
+                ocrText = "coupon card"
+            )
+        )
+
+        assertEquals(LayoutDetectionSource.FALLBACK, result.source)
+        assertEquals(true, result.diagnostics.rejectedReasons.contains("slow:timeout_25ms"))
     }
 
     @Test
@@ -257,6 +287,22 @@ class CouponLayoutDetectionPipelineTest {
             bitmap: Bitmap,
             context: LayoutDetectionContext
         ): CouponLayoutDetection = detection
+    }
+
+    private object SlowDetector : CouponLayoutDetector {
+        override val name: String = "slow"
+
+        override suspend fun detectLayout(
+            bitmap: Bitmap,
+            context: LayoutDetectionContext
+        ): CouponLayoutDetection {
+            delay(5_000L)
+            return CouponLayoutDetection(
+                cards = emptyList(),
+                source = LayoutDetectionSource.VLM,
+                confidence = 0f
+            )
+        }
     }
 
     private class RawLayoutModel(

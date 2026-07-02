@@ -742,7 +742,7 @@ class ProgressiveExtractionService @Inject constructor(
             imageHeight = image.height
         )
         if (bundleValidation.needsAttention) {
-            Log.w(TAG, "Final bundle validation needs review: ${bundleValidation.reason}")
+            Log.w(TAG, "Final bundle validation requires checks: ${bundleValidation.reason}")
             result = result.copy(
                 coupon = result.coupon.copy(needsAttention = true),
                 confidence = result.confidence.coerceAtMost(if (bundleValidation.trusted) 0.6f else 0.35f),

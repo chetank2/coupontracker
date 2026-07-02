@@ -40,6 +40,9 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.model.CouponFieldKey
+import com.example.coupontracker.data.model.FieldTrust
+import com.example.coupontracker.data.model.FieldTrustSnapshot
 import com.example.coupontracker.debug.ExtractionDebugSnapshot
 import com.example.coupontracker.model.ModelCatalog
 import com.example.coupontracker.ui.components.BrandButton
@@ -54,6 +57,7 @@ import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.util.CleanupStatusFreshness
 import com.example.coupontracker.util.GenericFieldHeuristics
 import com.example.coupontracker.data.util.DescriptionUtils
+import com.example.coupontracker.worker.CouponVerificationQueueState
 import java.util.Date
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -73,6 +77,7 @@ fun CouponDetailScreen(
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     }
     val coupon by viewModel.coupon.collectAsState()
+    val verificationQueueState by viewModel.verificationQueueState.collectAsState()
     val debugSnapshot by viewModel.debugSnapshot.collectAsState()
 
     // Load the coupon when the screen is first displayed
@@ -91,7 +96,8 @@ fun CouponDetailScreen(
                 },
                 actions = {
                     val shareEnabled = coupon != null
-                    val verificationRunning = coupon?.let(CleanupStatusFreshness::isFreshInProgress) == true
+                    val verificationRunning = coupon?.let(CleanupStatusFreshness::isFreshInProgress) == true ||
+                        verificationQueueState.isLiveVerificationState()
                     IconButton(
                         onClick = { coupon?.let { navController.navigate(Screen.CouponEdit.createRoute(it.id)) } },
                         enabled = shareEnabled
@@ -144,7 +150,8 @@ fun CouponDetailScreen(
                         onCleanCoupon = { viewModel.verifyCoupon() },
                         context = context,
                         debugSnapshot = debugSnapshot,
-                        isDebugBuild = isDebugBuild
+                        isDebugBuild = isDebugBuild,
+                        verificationQueueState = verificationQueueState
                     )
                 } ?: run {
                     Box(
@@ -170,8 +177,21 @@ private fun CouponDetailContent(
     onCleanCoupon: () -> Unit,
     context: Context,
     debugSnapshot: ExtractionDebugSnapshot?,
-    isDebugBuild: Boolean
+    isDebugBuild: Boolean,
+    verificationQueueState: CouponVerificationQueueState
 ) {
+    val storeTrust = remember(coupon.fieldTrustJson) {
+        FieldTrustSnapshot.trustFor(coupon.fieldTrustJson, CouponFieldKey.STORE_NAME)
+    }
+    val codeTrust = remember(coupon.fieldTrustJson) {
+        FieldTrustSnapshot.trustFor(coupon.fieldTrustJson, CouponFieldKey.REDEEM_CODE)
+    }
+    val storeIsOcrGuess = storeTrust == FieldTrust.OCR_GUESS && coupon.needsAttention
+    val codeIsOcrGuess = codeTrust == FieldTrust.OCR_GUESS
+    val codeIsActionable = !coupon.redeemCode.isNullOrBlank() &&
+        !codeIsOcrGuess &&
+        coupon.cleanupStatus != Coupon.CleanupStatus.FAILED
+
     val displayDescription = remember(coupon.description, coupon.storeName, coupon.redeemCode) {
         DescriptionUtils.formatDisplayDescription(
             description = coupon.description,
@@ -188,6 +208,7 @@ private fun CouponDetailContent(
     ) {
         CleanupStatusCard(
             coupon = coupon,
+            verificationQueueState = verificationQueueState,
             onCleanCoupon = onCleanCoupon,
             modifier = Modifier.padding(bottom = BrandSpacing.Medium)
         )
@@ -261,11 +282,20 @@ private fun CouponDetailContent(
 
             Spacer(modifier = Modifier.width(BrandSpacing.Medium))
 
-            Text(
-                text = coupon.storeName,
-                style = MaterialTheme.typography.headlineSmall,
-                fontWeight = FontWeight.Bold
-            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = coupon.storeName,
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.Bold
+                )
+                if (storeIsOcrGuess) {
+                    Text(
+                        text = "Scanned from image",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(BrandSpacing.Medium))
@@ -336,7 +366,7 @@ private fun CouponDetailContent(
                         modifier = Modifier.weight(1f)
                     )
 
-                    if (!coupon.redeemCode.isNullOrBlank()) {
+                    if (codeIsActionable) {
                         IconButton(onClick = {
                             val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                             val clip = ClipData.newPlainText("Coupon code", coupon.redeemCode)
@@ -347,6 +377,14 @@ private fun CouponDetailContent(
                         }
                     }
                 }
+            }
+            if (codeIsOcrGuess) {
+                Spacer(modifier = Modifier.height(BrandSpacing.Tiny))
+                Text(
+                    text = "Scanned from image. Check code first.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Spacer(modifier = Modifier.height(BrandSpacing.Medium))
@@ -664,10 +702,12 @@ private fun CouponActionButtons(
 @Composable
 private fun CleanupStatusCard(
     coupon: Coupon,
+    verificationQueueState: CouponVerificationQueueState,
     onCleanCoupon: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val isRunning = CleanupStatusFreshness.isFreshInProgress(coupon)
+    val liveQueueState = verificationQueueState.takeIf { it.isLiveVerificationState() }
+    val isRunning = CleanupStatusFreshness.isFreshInProgress(coupon) || liveQueueState != null
     val staleInProgress = !isRunning &&
         (coupon.cleanupStatus == Coupon.CleanupStatus.PENDING ||
             coupon.cleanupStatus == Coupon.CleanupStatus.RUNNING)
@@ -735,7 +775,7 @@ private fun CleanupStatusCard(
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = when (coupon.cleanupStatus) {
+                    text = liveQueueState?.titleText() ?: when (coupon.cleanupStatus) {
                         Coupon.CleanupStatus.PENDING -> if (staleInProgress) {
                             stringResource(R.string.coupon_cleaning_failed_title)
                         } else {
@@ -761,23 +801,27 @@ private fun CleanupStatusCard(
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
-                    text = when (coupon.cleanupStatus) {
+                    text = liveQueueState?.bodyText() ?: when (coupon.cleanupStatus) {
                         Coupon.CleanupStatus.PENDING -> if (staleInProgress) {
-                            coupon.cleanupError ?: stringResource(R.string.coupon_cleaning_failed_body)
+                            coupon.cleanupError?.asCustomerMessage()
+                                ?: stringResource(R.string.coupon_cleaning_failed_body)
                         } else {
                             stringResource(R.string.coupon_cleaning_queued_body)
                         }
                         Coupon.CleanupStatus.RUNNING -> if (staleInProgress) {
-                            coupon.cleanupError ?: stringResource(R.string.coupon_cleaning_failed_body)
+                            coupon.cleanupError?.asCustomerMessage()
+                                ?: stringResource(R.string.coupon_cleaning_failed_body)
                         } else {
                             stringResource(R.string.coupon_cleaning_running_body)
                         }
                         Coupon.CleanupStatus.CLEANED -> if (needsReview) {
-                            coupon.cleanupError ?: stringResource(R.string.coupon_cleaning_failed_body)
+                            coupon.cleanupError?.asCustomerMessage()
+                                ?: stringResource(R.string.coupon_cleaning_failed_body)
                         } else {
                             stringResource(R.string.coupon_cleaning_done_body)
                         }
-                        Coupon.CleanupStatus.FAILED -> coupon.cleanupError ?: stringResource(R.string.coupon_cleaning_failed_body)
+                        Coupon.CleanupStatus.FAILED -> coupon.cleanupError?.asCustomerMessage()
+                            ?: stringResource(R.string.coupon_cleaning_failed_body)
                         else -> stringResource(R.string.coupon_cleaning_default_body)
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -801,6 +845,43 @@ private fun CleanupStatusCard(
                 )
             }
         }
+    }
+}
+
+private fun CouponVerificationQueueState.isLiveVerificationState(): Boolean {
+    return this == CouponVerificationQueueState.QUEUED ||
+        this == CouponVerificationQueueState.RUNNING ||
+        this == CouponVerificationQueueState.BLOCKED
+}
+
+@Composable
+private fun CouponVerificationQueueState.titleText(): String {
+    return when (this) {
+        CouponVerificationQueueState.RUNNING -> stringResource(R.string.coupon_cleaning_running_title)
+        CouponVerificationQueueState.QUEUED,
+        CouponVerificationQueueState.BLOCKED -> stringResource(R.string.coupon_cleaning_queued_title)
+        else -> stringResource(R.string.coupon_cleaning_default_title)
+    }
+}
+
+@Composable
+private fun CouponVerificationQueueState.bodyText(): String {
+    return when (this) {
+        CouponVerificationQueueState.RUNNING -> stringResource(R.string.coupon_cleaning_running_body)
+        CouponVerificationQueueState.QUEUED,
+        CouponVerificationQueueState.BLOCKED -> stringResource(R.string.coupon_cleaning_queued_body)
+        else -> stringResource(R.string.coupon_cleaning_default_body)
+    }
+}
+
+private fun String.asCustomerMessage(): String {
+    val normalized = lowercase(Locale.ROOT)
+    return when {
+        listOf("needs", "review").all { it in normalized } -> "Some fields could not be checked."
+        "ocr result" in normalized -> "Scanned text was incomplete."
+        "field trust" in normalized -> "Some saved fields need checking."
+        "verification" in normalized -> "Some fields could not be checked."
+        else -> this
     }
 }
 
@@ -1073,7 +1154,7 @@ private data class QualityMetric(
 private enum class QualityStatus(val label: String, val message: String, val icon: ImageVector) {
     EXCELLENT("Excellent", "All critical fields look reliable.", Icons.Default.Verified),
     GOOD("Good", "Most key details look solid.", Icons.Default.ThumbUp),
-    REVIEW("Needs review", "Some important fields are missing or generic.", Icons.Default.Warning),
+    REVIEW("Check details", "Some important fields are missing or generic.", Icons.Default.Warning),
     POOR("Incomplete", "Critical details are missing. Consider rescanning or editing.", Icons.Default.Error)
 }
 

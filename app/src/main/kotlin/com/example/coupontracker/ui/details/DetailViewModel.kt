@@ -2,8 +2,10 @@ package com.example.coupontracker.ui.details
 
 import android.content.Context
 import android.util.Log
+import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.lifecycle.LiveData
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
 import com.example.coupontracker.data.repository.CouponRepository
@@ -13,7 +15,8 @@ import com.example.coupontracker.extraction.merge.ModelCleanupMergePolicy
 import com.example.coupontracker.llm.LlmRuntimeManager
 import com.example.coupontracker.util.CleanupStatusFreshness
 import com.example.coupontracker.util.CouponNotificationManager
-import com.example.coupontracker.worker.VerifyCouponWorker
+import com.example.coupontracker.worker.CouponVerificationScheduler
+import com.example.coupontracker.worker.CouponVerificationQueueState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Job
@@ -37,7 +40,8 @@ class DetailViewModel @Inject constructor(
     private val repository: CouponRepository,
     private val notificationManager: CouponNotificationManager,
     private val debugRepository: ExtractionDebugRepository,
-    private val securePreferencesManager: SecurePreferencesManager
+    private val securePreferencesManager: SecurePreferencesManager,
+    private val verificationScheduler: CouponVerificationScheduler
 ) : ViewModel() {
 
     companion object {
@@ -46,6 +50,9 @@ class DetailViewModel @Inject constructor(
 
     private val _coupon = MutableStateFlow<Coupon?>(null)
     val coupon: StateFlow<Coupon?> = _coupon.asStateFlow()
+
+    private val _verificationQueueState = MutableStateFlow(CouponVerificationQueueState.IDLE)
+    val verificationQueueState: StateFlow<CouponVerificationQueueState> = _verificationQueueState.asStateFlow()
 
     private val currentCouponId = MutableStateFlow<Long?>(null)
 
@@ -65,10 +72,21 @@ class DetailViewModel @Inject constructor(
 
     private var couponId: Long = 0
     private var couponObserverJob: Job? = null
+    private var verificationQueueLiveData: LiveData<CouponVerificationQueueState>? = null
+    private var verificationQueueObserver: Observer<CouponVerificationQueueState>? = null
 
     fun loadCoupon(id: Long) {
         couponId = id
         currentCouponId.value = id
+        clearVerificationQueueObserver()
+        _verificationQueueState.value = CouponVerificationQueueState.IDLE
+        val queueLiveData = verificationScheduler.observeCouponVerificationState(id)
+        val queueObserver = Observer<CouponVerificationQueueState> { state ->
+            _verificationQueueState.value = state
+        }
+        verificationQueueLiveData = queueLiveData
+        verificationQueueObserver = queueObserver
+        queueLiveData.observeForever(queueObserver)
         couponObserverJob?.cancel()
         couponObserverJob = viewModelScope.launch {
             repository.observeCouponById(id).collect { couponData ->
@@ -83,6 +101,9 @@ class DetailViewModel @Inject constructor(
                 if (CleanupStatusFreshness.isFreshInProgress(coupon)) {
                     return@let
                 }
+                if (_verificationQueueState.value.isLiveVerificationState()) {
+                    return@let
+                }
                 repository.updateCoupon(
                     coupon.copy(
                         cleanupStatus = Coupon.CleanupStatus.PENDING,
@@ -92,7 +113,7 @@ class DetailViewModel @Inject constructor(
                         updatedAt = Date()
                     )
                 )
-                VerifyCouponWorker.enqueueUserRequested(context, coupon.id)
+                verificationScheduler.enqueueUserRequested(coupon.id)
             }
         }
     }
@@ -156,6 +177,25 @@ class DetailViewModel @Inject constructor(
                 markOfferCleanFailed(coupon, error.message ?: "Qwen offer clean failed.")
             }
         }
+    }
+
+    override fun onCleared() {
+        clearVerificationQueueObserver()
+        super.onCleared()
+    }
+
+    private fun clearVerificationQueueObserver() {
+        verificationQueueObserver?.let { observer ->
+            verificationQueueLiveData?.removeObserver(observer)
+        }
+        verificationQueueLiveData = null
+        verificationQueueObserver = null
+    }
+
+    private fun CouponVerificationQueueState.isLiveVerificationState(): Boolean {
+        return this == CouponVerificationQueueState.QUEUED ||
+            this == CouponVerificationQueueState.RUNNING ||
+            this == CouponVerificationQueueState.BLOCKED
     }
 
     private suspend fun markOfferCleanFailed(coupon: Coupon, message: String) {

@@ -36,7 +36,7 @@ fun MultiCouponReviewScreen(
     val state = vm.uiState.collectAsState().value
     Scaffold(
         topBar = {
-            BrandTopBar(title = "Review coupons")
+            BrandTopBar(title = "Check coupons")
         }
     ) { paddingValues ->
         Column(

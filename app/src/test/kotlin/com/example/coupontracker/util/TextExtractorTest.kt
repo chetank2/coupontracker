@@ -47,7 +47,7 @@ class TextExtractorRobolectricTest {
     }
 
     @Test
-    fun extractCouponInfo_doesNotUseUnlabeledModalActionAsCodeWhenBackgroundCardsSayNoCodeNeeded() {
+    fun extractCouponInfo_keepsMakeMyTripModalCodeWhenBackgroundCardsSayNoCodeNeeded() {
         val text = """
             My vouchers
             Scratch & win
@@ -70,7 +70,9 @@ class TextExtractorRobolectricTest {
 
         val result = extractor.extractCouponInfoSync(text)
 
-        assertNull(result.redeemCode)
+        assertEquals("MAKEMYTRIP", result.storeName)
+        assertEquals("Flat 15% off*", result.description)
+        assertEquals("FLYMART", result.redeemCode)
     }
 
     @Test

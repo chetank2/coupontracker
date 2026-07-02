@@ -2,13 +2,15 @@ package com.example.coupontracker.extraction.layout
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
 
 class CouponLayoutDetectionPipeline(
     private val detectors: List<CouponLayoutDetector>,
     private val validator: CouponLayoutValidator,
-    private val config: CouponLayoutValidationConfig = CouponLayoutValidationConfig()
+    private val config: CouponLayoutValidationConfig = CouponLayoutValidationConfig(),
+    private val runtimePolicy: VisionRuntimePolicy = VisionRuntimePolicy.default()
 ) {
 
     suspend fun detect(
@@ -20,14 +22,14 @@ class CouponLayoutDetectionPipeline(
         val preferExistingRegions = context.fallbackRegions.isNotEmpty()
         for (detector in detectors) {
             val detection = runCatching {
-                withTimeout(DETECTOR_TIMEOUT_MS) {
+                withTimeout(runtimePolicy.layoutDetectorTimeoutMs) {
                     detector.detectLayout(bitmap, context)
                 }
             }
                 .onFailure { rejected += "${detector.name}:${it.javaClass.simpleName}" }
                 .getOrElse {
                     if (it is TimeoutCancellationException) {
-                        rejected += "${detector.name}:timeout_${DETECTOR_TIMEOUT_MS}ms"
+                        rejected += "${detector.name}:timeout_${runtimePolicy.layoutDetectorTimeoutMs}ms"
                     }
                     CouponLayoutDetection(
                         cards = emptyList(),
@@ -76,9 +78,5 @@ class CouponLayoutDetectionPipeline(
                 fallbackUsed = true
             )
         )
-    }
-
-    private companion object {
-        private const val DETECTOR_TIMEOUT_MS = 15_000L
     }
 }

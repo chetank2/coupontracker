@@ -2,6 +2,7 @@ package com.example.coupontracker.extraction
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.coupontracker.BuildConfig
@@ -52,9 +53,18 @@ class ExtractionSmokeTest {
             .put("total", results.length())
         val reportFile = File(targetContext.getExternalFilesDir(null), "extraction_smoke_report.json")
         reportFile.writeText(report.toString(2))
+        emitReportToLogcat(report)
 
         assertTrue("Report was not written", reportFile.exists())
         assertTrue("Expected at least one smoke sample", results.length() > 0)
+    }
+
+    private fun emitReportToLogcat(report: JSONObject) {
+        val compact = report.toString()
+        val chunks = compact.chunked(LOGCAT_CHUNK_SIZE)
+        chunks.forEachIndexed { index, chunk ->
+            Log.i(TAG, "$REPORT_CHUNK_PREFIX ${index + 1}/${chunks.size}:$chunk")
+        }
     }
 
     private suspend fun appendResults(results: JSONArray, samples: JSONArray?, source: String) {
@@ -134,4 +144,10 @@ class ExtractionSmokeTest {
             .put("storeNameSource", coupon.storeNameSource ?: "unknown")
             .put("storeNameEvidence", JSONArray(coupon.storeNameEvidence))
             .put("needsAttention", coupon.needsAttention)
+
+    private companion object {
+        private const val TAG = "ExtractionSmokeTest"
+        private const val REPORT_CHUNK_PREFIX = "EXTRACTION_SMOKE_REPORT_CHUNK"
+        private const val LOGCAT_CHUNK_SIZE = 3000
+    }
 }

@@ -171,7 +171,7 @@ class ScreenshotExtractionRegressionHarnessTest {
         val fixture = RegressionFixture(
             base = coupon(
                 storeName = Coupon.Defaults.UNKNOWN_STORE,
-                description = "Needs review",
+                description = "Offer details unavailable",
                 redeemCode = null,
                 rawOcrText = """
                     Lenskart
@@ -237,7 +237,7 @@ class ScreenshotExtractionRegressionHarnessTest {
         val fixture = RegressionFixture(
             base = coupon(
                 storeName = Coupon.Defaults.UNKNOWN_STORE,
-                description = "Needs review",
+                description = "Offer details unavailable",
                 redeemCode = "SCRATCH",
                 rawOcrText = """
                     IDFC FIRST Bank
@@ -304,7 +304,7 @@ class ScreenshotExtractionRegressionHarnessTest {
         val fixture = RegressionFixture(
             base = coupon(
                 storeName = Coupon.Defaults.UNKNOWN_STORE,
-                description = "Needs review",
+                description = "Offer details unavailable",
                 redeemCode = null,
                 rawOcrText = """
                     Wallet rewards
@@ -339,7 +339,7 @@ class ScreenshotExtractionRegressionHarnessTest {
             mergeInput = fullImageInput(),
             expected = ExpectedCouponContract(
                 storeName = Coupon.Defaults.UNKNOWN_STORE,
-                description = "Needs review",
+                description = "Offer details unavailable",
                 redeemCode = null,
                 codeState = Coupon.CodeState.UNKNOWN,
                 expiryState = Coupon.ExpiryState.UNKNOWN,
@@ -356,7 +356,7 @@ class ScreenshotExtractionRegressionHarnessTest {
         assertNotEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
         assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"source\":\"full_image\""))
         assertFalse(merged.debugVisionEvidence.orEmpty().contains("\"pixelCrop\""))
-        assertEquals("Vision verification needs review", merged.cleanupError)
+        assertEquals("Some fields could not be checked", merged.cleanupError)
     }
 
     @Test
@@ -364,7 +364,7 @@ class ScreenshotExtractionRegressionHarnessTest {
         val fixture = RegressionFixture(
             base = coupon(
                 storeName = Coupon.Defaults.UNKNOWN_STORE,
-                description = "Needs review",
+                description = "Offer details unavailable",
                 redeemCode = null,
                 rawOcrText = """
                     Wallet rewards
@@ -412,7 +412,7 @@ class ScreenshotExtractionRegressionHarnessTest {
             mergeInput = fullImageInput(),
             expected = ExpectedCouponContract(
                 storeName = Coupon.Defaults.UNKNOWN_STORE,
-                description = "Needs review",
+                description = "Offer details unavailable",
                 redeemCode = null,
                 codeState = Coupon.CodeState.UNKNOWN,
                 expiryState = Coupon.ExpiryState.UNKNOWN,
@@ -429,7 +429,7 @@ class ScreenshotExtractionRegressionHarnessTest {
         assertNull(merged.expiryDate)
         assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"source\":\"full_image\""))
         assertFalse(merged.debugVisionEvidence.orEmpty().contains("\"pixelCrop\""))
-        assertEquals("Vision verification needs review", merged.cleanupError)
+        assertEquals("Some fields could not be checked", merged.cleanupError)
     }
 
     @Test

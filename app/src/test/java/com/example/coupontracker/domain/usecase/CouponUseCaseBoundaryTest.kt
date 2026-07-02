@@ -5,6 +5,7 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.extraction.MultiCouponExtractionService
 import com.example.coupontracker.extraction.capture.FullImageFallbackProbe
+import com.example.coupontracker.extraction.capture.OcrInputScope
 import com.example.coupontracker.extraction.capture.OcrFirstCouponExtractor
 import com.example.coupontracker.extraction.capture.OcrFirstExtractionResult
 import io.mockk.coEvery
@@ -177,7 +178,8 @@ class CouponUseCaseBoundaryTest {
                 ocrHints = mapOf("storeName" to "Crop Store"),
                 ocrBlocks = emptyList(),
                 imageUri = "content://crop",
-                captureTimestamp = timestamp
+                captureTimestamp = timestamp,
+                inputScope = OcrInputScope.SCOPED_CROP
             )
         } returns expected
 
@@ -199,17 +201,25 @@ class CouponUseCaseBoundaryTest {
                 ocrHints = mapOf("storeName" to "Crop Store"),
                 ocrBlocks = emptyList(),
                 imageUri = "content://crop",
-                captureTimestamp = timestamp
+                captureTimestamp = timestamp,
+                inputScope = OcrInputScope.SCOPED_CROP
             )
         }
     }
 
     private fun extractCouponUseCase(
         extractor: OcrFirstCouponExtractor
-    ): ExtractCouponUseCase = ExtractCouponUseCase(
-        extractor = extractor,
-        multiCouponExtractionService = mockk<MultiCouponExtractionService>(),
-        routingUseCase = SingleScanRoutingUseCase(),
-        fullImageFallbackProbe = mockk<FullImageFallbackProbe>()
-    )
+    ): ExtractCouponUseCase {
+        val multiCouponExtractionService = mockk<MultiCouponExtractionService>()
+        val fullImageFallbackProbe = mockk<FullImageFallbackProbe>()
+        return ExtractCouponUseCase(
+            extractor = extractor,
+            routingUseCase = SingleScanRoutingUseCase(),
+            layoutFallbackRouter = SingleScanLayoutFallbackRouter(
+                extractor = extractor,
+                multiCouponExtractionService = multiCouponExtractionService,
+                fullImageFallbackProbe = fullImageFallbackProbe
+            )
+        )
+    }
 }

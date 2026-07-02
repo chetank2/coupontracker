@@ -82,6 +82,7 @@ import com.example.coupontracker.ui.model.hasActiveFilters
 import com.example.coupontracker.ui.model.toCouponCardModel
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.worker.CouponVerificationQueueState
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -397,7 +398,10 @@ fun HomeScreen(
 
                 WalletStack(
                     coupons = coupons.map { coupon ->
-                        coupon.toCouponCardModel()
+                        coupon.toCouponCardModel(
+                            verificationQueueState = homeUiState.verificationQueueStates[coupon.id]
+                                ?: CouponVerificationQueueState.IDLE
+                        )
                     },
                     modifier = Modifier
                         .weight(1f)

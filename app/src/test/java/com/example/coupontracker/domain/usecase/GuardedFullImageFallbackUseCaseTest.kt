@@ -40,7 +40,7 @@ class GuardedFullImageFallbackUseCaseTest {
 
         assertTrue(result is GuardedFullImageFallbackResult.Preview)
         assertEquals(imageUri.toString(), result.coupon.imageUri)
-        assertEquals("needs review multiple coupons could not be isolated", result.normalizedDescription)
+        assertEquals("multiple coupons could not be isolated", result.normalizedDescription)
         assertEquals("Store\nOffer", result.coupon.rawOcrText)
         assertEquals(
             "full_image_fallback_guard; reason=classified_multi_coupon",
@@ -49,12 +49,12 @@ class GuardedFullImageFallbackUseCaseTest {
     }
 
     @Test
-    fun `immediate mode persists guarded review coupon with needs review status`() = runTest {
+    fun `immediate mode persists guarded coupon with check status`() = runTest {
         val imageUri = appStorageUri()
         val savedCoupon = Coupon(
             id = 7L,
             storeName = Coupon.Defaults.UNKNOWN_STORE,
-            description = "Needs review: multiple coupons could not be isolated",
+            description = "Multiple coupons could not be isolated",
             redeemCode = null,
             imageUri = imageUri.toString()
         )
@@ -88,7 +88,7 @@ class GuardedFullImageFallbackUseCaseTest {
                     coupon.imageUri == imageUri.toString() &&
                         coupon.cleanupError?.contains("reason=multiple_regions_detected") == true
                 },
-                normalizedDescription = "needs review multiple coupons could not be isolated",
+                normalizedDescription = "multiple coupons could not be isolated",
                 llmStatusName = GuardedFullImageFallbackUseCase.REVIEW_STATUS_NAME,
                 debugSnapshot = null
             )

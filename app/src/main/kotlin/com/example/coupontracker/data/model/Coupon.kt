@@ -71,7 +71,11 @@ data class Coupon(
     val codeState: String = CodeState.UNKNOWN,
     val expiryState: String = ExpiryState.UNKNOWN,
     val layoutState: String = LayoutState.LOW_CONFIDENCE,
-    val debugVisionEvidence: String? = null
+    val debugVisionEvidence: String? = null,
+
+    // Field-level trust/provenance. This keeps weak OCR values representable as
+    // guesses instead of forcing every non-null value to mean "verified".
+    val fieldTrustJson: String = FieldTrustSnapshot.emptyJson()
 ) {
     fun withAdditionalDetails(vararg details: String?): Coupon {
         val mergedDescription = DescriptionUtils.appendDetails(description, *details)

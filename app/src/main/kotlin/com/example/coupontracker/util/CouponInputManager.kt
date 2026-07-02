@@ -6,6 +6,7 @@ import android.content.Intent
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.RectF
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Handler
@@ -17,6 +18,9 @@ import android.webkit.MimeTypeMap
 import androidx.core.content.FileProvider
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.util.DescriptionUtils
+import com.example.coupontracker.extraction.TextBlock
+import com.example.coupontracker.extraction.capture.CaptureOwnershipGate
+import com.example.coupontracker.extraction.capture.CaptureOwnershipGateDecision
 import com.example.coupontracker.extraction.capture.OcrFirstCouponExtractor
 import com.example.coupontracker.extraction.MultiCouponExtractionService
 import com.example.coupontracker.extraction.MultiCouponExtractionService.CouponWithConfidence
@@ -140,7 +144,7 @@ internal fun createMultiCouponImportReviewCoupon(
 ): Coupon {
     return Coupon(
         storeName = Coupon.Defaults.UNKNOWN_STORE,
-        description = "Needs review: multiple coupons could not be isolated",
+        description = "Multiple coupons could not be isolated",
         redeemCode = null,
         imageUri = null,
         status = Coupon.Status.ACTIVE,
@@ -209,6 +213,10 @@ class CouponInputManager(
     // Quick OCR engine for screenshot classification
     private val quickOcrEngine by lazy {
         MlKitOcrEngine(context)
+    }
+
+    private val captureOwnershipGate by lazy {
+        CaptureOwnershipGate()
     }
 
     private fun handleMultiCouponResult(
@@ -348,109 +356,42 @@ class CouponInputManager(
                 ""
             }
 
+                val quickOcrBlocks = recognizeQuickOcrBlocks(bitmap)
+
                 val classification = screenshotClassifier.classify(bitmap, quickOcrText)
                 Log.d(TAG, "Screenshot classification: type=${classification.type}, confidence=${classification.confidence}")
                 ExtractionLogBuffer.appendInfo(TAG, "Screenshot classification: type=${classification.type}, confidence=${classification.confidence}")
 
-                val singleCouponOverride = screenshotClassifier.isLikelySingleCoupon(quickOcrText)
-                if (singleCouponOverride && classification.type == ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP) {
-                    Log.d(TAG, "Single-coupon override triggered despite MULTI_COUPON_APP classification")
-                    ExtractionLogBuffer.appendInfo(TAG, "Single-coupon override: forcing single pipeline")
+                routeMultiCouponBitmapIfNeeded(
+                    bitmap = bitmap,
+                    quickOcrText = quickOcrText,
+                    classification = classification,
+                    captureTimestamp = captureTimestamp
+                )?.let { routedCoupon ->
+                    return@withContext routedCoupon
                 }
 
-                if (classification.type == ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP && !singleCouponOverride) {
-                    val indicatorCount = (classification.indicators["couponIndicatorCount"] as? Int) ?: 0
-                    val uniqueIndicatorCount = (classification.indicators["couponIndicatorUniqueCount"] as? Int) ?: 0
-                    val hasMetadata = classification.indicators["hasScreenshotMetadata"] as? Boolean ?: false
-                    val appName = (classification.indicators["appName"] as? String)?.lowercase()?.takeIf { it.isNotBlank() && it != "unknown" }
-                    val codeCount = (classification.indicators["codeCount"] as? Int) ?: 0
-                    val sectionMarkerCount = (classification.indicators["sectionMarkerCount"] as? Int) ?: 0
-                    val ctaTokenCount = (classification.indicators["ctaTokenCount"] as? Int) ?: 0
-                    val uniqueCodeCount = (classification.indicators["uniqueCodeCount"] as? Int) ?: 0
-
-                    val strongSingleSignals = codeCount <= 1 && uniqueCodeCount <= 1 && sectionMarkerCount <= 2 && ctaTokenCount >= 1
-                    val shouldAttemptMulti = !strongSingleSignals &&
-                        uniqueIndicatorCount >= 4 &&
-                        indicatorCount >= 7 &&
-                        classification.confidence >= 0.9f &&
-                        (hasMetadata || appName != null)
-
-                    if (!shouldAttemptMulti) {
-                        Log.d(
-                            TAG,
-                            "Blocking full-image OCR for suspected multi-coupon input: uniqueIndicators=$uniqueIndicatorCount, totalIndicators=$indicatorCount, codes=$codeCount, ctaTokens=$ctaTokenCount, confidence=${classification.confidence}"
-                        )
+                when (val gateDecision = captureOwnershipGate.evaluate(quickOcrText, classification)) {
+                    CaptureOwnershipGateDecision.Allow -> Unit
+                    is CaptureOwnershipGateDecision.BlockFullImageExtraction -> {
+                        tryOwnedForegroundExtraction(
+                            bitmap = bitmap,
+                            quickOcrText = quickOcrText,
+                            quickOcrBlocks = quickOcrBlocks,
+                            captureTimestamp = captureTimestamp
+                        )?.let { ownedCoupon ->
+                            return@withContext ownedCoupon
+                        }
+                        Log.d(TAG, "Blocking full-image OCR because capture ownership is not proven: ${gateDecision.reason}")
                         ExtractionLogBuffer.appendInfo(
                             TAG,
-                            "Multi-coupon suspected; blocked full-image OCR (unique=$uniqueIndicatorCount, total=$indicatorCount, codes=$codeCount, ctas=$ctaTokenCount, confidence=${classification.confidence})"
+                            "Capture ownership gate blocked full-image OCR: ${gateDecision.reason}"
                         )
                         return@withContext createMultiCouponImportReviewCoupon(
-                            reason = "multi_suspected_below_extraction_threshold",
+                            reason = gateDecision.reason,
                             rawOcrText = quickOcrText,
                             captureTimestamp = captureTimestamp
                         )
-                    } else {
-                        Log.d(TAG, "🚨 Multi-coupon screenshot detected (indicator hits=$indicatorCount, unique=$uniqueIndicatorCount)")
-                        ExtractionLogBuffer.appendInfo(TAG, "Multi-coupon screenshot detected (indicator hits=$indicatorCount, unique=$uniqueIndicatorCount)")
-
-                        val multiResult = multiCouponExtractionService?.let { service ->
-                            runCatching {
-                                service.extractMultipleCoupons(
-                                    bitmap = bitmap,
-                                    imageUri = null,
-                                    captureTimestamp = captureTimestamp,
-                                    allowProgressiveFallback = false
-                                )
-                            }.getOrElse { error ->
-                                Log.e(TAG, "Multi-coupon extraction failed; blocking full-image OCR", error)
-                                ExtractionLogBuffer.appendError(TAG, "Multi-coupon extraction failed", error)
-                                null
-                            }
-                        }
-
-                        if (multiResult != null && multiResult.coupons.isNotEmpty()) {
-                            val extractedCount = multiResult.coupons.size
-                            val detectedCount = multiResult.totalDetected
-                            Log.d(TAG, "✅ Multi-coupon extraction succeeded: extracted $extractedCount coupon(s), detected=$detectedCount")
-                            ExtractionLogBuffer.appendInfo(TAG, "Multi-coupon extraction succeeded: extracted $extractedCount coupon(s), detected=$detectedCount")
-
-                            val shouldReturnMulti = extractedCount >= 2 || detectedCount >= 2
-                            if (shouldReturnMulti) {
-                                handleMultiCouponResult(
-                                    multiResult = multiResult,
-                                    captureTimestamp = captureTimestamp,
-                                    sourceImageUri = null
-                                )?.let { combinedResult ->
-                                    return@withContext combinedResult
-                                }
-                            } else {
-                                Log.d(TAG, "Multi-coupon pipeline produced a single coupon; reusing extracted result")
-                                ExtractionLogBuffer.appendInfo(TAG, "Multi-coupon pipeline produced a single coupon; reusing result")
-
-                                val singleResult = multiResult.coupons.first()
-                                val refined = CouponPostProcessor.refine(
-                                    coupon = singleResult.coupon,
-                                    context = CouponFixContext(
-                                        ocrText = quickOcrText.takeIf { it.isNotBlank() },
-                                        captureTimestamp = captureTimestamp
-                                    )
-                                )
-
-                                return@withContext refined
-                            }
-                        } else {
-                            Log.w(TAG, "⚠️ Multi-coupon extraction returned no coupons; blocking full-image OCR")
-                            ExtractionLogBuffer.appendWarning(TAG, "Multi-coupon extraction returned no coupons")
-                            return@withContext createMultiCouponImportReviewCoupon(
-                                reason = if (multiResult == null) {
-                                    "multi_extraction_failed_or_unavailable"
-                                } else {
-                                    "multi_extraction_returned_no_coupons"
-                                },
-                                rawOcrText = quickOcrText,
-                                captureTimestamp = captureTimestamp
-                            )
-                        }
                     }
                 }
 
@@ -505,6 +446,164 @@ class CouponInputManager(
                 throw e
             }
         }
+    }
+
+    private suspend fun routeMultiCouponBitmapIfNeeded(
+        bitmap: Bitmap,
+        quickOcrText: String,
+        classification: ScreenshotClassifier.ClassificationResult,
+        captureTimestamp: Date?
+    ): Coupon? {
+        val singleCouponOverride = screenshotClassifier.isLikelySingleCoupon(quickOcrText)
+        if (singleCouponOverride && classification.type == ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP) {
+            Log.d(TAG, "Single-coupon override triggered despite MULTI_COUPON_APP classification")
+            ExtractionLogBuffer.appendInfo(TAG, "Single-coupon override: forcing single pipeline")
+        }
+
+        if (classification.type != ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP || singleCouponOverride) {
+            return null
+        }
+
+        val indicatorCount = (classification.indicators["couponIndicatorCount"] as? Int) ?: 0
+        val uniqueIndicatorCount = (classification.indicators["couponIndicatorUniqueCount"] as? Int) ?: 0
+        val hasMetadata = classification.indicators["hasScreenshotMetadata"] as? Boolean ?: false
+        val appName = (classification.indicators["appName"] as? String)?.lowercase()
+            ?.takeIf { it.isNotBlank() && it != "unknown" }
+        val codeCount = (classification.indicators["codeCount"] as? Int) ?: 0
+        val sectionMarkerCount = (classification.indicators["sectionMarkerCount"] as? Int) ?: 0
+        val ctaTokenCount = (classification.indicators["ctaTokenCount"] as? Int) ?: 0
+        val uniqueCodeCount = (classification.indicators["uniqueCodeCount"] as? Int) ?: 0
+
+        val strongSingleSignals = codeCount <= 1 &&
+            uniqueCodeCount <= 1 &&
+            sectionMarkerCount <= 2 &&
+            ctaTokenCount >= 1
+        val shouldAttemptMulti = !strongSingleSignals &&
+            uniqueIndicatorCount >= 4 &&
+            indicatorCount >= 7 &&
+            classification.confidence >= 0.9f &&
+            (hasMetadata || appName != null)
+
+        if (!shouldAttemptMulti) {
+            Log.d(
+                TAG,
+                "Blocking full-image OCR for suspected multi-coupon input: uniqueIndicators=$uniqueIndicatorCount, " +
+                    "totalIndicators=$indicatorCount, codes=$codeCount, ctaTokens=$ctaTokenCount, " +
+                    "confidence=${classification.confidence}"
+            )
+            ExtractionLogBuffer.appendInfo(
+                TAG,
+                "Multi-coupon suspected; blocked full-image OCR (unique=$uniqueIndicatorCount, " +
+                    "total=$indicatorCount, codes=$codeCount, ctas=$ctaTokenCount, confidence=${classification.confidence})"
+            )
+            return createMultiCouponImportReviewCoupon(
+                reason = "multi_suspected_below_extraction_threshold",
+                rawOcrText = quickOcrText,
+                captureTimestamp = captureTimestamp
+            )
+        }
+
+        Log.d(TAG, "🚨 Multi-coupon screenshot detected (indicator hits=$indicatorCount, unique=$uniqueIndicatorCount)")
+        ExtractionLogBuffer.appendInfo(TAG, "Multi-coupon screenshot detected (indicator hits=$indicatorCount, unique=$uniqueIndicatorCount)")
+
+        val multiResult = multiCouponExtractionService?.let { service ->
+            runCatching {
+                service.extractMultipleCoupons(
+                    bitmap = bitmap,
+                    imageUri = null,
+                    captureTimestamp = captureTimestamp,
+                    allowProgressiveFallback = false
+                )
+            }.getOrElse { error ->
+                Log.e(TAG, "Multi-coupon extraction failed; blocking full-image OCR", error)
+                ExtractionLogBuffer.appendError(TAG, "Multi-coupon extraction failed", error)
+                null
+            }
+        }
+
+        if (multiResult == null || multiResult.coupons.isEmpty()) {
+            Log.w(TAG, "⚠️ Multi-coupon extraction returned no coupons; blocking full-image OCR")
+            ExtractionLogBuffer.appendWarning(TAG, "Multi-coupon extraction returned no coupons")
+            return createMultiCouponImportReviewCoupon(
+                reason = if (multiResult == null) {
+                    "multi_extraction_failed_or_unavailable"
+                } else {
+                    "multi_extraction_returned_no_coupons"
+                },
+                rawOcrText = quickOcrText,
+                captureTimestamp = captureTimestamp
+            )
+        }
+
+        val extractedCount = multiResult.coupons.size
+        val detectedCount = multiResult.totalDetected
+        Log.d(TAG, "✅ Multi-coupon extraction succeeded: extracted $extractedCount coupon(s), detected=$detectedCount")
+        ExtractionLogBuffer.appendInfo(TAG, "Multi-coupon extraction succeeded: extracted $extractedCount coupon(s), detected=$detectedCount")
+
+        return if (extractedCount >= 2 || detectedCount >= 2) {
+            handleMultiCouponResult(
+                multiResult = multiResult,
+                captureTimestamp = captureTimestamp,
+                sourceImageUri = null
+            )
+        } else {
+            Log.d(TAG, "Multi-coupon pipeline produced a single coupon; reusing extracted result")
+            ExtractionLogBuffer.appendInfo(TAG, "Multi-coupon pipeline produced a single coupon; reusing result")
+
+            val singleResult = multiResult.coupons.first()
+            CouponPostProcessor.refine(
+                coupon = singleResult.coupon,
+                context = CouponFixContext(
+                    ocrText = quickOcrText.takeIf { it.isNotBlank() },
+                    captureTimestamp = captureTimestamp
+                )
+            )
+        }
+    }
+
+    private suspend fun recognizeQuickOcrBlocks(bitmap: Bitmap): List<TextBlock> {
+        return runCatching {
+            quickOcrEngine.recognizeWithBoxes(bitmap).map { span ->
+                TextBlock(
+                    text = span.text,
+                    bounds = RectF(span.boundingBox),
+                    confidence = span.confidence
+                )
+            }
+        }.getOrElse { error ->
+            Log.w(TAG, "Quick OCR boxes failed for ownership gate: ${error.message}")
+            ExtractionLogBuffer.appendWarning(TAG, "Quick OCR boxes failed for ownership gate: ${error.message}")
+            emptyList()
+        }
+    }
+
+    private suspend fun tryOwnedForegroundExtraction(
+        bitmap: Bitmap,
+        quickOcrText: String,
+        quickOcrBlocks: List<TextBlock>,
+        captureTimestamp: Date?
+    ): Coupon? {
+        if (quickOcrText.isBlank() || quickOcrBlocks.isEmpty()) return null
+        val extraction = runCatching {
+            ocrFirstCouponExtractor.extractFromOcr(
+                bitmap = bitmap,
+                ocrText = quickOcrText,
+                ocrBlocks = quickOcrBlocks,
+                imageUri = null,
+                captureTimestamp = captureTimestamp
+            )
+        }.getOrElse { error ->
+            Log.w(TAG, "Owned foreground extraction failed before safe block: ${error.message}")
+            ExtractionLogBuffer.appendWarning(TAG, "Owned foreground extraction failed before safe block: ${error.message}")
+            return null
+        }
+        val runPath = extraction.coupon.extractionRunPath.orEmpty()
+        if (!extraction.success || !runPath.startsWith("owned_ocr_")) {
+            return null
+        }
+        Log.d(TAG, "Owned foreground extraction succeeded before full-image block: $runPath")
+        ExtractionLogBuffer.appendInfo(TAG, "Owned foreground extraction succeeded before full-image block: $runPath")
+        return extraction.coupon
     }
 
     /**

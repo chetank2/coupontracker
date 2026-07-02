@@ -91,7 +91,7 @@ class CouponRegionPipeline @Inject constructor(
             imageHeight = imageHeight
         )
         if (validation.needsAttention) {
-            Log.w(TAG, "Region pipeline final validation needs review: ${validation.reason}")
+            Log.w(TAG, "Region pipeline final validation requires checks: ${validation.reason}")
             canonical.put(CouponSchemaKeys.NEEDS_ATTENTION, true)
         }
         return canonical

@@ -36,6 +36,7 @@ class TesseractOcrEngine @Inject constructor(
 
         // Shared lock for thread-safe initialization
         private val initLock = Any()
+        private val processHealthGate = TesseractHealthGate(maxInitFailures = 1)
     }
 
     private var tessBaseAPI: TessBaseAPI? = null
@@ -65,7 +66,7 @@ class TesseractOcrEngine @Inject constructor(
     init {
         // Synchronize initialization across all threads
         synchronized(initLock) {
-            if (!isInitialized) {
+            if (!isInitialized && processHealthGate.shouldAttemptInitialization()) {
                 initializeTesseract()
             }
         }
@@ -76,6 +77,17 @@ class TesseractOcrEngine @Inject constructor(
         if (isInitialized) {
             Log.d(TAG, "Already initialized, skipping")
             return true
+        }
+        if (!processHealthGate.shouldAttemptInitialization()) {
+            val health = processHealthGate.status()
+            lastInitStats = InitStats(
+                attempt = initAttemptCounter,
+                success = false,
+                errorMessage = health.unhealthyReason,
+                disabledByHealthGate = true
+            )
+            Log.w(TAG, "Tesseract disabled after init failure: ${health.unhealthyReason}")
+            return false
         }
 
         val attemptNumber = ++initAttemptCounter
@@ -121,9 +133,11 @@ class TesseractOcrEngine @Inject constructor(
                 copiedTrainedData = installResult.copied,
                 nativeLogTail = readNativeLogTail()
             )
+            processHealthGate.recordSuccess()
             return true
         } catch (e: Exception) {
             val nativeTail = readNativeLogTail()
+            processHealthGate.recordInitFailure(e.message)
             lastInitStats = InitStats(
                 attempt = attemptNumber,
                 success = false,
@@ -131,7 +145,8 @@ class TesseractOcrEngine @Inject constructor(
                 installedChecksum = installResult?.installedChecksum,
                 copiedTrainedData = installResult?.copied ?: false,
                 errorMessage = e.message,
-                nativeLogTail = nativeTail
+                nativeLogTail = nativeTail,
+                disabledByHealthGate = !processHealthGate.status().healthy
             )
             Log.e(TAG, "❌ Failed to initialize Tesseract - will use ML Kit as fallback", e)
             nativeTail?.let { Log.e(TAG, "Native log tail:\n$it") }
@@ -222,7 +237,7 @@ class TesseractOcrEngine @Inject constructor(
     private suspend fun requireApiWithRetry(): TessBaseAPI {
         var attempt = 0
         var lastError: String? = null
-        while (attempt < MAX_INIT_RETRIES) {
+        while (attempt < MAX_INIT_RETRIES && processHealthGate.shouldAttemptInitialization()) {
             tessBaseAPI?.let { return it }
             attempt++
             withContext(Dispatchers.IO) {
@@ -241,6 +256,10 @@ class TesseractOcrEngine @Inject constructor(
                 Log.w(TAG, "Tesseract unavailable (attempt=$attempt, error=$lastError). Retrying in ${backoff}ms")
                 delay(backoff)
             }
+        }
+        val health = processHealthGate.status()
+        if (!health.healthy) {
+            throw IllegalStateException("Tesseract OCR disabled after initialization failure: ${health.unhealthyReason}")
         }
         throw IllegalStateException("Tesseract OCR not available after $attempt attempts. Last error: ${lastError ?: "unknown"}")
     }
@@ -277,6 +296,7 @@ class TesseractOcrEngine @Inject constructor(
         val copiedTrainedData: Boolean = false,
         val errorMessage: String? = null,
         val nativeLogTail: String? = null,
+        val disabledByHealthGate: Boolean = false,
         val timestampMs: Long = System.currentTimeMillis()
     )
 }

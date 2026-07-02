@@ -19,10 +19,10 @@ class DescriptionUtilsTest {
     }
 
     @Test
-    fun `append details uses review-safe text when no offer detail remains`() {
+    fun `append details uses customer-safe text when no offer detail remains`() {
         val description = DescriptionUtils.appendDetails("Coupon offer", "82%")
 
-        assertEquals("Needs review: offer details not extracted", description)
+        assertEquals("Offer details unavailable", description)
     }
 
     @Test
@@ -111,7 +111,7 @@ class DescriptionUtilsTest {
     @Test
     fun `display description does not surface placeholder as offer`() {
         assertEquals(
-            "Needs review: offer details not extracted",
+            "Offer details unavailable",
             DescriptionUtils.formatDisplayDescription("Coupon offer")
         )
     }

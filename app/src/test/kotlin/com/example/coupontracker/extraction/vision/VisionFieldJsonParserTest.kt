@@ -2,8 +2,10 @@ package com.example.coupontracker.extraction.vision
 
 import com.example.coupontracker.data.model.Coupon
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class VisionFieldJsonParserTest {
@@ -62,7 +64,7 @@ class VisionFieldJsonParserTest {
     fun `accepts compact field label schema`() {
         val parsed = parser.parse(
             """
-            {"ls":"MODAL_FOREGROUND","s":"IXIGO","d":"Up to 30% Off","cs":"PRESENT","c":"SWGG224CYNU9SPA","es":"NOT_VISIBLE","e":null,"conf":0.8}
+            {"ls":"MODAL_FOREGROUND","sv":true,"s":"IXIGO","dv":true,"d":"Up to 30% Off","cs":"PRESENT","cv":true,"c":"SWGG224CYNU9SPA","es":"NOT_VISIBLE","ev":false,"e":null,"conf":0.8}
             """.trimIndent()
         )
 
@@ -72,6 +74,26 @@ class VisionFieldJsonParserTest {
         assertEquals(Coupon.CodeState.PRESENT, parsed.activeCard?.codeState)
         assertEquals(Coupon.ExpiryState.NOT_VISIBLE, parsed.activeCard?.expiryState)
         assertEquals(Coupon.LayoutState.MODAL_FOREGROUND, parsed.activeCard?.layoutState)
+        assertTrue(parsed.activeCard?.fieldVisibility?.get("store") == true)
+        assertTrue(parsed.activeCard?.fieldVisibility?.get("description") == true)
+        assertTrue(parsed.activeCard?.fieldVisibility?.get("code") == true)
+        assertFalse(parsed.activeCard?.fieldVisibility?.get("expiry") == true)
+    }
+
+    @Test
+    fun `accepts compact no-code labels with boolean expiry state`() {
+        val parsed = parser.parse(
+            """
+            {"ls":"MODAL_FOREGROUND","sv":true,"dv":true,"cs":"NO_CODE_NEEDED","cv":true,"es":true,"ev":true,"conf":0.95}
+            """.trimIndent()
+        )
+
+        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, parsed.activeCard?.codeState)
+        assertEquals(Coupon.ExpiryState.PRESENT, parsed.activeCard?.expiryState)
+        assertNull(parsed.activeCard?.redeemCode)
+        assertEquals(Coupon.LayoutState.MODAL_FOREGROUND, parsed.activeCard?.layoutState)
+        assertTrue(parsed.activeCard?.fieldVisibility?.get("code") == true)
+        assertTrue(parsed.activeCard?.fieldVisibility?.get("expiry") == true)
     }
 
     @Test

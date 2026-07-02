@@ -255,10 +255,12 @@ class CouponDescriptionExtractor(
             }
             if (CouponTextBlocks.isActionLine(line) ||
                 CouponTextBlocks.isChromeLine(line) ||
+                CouponTextBlocks.isNoCodeLine(line) ||
                 isStandaloneCodeCandidate(line) ||
                 isRatingLine(line) ||
                 CouponTextBlocks.isExpiryLine(line) ||
                 (normalizedStore.isNotBlank() && normalizedLine == normalizedStore) ||
+                (normalizedStore.isNotBlank() && isStoreHeaderLine(normalizedLine, normalizedStore)) ||
                 (normalizedStore.isNotBlank() && isStoreLogoPrefixLine(normalizedLine, normalizedStore)) ||
                 (normalizedCode.isNotBlank() && normalizedLineCode == normalizedCode)
             ) {
@@ -266,6 +268,12 @@ class CouponDescriptionExtractor(
             }
             bounded.takeIf { it.isNotBlank() }
         }.joinToString("\n")
+    }
+
+    private fun isStoreHeaderLine(normalizedLine: String, normalizedStore: String): Boolean {
+        if (!normalizedLine.contains(normalizedStore)) return false
+        val words = normalizedLine.split(" ").filter { it.isNotBlank() }
+        return words.size <= 3
     }
 
     private fun isStoreLogoPrefixLine(normalizedLine: String, normalizedStore: String): Boolean {

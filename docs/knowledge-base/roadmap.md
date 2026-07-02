@@ -85,7 +85,94 @@ Field-label pass may classify visible text.
 Neither pass may invent exact coupon codes.
 ```
 
-### 4. Failure Playbook By Coupon Type
+### 4. Evidence-First Field Trust Roadmap
+
+The first field-trust slice is implemented, but the knowledge base should make
+the remaining evidence-first architecture explicit so future fixes do not drift
+back into "pick one OCR string and hope Gemma repairs it."
+
+Already implemented and worth documenting as current behavior:
+
+- `fieldTrustJson` persists field-level trust through Room migration `16 -> 17`.
+- `FieldTrustSnapshot` tracks `UNKNOWN`, `OCR_GUESS`, `OCR_VERIFIED`,
+  `VISION_STATE_VERIFIED`, `VISION_VALUE_VERIFIED`, and `USER_CONFIRMED`.
+- OCR-origin fields initialize as guesses instead of verified truth.
+- Repository merge preserves stronger trust so user-confirmed or verified fields
+  are not downgraded by later weak OCR.
+- Accepted vision merges can upgrade trust; review-required vision merges do
+  not.
+- UI reads trust so guessed stores/codes are surfaced as review states instead
+  of clean truth.
+- Gemma field-label attempts now preserve terminal evidence for start, timeout,
+  cancellation, model failure, raw response, crop OCR, and crop source.
+- `extraction/ownership` now defines the first reusable coupon-ownership layer:
+  ownership groups, owned OCR spans, ownership results, group types, ownership
+  signals, scores, confidence, ambiguity, and diagnostics.
+- `CouponOwnershipResolver` can assign boxed OCR spans to layout card regions,
+  giving the repo a concrete path from layout groups to group-owned OCR.
+- `CouponOwnershipGrouper` can prove no-code ownership groups from OCR geometry
+  as one ownership signal; it is not the final field-extraction architecture.
+- `OwnedCouponFieldExtractor` can turn a trusted ownership group into
+  group-scoped `VisionFieldExtraction` for the verification worker.
+- `VisionFieldLabelReader` skips Gemma field labeling when proven owned OCR
+  already supplies the active store, offer, no-code state, and action group.
+- `VisionRuntimePolicy` centralizes Gemma layout/field-label budgets, and the
+  reusable VLM layout detector now uses the same Gemma layout profile as the
+  worker path.
+- `OcrTargetedFallbackBoundaryPolicy` owns OCR-targeted fallback ambiguity,
+  single-card boundary proof, no-code ownership proof, and fallback debug
+  evidence, so workers no longer own that extraction trust policy.
+- `DeterministicVerificationCleanupUseCase` owns deterministic OCR cleanup for
+  post-save verification, keeping `VerifyCouponWorker` focused on WorkManager
+  orchestration, model checks, crop preparation, field-label reading, and
+  repository writes.
+- `OcrFirstCouponExtractor` now tries owned OCR no-code group extraction before
+  broad multi-coupon rejection, so proven foreground groups can be captured from
+  OCR-fast without waiting for worker verification.
+- `CouponVerificationScheduler` centralizes Gemma verification WorkManager
+  queueing, tags, constraints, backoff, automatic duplicate suppression, and
+  user-requested replacement semantics.
+- `CouponVerificationScheduler.observeCouponVerificationState` exposes typed
+  queue truth (`IDLE`, `QUEUED`, `RUNNING`, `BLOCKED`, `SUCCEEDED`, `FAILED`,
+  `CANCELLED`) from WorkManager coupon tags for future UI/viewmodel wiring.
+- `VisionMergeDecision` separates vision field-decision construction from
+  `VisionEvidenceMergePolicy`, leaving the merge policy as the final coupon
+  evidence/copy boundary.
+- `VisionMergeDecision` is internally split into focused helper decisions for
+  OCR fallback safety, store/description, code, expiry, layout/review, run path,
+  extraction source, and trust JSON.
+- `CouponInputManager.processCouponFromBitmap` delegates multi-coupon screenshot
+  routing to a focused helper, reducing the bitmap-import hotspot without
+  changing barcode or OCR-first behavior.
+- `CouponOwnershipResult` carries ranked `CouponFieldCandidate` metadata for
+  store, code, expiry, and description, including source group id, OCR support
+  spans, support count, ambiguity, rejection reason, and exact-code evidence.
+- Detail UI observes `CouponVerificationScheduler.observeCouponVerificationState`
+  so queued/running/blocked verification state can come from WorkManager tags,
+  not only persisted cleanup status freshness.
+
+Remaining roadmap items:
+
+- Extend the current ownership-candidate contract to more entry points beyond
+  OCR-first capture and verification fallback. The primary single-scan OCR path
+  now consumes owned candidates for no-code, exact code, and expiry, but batch
+  and some detected-crop paths still need the same candidate metadata.
+- Preserve ranked candidates beyond debug evidence into review UI. Candidates
+  are now represented and saved in `debugVisionEvidence`, but reviewers still
+  do not get a structured field-by-field candidate picker.
+- Add a save/merge policy table for weak OCR, verified OCR, vision state,
+  vision value, and user confirmation, including which states may overwrite
+  which existing fields.
+- Add UI copy/resource rules for guessed, verified, user-confirmed, and
+  review-only fields on home cards, detail cards, copy actions, and manual edit
+  saves. Home/detail already consume trust/queue state, but copy-action language
+  and field-specific review copy still need hardening.
+- Add more real-device regression fixtures. Current unit coverage includes weak
+  OCR save gating, user-edited trust preservation, review-only fallback crops,
+  exact-code/expiry ownership, and cancelled/hung Gemma workers; live screenshot
+  replay for Airtel/IKEA/Lenskart remains the proof gap.
+
+### 5. Failure Playbook By Coupon Type
 
 The dynamic memory contains recent failures, but there is no structured
 playbook grouped by coupon shape.
@@ -113,7 +200,7 @@ Regression test location
 Device/logcat/DB check
 ```
 
-### 5. UI State Matrix
+### 6. UI State Matrix
 
 The docs say to show `No code needed`, `Not visible`, and `Needs review`, but
 they do not fully specify UI behavior.
@@ -137,8 +224,13 @@ Include expected behavior for:
 - `PENDING`,
 - `RUNNING`,
 - `CLEANED`.
+- `OCR_GUESS`,
+- `OCR_VERIFIED`,
+- `VISION_STATE_VERIFIED`,
+- `VISION_VALUE_VERIFIED`,
+- `USER_CONFIRMED`.
 
-### 6. Testing Matrix
+### 7. Testing Matrix
 
 The docs list test classes, but they need a concrete matrix that maps risk to
 tests.
@@ -161,8 +253,11 @@ Must cover:
 - rupee artifact repair without corrupting 7999*,
 - malformed/unterminated Gemma JSON,
 - Verify button duplicate tap behavior.
+- weak OCR store candidate remains review-only until verified or user-confirmed,
+- edited coupon fields become `USER_CONFIRMED`,
+- external Gemma worker cancellation is rethrown, not saved as normal failure.
 
-### 7. Device Debugging Runbook
+### 8. Device Debugging Runbook
 
 Device checks are spread across conversation history. The repo needs a runbook.
 
@@ -178,6 +273,8 @@ Needed commands:
 - distinguish OCR capture from Gemma verification.
 - confirm cropped verification proof came from crop OCR/debug evidence, not
   full-screen OCR, and force review when crop OCR is blank.
+- inspect `fieldTrustJson`, `debugVisionEvidence`, crop source, and terminal
+  Gemma field-label stage for the latest coupon row.
 
 Include the package name:
 
@@ -185,7 +282,7 @@ Include the package name:
 com.example.coupontracker
 ```
 
-### 8. Review Checklist
+### 9. Review Checklist
 
 The knowledge base should include a review checklist for future patches.
 
@@ -202,8 +299,14 @@ Needed checks:
 - Are Room migrations/schema files correct?
 - Are UI states consistent with persisted field states?
 - Are tests tied to the real failure?
+- Does any extractor collapse ranked evidence to saved truth before trust
+  policy can inspect it?
+- Can weak OCR remain visible but non-actionable until verification or user
+  confirmation?
+- Does external coroutine cancellation rethrow instead of writing ordinary
+  worker failure state?
 
-### 9. Open Technical Debt
+### 10. Open Technical Debt
 
 The docs mention code hygiene, but should track specific debt.
 
@@ -216,6 +319,10 @@ Current debt to document:
 - Room entity/domain split is not done,
 - multiple scanner/capture lanes still need a unified source map,
 - review UI should say which field is uncertain.
+- extractors still need ranked candidate/evidence return types instead of only
+  selected field values.
+- legacy `{}` trust rows need a documented backfill or lazy initialization
+  strategy.
 
 ## Roadmap
 
@@ -245,7 +352,10 @@ Add:
 - VLM layout contract spec,
 - VLM field-label contract spec,
 - OCR exact-text contract,
+- evidence-first field trust contract,
+- candidate object schema for store/code/expiry/description extraction,
 - merge/review rules,
+- save/merge overwrite policy by trust level,
 - examples of valid and invalid JSON.
 
 Definition of done:
@@ -255,6 +365,10 @@ Definition of done:
 - Exact code trust rules are impossible to miss.
 - Cropped vision verification cannot borrow full-screen OCR proof; blank crop
   OCR remains reviewable.
+- Weak OCR can create reviewable values but cannot become clean truth without
+  stronger evidence or user confirmation.
+- Ranked candidates and rejection reasons survive long enough to be reviewed,
+  debugged, and tested.
 
 ### Phase 3: Build Failure And Testing Playbooks
 
@@ -282,14 +396,23 @@ Add:
 - field-state UI matrix,
 - review/verification UX rules,
 - detail/home display rules,
+- live verification queue-state display on detail and home wallet surfaces,
 - copy-button behavior,
 - status/error message rules.
+- guessed/verified/user-confirmed field labels,
+- manual edit trust promotion behavior,
+- legacy empty-trust display/backfill behavior.
 
 Definition of done:
 
 - UI never hides uncertainty.
 - UI never shows no-code when a supported code exists.
 - Raw parser/model errors do not leak to users.
+- OCR-guess codes are not directly copyable while the coupon remains failed or
+  review-required.
+- User-confirmed fields become actionable after save.
+- Home/detail surfaces prefer live WorkManager verification state over stale
+  persisted cleanup status when queued/running/blocked work exists.
 
 ### Phase 5: Track Refactor Debt And Migration Plans
 

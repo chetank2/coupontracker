@@ -2,7 +2,9 @@ package com.example.coupontracker.data.repository
 
 import com.example.coupontracker.data.local.CouponDao
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.model.FieldTrustSnapshot
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
 import java.util.Date
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
@@ -16,19 +18,25 @@ class CouponRepositoryImpl @Inject constructor(
 ) : CouponRepository {
     // Existing methods
     override fun getAllCoupons(): Flow<List<Coupon>> = couponDao.getAllCoupons()
+        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
 
     override fun observeCouponById(couponId: Long): Flow<Coupon?> = couponDao.observeCouponById(couponId)
+        .map { coupon -> coupon?.withInitializedFieldTrust() }
 
     override suspend fun getCouponById(couponId: Long): Coupon? = couponDao.getCouponById(couponId)
+        ?.withInitializedFieldTrust()
 
     override fun searchCoupons(query: String): Flow<List<Coupon>> = couponDao.searchCoupons(query)
+        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
 
     override fun getCouponsByName(): Flow<List<Coupon>> = couponDao.getCouponsByName()
+        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
 
     override fun getExpiringCoupons(date: Date): Flow<List<Coupon>> = couponDao.getExpiringCoupons(date)
+        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
 
     override suspend fun insertCoupon(coupon: Coupon): Long {
-        val normalized = normalizeReminder(coupon)
+        val normalized = normalizeReminder(coupon.withInitializedFieldTrust())
         val id = couponDao.insertCoupon(normalized)
         if (id > 0) {
             val persisted = normalized.copy(id = id)
@@ -40,7 +48,7 @@ class CouponRepositoryImpl @Inject constructor(
     }
 
     override suspend fun updateCoupon(coupon: Coupon) {
-        val normalized = normalizeReminder(coupon)
+        val normalized = normalizeReminder(coupon.withInitializedFieldTrust())
         couponDao.updateCoupon(normalized)
         if (normalized.reminderLeadTimeMinutes != null) {
             reminderScheduler.schedule(normalized, normalized.reminderDate)
@@ -61,10 +69,10 @@ class CouponRepositoryImpl @Inject constructor(
     override suspend fun replaceAllCoupons(coupons: List<Coupon>): Int {
         val sanitizedCoupons = coupons.map { coupon ->
             // Force Room to generate fresh IDs so we do not rely on the source database
-            coupon.copy(id = 0)
+            coupon.withSafeFieldTrustJson().copy(id = 0)
         }
         val insertedIds = couponDao.replaceAllCoupons(sanitizedCoupons)
-        coupons.zip(insertedIds).forEach { (coupon, id) ->
+        sanitizedCoupons.zip(insertedIds).forEach { (coupon, id) ->
             val restored = normalizeReminder(coupon.copy(id = id))
             if (restored.reminderLeadTimeMinutes != null) {
                 reminderScheduler.schedule(restored, restored.reminderDate)
@@ -77,14 +85,17 @@ class CouponRepositoryImpl @Inject constructor(
 
     // New methods
     override fun getPriorityCoupons(): Flow<List<Coupon>> = couponDao.getPriorityCoupons()
+        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
 
     override fun getCouponsByPlatform(platformType: String): Flow<List<Coupon>> =
         couponDao.getCouponsByPlatform(platformType)
+            .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
 
     override fun getCouponsWithReminders(): Flow<List<Coupon>> = couponDao.getCouponsWithReminders()
+        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
 
     override suspend fun getCouponsExpiringBetween(startDate: Date, endDate: Date): List<Coupon> =
-        couponDao.getCouponsExpiringBetween(startDate, endDate)
+        couponDao.getCouponsExpiringBetween(startDate, endDate).map { it.withInitializedFieldTrust() }
 
     override suspend fun updateCouponUsageCount(couponId: Long) {
         val coupon = couponDao.getCouponById(couponId) ?: return
@@ -140,7 +151,7 @@ class CouponRepositoryImpl @Inject constructor(
         imagePhash: String?,
         imageSignature: String?
     ): Long {
-        val normalizedCoupon = coupon.copy(
+        val normalizedCoupon = coupon.withInitializedFieldTrust().copy(
             normalizedDescription = normalizedDescription,
             imagePhash = imagePhash,
             imageSignature = imageSignature,
@@ -224,9 +235,54 @@ class CouponRepositoryImpl @Inject constructor(
             expiryState = selectExplicitState(incoming.expiryState, existing.expiryState, Coupon.ExpiryState.UNKNOWN),
             layoutState = selectExplicitState(incoming.layoutState, existing.layoutState, Coupon.LayoutState.LOW_CONFIDENCE),
             debugVisionEvidence = incoming.debugVisionEvidence ?: existing.debugVisionEvidence,
+            fieldTrustJson = FieldTrustSnapshot.mergePreservingStronger(
+                existingJson = existing.fieldTrustJson,
+                incomingJson = incoming.fieldTrustJson
+            ),
             createdAt = existing.createdAt,
             updatedAt = Date()
         )
+    }
+
+    private fun Coupon.withInitializedFieldTrust(): Coupon {
+        val normalized = withSafeFieldTrustJson()
+        if (normalized !== this) return normalized.withInitializedFieldTrust()
+        val invalidUserTrust = extractionSource != Coupon.ExtractionSource.USER_EDITED &&
+            FieldTrustSnapshot.hasUserConfirmedTrust(fieldTrustJson)
+        val trustRepaired = if (invalidUserTrust) {
+            copy(
+                fieldTrustJson = FieldTrustSnapshot.repairInvalidUserConfirmed(this),
+                needsAttention = true,
+                cleanupStatus = if (cleanupStatus == Coupon.CleanupStatus.CLEANED) {
+                    Coupon.CleanupStatus.FAILED
+                } else {
+                    cleanupStatus
+                },
+                cleanupError = cleanupError ?: "Some saved fields need checking"
+            )
+        } else {
+            this
+        }
+        if (trustRepaired !== this) return trustRepaired.withInitializedFieldTrust()
+        if (extractionSource == Coupon.ExtractionSource.USER_EDITED) {
+            return copy(fieldTrustJson = FieldTrustSnapshot.markUserConfirmed(fieldTrustJson))
+        }
+        val isCaptureOcr =
+            extractionSource == Coupon.ExtractionSource.OCR_FAST ||
+                extractionSource == Coupon.ExtractionSource.OCR_VERIFIED ||
+                storeNameSource.equals("ocr", ignoreCase = true) ||
+                rawOcrText != null
+        if (!isCaptureOcr) return this
+        return copy(fieldTrustJson = FieldTrustSnapshot.initializeOcrGuess(this))
+    }
+
+    private fun Coupon.withSafeFieldTrustJson(): Coupon {
+        val currentTrustJson: String? = fieldTrustJson
+        return if (currentTrustJson.isNullOrBlank()) {
+            copy(fieldTrustJson = FieldTrustSnapshot.emptyJson())
+        } else {
+            this
+        }
     }
 
     private fun selectExplicitState(incoming: String, existing: String, defaultValue: String): String {

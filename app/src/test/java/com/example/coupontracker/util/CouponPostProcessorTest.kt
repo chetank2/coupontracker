@@ -118,6 +118,6 @@ class CouponPostProcessorTest {
         val refined = CouponPostProcessor.refine(coupon)
 
         assertEquals("", refined.storeName)
-        assertEquals("Needs review: offer details not extracted", refined.description)
+        assertEquals("Offer details unavailable", refined.description)
     }
 }

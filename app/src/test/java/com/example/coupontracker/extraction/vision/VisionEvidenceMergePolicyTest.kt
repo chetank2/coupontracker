@@ -2,12 +2,16 @@ package com.example.coupontracker.extraction.vision
 
 import android.graphics.Rect
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.model.CouponFieldKey
+import com.example.coupontracker.data.model.FieldTrust
+import com.example.coupontracker.data.model.FieldTrustSnapshot
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.json.JSONObject
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
@@ -155,8 +159,8 @@ class VisionEvidenceMergePolicyTest {
     @Test
     fun `noise evidence is not saved as coupon data`() {
         val base = coupon(
-            storeName = "Needs review",
-            description = "Needs review",
+            storeName = Coupon.Defaults.UNKNOWN_STORE,
+            description = "Offer details unavailable",
             redeemCode = null,
             rawOcrText = """
                 PreviousStore
@@ -181,7 +185,7 @@ class VisionEvidenceMergePolicyTest {
 
         val merged = policy.merge(base, vision, base.rawOcrText)
 
-        assertEquals("Needs review", merged.description)
+        assertEquals("Offer details unavailable", merged.description)
         assertNull(merged.redeemCode)
         assertEquals(Coupon.CodeState.UNKNOWN, merged.codeState)
         assertTrue(merged.needsAttention)
@@ -233,6 +237,50 @@ class VisionEvidenceMergePolicyTest {
     }
 
     @Test
+    fun `Gemma wrong exact text does not replace OCR supported code`() {
+        val base = coupon(
+            storeName = "Fresh Mart",
+            description = "Flat 50 off groceries",
+            redeemCode = "REAL50",
+            rawOcrText = """
+                Fresh Mart
+                Flat 50 off groceries
+                Code REAL50
+                No expiry shown
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "Fresh Mart",
+                description = "Flat 50 off groceries",
+                redeemCode = "WRONG50",
+                codeState = Coupon.CodeState.PRESENT,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = """
+                    store: Fresh Mart
+                    offer: Flat 50 off groceries
+                    code: WRONG50
+                """.trimIndent()
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = cropInput(),
+            captureTimestamp = localDate(2026, 6, 28)
+        )
+
+        assertEquals("REAL50", merged.redeemCode)
+        assertEquals(Coupon.CodeState.PRESENT, merged.codeState)
+        assertEquals(Coupon.CleanupStatus.CLEANED, merged.cleanupStatus)
+        assertFalse(merged.needsAttention)
+        val runPath = JSONObject(merged.extractionRunPath.orEmpty())
+        assertEquals("OCR_RULE", runPath.getString("redeemCode"))
+    }
+
+    @Test
     fun `no-code modal state is not trusted without visible no-code evidence`() {
         val base = coupon(
             storeName = "IDFC FIRST Bank",
@@ -272,10 +320,52 @@ class VisionEvidenceMergePolicyTest {
     }
 
     @Test
+    fun `Gemma no-code claim requires OCR crop no-code evidence`() {
+        val base = coupon(
+            storeName = "IDFC FIRST Bank",
+            description = "No cost EMI on credit card",
+            redeemCode = null,
+            rawOcrText = """
+                IDFC FIRST Bank
+                No cost EMI on credit card
+                Terms apply
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "IDFC FIRST Bank",
+                description = "No cost EMI on credit card",
+                codeState = Coupon.CodeState.NO_CODE_NEEDED,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = """
+                    store: IDFC FIRST Bank
+                    offer: No cost EMI on credit card
+                    codeState: NO_CODE_NEEDED
+                    visible text: No code needed
+                """.trimIndent()
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = cropInput(),
+            captureTimestamp = localDate(2026, 6, 28)
+        )
+
+        assertNull(merged.redeemCode)
+        assertEquals(Coupon.CodeState.UNKNOWN, merged.codeState)
+        assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
+        assertTrue(merged.needsAttention)
+        assertNotEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
+    }
+
+    @Test
     fun `full image vision labels without crop evidence stay review only`() {
         val base = coupon(
             storeName = Coupon.Defaults.UNKNOWN_STORE,
-            description = "Needs review",
+            description = "Offer details unavailable",
             redeemCode = null,
             rawOcrText = null
         )
@@ -306,7 +396,7 @@ class VisionEvidenceMergePolicyTest {
         )
 
         assertEquals(Coupon.Defaults.UNKNOWN_STORE, merged.storeName)
-        assertEquals("Needs review", merged.description)
+        assertEquals("Offer details unavailable", merged.description)
         assertNull(merged.redeemCode)
         assertNull(merged.expiryDate)
         assertEquals(Coupon.CodeState.UNKNOWN, merged.codeState)
@@ -317,6 +407,413 @@ class VisionEvidenceMergePolicyTest {
         assertNotEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
         assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"source\":\"full_image\""))
         assertFalse(merged.debugVisionEvidence.orEmpty().contains("\"pixelCrop\""))
+    }
+
+    @Test
+    fun `ambiguous ocr targeted fallback crop cannot become vision verified`() {
+        val base = coupon(
+            storeName = "Fresh Mart",
+            description = "Flat 50 off groceries",
+            redeemCode = "ACTIVE50",
+            rawOcrText = """
+                Previous voucher
+                Flat 10 off
+                Code OLD10
+                Fresh Mart
+                Flat 50 off groceries
+                Code ACTIVE50
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "Fresh Mart",
+                description = "Flat 50 off groceries",
+                redeemCode = "ACTIVE50",
+                codeState = Coupon.CodeState.PRESENT,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = """
+                    store: Fresh Mart
+                    offer: Flat 50 off groceries
+                    code: ACTIVE50
+                """.trimIndent()
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = ambiguousOcrFallbackInput(),
+            captureTimestamp = localDate(2026, 6, 28)
+        )
+
+        assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
+        assertTrue(merged.needsAttention)
+        assertNotEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"ambiguousOcrFallback\":true"))
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"rawVisionJson\""))
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("multiple_code_like_tokens"))
+    }
+
+    @Test
+    fun `ambiguous ocr targeted fallback preserves saved fields while flagging review`() {
+        val base = coupon(
+            storeName = "MAKEMYTRIP",
+            description = "MAKEMYTRIP FLIGHTS Flat 15% off",
+            redeemCode = null,
+            rawOcrText = """
+                My vouchers
+                BE 10X
+                Free AI Webinar
+                NO CODE NEEDED
+                Claim Now
+                MAKEMYTRIP FLIGHTS
+                Flat 15% off*
+                FLYMART
+                Book Now!
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "BE 10X",
+                description = "Free AI Webinar",
+                codeState = Coupon.CodeState.NO_CODE_NEEDED,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = """
+                    store: BE 10X
+                    offer: Free AI Webinar
+                    codeState: NO_CODE_NEEDED
+                """.trimIndent()
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = ambiguousOcrFallbackInput(),
+            captureTimestamp = localDate(2026, 6, 30)
+        )
+
+        assertEquals("MAKEMYTRIP", merged.storeName)
+        assertEquals("MAKEMYTRIP FLIGHTS Flat 15% off", merged.description)
+        assertNull(merged.redeemCode)
+        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, merged.codeState)
+        assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
+        assertTrue(merged.needsAttention)
+        assertNotEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"ambiguousOcrFallback\":true"))
+    }
+
+    @Test
+    fun `ocr targeted fallback crop without boundary proof stays review only even when not ambiguous`() {
+        val base = coupon(
+            storeName = "Fresh Mart",
+            description = "Flat 50 off groceries",
+            redeemCode = "ACTIVE50",
+            rawOcrText = """
+                Fresh Mart
+                Flat 50 off groceries
+                Code ACTIVE50
+                No expiry shown
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "Fresh Mart",
+                description = "Flat 50 off groceries",
+                redeemCode = "ACTIVE50",
+                codeState = Coupon.CodeState.PRESENT,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = """
+                    store: Fresh Mart
+                    offer: Flat 50 off groceries
+                    code: ACTIVE50
+                    expiryState: NOT_VISIBLE
+                """.trimIndent()
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = ocrFallbackWithoutBoundaryProofInput(),
+            captureTimestamp = localDate(2026, 6, 28)
+        )
+
+        assertEquals("ACTIVE50", merged.redeemCode)
+        assertEquals(Coupon.CodeState.PRESENT, merged.codeState)
+        assertEquals(Coupon.ExpiryState.NOT_VISIBLE, merged.expiryState)
+        assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
+        assertTrue(merged.needsAttention)
+        assertNotEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"ambiguousOcrFallback\":false"))
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"singleCardBoundaryProven\":false"))
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"rawVisionJson\""))
+    }
+
+    @Test
+    fun `preserved expiry does not upgrade existing expiry guess trust`() {
+        val expiryDate = localDate(2026, 8, 15)
+        val initial = coupon(
+            storeName = "Fresh Mart",
+            description = "Flat 50 off groceries",
+            redeemCode = "ACTIVE50",
+            expiryDate = expiryDate,
+            rawOcrText = """
+                Fresh Mart
+                Flat 50 off groceries
+                Code ACTIVE50
+            """.trimIndent()
+        )
+        val base = initial.copy(
+            fieldTrustJson = FieldTrustSnapshot.initializeOcrGuess(initial)
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "Fresh Mart",
+                description = "Flat 50 off groceries",
+                redeemCode = "ACTIVE50",
+                codeState = Coupon.CodeState.PRESENT,
+                expiryState = Coupon.ExpiryState.UNKNOWN,
+                evidence = """
+                    store: Fresh Mart
+                    offer: Flat 50 off groceries
+                    code: ACTIVE50
+                    expiryState: UNKNOWN
+                """.trimIndent()
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = cropInput(),
+            captureTimestamp = localDate(2026, 6, 28)
+        )
+
+        assertEquals(expiryDate, merged.expiryDate)
+        assertEquals(Coupon.CleanupStatus.CLEANED, merged.cleanupStatus)
+        assertFalse(merged.needsAttention)
+        assertEquals(
+            FieldTrust.OCR_GUESS,
+            FieldTrustSnapshot.trustFor(merged.fieldTrustJson, CouponFieldKey.EXPIRY_DATE)
+        )
+    }
+
+    @Test
+    fun `ocr targeted fallback with proven modal boundary can verify foreground code`() {
+        val base = coupon(
+            storeName = "MAKEMYTRIP FLIGHTS",
+            description = "Flat 15% off",
+            redeemCode = "FLYMART",
+            rawOcrText = """
+                MAKEMYTRIP FLIGHTS
+                Flat 15% off*
+                FLYMART
+                Book Now!
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "MAKEMYTRIP FLIGHTS",
+                description = "Flat 15% off",
+                redeemCode = "FLYMART",
+                codeState = Coupon.CodeState.PRESENT,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = """
+                    store: MAKEMYTRIP FLIGHTS
+                    offer: Flat 15% off
+                    code: FLYMART
+                """.trimIndent()
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = ocrFallbackWithBoundaryProofInput(),
+            captureTimestamp = localDate(2026, 6, 30)
+        )
+
+        assertEquals("FLYMART", merged.redeemCode)
+        assertEquals(Coupon.CodeState.PRESENT, merged.codeState)
+        assertEquals(Coupon.ExpiryState.NOT_VISIBLE, merged.expiryState)
+        assertEquals(Coupon.CleanupStatus.CLEANED, merged.cleanupStatus)
+        assertFalse(merged.needsAttention)
+        assertEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"singleCardBoundaryProven\":true"))
+        val runPath = JSONObject(merged.extractionRunPath.orEmpty())
+        assertEquals("vision_ocr_crop_field_label", runPath.getString("stage"))
+        assertEquals("VISION", runPath.getString("storeName"))
+        assertEquals("VISION", runPath.getString("description"))
+        assertEquals("OCR_RULE", runPath.getString("redeemCode"))
+        assertEquals("VISION", runPath.getString("expiryDate"))
+        assertEquals(
+            FieldTrust.VISION_VALUE_VERIFIED,
+            FieldTrustSnapshot.trustFor(merged.fieldTrustJson, CouponFieldKey.STORE_NAME)
+        )
+        assertEquals(
+            FieldTrust.OCR_VERIFIED,
+            FieldTrustSnapshot.trustFor(merged.fieldTrustJson, CouponFieldKey.REDEEM_CODE)
+        )
+        assertEquals(
+            FieldTrust.VISION_STATE_VERIFIED,
+            FieldTrustSnapshot.trustFor(merged.fieldTrustJson, CouponFieldKey.EXPIRY_DATE)
+        )
+    }
+
+    @Test
+    fun `ocr targeted fallback with proven no-code modal boundary verifies foreground state`() {
+        val base = coupon(
+            storeName = "MAKEMYTRIP",
+            description = "MAKEMYTRIP FLIGHTS Flat 15% off",
+            redeemCode = null,
+            rawOcrText = """
+                BE 10X
+                Free AI Webinar
+                NO CODE NEEDED
+                Claim Now
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "BE 10X",
+                description = "Free AI Webinar",
+                codeState = Coupon.CodeState.NO_CODE_NEEDED,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = """
+                    store: BE 10X
+                    offer: Free AI Webinar
+                    codeState: NO_CODE_NEEDED
+                    expiryState: NOT_VISIBLE
+                """.trimIndent()
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = ocrFallbackWithBoundaryProofInput(),
+            captureTimestamp = localDate(2026, 6, 30)
+        )
+
+        assertEquals("BE 10X", merged.storeName)
+        assertEquals("Free AI Webinar", merged.description)
+        assertNull(merged.redeemCode)
+        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, merged.codeState)
+        assertEquals(Coupon.ExpiryState.NOT_VISIBLE, merged.expiryState)
+        assertEquals(Coupon.CleanupStatus.CLEANED, merged.cleanupStatus)
+        assertFalse(merged.needsAttention)
+        assertEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
+        assertFalse(merged.description.contains("MAKEMYTRIP", ignoreCase = true))
+    }
+
+    @Test
+    fun `proven ocr targeted no-code fallback verifies Lenskart when vision code state is unknown`() {
+        val base = coupon(
+            storeName = "Unknown Store",
+            description = "Offer details unavailable",
+            redeemCode = null,
+            rawOcrText = """
+                LENSKART
+                Free Home Eye
+                NO CODE NEEDED
+                Book Now
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "LENSKART",
+                description = "Free Home Eye",
+                codeState = Coupon.CodeState.UNKNOWN,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = """
+                    store: LENSKART
+                    offer: Free Home Eye
+                    codeState: UNKNOWN
+                    expiryState: NOT_VISIBLE
+                """.trimIndent()
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = ocrFallbackWithNoCodeBoundaryProofInput(),
+            captureTimestamp = localDate(2026, 7, 1)
+        )
+
+        assertEquals("LENSKART", merged.storeName)
+        assertEquals("Free Home Eye", merged.description)
+        assertNull(merged.redeemCode)
+        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, merged.codeState)
+        assertEquals(Coupon.ExpiryState.NOT_VISIBLE, merged.expiryState)
+        assertEquals(Coupon.CleanupStatus.CLEANED, merged.cleanupStatus)
+        assertFalse(merged.needsAttention)
+        assertEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"singleCardBoundaryProven\":true"))
+    }
+
+    @Test
+    fun `visibility false prevents OCR crop values from becoming verified`() {
+        val base = coupon(
+            storeName = "UNI GOLDX CARD",
+            description = "Zero Forex Card",
+            redeemCode = "MAKEMYTRIP",
+            rawOcrText = """
+                UNI GOLDX CARD
+                Zero Forex Card
+                NO CODE NEEDED
+                MAKEMYTRIP
+                FLYMART
+                EXPIRES IN 4 DAYS
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "UNI GOLDX CARD",
+                description = "Zero Forex Card",
+                redeemCode = null,
+                codeState = Coupon.CodeState.PRESENT,
+                expiryState = Coupon.ExpiryState.PRESENT,
+                evidence = """
+                    store: UNI GOLDX CARD
+                    offer: Zero Forex Card
+                """.trimIndent(),
+                fieldVisibility = mapOf(
+                    "store" to true,
+                    "description" to true,
+                    "code" to false,
+                    "expiry" to false
+                )
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = cropInput(),
+            captureTimestamp = localDate(2026, 7, 2)
+        )
+
+        assertNull(merged.redeemCode)
+        assertNull(merged.expiryDate)
+        assertEquals(Coupon.CodeState.NOT_VISIBLE, merged.codeState)
+        assertEquals(Coupon.ExpiryState.NOT_VISIBLE, merged.expiryState)
+        assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
+        assertTrue(merged.needsAttention)
+        assertNotEquals(
+            FieldTrust.OCR_VERIFIED,
+            FieldTrustSnapshot.trustFor(merged.fieldTrustJson, CouponFieldKey.REDEEM_CODE)
+        )
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"code\":false"))
     }
 
     private fun coupon(
@@ -355,7 +852,8 @@ class VisionEvidenceMergePolicyTest {
         codeState: String = Coupon.CodeState.PRESENT,
         expiryState: String = Coupon.ExpiryState.PRESENT,
         layoutState: String = Coupon.LayoutState.MODAL_FOREGROUND,
-        evidence: String
+        evidence: String,
+        fieldVisibility: Map<String, Boolean> = emptyMap()
     ): VisionCouponCard {
         return VisionCouponCard(
             storeName = storeName,
@@ -368,7 +866,8 @@ class VisionEvidenceMergePolicyTest {
             confidence = 0.95f,
             evidence = evidence,
             bounds = null,
-            active = true
+            active = true,
+            fieldVisibility = fieldVisibility
         )
     }
 
@@ -391,6 +890,112 @@ class VisionEvidenceMergePolicyTest {
             pixelCrop = null,
             layoutState = Coupon.LayoutState.MULTI_CARD,
             debugEvidence = null
+        )
+    }
+
+    private fun ambiguousOcrFallbackInput(): VisionFieldMergeInput {
+        return VisionFieldMergeInput(
+            usedTargetedCrop = true,
+            source = "ocr_targeted_fallback",
+            normalizedBoundsJson = null,
+            pixelCrop = Rect(20, 120, 480, 900),
+            layoutState = Coupon.LayoutState.MULTI_CARD,
+            debugEvidence = """
+                {
+                  "layoutAttempt": {
+                    "stage": "layout_parse_failed",
+                    "errorType": "TimeoutCancellationException"
+                  },
+                  "ocrTargetedFallback": {
+                    "ambiguous": true,
+                    "reasons": ["multiple_code_like_tokens"],
+                    "distinctCodeLikeTokens": 2,
+                    "couponMarkerRows": 3,
+                    "anchorRows": 3
+                  }
+                }
+            """.trimIndent()
+        )
+    }
+
+    private fun ocrFallbackWithoutBoundaryProofInput(): VisionFieldMergeInput {
+        return VisionFieldMergeInput(
+            usedTargetedCrop = true,
+            source = "ocr_targeted_fallback",
+            normalizedBoundsJson = null,
+            pixelCrop = Rect(20, 120, 480, 420),
+            layoutState = null,
+            debugEvidence = """
+                {
+                  "layoutAttempt": {
+                    "stage": "layout_parse_failed",
+                    "errorType": "TimeoutCancellationException"
+                  },
+                  "ocrTargetedFallback": {
+                    "ambiguous": false,
+                    "singleCardBoundaryProven": false,
+                    "reasons": [],
+                    "distinctCodeLikeTokens": 1,
+                    "couponMarkerRows": 1,
+                    "anchorRows": 1
+                  }
+                }
+            """.trimIndent()
+        )
+    }
+
+    private fun ocrFallbackWithBoundaryProofInput(): VisionFieldMergeInput {
+        return VisionFieldMergeInput(
+            usedTargetedCrop = true,
+            source = "ocr_targeted_fallback",
+            normalizedBoundsJson = null,
+            pixelCrop = Rect(250, 800, 830, 1520),
+            layoutState = Coupon.LayoutState.MODAL_FOREGROUND,
+            debugEvidence = """
+                {
+                  "layoutAttempt": {
+                    "stage": "layout_timeout",
+                    "errorType": "TimeoutException"
+                  },
+                  "ocrTargetedFallback": {
+                    "ambiguous": false,
+                    "singleCardBoundaryProven": true,
+                    "boundaryProofSource": "ocr_modal_cluster",
+                    "reasons": [],
+                    "distinctCodeLikeTokens": 0,
+                    "couponMarkerRows": 1,
+                    "anchorRows": 1
+                  }
+                }
+            """.trimIndent()
+        )
+    }
+
+    private fun ocrFallbackWithNoCodeBoundaryProofInput(): VisionFieldMergeInput {
+        return VisionFieldMergeInput(
+            usedTargetedCrop = true,
+            source = "ocr_targeted_fallback",
+            normalizedBoundsJson = null,
+            pixelCrop = Rect(229, 784, 856, 1385),
+            layoutState = Coupon.LayoutState.MODAL_FOREGROUND,
+            debugEvidence = """
+                {
+                  "layoutAttempt": {
+                    "stage": "layout_parse_failed",
+                    "errorType": "IllegalArgumentException"
+                  },
+                  "ocrTargetedFallback": {
+                    "ambiguous": false,
+                    "singleCardBoundaryProven": true,
+                    "boundaryProofSource": "ocr_no_code_ownership_group",
+                    "boundaryProofReason": "store_offer_no_code_action_cluster",
+                    "reasons": [],
+                    "distinctCodeLikeTokens": 0,
+                    "couponMarkerRows": 1,
+                    "anchorRows": 4
+                  }
+                }
+            """.trimIndent()
         )
     }
 

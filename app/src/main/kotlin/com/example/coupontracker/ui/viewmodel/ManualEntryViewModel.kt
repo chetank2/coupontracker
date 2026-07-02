@@ -124,6 +124,7 @@ class ManualEntryViewModel @Inject constructor(
                     imageUri = null,
                     category = category.takeIf { !it.isNullOrBlank() },
                     status = com.example.coupontracker.data.model.Coupon.Status.ACTIVE,
+                    extractionSource = Coupon.ExtractionSource.USER_EDITED,
                     createdAt = Date(),
                     updatedAt = Date()
                 )

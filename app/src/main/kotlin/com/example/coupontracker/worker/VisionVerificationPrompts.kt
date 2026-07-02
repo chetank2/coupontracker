@@ -16,12 +16,13 @@ internal object VisionVerificationPrompts {
     }
 
     fun fieldLabels(): String {
-        return "JSON only, no markdown. Use visible crop/OCR text only. " +
-            "Return tiny JSON with keys ls,s,d,cs,c,es,e,conf. " +
+        return "JSON only, no markdown. Verify field states for this cropped foreground coupon. " +
+            "Do not return final store, offer, code, or expiry text. OCR owns exact text. " +
+            "Return tiny JSON with keys ls,sv,dv,cs,cv,es,ev,conf. " +
             "ls one of COMPLETE, PARTIAL, MODAL_FOREGROUND, MULTI_CARD, LOW_CONFIDENCE. " +
             "cs one of PRESENT, NO_CODE_NEEDED, NOT_VISIBLE, UNKNOWN. " +
             "es one of PRESENT, NOT_VISIBLE, UNKNOWN. " +
-            "s=store, d=offer, c=exact code or null, e=expiry text or null. " +
-            "Use null for absent text. Do not invent or copy example values."
+            "sv,dv,cv,ev are booleans for whether store, offer, code, expiry are visually visible. " +
+            "Use cs=NO_CODE_NEEDED only when a no-code message is visible. Do not invent text."
     }
 }

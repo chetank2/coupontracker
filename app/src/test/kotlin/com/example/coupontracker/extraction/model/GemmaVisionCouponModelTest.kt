@@ -1,6 +1,15 @@
 package com.example.coupontracker.extraction.model
 
+import android.graphics.Bitmap
+import com.example.coupontracker.extraction.vision.VisionVerificationConfig
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
+import com.example.coupontracker.worker.VisionVerificationPrompts
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.mockk
+import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -52,5 +61,84 @@ class GemmaVisionCouponModelTest {
         assertTrue(prompt.contains("EXPIRES IN 14 HOURS"))
         assertTrue(prompt.contains("₹150 cashback"))
         assertFalse(prompt.contains("WAIR FALL"))
+    }
+
+    @Test
+    fun `field label prompt preserves store title and no-code anchors`() {
+        val ocr = """
+            IDFC FIRST BANK
+            Monthly Interest
+            No code needed
+            Redeem
+        """.trimIndent()
+
+        val prompt = GemmaVisionCouponModel.buildMultimodalPrompt(
+            basePrompt = fieldLabelPrompt(),
+            ocrText = ocr
+        )
+
+        assertTrue(prompt.contains("IDFC FIRST BANK"))
+        assertTrue(prompt.contains("Monthly Interest"))
+        assertTrue(prompt.contains("No code needed"))
+        assertFalse(prompt.contains("Redeem"))
+    }
+
+    @Test
+    fun `field label prompt keeps Gemma scoped to visible crop OCR text`() {
+        val prompt = GemmaVisionCouponModel.buildMultimodalPrompt(
+            basePrompt = VisionVerificationPrompts.fieldLabels(),
+            ocrText = """
+                BE 10X
+                Free AI Webinar
+                NO CODE NEEDED
+                Claim Now
+                MAKEMYTRIP FLIGHTS
+                FLYMART
+            """.trimIndent()
+        )
+
+        assertTrue(prompt.contains("OCR owns exact text"))
+        assertTrue(prompt.contains("Do not invent text"))
+        assertTrue(prompt.contains("BE 10X"))
+        assertTrue(prompt.contains("NO CODE NEEDED"))
+    }
+
+    @Test
+    fun `layout extraction uses fast layout vision profile`() = runTest {
+        val runtime = mockk<GemmaVisionRuntime>()
+        val bitmap = mockk<Bitmap>()
+        var capturedOptions: GemmaVisionRuntime.VisionRequestOptions? = null
+        coEvery {
+            runtime.runVisionInferenceOrThrow(
+                bitmap = bitmap,
+                prompt = any(),
+                options = any()
+            )
+        } coAnswers {
+            capturedOptions = arg(2)
+            """{"cards":[],"confidence":0}"""
+        }
+
+        GemmaVisionCouponModel(runtime).extractLayoutFromImage(
+            image = bitmap,
+            prompt = "layout"
+        )
+
+        coVerify {
+            runtime.runVisionInferenceOrThrow(
+                bitmap = bitmap,
+                prompt = "layout",
+                options = any()
+            )
+        }
+        assertEquals("layout", capturedOptions?.stage)
+        assertEquals(VisionVerificationConfig.LAYOUT_MAX_IMAGE_EDGE, capturedOptions?.maxImageEdge)
+        assertEquals(VisionVerificationConfig.LAYOUT_RESPONSE_TIMEOUT_MS, capturedOptions?.responseTimeoutMs)
+    }
+
+    private fun fieldLabelPrompt(): String {
+        return "Field labels. Return tiny JSON with keys ls,s,d,cs,c,es,e,conf. " +
+            "cs one of PRESENT, NO_CODE_NEEDED, NOT_VISIBLE, UNKNOWN. " +
+            "es one of PRESENT, NOT_VISIBLE, UNKNOWN."
     }
 }

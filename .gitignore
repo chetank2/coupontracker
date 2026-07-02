@@ -74,7 +74,10 @@ models/
 
 # Local audit artifacts
 /.claude/
+/.gradle-sandbox/
 /coupontracker-*.png
+/coupon_*.jpg
+/coupon_database*
 /test.md
 /test-1.md
 

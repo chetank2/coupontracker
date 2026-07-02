@@ -3,23 +3,17 @@ package com.example.coupontracker.ui.viewmodel
 import android.app.Application
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.util.Log
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.coupontracker.BuildConfig
 import com.example.coupontracker.data.model.Coupon
-import com.example.coupontracker.domain.usecase.BatchScanReadinessDecision
 import com.example.coupontracker.domain.usecase.BatchScanReadinessUseCase
 import com.example.coupontracker.domain.usecase.SaveBatchCouponsUseCase
-import com.example.coupontracker.extraction.capture.BatchCaptureInput
-import com.example.coupontracker.extraction.capture.BatchCaptureItemStatus
 import com.example.coupontracker.extraction.capture.BatchCaptureOrchestrator
 import com.example.coupontracker.extraction.capture.BatchImageExtractionOrchestrator
 import com.example.coupontracker.util.CouponInputManager
-import com.example.coupontracker.ml.MultiCouponDetectorDisabledException
 import com.example.coupontracker.util.ExtractionTelemetryService
-import com.example.coupontracker.util.MultiCouponDetectorState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -46,7 +40,17 @@ class BatchScannerViewModel @Inject constructor(
     val uiState: StateFlow<BatchScannerUiState> = _uiState.asStateFlow()
 
     private val multiEngineOCR = com.example.coupontracker.util.MultiEngineOCR(context, ocrEngine)
-    private val detectorInitializationResult = initializeTwoStageDetector()
+    private val selectedImageManager = BatchSelectedImageManager(context)
+    private val detectorInitializer = BatchDetectorInitializer(
+        context = context,
+        telemetryService = telemetryService,
+        isDebugBuild = BuildConfig.DEBUG
+    )
+    private val readinessHandler = BatchProcessingReadinessHandler(
+        batchScanReadinessUseCase = batchScanReadinessUseCase,
+        telemetryService = telemetryService
+    )
+    private val detectorInitializationResult = detectorInitializer.initializeTwoStageDetector()
     private val twoStageDetector = detectorInitializationResult.detector
     private val detectorInitErrorMessage = detectorInitializationResult.errorMessage
     
@@ -57,67 +61,20 @@ class BatchScannerViewModel @Inject constructor(
         private const val TAG = "BatchScannerViewModel"
     }
 
-    private data class DetectorInitializationResult(
-        val detector: com.example.coupontracker.ml.TwoStageDetector?,
-        val errorMessage: String?,
-        val exception: Throwable?
-    )
-
-    private fun initializeTwoStageDetector(): DetectorInitializationResult {
-        return try {
-            val detector = com.example.coupontracker.ml.TwoStageDetector(
-                context,
-                isDebugBuild = BuildConfig.DEBUG
-            )
-            telemetryService.trackMultiCouponDetectorState(MultiCouponDetectorState.ENABLED)
-            DetectorInitializationResult(detector, null, null)
-        } catch (disabled: MultiCouponDetectorDisabledException) {
-            val message = disabled.message ?: "Multi-coupon detector is disabled."
-            telemetryService.trackMultiCouponDetectorState(MultiCouponDetectorState.DISABLED, disabled.reasonCode)
-            Log.w(TAG, "TwoStageDetector disabled: ${disabled.reasonCode}")
-            DetectorInitializationResult(null, message, disabled)
-        } catch (e: IllegalStateException) {
-            val message = e.message ?: "Multi-coupon detector assets are not available for this build."
-            Log.e(TAG, "TwoStageDetector initialization blocked", e)
-            telemetryService.trackMultiCouponDetectorState(MultiCouponDetectorState.DISABLED, "illegal_state_exception")
-            DetectorInitializationResult(null, message, e)
-        } catch (e: Exception) {
-            val message = e.message ?: "Failed to initialize multi-coupon detector."
-            Log.e(TAG, "TwoStageDetector initialization failed", e)
-            telemetryService.trackMultiCouponDetectorState(MultiCouponDetectorState.DISABLED, "unexpected_initialization_error")
-            DetectorInitializationResult(null, message, e)
-        }
-    }
-
     init {
         // Enable OCR availability for batch capture.
         multiEngineOCR.setNetworkAvailability(true)
         Log.d(TAG, "MultiEngineOCR network availability enabled for batch processing")
 
-        detectorInitErrorMessage?.let { error ->
-            val message = "Multi-coupon detection unavailable: $error"
-            val anyDetectorAvailable = runCatching { hybridDetector.isPartiallyAvailable() }
-                .onFailure { throwable ->
-                    Log.e(TAG, "Failed to evaluate hybrid detector availability", throwable)
-                }
-                .getOrDefault(false)
-
-            if (anyDetectorAvailable) {
-                Log.w(
-                    TAG,
-                    "$message - falling back to OCR anchor segmentation for batch scanning",
-                    detectorInitializationResult.exception
-                )
-                updateState { current ->
-                    current.copy(
-                        error = null,
-                        notice = message
-                    )
-                }
-            } else {
-                Log.e(TAG, message, detectorInitializationResult.exception)
-                updateState { it.copy(error = message) }
+        when (val effect = detectorInitializer.resolveInitialStateEffect(
+            result = detectorInitializationResult,
+            fallbackDetectorAvailable = { hybridDetector.isPartiallyAvailable() }
+        )) {
+            BatchDetectorInitialStateEffect.None -> Unit
+            is BatchDetectorInitialStateEffect.Notice -> updateState { current ->
+                current.copy(error = null, notice = effect.message)
             }
+            is BatchDetectorInitialStateEffect.Error -> updateState { it.copy(error = effect.message) }
         }
     }
 
@@ -126,32 +83,9 @@ class BatchScannerViewModel @Inject constructor(
      * @param uris List of image URIs to add
      */
     fun addImages(uris: List<Uri>) {
-        if (uris.isEmpty()) return
-
-        val currentImages = _uiState.value.selectedImages.toMutableList()
-        val existingUris = currentImages.map { it.uri.toString() }.toMutableSet()
-        val newImages = mutableListOf<SelectedImage>()
-
-        for (uri in uris) {
-            val uriKey = uri.toString()
-            if (existingUris.contains(uriKey) || newImages.any { it.uri.toString() == uriKey }) {
-                Log.d(TAG, "Skipping duplicate image uri=$uriKey")
-                continue
-            }
-
-            val selectionOrder = currentImages.size + newImages.size + 1
-            val selectedImage = createSelectedImage(
-                uri = uri,
-                selectionOrder = selectionOrder,
-                explicitMimeType = null
-            )
-
-            newImages.add(selectedImage)
-        }
-
-        if (newImages.isNotEmpty()) {
-            currentImages.addAll(newImages)
-            _uiState.value = _uiState.value.copy(selectedImages = currentImages)
+        val updatedImages = selectedImageManager.addImages(_uiState.value.selectedImages, uris)
+        if (updatedImages !== _uiState.value.selectedImages) {
+            _uiState.value = _uiState.value.copy(selectedImages = updatedImages)
         }
     }
 
@@ -160,22 +94,10 @@ class BatchScannerViewModel @Inject constructor(
      * @param uri PDF URI to add
      */
     fun addPdf(uri: Uri) {
-        val currentImages = _uiState.value.selectedImages.toMutableList()
-        val uriKey = uri.toString()
-        if (currentImages.any { it.uri.toString() == uriKey }) {
-            Log.d(TAG, "Skipping duplicate PDF uri=$uriKey")
-            return
+        val updatedImages = selectedImageManager.addPdf(_uiState.value.selectedImages, uri)
+        if (updatedImages !== _uiState.value.selectedImages) {
+            _uiState.value = _uiState.value.copy(selectedImages = updatedImages)
         }
-
-        val selectionOrder = currentImages.size + 1
-        val selectedImage = createSelectedImage(
-            uri = uri,
-            selectionOrder = selectionOrder,
-            explicitMimeType = "application/pdf"
-        )
-
-        currentImages.add(selectedImage)
-        _uiState.value = _uiState.value.copy(selectedImages = currentImages)
     }
 
     /**
@@ -248,27 +170,19 @@ class BatchScannerViewModel @Inject constructor(
                 val strategy = com.example.coupontracker.util.ExtractionConfig.getStrategy()
                 Log.d(TAG, "Batch: Starting with strategy ${strategy.name}, ${_uiState.value.selectedImages.size} images")
 
-                when (val readiness = batchScanReadinessUseCase.decide(
+                when (val readiness = readinessHandler.evaluate(
                     twoStageDetectorAvailable = twoStageDetector != null,
                     fallbackDetectorAvailable = hybridDetector.isPartiallyAvailable(),
                     detectorInitErrorMessage = detectorInitErrorMessage
                 )) {
-                    BatchScanReadinessDecision.Ready -> Unit
-                    is BatchScanReadinessDecision.Abort -> {
+                    BatchProcessingReadinessEffect.Ready -> Unit
+                    is BatchProcessingReadinessEffect.Abort -> {
                         Log.e(TAG, "Batch: No detector or fallback available - aborting processing")
-                        telemetryService.trackMultiCouponDetectorState(
-                            MultiCouponDetectorState.DISABLED,
-                            readiness.telemetryReason
-                        )
                         updateState { it.copy(isProcessing = false, error = readiness.message) }
                         return@launch
                     }
-                    is BatchScanReadinessDecision.UseOcrAnchorFallback -> {
+                    is BatchProcessingReadinessEffect.UseOcrAnchorFallback -> {
                         Log.w(TAG, "Batch: TwoStageDetector unavailable - using OCR anchor fallback")
-                        telemetryService.trackMultiCouponDetectorState(
-                            MultiCouponDetectorState.STUB,
-                            readiness.telemetryReason
-                        )
                         updateState {
                             it.copy(notice = readiness.notice)
                         }
@@ -432,42 +346,6 @@ class BatchScannerViewModel @Inject constructor(
             Log.e(TAG, "Error cleaning up TwoStageDetector", e)
         }
     }
-    
-    private fun createSelectedImage(
-        uri: Uri,
-        selectionOrder: Int,
-        explicitMimeType: String?
-    ): SelectedImage {
-        val displayName = resolveDisplayName(uri) ?: "Image $selectionOrder"
-        val resolvedMimeType = explicitMimeType ?: context.contentResolver.getType(uri)
-        val guessedMimeType = resolvedMimeType ?: guessMimeType(displayName)
-        return SelectedImage(
-            uri = uri,
-            displayName = displayName,
-            mimeType = guessedMimeType,
-            selectionOrder = selectionOrder
-        )
-    }
-
-    private fun resolveDisplayName(uri: Uri): String? {
-        return runCatching {
-            context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
-                ?.use { cursor ->
-                    if (!cursor.moveToFirst()) return@use null
-                    val index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                    if (index >= 0) cursor.getString(index) else null
-                }
-        }.getOrNull()
-    }
-
-    private fun guessMimeType(displayName: String): String {
-        return when {
-            displayName.endsWith(".pdf", ignoreCase = true) -> "application/pdf"
-            displayName.endsWith(".png", ignoreCase = true) -> "image/png"
-            displayName.endsWith(".jpg", ignoreCase = true) || displayName.endsWith(".jpeg", ignoreCase = true) -> "image/jpeg"
-            else -> "image/*"
-        }
-    }
 }
 
 /**
@@ -493,27 +371,6 @@ data class SelectedImage(
 ) {
     fun isImage(): Boolean = mimeType.startsWith("image/") || mimeType == "image/*"
     fun isPdf(): Boolean = mimeType == "application/pdf"
-}
-
-private fun SelectedImage.toBatchCaptureInput(): BatchCaptureInput {
-    return BatchCaptureInput(
-        uri = uri,
-        displayName = displayName,
-        mimeType = mimeType
-    )
-}
-
-private fun List<BatchCaptureItemStatus>.toImageProcessingStatuses(
-    selectedImagesByUri: Map<String, SelectedImage>
-): List<ImageProcessingStatus> {
-    return map { status ->
-        ImageProcessingStatus(
-            image = selectedImagesByUri.getValue(status.input.uri.toString()),
-            success = status.success,
-            message = status.message,
-            couponsFound = status.couponsFound
-        )
-    }
 }
 
 data class ImageProcessingStatus(

@@ -70,6 +70,8 @@ object CouponCodeExtractor {
         }
         fallbackCodes.maxByOrNull { it.length }?.let { return it }
 
+        extractForegroundModalAlphaCode(text)?.let { return it }
+
         val lines = text.lines()
         for (index in lines.indices) {
             val line = lines[index]
@@ -108,7 +110,30 @@ object CouponCodeExtractor {
     }
 
     private fun isNoCodeLine(line: String): Boolean {
-        return Regex("(?i)\\bno\\s+code(?:\\s+needed|required)?\\b").containsMatchIn(line)
+        return CouponTextBlocks.isNoCodeLine(line)
+    }
+
+    private fun extractForegroundModalAlphaCode(text: String): String? {
+        val lines = text.lines().map { it.trim() }.filter { it.isNotBlank() }
+        for (index in lines.indices) {
+            val token = lines[index]
+            if (!isStandaloneAlphaCodeToken(token)) continue
+            val previousWindow = lines.subList((index - 3).coerceAtLeast(0), index)
+            val nextWindow = lines.subList(index + 1, (index + 4).coerceAtMost(lines.size))
+            val hasOfferContext = previousWindow.any(CouponTextBlocks::looksLikeSelectedCardOfferLine)
+            val hasActionContext = nextWindow.any(CouponTextBlocks::isActionLine)
+            if (!hasOfferContext || !hasActionContext) continue
+            RedeemCodeSanitizer.sanitizePreserve(token)
+                ?.takeUnless(GenericFieldHeuristics::isGenericOrMissingCode)
+                ?.let { return it }
+        }
+        return null
+    }
+
+    private fun isStandaloneAlphaCodeToken(value: String): Boolean {
+        val token = value.trim()
+        if (!Regex("^[A-Z]{5,16}$").matches(token)) return false
+        return token.lowercase(Locale.ROOT) !in COMMON_WORDS
     }
 
     private fun lineContaining(text: String, start: Int, end: Int): String {
@@ -129,6 +154,7 @@ object CouponCodeExtractor {
         "DETAILS",
         "EXPIRES",
         "VALID",
-        "CASHBACK"
+        "CASHBACK",
+        "MEMBERSHIP"
     ).map { it.lowercase(Locale.ROOT) }.toSet()
 }

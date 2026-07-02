@@ -52,7 +52,7 @@ class CouponCodeExtractorTest {
     }
 
     @Test
-    fun `does not extract unlabeled alpha only modal action as code`() {
+    fun `extracts foreground modal alpha code with offer and action context`() {
         val text = """
             MAKEMYTRIP FLIGHTS
             Flat 15% off*
@@ -61,6 +61,29 @@ class CouponCodeExtractorTest {
             CLAIM IOW >
             Book Now!
             IIl use it later!
+        """.trimIndent()
+
+        assertEquals("FLYMART", CouponCodeExtractor.extract(text))
+    }
+
+    @Test
+    fun `does not extract alpha only token without offer and action context`() {
+        val text = """
+            MAKEMYTRIP FLIGHTS
+            FLYMART
+            IIl use it later!
+        """.trimIndent()
+
+        assertNull(CouponCodeExtractor.extract(text))
+    }
+
+    @Test
+    fun `does not extract generic alpha token even with offer and action context`() {
+        val text = """
+            Rewards Club
+            Free membership for 1 year
+            MEMBERSHIP
+            Claim Now!
         """.trimIndent()
 
         assertNull(CouponCodeExtractor.extract(text))

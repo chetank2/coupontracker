@@ -20,7 +20,7 @@ class CouponInputManagerTest {
         )
 
         assertEquals(Coupon.Defaults.UNKNOWN_STORE, coupon.storeName)
-        assertEquals("Needs review: multiple coupons could not be isolated", coupon.description)
+        assertEquals("Multiple coupons could not be isolated", coupon.description)
         assertNull(coupon.redeemCode)
         assertTrue(coupon.needsAttention)
         assertEquals(Coupon.CleanupStatus.FAILED, coupon.cleanupStatus)
