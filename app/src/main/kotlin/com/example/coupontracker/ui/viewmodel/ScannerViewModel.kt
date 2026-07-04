@@ -3,7 +3,6 @@ package com.example.coupontracker.ui.viewmodel
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
 import androidx.annotation.VisibleForTesting
@@ -12,21 +11,15 @@ import androidx.lifecycle.viewModelScope
 import com.example.coupontracker.BuildConfig
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.repository.CouponRepository
+import com.example.coupontracker.data.util.CouponDedupUtils
 import com.example.coupontracker.domain.usecase.ExtractCouponUseCase
 import com.example.coupontracker.domain.usecase.SaveScannedCouponUseCase
 import com.example.coupontracker.domain.usecase.GuardedFullImageFallbackUseCase
-import com.example.coupontracker.domain.usecase.SingleScanExtractionRequest
-import com.example.coupontracker.domain.usecase.SingleScanRouteEvent
 import com.example.coupontracker.extraction.capture.DetectedCropCouponBuilder
 import com.example.coupontracker.extraction.capture.DetectedCropFieldExtractor
 import com.example.coupontracker.extraction.capture.LlmProgress
-import com.example.coupontracker.extraction.capture.toDetectedCropFieldExtraction
-import com.example.coupontracker.universal.ExtractionContext
 import com.example.coupontracker.universal.UniversalExtractionService
 import com.example.coupontracker.util.ExtractionPerformanceMonitor
-import com.example.coupontracker.util.ExtractionMethod
-import com.example.coupontracker.util.FeedbackType
-import com.example.coupontracker.data.util.CouponDedupUtils
 import com.example.coupontracker.ml.MultiCouponDetectorDisabledException
 import com.example.coupontracker.ml.TwoStageDetector
 import com.example.coupontracker.ml.CouponInstance
@@ -39,7 +32,6 @@ import com.example.coupontracker.util.ExtractionRecommendation
 import com.example.coupontracker.util.ExtractionStage
 import com.example.coupontracker.util.ExtractionTelemetryService
 import com.example.coupontracker.feedback.ValidatorFeedbackRecorder
-import com.example.coupontracker.util.GenericFieldHeuristics
 import com.example.coupontracker.util.ImageMetadataExtractor
 import com.example.coupontracker.util.MultiCouponDetectorState
 import com.example.coupontracker.util.MultiEngineOCR
@@ -57,10 +49,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStream
 import java.util.Date
 import java.util.Locale
-import com.example.coupontracker.util.DateParser
 import javax.inject.Inject
 
 @HiltViewModel
@@ -89,11 +79,20 @@ class ScannerViewModel @Inject constructor(
     private val twoStageDetector: TwoStageDetector? = detectorInitializationResult.detector
     private val detectorInitErrorMessage: String? = detectorInitializationResult.errorMessage
     private val uriPersistenceManager = UriPersistenceManager(context)
-    private val fieldHeuristics: GenericFieldHeuristics = GenericFieldHeuristics
     private val detectedCropCouponBuilder = DetectedCropCouponBuilder()
-    private val manualOverrides = mutableMapOf<String, CouponInstance>()
     private var pendingPreview: PendingPreview? = null
     private var pendingMultiCouponPreview: List<CouponProcessingSummary> = emptyList()
+    private val multiCouponBatchCoordinator by lazy {
+        ScannerMultiCouponBatchCoordinator(
+            detectedCropFieldExtractor = detectedCropFieldExtractor,
+            detectedCropCouponBuilder = detectedCropCouponBuilder,
+            saveScannedCouponUseCase = saveScannedCouponUseCase,
+            analyticsTracker = analyticsTracker,
+            persistCouponCrop = { bitmap -> persistCouponCrop(bitmap) },
+            releaseCouponInstance = { instance -> twoStageDetector?.releaseInstances(listOf(instance)) },
+            setUiState = { state -> _uiState.value = state }
+        )
+    }
 
     private val postExtractionOrchestrator by lazy {
         ScannerPostExtractionOrchestrator(
@@ -134,6 +133,73 @@ class ScannerViewModel @Inject constructor(
             }
         )
     }
+    private val scanCoordinator by lazy {
+        ScannerScanCoordinator(
+            context = context,
+            bitmapManager = bitmapManager,
+            analyticsTracker = analyticsTracker,
+            uriPersistenceManager = uriPersistenceManager,
+            extractCouponUseCase = extractCouponUseCase,
+            multiEngineOCR = multiEngineOCR,
+            detectorProvider = { twoStageDetector },
+            detectorInitErrorMessageProvider = { detectorInitErrorMessage },
+            postExtractionOrchestrator = postExtractionOrchestrator,
+            setUiState = { state -> _uiState.value = state }
+        )
+    }
+    private val previewCoordinator by lazy {
+        ScannerPreviewCoordinator(
+            couponRepository = couponRepository,
+            postExtractionOrchestrator = postExtractionOrchestrator,
+            sink = object : ScannerPreviewCoordinator.Sink {
+                override var pendingPreview: PendingPreview?
+                    get() = this@ScannerViewModel.pendingPreview
+                    set(value) {
+                        this@ScannerViewModel.pendingPreview = value
+                    }
+                override var pendingMultiCouponPreview: List<CouponProcessingSummary>
+                    get() = this@ScannerViewModel.pendingMultiCouponPreview
+                    set(value) {
+                        this@ScannerViewModel.pendingMultiCouponPreview = value
+                    }
+
+                override fun setUiState(state: ScannerUiState) {
+                    _uiState.value = state
+                }
+            }
+        )
+    }
+    private val couponSelectionCoordinator by lazy {
+        ScannerCouponSelectionCoordinator(
+            postExtractionOrchestrator = postExtractionOrchestrator,
+            multiCouponBatchCoordinator = multiCouponBatchCoordinator,
+            captureTimestampProvider = { imageUri -> extractCaptureTimestamp(imageUri) },
+            setUiState = { state -> _uiState.value = state }
+        )
+    }
+    private val feedbackCoordinator by lazy {
+        ScannerFeedbackCoordinator(
+            performanceMonitor = performanceMonitor,
+            universalExtractionService = universalExtractionService,
+            validatorFeedbackRecorder = validatorFeedbackRecorder,
+            sink = object : ScannerFeedbackCoordinator.Sink {
+                override var lastExtractionResult: Pair<com.example.coupontracker.universal.UniversalExtractionResult, String>?
+                    get() = this@ScannerViewModel.lastExtractionResult
+                    set(value) {
+                        this@ScannerViewModel.lastExtractionResult = value
+                    }
+                override var pendingPreview: PendingPreview?
+                    get() = this@ScannerViewModel.pendingPreview
+                    set(value) {
+                        this@ScannerViewModel.pendingPreview = value
+                    }
+
+                override fun setUiState(state: ScannerUiState) {
+                    _uiState.value = state
+                }
+            }
+        )
+    }
 
     // Store extraction results for feedback learning
     private var lastExtractionResult: Pair<com.example.coupontracker.universal.UniversalExtractionResult, String>? = null
@@ -144,8 +210,6 @@ class ScannerViewModel @Inject constructor(
 
     companion object {
         private const val TAG = "ScannerViewModel"
-        private const val STRATEGY_SURFACE_SINGLE = "single_capture"
-        private const val OCR_CONFIDENCE_QUEUE_CLEANUP = 0.85f
 
         @VisibleForTesting
         internal fun parseExpiryDate(
@@ -158,39 +222,11 @@ class ScannerViewModel @Inject constructor(
             DetectedCropCouponBuilder.markOcrProvisional(coupon)
     }
 
-    private suspend fun logStrategyExecution(
-        requested: com.example.coupontracker.util.ExtractionStrategy,
-        executed: String,
-        surface: String,
-        reason: String? = null
-    ) {
-        val normalizedExecuted = executed.lowercase(Locale.getDefault())
-        val baseMessage = "Strategy[$surface]: requested=${requested.name}, executed=$normalizedExecuted"
-        val fullMessage = if (!reason.isNullOrBlank()) {
-            "$baseMessage, reason=$reason"
-        } else {
-            baseMessage
-        }
-
-        Log.i(TAG, fullMessage)
-        analyticsTracker.trackStrategyExecution(surface, requested, normalizedExecuted, reason)
-
-        if (!requested.name.equals(normalizedExecuted, ignoreCase = true) && !reason.isNullOrBlank()) {
-            analyticsTracker.trackStrategyFallback(surface, requested, normalizedExecuted, reason)
-        }
-    }
-
     private data class DetectorInitializationResult(
         val detector: TwoStageDetector?,
         val errorMessage: String?,
         val exception: Throwable?
     )
-
-    private fun emitLlmProgress(update: LlmProgressUpdate) {
-        viewModelScope.launch {
-            _uiState.value = ScannerUiState.Scanning(update)
-        }
-    }
 
     private fun initializeTwoStageDetector(): DetectorInitializationResult {
         return try {
@@ -256,187 +292,24 @@ class ScannerViewModel @Inject constructor(
      */
     fun scanImage(imageUri: Uri, persistImmediately: Boolean = true) {
         viewModelScope.launch {
-            var bitmap: Bitmap? = null
-            var bitmapHandedToUi = false
-            try {
-                _uiState.value = ScannerUiState.Scanning()
-                
-                // V2: Get current extraction strategy
-                val strategy = com.example.coupontracker.util.ExtractionConfig.getStrategy()
-                Log.d(TAG, "Starting scan with strategy: ${strategy.name} for: $imageUri")
-
-                analyticsTracker.trackEvent(
-                    AnalyticsTracker.EVENT_CAPTURE_STARTED,
-                    mapOf(
-                        "strategy" to strategy.name.lowercase(Locale.getDefault()),
-                        "persist_mode" to if (persistImmediately) "immediate" else "review"
-                    )
-                )
-
-                // Load bitmap from URI
-                bitmap = loadBitmapFromUri(imageUri) ?: run {
-                    _uiState.value = ScannerUiState.Error("Could not load image")
-                    return@launch
-                }
-
-                bitmapHandedToUi = routeDetectedCouponCrops(
-                    imageUri = imageUri,
-                    bitmap = bitmap,
-                    persistImmediately = persistImmediately
-                )
-
-            } catch (e: Exception) {
-                Log.e(TAG, "Error in enhanced scanning", e)
-                _uiState.value = ScannerUiState.Error("Error processing image: ${e.message}")
-
-                analyticsTracker.trackEvent(
-                    AnalyticsTracker.EVENT_CAPTURE_FAILED,
-                    mapOf("reason" to (e.message ?: "unknown_error"))
-                )
-            } finally {
-                // V2: Release bitmap after processing completes
-                bitmap?.takeUnless { bitmapHandedToUi }?.let { bm ->
-                    bitmapManager.releaseBitmap(bm)
-                    Log.d(TAG, "Released original bitmap for: $imageUri")
-                }
-            }
+            scanCoordinator.scanImage(imageUri, persistImmediately)
         }
-    }
-
-    private suspend fun routeDetectedCouponCrops(
-        imageUri: Uri,
-        bitmap: Bitmap,
-        persistImmediately: Boolean
-    ): Boolean {
-        val detector = twoStageDetector
-        if (detector == null) {
-            Log.w(TAG, "Single scan crop-first routing unavailable: ${detectorInitErrorMessage ?: "detector not initialized"}")
-        }
-        val captureTimestamp = ImageMetadataExtractor.extractCaptureTimestamp(context, imageUri)
-        val persistedUri = uriPersistenceManager.persistUri(imageUri)
-        val finalImageUri = resolveImageUri(persistedUri, imageUri)
-        val routeStartTime = System.currentTimeMillis()
-        val outcome = extractCouponUseCase.routeSingleScan(
-            SingleScanExtractionRequest(
-                bitmap = bitmap,
-                imageUri = finalImageUri,
-                captureTimestamp = captureTimestamp,
-                detectorAvailable = detector != null,
-                detectCouponCrops = { image ->
-                    withContext(Dispatchers.IO) {
-                        detector?.detectMultiCoupons(image).orEmpty()
-                    }.also { couponInstances ->
-                        Log.d(TAG, "Single scan crop-first detection found ${couponInstances.size} coupon(s)")
-                    }
-                },
-                processFullImageOcr = { image ->
-                    multiEngineOCR.processImage(image)
-                }
-            )
-        )
-
-        logRouteEvents(outcome.events)
-
-        return postExtractionOrchestrator.handleOutcome(
-            outcome = outcome,
-            originalBitmap = bitmap,
-            imageUri = imageUri,
-            persistImmediately = persistImmediately,
-            captureTimestamp = captureTimestamp,
-            routeStartTime = routeStartTime
-        )
-    }
-
-    private suspend fun logRouteEvents(events: List<SingleScanRouteEvent>) {
-        val strategy = com.example.coupontracker.util.ExtractionConfig.getStrategy()
-        events.forEach { event ->
-            logStrategyExecution(
-                requested = strategy,
-                executed = event.executedStrategy,
-                surface = STRATEGY_SURFACE_SINGLE,
-                reason = event.reason
-            )
-        }
-    }
-
-    private suspend fun persistCoupon(
-        coupon: Coupon,
-        normalizedDescription: String,
-        llmStatus: LlmProgress,
-        debugSnapshot: com.example.coupontracker.debug.ExtractionDebugSnapshot?
-    ): Long {
-        return postExtractionOrchestrator.persistCoupon(
-            coupon = coupon,
-            normalizedDescription = normalizedDescription,
-            llmStatus = llmStatus,
-            debugSnapshot = debugSnapshot
-        )
-    }
-
-    private fun shouldQueueCleanup(coupon: Coupon, confidence: Float): Boolean {
-        val assessment = CouponExtractionConfidenceScorer.score(coupon, coupon.rawOcrText)
-        return confidence < OCR_CONFIDENCE_QUEUE_CLEANUP ||
-            assessment.recommendation == ExtractionRecommendation.VERIFY_WITH_VISION ||
-            assessment.recommendation == ExtractionRecommendation.MANUAL_REVIEW
     }
 
     fun confirmPreviewSave(updatedCoupon: Coupon? = null) {
-        val preview = pendingPreview ?: return
-        val couponToPersist = updatedCoupon ?: preview.coupon
-        val normalizedDescription = CouponDedupUtils.normalizeDescription(couponToPersist.description)
-
         viewModelScope.launch {
-            try {
-                persistCoupon(
-                    coupon = couponToPersist,
-                    normalizedDescription = normalizedDescription,
-                    llmStatus = preview.llmStatus,
-                    debugSnapshot = preview.debugSnapshot
-                )
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving preview coupon", e)
-                _uiState.value = ScannerUiState.Error("Error saving coupon: ${e.message}")
-            } finally {
-                pendingPreview = null
-            }
+            previewCoordinator.confirmPreviewSave(updatedCoupon)
         }
     }
 
     fun confirmMultiCouponPreviewSave() {
-        val previews = pendingMultiCouponPreview
-        if (previews.isEmpty()) return
-
         viewModelScope.launch {
-            val processedResults = mutableListOf<CouponProcessingSummary>()
-            try {
-                for (preview in previews) {
-                    val savedId = persistCoupon(
-                        coupon = preview.coupon,
-                        normalizedDescription = CouponDedupUtils.normalizeDescription(preview.coupon.description),
-                        llmStatus = preview.llmStatus,
-                        debugSnapshot = null
-                    )
-                    val savedCoupon = couponRepository.getCouponById(savedId) ?: preview.coupon.copy(id = savedId)
-                    processedResults.add(
-                        CouponProcessingSummary(
-                            coupon = savedCoupon,
-                            llmStatus = preview.llmStatus
-                        )
-                    )
-                }
-                _uiState.value = ScannerUiState.AllCouponsSaved(processedResults)
-            } catch (e: Exception) {
-                Log.e(TAG, "Error saving multi-coupon preview", e)
-                _uiState.value = ScannerUiState.Error("Error saving coupons: ${e.message}")
-            } finally {
-                pendingMultiCouponPreview = emptyList()
-            }
+            previewCoordinator.confirmMultiCouponPreviewSave()
         }
     }
 
     fun clearPendingPreview() {
-        pendingPreview = null
-        pendingMultiCouponPreview = emptyList()
+        previewCoordinator.clearPendingPreview()
     }
 
     fun getPendingPreviewCoupon(): Coupon? = pendingPreview?.coupon
@@ -456,23 +329,7 @@ class ScannerViewModel @Inject constructor(
      */
     fun selectCoupon(selectedInstance: CouponInstance, originalImageUri: String?) {
         viewModelScope.launch {
-            try {
-                _uiState.value = ScannerUiState.Scanning()
-                Log.d(TAG, "Processing selected coupon: ${selectedInstance.id}")
-                val captureTimestamp = extractCaptureTimestamp(originalImageUri)
-
-                // Process the selected coupon
-                postExtractionOrchestrator.processSingleCoupon(
-                    couponInstance = selectedInstance,
-                    imageUri = originalImageUri,
-                    persistImmediately = true,
-                    captureTimestamp = captureTimestamp
-                )
-
-            } catch (e: Exception) {
-                Log.e(TAG, "Error processing selected coupon", e)
-                _uiState.value = ScannerUiState.Error("Error processing selected coupon: ${e.message}")
-            }
+            couponSelectionCoordinator.selectCoupon(selectedInstance, originalImageUri)
         }
     }
 
@@ -481,39 +338,13 @@ class ScannerViewModel @Inject constructor(
      */
     fun processAllCoupons(couponInstances: List<CouponInstance>, originalImageUri: String?) {
         viewModelScope.launch {
-            try {
-                _uiState.value = ScannerUiState.Scanning()
-                val adjustedInstances = getManualAdjustedInstances(couponInstances, includeManualExtras = true)
-                Log.d(
-                    TAG,
-                    "Processing all ${adjustedInstances.size} detected coupons (requested ${couponInstances.size})"
-                )
-
-                processCouponBatch(adjustedInstances, originalImageUri)
-
-            } catch (e: Exception) {
-                Log.e(TAG, "Error processing all coupons", e)
-                _uiState.value = ScannerUiState.Error("Error processing coupons: ${e.message}")
-            }
+            couponSelectionCoordinator.processAllCoupons(couponInstances, originalImageUri)
         }
     }
 
     fun processSelectedCoupons(couponInstances: List<CouponInstance>, originalImageUri: String?) {
         viewModelScope.launch {
-            try {
-                _uiState.value = ScannerUiState.Scanning()
-                val adjustedInstances = getManualAdjustedInstances(couponInstances, includeManualExtras = false)
-                Log.d(
-                    TAG,
-                    "Processing ${adjustedInstances.size} selected coupons (requested ${couponInstances.size})"
-                )
-
-                processCouponBatch(adjustedInstances, originalImageUri)
-
-            } catch (e: Exception) {
-                Log.e(TAG, "Error processing selected coupons", e)
-                _uiState.value = ScannerUiState.Error("Error processing coupons: ${e.message}")
-            }
+            couponSelectionCoordinator.processSelectedCoupons(couponInstances, originalImageUri)
         }
     }
 
@@ -539,190 +370,12 @@ class ScannerViewModel @Inject constructor(
         }.getOrNull()
     }
 
-    private fun getManualAdjustedInstances(
-        instances: List<CouponInstance>,
-        includeManualExtras: Boolean
-    ): List<CouponInstance> {
-        if (manualOverrides.isEmpty()) {
-            return instances
-        }
-
-        if (instances.isEmpty()) {
-            return if (includeManualExtras) {
-                manualOverrides.values.toList()
-            } else {
-                emptyList()
-            }
-        }
-
-        val selectedIds = instances.mapTo(mutableSetOf()) { it.id }
-        val adjusted = instances.map { instance ->
-            manualOverrides[instance.id] ?: instance
-        }.toMutableList()
-
-        if (includeManualExtras) {
-            manualOverrides.forEach { (id, override) ->
-                if (selectedIds.add(id)) {
-                    adjusted.add(override)
-                }
-            }
-        }
-
-        return adjusted
-    }
-
-    private suspend fun processCouponBatch(
-        couponInstances: List<CouponInstance>,
-        originalImageUri: String?
-    ) {
-        val processedResults = mutableListOf<CouponProcessingSummary>()
-        val captureTimestamp = extractCaptureTimestamp(originalImageUri)
-
-        for ((index, instance) in couponInstances.withIndex()) {
-            try {
-                val extractionResult = detectedCropFieldExtractor.extractTextFromFields(instance, captureTimestamp)
-                val scopedImageUri = persistCouponCrop(instance.cropBitmap) ?: originalImageUri
-                val coupon = detectedCropCouponBuilder.buildCoupon(
-                    couponInstance = instance,
-                    extraction = extractionResult.toDetectedCropFieldExtraction(),
-                    imageUri = scopedImageUri,
-                    captureTimestamp = captureTimestamp
-                )
-                val normalizedDescription = CouponDedupUtils.normalizeDescription(coupon.description)
-
-                val saveResult = saveScannedCouponUseCase(
-                    coupon = coupon,
-                    normalizedDescription = normalizedDescription,
-                    llmStatusName = extractionResult.llmStatus.name,
-                    debugSnapshot = null
-                )
-                val savedCoupon = saveResult.couponForUi
-                processedResults.add(CouponProcessingSummary(savedCoupon, extractionResult.llmStatus))
-
-                Log.d(
-                    TAG,
-                    "Saved coupon ${processedResults.size}/${couponInstances.size}: ${coupon.redeemCode}"
-                )
-
-                analyticsTracker.trackEvent(
-                    AnalyticsTracker.EVENT_COUPON_DETECTED,
-                    mapOf(
-                        "source" to "multi_coupon_batch",
-                        "llm_status" to extractionResult.llmStatus.name,
-                        "fields" to extractionResult.fields.size
-                    )
-                )
-            } catch (e: Exception) {
-                Log.e(TAG, "Error processing coupon $index", e)
-                // Continue with other coupons
-                analyticsTracker.trackEvent(
-                    AnalyticsTracker.EVENT_CAPTURE_FAILED,
-                    mapOf(
-                        "reason" to (e.message ?: "batch_error"),
-                        "stage" to "multi_coupon"
-                    )
-                )
-            } finally {
-                twoStageDetector?.releaseInstances(listOf(instance))
-            }
-        }
-
-        if (processedResults.isNotEmpty()) {
-            _uiState.value = ScannerUiState.AllCouponsSaved(processedResults)
-        } else {
-            _uiState.value = ScannerUiState.Error("Failed to save any coupons")
-            analyticsTracker.trackEvent(
-                AnalyticsTracker.EVENT_CAPTURE_FAILED,
-                mapOf(
-                    "reason" to "batch_no_results",
-                    "stage" to "multi_coupon"
-                )
-            )
-        }
-    }
-
-    private fun mergeConfidenceBreakdown(
-        llmConf: Map<String, Float>,
-        ocrResult: com.example.coupontracker.universal.UniversalExtractionResult?
-    ): Map<String, Float> {
-        if (llmConf.isEmpty() && (ocrResult?.extractedFields?.isEmpty() != false)) {
-            return emptyMap()
-        }
-
-        val merged = mutableMapOf<String, Float>()
-        ocrResult?.extractedFields?.forEach { (type, candidate) ->
-            merged[type.name.lowercase(Locale.ROOT)] = candidate.confidence
-        }
-        merged.putAll(llmConf)
-        return merged
-    }
-
-    private fun buildDetectionConfidenceBreakdown(couponInstance: CouponInstance): Map<String, Float> {
-        if (couponInstance.fields.isEmpty()) {
-            return emptyMap()
-        }
-        return couponInstance.fields.associate { detection ->
-            detection.fieldType.name.lowercase(Locale.ROOT) to detection.confidence
-        }
-    }
-
-    /**
-     * Load bitmap from URI
-     */
-    private suspend fun loadBitmapFromUri(uri: Uri): Bitmap? {
-        return withContext(Dispatchers.IO) {
-            try {
-                val inputStream: InputStream? = context.contentResolver.openInputStream(uri)
-                val bitmap = BitmapFactory.decodeStream(inputStream)
-                
-                // V2: Track bitmap with BitmapManager for memory management
-                bitmap?.let { bitmapManager.trackBitmap(it) }
-                
-                // V2: Log memory stats after loading
-                val memStats = bitmapManager.getMemoryStats()
-                Log.d(TAG, "Bitmap loaded: ${bitmap?.width}x${bitmap?.height}, " +
-                        "Active bitmaps: ${memStats.activeBitmapCount}, " +
-                        "Memory usage: ${String.format("%.2f", memStats.totalBytesMB)} MB " +
-                        "(${String.format("%.1f", memStats.pixelBudgetUsage * 100)}% of budget)")
-                
-                bitmap
-            } catch (e: Exception) {
-                Log.e(TAG, "Error loading bitmap from URI", e)
-                null
-            }
-        }
-    }
-
     /**
      * Confirm that the extraction was correct (positive feedback)
      */
     fun confirmExtractionCorrect() {
         viewModelScope.launch {
-            lastExtractionResult?.let { (extractionResult, ocrText) ->
-                try {
-                    Log.d(TAG, "User confirmed extraction is correct - learning from success")
-                    
-                    // Record positive feedback
-                    performanceMonitor.recordUserFeedback(
-                        method = ExtractionMethod.UNIVERSAL_EXTRACTION,
-                        feedbackType = FeedbackType.CONFIRMED_CORRECT,
-                        correctedFields = emptySet()
-                    )
-                    
-                    val context = buildFeedbackContext()
-                    universalExtractionService.learnFromSuccess(
-                        extractionResult = extractionResult,
-                        originalText = ocrText,
-                        context = context
-                    )
-                    
-                    // Clear the stored result
-                    lastExtractionResult = null
-                    
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error learning from positive feedback", e)
-                }
-            }
+            feedbackCoordinator.confirmExtractionCorrect()
         }
     }
     
@@ -736,83 +389,12 @@ class ScannerViewModel @Inject constructor(
         correctedExpiry: String?
     ) {
         viewModelScope.launch {
-            lastExtractionResult?.let { (extractionResult, ocrText) ->
-                try {
-                    Log.d(TAG, "User submitted corrections - learning from feedback")
-                    
-                    // Identify which fields were corrected
-                    val correctedFields = mutableSetOf<String>()
-                    if (!correctedStoreName.isNullOrBlank()) correctedFields.add("storeName")
-                    if (!correctedCode.isNullOrBlank()) correctedFields.add("redeemCode")
-                    if (!correctedDetail.isNullOrBlank()) correctedFields.add("cashback")
-                    if (!correctedExpiry.isNullOrBlank()) correctedFields.add("expiryDate")
-                    
-                    // Record negative feedback with corrections
-                    performanceMonitor.recordUserFeedback(
-                        method = ExtractionMethod.UNIVERSAL_EXTRACTION,
-                        feedbackType = FeedbackType.SUBMITTED_CORRECTIONS,
-                        correctedFields = correctedFields
-                    )
-                    
-                    // Create corrected coupon
-                    var correctedCoupon = extractionResult.coupon.copy(
-                        storeName = correctedStoreName ?: extractionResult.coupon.storeName,
-                        redeemCode = correctedCode,
-                    )
-
-                    if (!correctedDetail.isNullOrBlank()) {
-                        correctedCoupon = correctedCoupon.withAdditionalDetails(correctedDetail)
-                    }
-
-                    val parsedExpiry = correctedExpiry?.let { input ->
-                        DateParser.parseDate(input)
-                    }
-                    if (parsedExpiry != null) {
-                        correctedCoupon = correctedCoupon.copy(expiryDate = parsedExpiry)
-                    }
-                    
-                    val context = buildFeedbackContext()
-                    universalExtractionService.learnFromCorrection(
-                        extractionResult = extractionResult,
-                        correctedCoupon = correctedCoupon,
-                        originalText = ocrText,
-                        context = context
-                    )
-
-                    validatorFeedbackRecorder.recordUserCorrection(
-                        rawOcrText = ocrText,
-                        extractionResult = extractionResult,
-                        correctedCoupon = correctedCoupon,
-                        metadata = mapOf(
-                            "source" to TAG,
-                            "strategy" to ExtractionMethod.UNIVERSAL_EXTRACTION.name
-                        )
-                    )
-                    
-                    // Update the current coupon with corrections if it's still in preview
-                    pendingPreview?.let { preview ->
-                        var updatedCoupon = preview.coupon.copy(
-                            storeName = correctedStoreName ?: preview.coupon.storeName,
-                            redeemCode = correctedCode
-                        )
-                        if (!correctedDetail.isNullOrBlank()) {
-                            updatedCoupon = updatedCoupon.withAdditionalDetails(correctedDetail)
-                        }
-                        if (parsedExpiry != null) {
-                            updatedCoupon = updatedCoupon.copy(expiryDate = parsedExpiry)
-                        }
-                        
-                        pendingPreview = preview.copy(coupon = updatedCoupon)
-                        _uiState.value = ScannerUiState.Success(updatedCoupon, preview.llmStatus)
-                    }
-                    
-                    // Clear the stored result
-                    lastExtractionResult = null
-                    
-            } catch (e: Exception) {
-                    Log.e(TAG, "Error learning from correction feedback", e)
-                }
-            }
+            feedbackCoordinator.submitExtractionCorrection(
+                correctedStoreName = correctedStoreName,
+                correctedCode = correctedCode,
+                correctedDetail = correctedDetail,
+                correctedExpiry = correctedExpiry
+            )
         }
     }
     
@@ -820,14 +402,7 @@ class ScannerViewModel @Inject constructor(
      * Check if feedback can be collected (i.e., there's a recent extraction to learn from)
      */
     fun canCollectFeedback(): Boolean {
-        return lastExtractionResult != null
-    }
-
-    /**
-     * Generate fallback coupon code
-     */
-    private fun generateFallbackCode(): String {
-        return "COUPON_${System.currentTimeMillis().toString().takeLast(6)}"
+        return feedbackCoordinator.canCollectFeedback()
     }
 
     /**
@@ -863,23 +438,6 @@ class ScannerViewModel @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Error cleaning up TwoStageDetector", e)
         }
-    }
-
-    private fun buildFeedbackContext(): ExtractionContext {
-        val priorStore = lastExtractionResult
-            ?.first
-            ?.coupon
-            ?.storeName
-            ?.takeIf { it.isNotBlank() && !fieldHeuristics.isGenericOrMissing(it) }
-
-        return ExtractionContext(
-            brandHint = priorStore,
-            previousSuccesses = priorStore?.let { listOf(it) } ?: emptyList()
-        )
-    }
-
-    private fun resolveImageUri(persisted: Uri?, original: Uri): String {
-        return (persisted ?: original).toString()
     }
 
     private fun finalizeCoupon(

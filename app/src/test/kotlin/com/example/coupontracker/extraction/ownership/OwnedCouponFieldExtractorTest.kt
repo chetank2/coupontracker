@@ -7,7 +7,10 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
 
+@RunWith(RobolectricTestRunner::class)
 class OwnedCouponFieldExtractorTest {
 
     private val extractor = OwnedCouponFieldExtractor()
@@ -33,6 +36,29 @@ class OwnedCouponFieldExtractorTest {
         assertEquals(Coupon.ExpiryState.NOT_VISIBLE, result?.activeCard?.expiryState)
         assertEquals(Coupon.LayoutState.MODAL_FOREGROUND, result?.activeCard?.layoutState)
         assertTrue(result?.rawEvidence.orEmpty().contains("owned_ocr_field_extraction"))
+    }
+
+    @Test
+    fun `extracts exact code and owned expiry through shared field candidates`() {
+        val result = extractor.extract(
+            group = group(
+                spans = listOf(
+                    span("IXIGO", 315, 880, 765, 930),
+                    span("Up to 30% Off", 330, 975, 750, 1025),
+                    span("Code SWGG224CYNU9SPA", 325, 1085, 820, 1135),
+                    span("Expires in 2 days", 330, 1170, 760, 1220),
+                    span("Book Now", 430, 1280, 650, 1330)
+                )
+            ),
+            fallbackText = null
+        )
+
+        assertEquals("IXIGO", result?.activeCard?.storeName)
+        assertEquals("Up to 30% Off", result?.activeCard?.description)
+        assertEquals("SWGG224CYNU9SPA", result?.activeCard?.redeemCode)
+        assertEquals(Coupon.CodeState.PRESENT, result?.activeCard?.codeState)
+        assertEquals("Expires in 2 days", result?.activeCard?.expiryText)
+        assertEquals(Coupon.ExpiryState.PRESENT, result?.activeCard?.expiryState)
     }
 
     @Test

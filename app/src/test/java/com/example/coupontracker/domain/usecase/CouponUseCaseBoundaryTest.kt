@@ -3,17 +3,22 @@ package com.example.coupontracker.domain.usecase
 import android.graphics.Bitmap
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.repository.CouponRepository
+import com.example.coupontracker.debug.ExtractionDebugRepository
 import com.example.coupontracker.extraction.MultiCouponExtractionService
 import com.example.coupontracker.extraction.capture.FullImageFallbackProbe
 import com.example.coupontracker.extraction.capture.OcrInputScope
 import com.example.coupontracker.extraction.capture.OcrFirstCouponExtractor
 import com.example.coupontracker.extraction.capture.OcrFirstExtractionResult
+import com.example.coupontracker.util.AnalyticsTracker
+import com.example.coupontracker.worker.CouponVerificationScheduler
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
+import io.mockk.slot
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -113,6 +118,49 @@ class CouponUseCaseBoundaryTest {
             ).joinToString("\n"),
             payload
         )
+    }
+
+    @Test
+    fun `save scanned coupon strips unowned mixed OCR redeem code before persistence`() = runTest {
+        val repository = mockk<CouponRepository>()
+        val useCase = SaveScannedCouponUseCase(
+            couponRepository = repository,
+            debugRepository = mockk<ExtractionDebugRepository>(relaxed = true),
+            analyticsTracker = mockk<AnalyticsTracker>(relaxed = true),
+            verificationScheduler = mockk<CouponVerificationScheduler>(relaxed = true)
+        )
+        val capturedCoupon = slot<Coupon>()
+        val unsafe = Coupon(
+            storeName = "Zepto",
+            description = "you won flat 50 off on your next",
+            redeemCode = "CREDBASS",
+            imageUri = "content://coupon",
+            rawOcrText = """
+                code: CREDBASS
+                Zepto Cafe
+                code: CAFE50
+                EXPIRES IN 13 DAYS
+            """.trimIndent(),
+            extractionSource = Coupon.ExtractionSource.OCR_FAST,
+            codeState = Coupon.CodeState.PRESENT
+        )
+        coEvery {
+            repository.saveOrMergeCoupon(capture(capturedCoupon), any(), null, null)
+        } returns 29L
+        coEvery { repository.getCouponById(29L) } returns null
+        coEvery { repository.updateCoupon(any()) } returns Unit
+
+        val result = useCase(
+            coupon = unsafe,
+            normalizedDescription = "you won flat 50 off on your next",
+            llmStatusName = "FALLBACK",
+            debugSnapshot = null
+        )
+
+        assertEquals(29L, result.savedCouponId)
+        assertNull(capturedCoupon.captured.redeemCode)
+        assertEquals(Coupon.CodeState.UNKNOWN, capturedCoupon.captured.codeState)
+        assertEquals(true, capturedCoupon.captured.needsAttention)
     }
 
     @Test
@@ -218,7 +266,8 @@ class CouponUseCaseBoundaryTest {
             layoutFallbackRouter = SingleScanLayoutFallbackRouter(
                 extractor = extractor,
                 multiCouponExtractionService = multiCouponExtractionService,
-                fullImageFallbackProbe = fullImageFallbackProbe
+                fullImageFallbackProbe = fullImageFallbackProbe,
+                preSaveVisualOwnershipUseCase = mockk()
             )
         )
     }

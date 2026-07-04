@@ -113,4 +113,62 @@ class VisionFieldJsonParserTest {
         assertNull(parsed.activeCard?.redeemCode)
         assertNull(parsed.activeCard?.expiryText)
     }
+
+    @Test
+    fun `compact low confidence no-code state is preserved for OCR verification`() {
+        val parsed = parser.parse(
+            """
+            {"ls":"MODAL_FOREGROUND","cs":"NO_CODE_NEEDED","cv":true,"sv":true,"dv":true,"es":true,"ev":true,"conf":"LOW_CONFIDENCE"}
+            """.trimIndent()
+        )
+
+        assertEquals(0f, parsed.confidence)
+        assertEquals(Coupon.LayoutState.MODAL_FOREGROUND, parsed.activeCard?.layoutState)
+        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, parsed.activeCard?.codeState)
+        assertEquals(Coupon.ExpiryState.UNKNOWN, parsed.activeCard?.expiryState)
+        assertNull(parsed.activeCard?.redeemCode)
+        assertTrue(parsed.activeCard?.fieldVisibility?.get("code") == true)
+    }
+
+    @Test
+    fun `layout intent preserves foreground signal from low confidence layout`() {
+        val intent = parser.parseLayoutIntent(
+            """
+            {
+              "layoutState": "MODAL_FOREGROUND",
+              "confidence": 0,
+              "cards": [
+                {
+                  "active": true,
+                  "foreground": true,
+                  "confidence": 0,
+                  "bounds": { "x": 0.2, "y": 0.2, "w": 0.8, "h": 0.8 }
+                }
+              ]
+            }
+            """.trimIndent()
+        )
+
+        assertEquals(Coupon.LayoutState.MODAL_FOREGROUND, intent.layoutState)
+        assertTrue(intent.foregroundOrModal)
+        assertEquals(0f, intent.confidence)
+    }
+
+    @Test
+    fun `layout intent does not infer foreground from plain multi card layout`() {
+        val intent = parser.parseLayoutIntent(
+            """
+            {
+              "layoutState": "MULTI_CARD",
+              "confidence": 0.82,
+              "cards": [
+                { "layoutState": "COMPLETE", "confidence": 0.8 }
+              ]
+            }
+            """.trimIndent()
+        )
+
+        assertEquals(Coupon.LayoutState.MULTI_CARD, intent.layoutState)
+        assertFalse(intent.foregroundOrModal)
+    }
 }

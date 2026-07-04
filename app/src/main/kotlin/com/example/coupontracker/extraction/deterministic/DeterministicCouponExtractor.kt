@@ -1,6 +1,7 @@
 package com.example.coupontracker.extraction.deterministic
 
 import com.example.coupontracker.extraction.region.CouponRegionizer.RegionMode
+import com.example.coupontracker.extraction.rules.CouponTextBlocks
 import com.example.coupontracker.util.IndianDateParser
 import java.time.LocalDate
 import java.time.ZoneId
@@ -94,11 +95,7 @@ class DeterministicCouponExtractor(
     }
 
     private fun hasNoCodeEvidence(text: String): Boolean {
-        val normalized = text.lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9]+"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-        return Regex("\\bno\\s+code(?:\\s+needed|required)?\\b").containsMatchIn(normalized)
+        return CouponTextBlocks.hasNoCodeEvidence(text)
     }
 
     private fun normalizeText(rawText: String, mode: RegionMode): String {

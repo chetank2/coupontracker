@@ -83,7 +83,7 @@ class CouponPostProcessorTest {
     }
 
     @Test
-    fun `refine does not extract needed from no code needed text`() {
+    fun `refine stores no code needed as redeem code text`() {
         val ocrText = """
             SAMPLE STORE
             Complimentary service voucher
@@ -94,7 +94,7 @@ class CouponPostProcessorTest {
             description = "Complimentary service voucher",
             redeemCode = null,
             imageUri = null,
-            codeState = Coupon.CodeState.NO_CODE_NEEDED
+            codeState = Coupon.CodeState.UNKNOWN
         )
 
         val refined = CouponPostProcessor.refine(
@@ -102,8 +102,8 @@ class CouponPostProcessorTest {
             context = CouponFixContext(ocrText = ocrText)
         )
 
-        assertEquals(null, refined.redeemCode)
-        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, refined.codeState)
+        assertEquals("NO CODE NEEDED", refined.redeemCode)
+        assertEquals(Coupon.CodeState.PRESENT, refined.codeState)
     }
 
     @Test

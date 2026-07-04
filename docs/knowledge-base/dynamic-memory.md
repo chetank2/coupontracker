@@ -3037,6 +3037,127 @@ git diff --check
 
 All three checks passed.
 
+## 2026-07-03 - Code Extraction Strategy Candidate Contract
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/extraction/rules/CouponCodeExtractor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/CouponOwnershipModels.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/CouponFieldCandidateExtractor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/OwnedCouponFieldExtractor.kt`
+- `app/src/test/kotlin/com/example/coupontracker/extraction/rules/CouponCodeExtractorTest.kt`
+- `app/src/test/kotlin/com/example/coupontracker/extraction/ownership/CouponFieldCandidateExtractorTest.kt`
+
+### Why
+
+The next hardcoding hotspot was coupon-code regex authority. `CouponCodeExtractor`
+returned a raw string, so callers could not tell whether a code came from an
+explicit label, a standalone mixed token, a foreground modal alpha token, or a
+nearby fallback. That made regex output look like final truth instead of a
+candidate with provenance.
+
+### What It Solves
+
+- `CouponCodeExtractor.extract(...)` remains backward compatible.
+- New `extractCandidate(...)` returns `CouponCodeCandidate` with strategy id,
+  confidence, trust, and evidence kind.
+- Code regex paths are split into named `CouponCodeStrategy` implementations:
+  split code line, code line, inline labeled code, inline code word,
+  standalone alphanumeric, foreground modal alpha, and context line code.
+- `CouponFieldCandidate` now carries optional strategy/trust/evidence metadata.
+- Owned field extraction uses the candidate path while preserving existing
+  string-return behavior for older callers.
+- Mixed owned groups now keep code candidates scoped to their source group, so
+  a background code does not become global OCR truth.
+
+### How Good It Is
+
+Good first strategy migration. It does not remove regexes, but it converts the
+highest-risk code regexes from hidden truth-makers into named candidate
+strategies with provenance. This prepares the same pattern for store,
+description, and expiry strategy migration.
+
+### Remaining Risk
+
+- Most non-code regex utilities still return direct values and need the same
+  candidate strategy treatment.
+- Existing callers of `CouponCodeExtractor.extract(...)` still receive a plain
+  string for compatibility, so save eligibility must continue to require
+  ownership proof before trusting those values.
+- Strategy confidence values are currently deterministic defaults; they are
+  centralized by strategy id but not yet learned or remotely tunable.
+
+### Tests/Evidence
+
+Focused checks passed:
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.extraction.rules.CouponCodeExtractorTest --tests com.example.coupontracker.extraction.ownership.CouponFieldCandidateExtractorTest --tests com.example.coupontracker.extraction.capture.OcrFirstCouponExtractorTest
+```
+
+## 2026-07-04 - Prompt Bounds Bias Removal And Owned Field Strategies
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/worker/VisionVerificationPrompts.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/layout/VlmCouponLayoutDetector.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/OwnedFieldCandidateStrategies.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/CouponFieldCandidateExtractor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/OwnedCouponFieldExtractor.kt`
+- `app/src/test/kotlin/com/example/coupontracker/worker/VisionVerificationPromptsTest.kt`
+- `app/src/test/kotlin/com/example/coupontracker/extraction/ownership/CouponFieldCandidateExtractorTest.kt`
+- `app/src/test/kotlin/com/example/coupontracker/extraction/ownership/OwnedCouponFieldExtractorTest.kt`
+
+### Why
+
+Gemma layout prompts included a concrete normalized bounds example. Recent
+failures showed Gemma could return layout responses with bad or copied-looking
+bounds, so the prompt should preserve the schema contract without giving the
+model fake coordinates to imitate. At the same time, store, description, and
+expiry extraction still had inline heuristics in the owned OCR path, leaving
+parallel field-authority logic outside the candidate strategy contract.
+
+### What It Solves
+
+- Layout prompts now ask for measured `x,y,w,h` bounds and explicitly say not to
+  copy example values.
+- Fake normalized example bounds were removed from both Gemma verification
+  prompts and the VLM layout detector prompt.
+- Store, description, and expiry owned extraction now run through named
+  `OwnedFieldCandidateStrategy` implementations.
+- `OwnedCouponFieldExtractor` consumes shared candidates instead of duplicating
+  store/description/expiry heuristics.
+- Tests now block reintroducing fake prompt bounds and assert strategy metadata
+  for store, description, expiry, no-code, and exact-code candidates.
+
+### How Good It Is
+
+Good root-cause slice. It removes one direct model-output bias and moves all
+owned field extraction toward a single candidate/provenance contract. It does
+not make Gemma perfect, but it removes an avoidable prompt anchor that could
+encourage bad normalized bounds.
+
+### Remaining Risk
+
+- Legacy full-text extraction utilities still contain regex-heavy direct value
+  extraction outside the owned candidate strategy path.
+- Prompt wording can reduce copied-bounds risk, but runtime validation must
+  continue rejecting low-confidence or unusable bounds.
+- Description and expiry strategies are still deterministic heuristics; they
+  now have strategy identity/provenance, but their scoring is not learned.
+
+### Tests/Evidence
+
+Focused checks passed:
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.extraction.ownership.CouponFieldCandidateExtractorTest --tests com.example.coupontracker.extraction.ownership.OwnedCouponFieldExtractorTest --tests com.example.coupontracker.worker.VisionVerificationPromptsTest --tests com.example.coupontracker.extraction.capture.OcrFirstCouponExtractorTest
+```
+
+Static prompt search confirmed no production prompt contains the removed fake
+layout bounds strings. Parser tests still contain synthetic bounds fixtures,
+which is expected.
+
 ## 2026-07-02 - Capture Ownership Gate And Gemma State Contract
 
 ### Files Changed
@@ -3097,6 +3218,437 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradl
 
 Both checks passed.
 
+## 2026-07-04 - Universal Full-Text Extraction Is Review-Gated
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/universal/UniversalCouponFactory.kt`
+- `app/src/test/kotlin/com/example/coupontracker/universal/UniversalCouponFactoryTest.kt`
+
+### Why
+
+The owned foreground pipeline now blocks mixed screenshot OCR, but the older
+universal extraction factory could still build a clean-looking coupon directly
+from blended full-screen text candidates. That was remaining save-boundary debt:
+without an owned surface, high-confidence full-text candidates still should not
+be treated as verified coupon truth.
+
+### What It Solves
+
+- Universal full-text extraction now saves as an explicit unowned candidate.
+- Extracted store, offer, code, and expiry are preserved for review/evidence.
+- `needsAttention`, `LOW_CONFIDENCE` layout, OCR source, and debug evidence are
+  set consistently when ownership is not proven.
+- `NO_CODE_NEEDED` becomes `codeState=NO_CODE_NEEDED` instead of a redeem code.
+- The fallback visible description no longer uses generic review wording.
+
+### How Good It Is
+
+Good root-cause containment for the legacy path. It does not hardcode brands or
+screenshots; it changes the authority contract so only owned/cropped extraction
+can become clean primary truth. Universal extraction remains useful as evidence
+and candidate generation.
+
+### Remaining Risk
+
+- The universal detector/blender still contains older heuristic logic. That is
+  acceptable while this path is review-gated, but future modular cleanup should
+  migrate those heuristics behind typed strategies like the owned-field path.
+- Live device replay is still needed to prove exact UI wording and scheduling
+  behavior after installation.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.universal.UniversalCouponFactoryTest
+```
+
+Focused check passed.
+
+## 2026-07-03 - Ownership Threshold Config Centralization
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/CouponOwnershipConfig.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/OwnershipGeometryConfig.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/OwnershipTrustPolicy.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/OcrFallbackBoundaryConfig.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionCropConfig.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/OcrOwnedGroupExtractor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/CouponOwnershipGrouper.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/VisualOwnershipDetector.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/OwnedCouponFieldExtractor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/CouponFieldCandidateExtractor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/OcrTargetedFallbackBoundaryPolicy.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionVerificationConfig.kt`
+- `app/src/test/kotlin/com/example/coupontracker/extraction/capture/OcrFirstCouponExtractorTest.kt`
+
+### Why
+
+Static hardcoding audit showed the main production debt was not brand-specific
+patches; it was duplicated ownership, geometry, crop, and fallback thresholds
+spread across OCR ownership, visual foreground detection, Gemma crop prep, and
+merge safety. The repeated `0.5/0.65` confidence gates, modal foreground bands,
+row buckets, crop windows, and fallback-boundary regexes made future fixes easy
+to tune in one path while silently drifting in another.
+
+### What It Solves
+
+- Ownership confidence gates now live in `CouponOwnershipConfig`.
+- OCR/visual ownership geometry now lives in `OwnershipGeometryConfig`.
+- Trust checks for proven ownership and foreground modal proof now go through
+  `OwnershipTrustPolicy`.
+- OCR-targeted fallback boundary constants now live in
+  `OcrFallbackBoundaryConfig`.
+- Vision crop constants now live in `VisionCropConfig`, while
+  `VisionVerificationConfig` remains the compatibility facade for callers.
+- Owned OCR no-code candidate extraction now stores no-code as
+  `codeState=NO_CODE_NEEDED` with `redeemCode=null`, not as a fake literal
+  coupon code.
+
+### How Good It Is
+
+Good behavior-preserving architecture slice. It does not make the heuristics
+learned or perfect, but it gives the thresholds one owner and keeps the
+authority split clearer: ownership proves scope, OCR candidates provide exact
+text, and no-code is a state rather than a redeem-code value.
+
+### Remaining Risk
+
+- Regex-heavy field extraction utilities still need the next strategy migration
+  pass so regexes produce candidates with provenance instead of acting as hidden
+  field authorities.
+- Existing geometry values are still hand-tuned; this change centralizes them
+  without recalibrating them.
+- More fixture coverage is still needed for IXIGO exact-code modal, UNI GOLDX
+  no-code modal, BE 10X/MakeMyTrip background, and IKEA/Uber expiry conflicts.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:assembleDebug
+git diff --check
+```
+
+All three checks passed.
+
+## 2026-07-02 - AI Orch 90+ Modularity Push
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/util/CouponInputManager.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/CouponBitmapPreflightProcessor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/CouponBarcodeProcessor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/CouponUrlProcessor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/CouponUriInputProcessor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/CouponIntentInputReader.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/ScannerViewModel.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/ScannerScanCoordinator.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/ScannerPreviewCoordinator.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/ScannerCouponSelectionCoordinator.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/ScannerFeedbackCoordinator.kt`
+- `app/src/main/kotlin/com/example/coupontracker/worker/VisionCropPreparer.kt`
+- `app/src/main/kotlin/com/example/coupontracker/worker/VisionOcrTargetedCropPreparer.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/OcrFirstCouponExtractor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/OcrOwnedGroupExtractor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/MultiCouponExtractionService.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/MultiCouponProgressiveFallbackExtractor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/MultiCouponDeduper.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/CouponRegionCropper.kt`
+- `docs/knowledge-base/modularity-scorecard.md`
+
+### Why
+
+The previous modularity pass improved ownership contracts but left several
+large orchestration classes above the auditability threshold. That made the
+Gemma/ownership pipeline harder to reason about and kept save, scan, fallback,
+and UI action responsibilities tangled.
+
+### What It Solves
+
+- `CouponInputManager`, `ScannerViewModel`, `VisionCropPreparer`,
+  `OcrFirstCouponExtractor`, and `MultiCouponExtractionService` are now below
+  the roughly 500-line orchestration threshold.
+- Gemma layout preparation, foreground recovery, OCR-targeted fallback crop
+  preparation, and merge trust policy are separate modules.
+- Scanner scan routing, preview persistence, feedback, and coupon selection are
+  separate coordinators.
+- Owned OCR foreground extraction is isolated in `OcrOwnedGroupExtractor`.
+- Multi-coupon region cropping, dedupe, and progressive fallback are isolated.
+- No-code verification now stores the state, not the literal phrase, as coupon
+  truth.
+
+### How Good It Is
+
+This reaches the current architecture scorecard target of 90/100. It is a
+scalable modularity step because the main classes now express pipeline
+orchestration while proof, crop, fallback, persistence, feedback, and merge
+authority live in smaller modules.
+
+### Remaining Risk
+
+- `UniversalExtractionService` is still borderline and should be split later.
+- Review UI still needs structured proof/candidate consumption.
+- Live-device fixtures are still required for BE10X, UNI, IXIGO, Airtel/IKEA,
+  and Lenskart modal/background screenshots.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:cleanTestDebugUnitTest :app:testDebugUnitTest --tests com.example.coupontracker.worker.VerifyCouponWorkerTest --tests com.example.coupontracker.ui.viewmodel.ScannerMultiCouponBatchCoordinatorTest --tests com.example.coupontracker.extraction.ownership.CouponSaveEligibilityPolicyTest --tests com.example.coupontracker.extraction.ownership.VisualOwnershipDetectorTest
+```
+
+Focused checks passed after cleaning stale Gradle test binary output.
+
+## 2026-07-03 - Low Confidence Gemma No-Code State Verification
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionFieldJsonParser.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionMergeDecision.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionOcrMergePolicy.kt`
+- `app/src/test/kotlin/com/example/coupontracker/extraction/vision/VisionFieldJsonParserTest.kt`
+- `app/src/test/java/com/example/coupontracker/extraction/vision/VisionEvidenceMergePolicyTest.kt`
+
+### Why
+
+Logcat for coupon 28 showed Gemma returned compact field labels with
+`ls=MODAL_FOREGROUND`, `cs=NO_CODE_NEEDED`, and `cv=true`, but because
+`conf=LOW_CONFIDENCE`, the parser downgraded the code state to `UNKNOWN`.
+Merge then rejected the coupon even though the owned crop OCR contained
+`NO CODE NEEDED`.
+
+### What It Solves
+
+- Low-confidence compact labels preserve `NO_CODE_NEEDED` only as a candidate
+  state when the code field is visible.
+- Merge accepts that low-confidence state only when owned crop OCR proves the
+  no-code phrase and other fields are crop-supported.
+- No-code is no longer persisted as the literal redeem code in either merge
+  path; it is represented as `redeemCode = null` plus
+  `codeState = NO_CODE_NEEDED`.
+- Owned crop OCR without an expiry signal can verify `expiryState=NOT_VISIBLE`
+  for foreground modal cases.
+- Split-line crop OCR can support descriptions through token evidence, which
+  covers cases like `Zero / Forex / Card`.
+
+### How Good It Is
+
+Good scalable fix. It does not trust low-confidence Gemma text directly; it
+lets Gemma provide a state hint, then requires owned-crop OCR evidence before
+verification can pass.
+
+### Remaining Risk
+
+- This fixes the merge/parser failure shown in the log. It does not replay the
+  physical device screenshot by itself.
+- Existing rows saved before this fix still need review or cleanup.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.extraction.vision.VisionFieldJsonParserTest --tests com.example.coupontracker.extraction.vision.VisionEvidenceMergePolicyTest
+```
+
+Focused parser and merge-policy checks passed.
+
+## 2026-07-02 - Scanner Multi-Coupon Batch Coordinator
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/ScannerViewModel.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/ScannerMultiCouponBatchCoordinator.kt`
+- `app/src/test/kotlin/com/example/coupontracker/ui/viewmodel/ScannerMultiCouponBatchCoordinatorTest.kt`
+
+### Why
+
+`ScannerViewModel` still owned multi-coupon manual adjustment, crop OCR,
+coupon building, persistence, analytics, per-coupon error handling, and crop
+release in one batch method. That made the scanner surface harder to reason
+about while ownership and extraction routing are being modularized.
+
+### What It Solves
+
+- Moves multi-coupon batch processing into a dedicated UI-layer coordinator.
+- Keeps `ScannerViewModel` responsible for launching scan actions and setting
+  top-level UI state.
+- Preserves selected-only versus process-all manual override behavior.
+- Preserves per-coupon error continuation, analytics events, and instance
+  release after each attempted crop.
+
+### How Good It Is
+
+Good behavior-preserving modularity slice. It removes a cohesive batch
+responsibility from the ViewModel without touching extraction, ownership,
+Gemma, or domain use cases.
+
+### Remaining Risk
+
+- `ScannerViewModel` is still large and should be split further by scan routing,
+  preview save, and feedback learning.
+- Manual override writes are still not exposed outside tests; this change only
+  preserves the existing internal selection behavior.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.ui.viewmodel.ScannerMultiCouponBatchCoordinatorTest
+```
+
+Focused check passed.
+
+## 2026-07-02 - Coupon Bitmap Preflight Processor
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/util/CouponInputManager.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/CouponBitmapPreflightProcessor.kt`
+
+### Why
+
+`CouponInputManager.processCouponFromBitmap(...)` still owned quick OCR,
+classification, multi-coupon routing, capture ownership gating, Gemma pre-save
+ownership extraction, and OCR-owned foreground fallback before it reached
+barcode and standard OCR extraction. That made the bitmap capture save boundary
+harder to reason about and harder to reuse.
+
+### What It Solves
+
+- Extracts bitmap preflight into `CouponBitmapPreflightProcessor`.
+- Keeps `CouponInputManager` responsible for input orchestration, barcode
+  routing, and final OCR fallback.
+- Keeps multi-coupon blocking before full-image OCR.
+- Keeps Gemma-owned foreground extraction before OCR-owned foreground fallback.
+- Keeps unsafe mixed full-screen OCR returning a safe review coupon.
+
+### How Good It Is
+
+Good modularity slice with behavior preserved. It reduces one major
+`CouponInputManager` responsibility without changing the crop-first or
+Gemma/OCR authority split.
+
+### Remaining Risk
+
+- `CouponInputManager` is still large and still owns URI/PDF/URL/barcode flows.
+- The new preflight collaborator can be tested more directly once fake OCR and
+  classifier dependencies are injectable.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest
+```
+
+Focused unit test suite passed.
+
+## 2026-07-02 - Gemma Layout Geometry Recovery
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/worker/VisionCropPreparer.kt`
+- `app/src/test/java/com/example/coupontracker/worker/VerifyCouponWorkerTest.kt`
+
+### Why
+
+Live device evidence showed Gemma correctly identifying a foreground modal
+context but returning unusable layout bounds (`confidence=0` or zero-size
+coordinates). The previous pipeline treated that as total ownership failure and
+fell back to review-only even when the foreground coupon card was visually
+obvious.
+
+### What It Solves
+
+- `VisionCropPreparer` now keeps Gemma as the structure/ownership oracle, but
+  when Gemma's raw layout response indicates foreground/modal ownership and its
+  coordinates are unusable, it tries a reusable visual geometry recovery path.
+- The recovery path finds a dominant bright foreground surface, validates size,
+  centeredness, normalized bounds, and OCR text containment, then returns a
+  normal `source=layout` crop.
+- The fallback is not brand-specific and does not trust OCR fields directly; it
+  only recovers the owned crop boundary so crop OCR can extract exact text.
+
+### How Good It Is
+
+Good scalable quality fix for modal screenshots. It addresses the root problem:
+Gemma may be right about ownership state while wrong about coordinates. The app
+can now recover coordinates from image geometry without loosening the
+save-boundary trust rules.
+
+### Remaining Risk
+
+- It currently targets bright foreground coupon surfaces over dimmed
+  backgrounds. Non-bright modal styles may still route to review-only.
+- The detector intentionally requires contained OCR spans, so image-only coupon
+  cards without readable text will not be auto-promoted.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.worker.VerifyCouponWorkerTest
+```
+
+Focused checks passed.
+
+## 2026-07-02 - No-Code State Evidence Reconstructs Split OCR
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/extraction/rules/CouponTextBlocks.kt`
+- `app/src/main/kotlin/com/example/coupontracker/worker/CropOcrValueResolver.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionMergeDecision.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionVerificationConfig.kt`
+- `app/src/main/kotlin/com/example/coupontracker/domain/usecase/DeterministicVerificationCleanupUseCase.kt`
+- `app/src/main/kotlin/com/example/coupontracker/util/CouponPostProcessor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/deterministic/DeterministicCouponExtractor.kt`
+- `app/src/test/java/com/example/coupontracker/worker/VerifyCouponWorkerTest.kt`
+- `app/src/test/java/com/example/coupontracker/extraction/vision/VisionEvidenceMergePolicyTest.kt`
+
+### Why
+
+Live logcat for coupon `27` showed the ownership crop was fixed (`source=layout`
+after geometry recovery), and Gemma correctly returned `cs=NO_CODE_NEEDED`.
+The app still downgraded that state to `UNKNOWN` because crop OCR fragmented the
+phrase across lines (`NO`, `CODE`, `NEEDED`) and contained OCR damage such as
+`DDE NEEDED`.
+
+### What It Solves
+
+- `CouponTextBlocks.hasNoCodeEvidence(...)` now reconstructs no-code state
+  evidence across nearby OCR tokens and accepts minor code-token damage only
+  when neighboring `no` and `needed|required` support exists.
+- Exact coupon code validation remains strict and still requires exact OCR
+  phrase support.
+- `CropOcrValueResolver` preserves Gemma `NO_CODE_NEEDED` when the owned crop
+  OCR supports the state through reconstructed evidence.
+- `VisionMergeDecision` only accepts no-code state verification from a trusted
+  owned crop: Gemma layout crop or proven OCR-targeted boundary. Unproven OCR
+  fallback remains review-only.
+- Layout timeout budget is temporarily raised centrally from 60s to 120s, with
+  the detector wrapper using the same central response timeout plus grace.
+
+### How Good It Is
+
+Good root-cause fix for the post-ownership failure. It separates exact-code
+truth from visual/state truth: exact codes stay strict, while no-code state can
+use high-confidence Gemma visibility plus reconstructed OCR state evidence
+inside an owned crop.
+
+### Remaining Risk
+
+- The 120s layout budget is diagnostic/stabilization, not the final production
+  cap. Device latency distribution should decide the final value.
+- OCR damage support is intentionally narrow. More state phrases should be added
+  through the same shared helper only with evidence.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.worker.VerifyCouponWorkerTest --tests com.example.coupontracker.extraction.vision.VisionEvidenceMergePolicyTest --tests com.example.coupontracker.extraction.model.GemmaVisionCouponModelTest
+```
+
+Focused checks passed.
+
 ## 2026-07-02 - Full-Screen OCR Requires Ownership Proof Before Save
 
 ### Files Changed
@@ -3151,6 +3703,180 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradl
 ```
 
 Focused checks passed.
+
+## 2026-07-02 - Gemma-Owned Crop Before Clean Persistence
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/domain/usecase/PreSaveVisualOwnershipUseCase.kt`
+- `app/src/main/kotlin/com/example/coupontracker/domain/usecase/SingleScanLayoutFallbackRouter.kt`
+- `app/src/main/kotlin/com/example/coupontracker/util/CouponInputManager.kt`
+- `app/src/main/kotlin/com/example/coupontracker/di/AppModule.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/ScannerPostExtractionOrchestrator.kt`
+- `app/src/test/java/com/example/coupontracker/domain/usecase/ExtractCouponUseCaseSingleScanRouteTest.kt`
+- `app/src/test/java/com/example/coupontracker/domain/usecase/CouponUseCaseBoundaryTest.kt`
+
+### Why
+
+The first save-boundary fix prevented mixed full-screen OCR from becoming clean
+truth, but it did not complete the desired architecture: Gemma should own visual
+structure before clean persistence. The app needed a pre-save path where Gemma
+proves the active foreground/card bounds, OCR reads only that crop, and only then
+can the coupon be saved as a normal extracted coupon.
+
+### What It Solves
+
+- `PreSaveVisualOwnershipUseCase` reuses the same two-pass Gemma layout cropper
+  used by verification, but accepts clean pre-save extraction only when the crop
+  source is Gemma layout (`source=layout`).
+- OCR-targeted fallback and OCR geometry remain review evidence only for
+  pre-save trust; they do not create primary truth.
+- `CouponInputManager` tries Gemma-owned foreground extraction before returning
+  the review-only coupon for mixed/modal screenshots.
+- `SingleScanLayoutFallbackRouter` tries Gemma-owned crop extraction before any
+  guarded full-image OCR outcome can be persisted.
+- `ScannerPostExtractionOrchestrator` recognizes
+  `presave_gemma_layout_owned_crop` as ownership proof.
+
+### How Good It Is
+
+This completes the core scalable authority split: Gemma owns visual ownership,
+OCR owns exact text inside the Gemma-owned crop, and merge/save logic owns trust.
+The implementation is layout-agnostic: it accepts a high-confidence Gemma layout
+crop and rejects everything else as review-only.
+
+### Remaining Risk
+
+- If Gemma layout returns low-confidence or overly large bounds, the app will
+  still save review-only rather than extracting automatically. That is the
+  intended failure mode.
+- Further quality depends on improving Gemma layout accuracy and modal rectangle
+  bounds, not on loosening trust.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.domain.usecase.ExtractCouponUseCaseSingleScanRouteTest --tests com.example.coupontracker.domain.usecase.CouponUseCaseBoundaryTest --tests com.example.coupontracker.extraction.capture.CaptureOwnershipGateTest --tests com.example.coupontracker.ui.viewmodel.ScannerPostExtractionOrchestratorTest
+```
+
+Focused checks passed.
+
+## 2026-07-02 - Shared Visual Ownership Proof
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/CouponOwnershipModels.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/VisualOwnershipDetector.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionFieldJsonParser.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionFieldModels.kt`
+- `app/src/main/kotlin/com/example/coupontracker/domain/usecase/PreSaveVisualOwnershipUseCase.kt`
+- `app/src/main/kotlin/com/example/coupontracker/worker/VisionCropPreparer.kt`
+- `app/src/test/kotlin/com/example/coupontracker/extraction/ownership/VisualOwnershipDetectorTest.kt`
+- `app/src/test/kotlin/com/example/coupontracker/extraction/vision/VisionFieldJsonParserTest.kt`
+
+### Why
+
+AI Orch review classified the Gemma layout geometry recovery as a good
+root-cause slice but not final modular architecture. The detector still lived
+inside `VisionCropPreparer`, used raw Gemma layout string hints, and had no
+shared proof contract for pre-save capture, verification, and future
+multi-coupon routing.
+
+### What It Solves
+
+- Adds `OwnershipProof`, a first-class reusable visual ownership proof carrier
+  with source, group type, bounds, confidence, reason, contained OCR span count,
+  and ambiguity.
+- Extracts the bright foreground modal detector into `VisualOwnershipDetector`
+  under `extraction/ownership`.
+- `VisionCropPreparer` now consumes `VisualOwnershipDetector` and carries the
+  resulting proof on `VisionInput` instead of owning private detector logic.
+- Pre-save Gemma evidence now records the ownership proof payload when geometry
+  recovery supplies the active surface.
+- Gemma layout recovery now uses tolerant structured `VisionLayoutIntent`
+  parsing. Low-confidence or bad-bound Gemma JSON can still provide
+  foreground/modal intent, but the worker no longer checks raw `"MODAL"` or
+  `"FOREGROUND"` substrings.
+
+### How Good It Is
+
+Better modular architecture slice. It keeps Gemma as the structure/intent
+signal, visual geometry as detector-backed ownership proof, OCR as exact text,
+and merge as trust authority. It also creates the reusable proof object needed
+for pre-save and multi-coupon lanes.
+
+### Remaining Risk
+
+- `OwnershipProof` is not yet consumed by every save boundary. Pre-save capture
+  records it when available, but some capture and detected-crop paths still use
+  older run-path/evidence checks.
+- `VisualOwnershipDetector` still targets bright foreground surfaces over
+  dimmed backgrounds. More detector variants are needed for dark, colored, or
+  transparent foreground coupon surfaces.
+- Device replay is still needed for the latest BE10X/UNI/IXIGO modal failures.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.extraction.ownership.VisualOwnershipDetectorTest --tests com.example.coupontracker.extraction.vision.VisionFieldJsonParserTest
+```
+
+Focused checks passed.
+
+## 2026-07-02 - AI Orch Modularity Push Toward 90+
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/CouponSaveEligibilityPolicy.kt`
+- `app/src/test/kotlin/com/example/coupontracker/extraction/ownership/CouponSaveEligibilityPolicyTest.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/CouponBitmapPreflightProcessor.kt`
+- `app/src/main/kotlin/com/example/coupontracker/util/CouponInputManager.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/ScannerMultiCouponBatchCoordinator.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/ScannerViewModel.kt`
+- `app/src/main/kotlin/com/example/coupontracker/worker/VisionForegroundRecovery.kt`
+- `app/src/main/kotlin/com/example/coupontracker/worker/VisionCropPreparer.kt`
+- `docs/knowledge-base/modularity-scorecard.md`
+- `docs/knowledge-base/roadmap.md`
+
+### Why
+
+AI Orch set 90+ modularity as the next target. The codebase was improving, but
+large orchestration classes still owned too many responsibilities and one
+critical save gate still checked ownership proof locally through run-path/debug
+strings.
+
+### What It Solves
+
+- Adds `CouponSaveEligibilityPolicy`, centralizing clean-save eligibility for
+  capture ownership proof.
+- Moves bitmap OCR/classification/multi-coupon/ownership-gate preflight out of
+  `CouponInputManager`.
+- Moves multi-coupon batch save orchestration out of `ScannerViewModel`.
+- Moves foreground visual recovery out of `VisionCropPreparer`.
+- Adds a durable modularity scorecard with current score and exact remaining
+  gates to 90+.
+
+### How Good It Is
+
+Good modularity push. It improves real boundaries without changing extraction
+behavior, and the new policy/test prevents UI orchestration from becoming the
+owner of save authority again.
+
+### Remaining Risk
+
+- Overall modularity is now estimated at 74/100, not 90+. The extraction and
+  ownership pipeline is stronger at roughly 84/100.
+- `CouponInputManager` and `ScannerViewModel` are still too large for 90+.
+- More save paths need to consume typed proof/policy directly.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:assembleDebug
+```
+
+Both checks passed during the AI Orch pass.
 
 ## 2026-07-02 - Field Visibility Enforcement In Vision Merge
 

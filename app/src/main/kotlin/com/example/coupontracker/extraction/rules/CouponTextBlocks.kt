@@ -1,5 +1,6 @@
 package com.example.coupontracker.extraction.rules
 
+import java.util.Locale
 import java.util.regex.Pattern
 
 object CouponTextBlocks {
@@ -20,6 +21,30 @@ object CouponTextBlocks {
         return Pattern.compile("(?i)\\bno\\s+cod(?:e)?(?:\\s+needed|required)?\\b", Pattern.UNICODE_CASE)
             .matcher(line)
             .find()
+    }
+
+    fun hasNoCodeEvidence(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        if (text.lineSequence().any(::isNoCodeLine)) return true
+
+        val tokens = text.lowercase(Locale.ROOT)
+            .split(Regex("[^a-z0-9]+"))
+            .filter { it.isNotBlank() }
+        if (tokens.isEmpty()) return false
+
+        val joined = tokens.joinToString(" ")
+        if (Regex("\\bno\\s+code(?:\\s+needed|required)?\\b").containsMatchIn(joined)) return true
+        if (tokens.joinToString("").contains("nocodeneeded")) return true
+
+        for (index in tokens.indices) {
+            val token = tokens[index]
+            if (!token.isNeededToken()) continue
+            val window = tokens.subList((index - 4).coerceAtLeast(0), (index + 1).coerceAtMost(tokens.size))
+            val hasNoSignal = window.any { it == "no" || it == "not" }
+            val hasCodeSignal = window.any { it.isCodeTokenOrDamage() }
+            if (hasNoSignal && hasCodeSignal) return true
+        }
+        return false
     }
 
     fun isExpiryLine(line: String): Boolean {
@@ -73,6 +98,14 @@ object CouponTextBlocks {
         if (Regex("^\\d{1,3}%$").matches(normalized)) return true
         if (lower in setOf("5g", "4g", "lte", "volte", "vo 5g", "yo 5g")) return true
         return false
+    }
+
+    private fun String.isNeededToken(): Boolean {
+        return this == "needed" || this == "required" || this == "need" || this == "reqd"
+    }
+
+    private fun String.isCodeTokenOrDamage(): Boolean {
+        return this == "code" || this == "cod" || this == "c0de" || this == "dde"
     }
 
     fun trimLeadingPreviousCouponTail(text: String): String {

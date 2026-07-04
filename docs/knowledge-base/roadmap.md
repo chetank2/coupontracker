@@ -12,6 +12,9 @@ feature roadmap.
 For codebase migration order and package-level refactor gates, use
 [Refactor Roadmap](refactor-roadmap.md).
 
+For the active modularity score and the remaining 90+ gates, use
+[Modularity Scorecard](modularity-scorecard.md).
+
 ### 1. End-To-End Function Map
 
 The docs say the app is crop-first and state-aware, but they do not yet provide
@@ -147,6 +150,13 @@ Already implemented and worth documenting as current behavior:
 - `CouponOwnershipResult` carries ranked `CouponFieldCandidate` metadata for
   store, code, expiry, and description, including source group id, OCR support
   spans, support count, ambiguity, rejection reason, and exact-code evidence.
+- `OwnershipProof` is now the shared proof carrier for visual/ownership
+  recovery signals. `VisualOwnershipDetector` produces detector-backed modal
+  ownership proof from foreground surface geometry plus contained OCR spans, so
+  the verification worker no longer owns this visual proof logic directly.
+- Gemma layout geometry recovery now uses tolerant parsed `VisionLayoutIntent`
+  instead of raw `"MODAL"`/`"FOREGROUND"` string checks before visual ownership
+  recovery is attempted.
 - Detail UI observes `CouponVerificationScheduler.observeCouponVerificationState`
   so queued/running/blocked verification state can come from WorkManager tags,
   not only persisted cleanup status freshness.
@@ -157,6 +167,13 @@ Remaining roadmap items:
   OCR-first capture and verification fallback. The primary single-scan OCR path
   now consumes owned candidates for no-code, exact code, and expiry, but batch
   and some detected-crop paths still need the same candidate metadata.
+- Extend `OwnershipProof` beyond Gemma layout recovery into pre-save capture,
+  multi-coupon routing, and detected-crop builders. The proof object exists, but
+  not every save boundary consumes it yet.
+- Broaden visual ownership detectors beyond bright foreground surfaces over
+  dimmed backgrounds. Dark modals, colored cards, transparent sheets, and
+  non-rectangular offers still need detector variants that emit the same proof
+  contract.
 - Preserve ranked candidates beyond debug evidence into review UI. Candidates
   are now represented and saved in `debugVisionEvidence`, but reviewers still
   do not get a structured field-by-field candidate picker.

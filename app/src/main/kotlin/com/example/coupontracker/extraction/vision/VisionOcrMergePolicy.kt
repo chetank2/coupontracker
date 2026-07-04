@@ -2,6 +2,7 @@ package com.example.coupontracker.extraction.vision
 
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.extraction.quality.OfferTextQuality
+import com.example.coupontracker.extraction.rules.CouponTextBlocks
 import com.example.coupontracker.util.GenericFieldHeuristics
 import com.example.coupontracker.util.IndianDateParser
 import com.example.coupontracker.util.OcrEvidenceValidator
@@ -27,7 +28,16 @@ open class VisionOcrMergePolicy {
             ?.takeIf { card.isFieldVisible(FIELD_CODE) }
             ?.takeIf { it.isNotBlank() }
         val supportedVisionCode = visionCode?.takeIf { isVisionCodeSupported(it, ocr, evidence) }
-        val codeState = inferCodeState(card, codeFromOcr, supportedVisionCode)
+        val noCodeRequired = codeFromOcr == null &&
+            supportedVisionCode == null &&
+            card.codeState == Coupon.CodeState.NO_CODE_NEEDED &&
+            card.isFieldVisible(FIELD_CODE) &&
+            CouponTextBlocks.hasNoCodeEvidence(ocr)
+        val codeState = if (noCodeRequired) {
+            Coupon.CodeState.NO_CODE_NEEDED
+        } else {
+            inferCodeState(card, codeFromOcr, supportedVisionCode)
+        }
         val expiryDate = resolveExpiryDate(base, card, evidence, ocr)
         val expiryState = inferExpiryState(card, expiryDate)
         val layoutState = card.layoutState

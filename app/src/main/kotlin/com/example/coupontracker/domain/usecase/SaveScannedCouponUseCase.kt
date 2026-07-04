@@ -4,6 +4,7 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.debug.ExtractionDebugRepository
 import com.example.coupontracker.debug.ExtractionDebugSnapshot
+import com.example.coupontracker.extraction.ownership.RedeemCodeOwnershipGate
 import com.example.coupontracker.util.AnalyticsTracker
 import com.example.coupontracker.util.CouponExtractionConfidenceScorer
 import com.example.coupontracker.util.ExtractionRecommendation
@@ -17,6 +18,7 @@ class SaveScannedCouponUseCase @Inject constructor(
     private val analyticsTracker: AnalyticsTracker,
     private val verificationScheduler: CouponVerificationScheduler
 ) {
+    private val redeemCodeOwnershipGate = RedeemCodeOwnershipGate()
 
     suspend operator fun invoke(
         coupon: Coupon,
@@ -24,8 +26,9 @@ class SaveScannedCouponUseCase @Inject constructor(
         llmStatusName: String,
         debugSnapshot: ExtractionDebugSnapshot?
     ): SaveScannedCouponResult {
+        val safeCoupon = redeemCodeOwnershipGate.sanitizeForPersistence(coupon)
         val savedCouponId = couponRepository.saveOrMergeCoupon(
-            coupon = coupon,
+            coupon = safeCoupon,
             normalizedDescription = normalizedDescription,
             imagePhash = null,
             imageSignature = null
@@ -36,8 +39,8 @@ class SaveScannedCouponUseCase @Inject constructor(
             debugRepository.updateSnapshot(savedCouponId, snapshot)
         }
 
-        val isDuplicate = savedCoupon?.createdAt?.before(coupon.createdAt) == true
-        val couponForUi = savedCoupon ?: coupon.copy(id = savedCouponId)
+        val isDuplicate = savedCoupon?.createdAt?.before(safeCoupon.createdAt) == true
+        val couponForUi = savedCoupon ?: safeCoupon.copy(id = savedCouponId)
         val persisted = !isDuplicate
         val analyticsResult = if (isDuplicate) "duplicate" else "created"
 

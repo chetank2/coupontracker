@@ -10,7 +10,8 @@ import javax.inject.Inject
 class SingleScanLayoutFallbackRouter @Inject constructor(
     private val extractor: OcrFirstCouponExtractor,
     private val multiCouponExtractionService: MultiCouponExtractionService,
-    private val fullImageFallbackProbe: FullImageFallbackProbe
+    private val fullImageFallbackProbe: FullImageFallbackProbe,
+    private val preSaveVisualOwnershipUseCase: PreSaveVisualOwnershipUseCase
 ) {
     suspend fun route(
         request: SingleScanExtractionRequest,
@@ -69,23 +70,42 @@ class SingleScanLayoutFallbackRouter @Inject constructor(
             reason = fallbackReason
         )
 
-        return if (probeResult.decision.allowDirectOcr) {
-            SingleScanExtractionOutcome.FullImageOcr(
-                extraction = extractor.extract(
-                    bitmap = request.bitmap,
-                    imageUri = request.imageUri,
-                    captureTimestamp = request.captureTimestamp
-                ),
-                probeResult = probeResult,
-                events = events
-            )
-        } else {
+        return if (!probeResult.decision.allowDirectOcr) {
             SingleScanExtractionOutcome.FullImageReviewFallback(
                 rawOcrText = probeResult.rawOcrText,
                 reason = fallbackReason,
                 ocrErrorMessage = probeResult.ocrErrorMessage,
                 events = events
             )
+        } else {
+            val ownedExtraction = preSaveVisualOwnershipUseCase(
+                bitmap = request.bitmap,
+                imageUri = request.imageUri,
+                rawOcrText = probeResult.rawOcrText,
+                captureTimestamp = request.captureTimestamp
+            )
+            if (ownedExtraction != null) {
+                events += SingleScanRouteEvent(
+                    executedStrategy = "gemma_owned_crop_ocr",
+                    reason = "${fallbackReason}_gemma_layout_owned"
+                )
+                SingleScanExtractionOutcome.FullImageOcr(
+                    extraction = ownedExtraction,
+                    probeResult = probeResult,
+                    events = events
+                )
+            } else {
+                events += SingleScanRouteEvent(
+                    executedStrategy = "full_image_review_only",
+                    reason = "${fallbackReason}_gemma_ownership_not_proven"
+                )
+                SingleScanExtractionOutcome.FullImageReviewFallback(
+                    rawOcrText = probeResult.rawOcrText,
+                    reason = "${fallbackReason}_gemma_ownership_not_proven",
+                    ocrErrorMessage = probeResult.ocrErrorMessage,
+                    events = events
+                )
+            }
         }
     }
 

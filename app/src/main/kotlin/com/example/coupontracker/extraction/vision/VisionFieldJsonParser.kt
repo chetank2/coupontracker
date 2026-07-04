@@ -86,6 +86,38 @@ class VisionFieldJsonParser @Inject constructor() {
         )
     }
 
+    fun parseLayoutIntent(raw: String): VisionLayoutIntent {
+        val root = JSONObject(extractJsonObject(raw, "layout intent response"))
+        val layoutState = parseStateOrDefault(
+            raw = root.optNullableToken("ls", "layoutState", "layout"),
+            valid = VALID_LAYOUT_STATES,
+            default = Coupon.LayoutState.LOW_CONFIDENCE
+        )
+        val cardsArray = root.firstArray("cards", "couponCards", "regions", "items")
+        val cardHasForegroundIntent = if (cardsArray == null) {
+            false
+        } else {
+            (0 until cardsArray.length()).any { index ->
+                val item = cardsArray.optJSONObject(index) ?: return@any false
+                val itemLayoutState = parseStateOrDefault(
+                    raw = item.optNullableToken("ls", "layoutState", "layout"),
+                    valid = VALID_LAYOUT_STATES,
+                    default = Coupon.LayoutState.LOW_CONFIDENCE
+                )
+                itemLayoutState == Coupon.LayoutState.MODAL_FOREGROUND ||
+                    item.optBoolean("active", false) ||
+                    item.optBoolean("foreground", false) ||
+                    item.optBoolean("modal", false)
+            }
+        }
+        return VisionLayoutIntent(
+            layoutState = layoutState,
+            confidence = parseConfidence(root, 0.5f),
+            foregroundOrModal = layoutState == Coupon.LayoutState.MODAL_FOREGROUND || cardHasForegroundIntent,
+            rawEvidence = raw
+        )
+    }
+
     fun parseFieldLabels(raw: String): VisionFieldLabelResult {
         val root = JSONObject(extractJsonObject(raw, "field-label response"))
         if (root.has("ls") || root.has("s") || root.has("cs") || root.has("es")) {
@@ -102,15 +134,11 @@ class VisionFieldJsonParser @Inject constructor() {
             valid = VALID_LAYOUT_STATES,
             field = "ls"
         )
-        val codeState = if (isReviewOnly) {
-            Coupon.CodeState.UNKNOWN
-        } else {
-            parseState(
-                raw = root.optNullableToken("cs", "codeState") ?: Coupon.CodeState.UNKNOWN,
-                valid = VALID_CODE_STATES,
-                field = "cs"
-            )
-        }
+        val codeState = parseState(
+            raw = root.optNullableToken("cs", "codeState") ?: Coupon.CodeState.UNKNOWN,
+            valid = VALID_CODE_STATES,
+            field = "cs"
+        )
         val rawExpiryState = root.optNullableToken("es", "expiryState")
         val malformedExpiryState = !rawExpiryState.isNullOrBlank() &&
             rawExpiryState.normalizeCompactExpiryToken() !in VALID_EXPIRY_STATES
@@ -133,6 +161,9 @@ class VisionFieldJsonParser @Inject constructor() {
         val code = rawCode?.takeUnless { isReviewOnly || codeState != Coupon.CodeState.PRESENT }
         val expiry = rawExpiry?.takeUnless { isReviewOnly }
         val safeCodeState = when {
+            isReviewOnly && codeState == Coupon.CodeState.NO_CODE_NEEDED && codeVisible == true -> {
+                Coupon.CodeState.NO_CODE_NEEDED
+            }
             isReviewOnly -> Coupon.CodeState.UNKNOWN
             else -> codeState
         }
@@ -355,6 +386,11 @@ class VisionFieldJsonParser @Inject constructor() {
         val normalized = raw.normalizeToken()
         require(normalized in valid) { "Invalid $field: $raw" }
         return normalized
+    }
+
+    private fun parseStateOrDefault(raw: String?, valid: Set<String>, default: String): String {
+        val normalized = raw?.normalizeToken().orEmpty()
+        return normalized.takeIf { it in valid } ?: default
     }
 
     private fun parseCompactExpiryState(raw: String?): String {

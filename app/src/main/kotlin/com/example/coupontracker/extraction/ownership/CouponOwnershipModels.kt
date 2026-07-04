@@ -23,6 +23,19 @@ data class CouponOwnershipResult(
     val diagnostics: List<String> = emptyList()
 )
 
+data class OwnershipProof(
+    val source: CouponOwnershipSignal,
+    val groupType: CouponGroupType,
+    val bounds: Rect,
+    val confidence: Float,
+    val reason: String,
+    val containedSpanCount: Int,
+    val ambiguous: Boolean = false
+) {
+    val proven: Boolean
+        get() = OwnershipTrustPolicy.isProven(this)
+}
+
 data class CouponFieldCandidate(
     val field: CouponFieldType,
     val text: String,
@@ -31,8 +44,18 @@ data class CouponFieldCandidate(
     val supportCount: Int,
     val ambiguous: Boolean,
     val rejectionReason: String? = null,
-    val exactCodeEvidence: Boolean = false
+    val exactCodeEvidence: Boolean = false,
+    val strategyId: String? = null,
+    val confidence: Float = 0f,
+    val trust: CouponCandidateTrust = CouponCandidateTrust.PRIMARY_ELIGIBLE,
+    val evidenceKind: String? = null
 )
+
+enum class CouponCandidateTrust {
+    PRIMARY_ELIGIBLE,
+    REVIEW_ONLY,
+    REJECTED
+}
 
 data class OwnedOcrSpan(
     val span: OcrTextSpan,

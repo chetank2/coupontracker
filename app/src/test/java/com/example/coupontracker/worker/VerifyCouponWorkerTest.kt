@@ -1,6 +1,7 @@
 package com.example.coupontracker.worker
 
 import android.graphics.Bitmap
+import android.graphics.Color
 import android.graphics.Rect
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.WorkerParameters
@@ -366,6 +367,59 @@ class VerifyCouponWorkerTest {
     }
 
     @Test
+    fun `modal layout with unusable Gemma bounds recovers foreground surface crop from visual geometry`() = runTest {
+        val ocrEngine = mockk<OcrEngine>()
+        val gemma = mockk<GemmaVisionCouponModel>()
+        val preparer = VisionCropPreparer(
+            ocrEngine = ocrEngine,
+            gemmaVisionCouponModel = gemma,
+            visionFieldJsonParser = VisionFieldJsonParser(),
+            visionEvidenceMergePolicy = VisionEvidenceMergePolicy(),
+            textExtractor = TextExtractor()
+        )
+        val bitmap = foregroundModalBitmap()
+        assertEquals(Color.WHITE, bitmap.getPixel(500, 1100))
+        val coupon = coupon(
+            storeName = Coupon.Defaults.UNKNOWN_STORE,
+            description = "Ownership review pending",
+            redeemCode = null,
+            rawOcrText = """
+                IXIGO
+                AIRTEL POSTPAID
+                Up to 2X speeds
+                KJKI440601533631
+                UNI GOLDX CARD
+            """.trimIndent()
+        )
+        coEvery { gemma.prepareVisionRuntime("layout") } returns Unit
+        coEvery { gemma.extractLayoutFromImage(bitmap, any()) } returns ModelExtractionResult(
+            canonicalJson = """
+                {"layoutState":"MODAL_FOREGROUND","confidence":0,"cards":[{"active":true,"confidence":0,"bounds":{"x":0.0,"y":0.0,"w":0.0,"h":0.0}}]}
+            """.trimIndent(),
+            latencyMs = 10L,
+            usedFallback = false
+        )
+        coEvery { ocrEngine.recognizeWithBoxes(bitmap) } returns listOf(
+            span("IXIGO", 190, 760, 320, 805),
+            span("AIRTEL POSTPAID", 350, 1010, 730, 1060),
+            span("Up to 2X speeds", 310, 1120, 790, 1185),
+            span("KJKI440601533631", 300, 1260, 780, 1315),
+            span("Claim Now", 400, 1420, 690, 1485),
+            span("UNI GOLDX CARD", 180, 1880, 430, 1930)
+        )
+
+        val input = preparer.prepareTwoPassVisionInput(bitmap, coupon, coupon.rawOcrText.orEmpty())
+
+        assertEquals("layout", input?.source)
+        assertEquals(Coupon.LayoutState.MODAL_FOREGROUND, input?.layoutState)
+        assertTrue((input?.pixelCrop?.top ?: 0) in 780..950)
+        assertTrue((input?.pixelCrop?.bottom ?: 0) in 1550..1700)
+        assertTrue(input?.normalizedBoundsJson.orEmpty().contains("\"w\""))
+        input?.bitmap?.recycle()
+        bitmap.recycle()
+    }
+
+    @Test
     fun `ocr targeted fallback proves foreground modal boundary from store offer code and action cluster`() = runTest {
         val ocrEngine = mockk<OcrEngine>()
         val gemma = mockk<GemmaVisionCouponModel>()
@@ -691,6 +745,48 @@ class VerifyCouponWorkerTest {
     }
 
     @Test
+    fun `field label reader preserves Gemma no-code state when crop OCR phrase is split`() = runTest {
+        val ocrEngine = mockk<OcrEngine>()
+        val gemma = mockk<GemmaVisionCouponModel>()
+        val reader = VisionFieldLabelReader(
+            ocrEngine = ocrEngine,
+            gemmaVisionCouponModel = gemma,
+            visionFieldJsonParser = VisionFieldJsonParser()
+        )
+        val input = cropInput()
+        coEvery { ocrEngine.recognize(input.bitmap) } returns """
+            DDE
+            NEEDED
+            LENSKART
+            NO
+            CODE
+            NEEDED
+            Free Home Eye
+            Book Now
+        """.trimIndent()
+        coEvery {
+            gemma.extractRawFromImage(
+                image = input.bitmap,
+                ocrText = any(),
+                prompt = any(),
+                responseTimeoutMs = VisionVerificationConfig.FIELD_LABEL_RESPONSE_TIMEOUT_MS
+            )
+        } returns ModelExtractionResult(
+            canonicalJson = """{"ls":"MODAL_FOREGROUND","cs":"NO_CODE_NEEDED","cv":true,"sv":true,"dv":true,"es":"NOT_VISIBLE","ev":false,"conf":0.95}""",
+            latencyMs = 20L,
+            usedFallback = false
+        )
+
+        val result = reader.read(couponId = 42L, visionInput = input)
+
+        assertTrue(result is VisionFieldLabelReadResult.Success)
+        result as VisionFieldLabelReadResult.Success
+        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, result.fieldLabels.activeCard?.codeState)
+        assertNull(result.fieldLabels.activeCard?.redeemCode)
+        assertEquals(Coupon.ExpiryState.NOT_VISIBLE, result.fieldLabels.activeCard?.expiryState)
+    }
+
+    @Test
     fun `field label reader packages parse failure for worker status update`() = runTest {
         val ocrEngine = mockk<OcrEngine>()
         val gemma = mockk<GemmaVisionCouponModel>()
@@ -919,5 +1015,20 @@ class VerifyCouponWorkerTest {
             boundingBox = Rect(left, top, right, bottom),
             confidence = 0.95f
         )
+    }
+
+    private fun foregroundModalBitmap(): Bitmap {
+        val bitmap = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
+        for (y in 0 until bitmap.height) {
+            for (x in 0 until bitmap.width) {
+                bitmap.setPixel(x, y, Color.rgb(82, 82, 82))
+            }
+        }
+        for (y in 900 until 1580) {
+            for (x in 250 until 830) {
+                bitmap.setPixel(x, y, Color.WHITE)
+            }
+        }
+        return bitmap
     }
 }

@@ -3,6 +3,7 @@ package com.example.coupontracker.data.repository
 import com.example.coupontracker.data.local.CouponDao
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.model.FieldTrustSnapshot
+import com.example.coupontracker.extraction.ownership.RedeemCodeOwnershipGate
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.Date
@@ -16,6 +17,7 @@ class CouponRepositoryImpl @Inject constructor(
     private val couponDao: CouponDao,
     private val reminderScheduler: CouponReminderScheduler
 ) : CouponRepository {
+    private val redeemCodeOwnershipGate = RedeemCodeOwnershipGate()
     // Existing methods
     override fun getAllCoupons(): Flow<List<Coupon>> = couponDao.getAllCoupons()
         .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
@@ -189,7 +191,21 @@ class CouponRepositoryImpl @Inject constructor(
             id = existing.id,
             expiryDate = incoming.expiryDate ?: existing.expiryDate,
             normalizedDescription = incoming.normalizedDescription ?: existing.normalizedDescription,
-            redeemCode = incoming.redeemCode ?: existing.redeemCode,
+            redeemCode = when {
+                redeemCodeOwnershipGate.shouldClearExistingRedeemCode(incoming) -> null
+                incoming.redeemCode != null -> incoming.redeemCode
+                else -> existing.redeemCode
+            },
+            primaryRedeemCode = when {
+                redeemCodeOwnershipGate.shouldClearExistingRedeemCode(incoming) -> null
+                incoming.primaryRedeemCode != null -> incoming.primaryRedeemCode
+                else -> existing.primaryRedeemCode
+            },
+            redeemCodes = when {
+                redeemCodeOwnershipGate.shouldClearExistingRedeemCode(incoming) -> null
+                incoming.redeemCodes != null -> incoming.redeemCodes
+                else -> existing.redeemCodes
+            },
             imageUri = incoming.imageUri ?: existing.imageUri,
             imagePhash = incoming.imagePhash ?: existing.imagePhash,
             imageSignature = incoming.imageSignature ?: existing.imageSignature,

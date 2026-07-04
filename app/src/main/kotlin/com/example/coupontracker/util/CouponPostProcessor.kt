@@ -2,6 +2,7 @@ package com.example.coupontracker.util
 
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.util.DescriptionUtils
+import com.example.coupontracker.extraction.rules.CouponTextBlocks
 import java.util.Date
 
 /**
@@ -28,7 +29,15 @@ object CouponPostProcessor {
             currentStoreNeedsReview(coupon.storeName, ocrText)
 
         val refinedStore = resolveStoreName(coupon.storeName, ocrText)
-        val refinedCode = resolveRedeemCode(coupon.redeemCode, ocrText)
+        val refinedCode = if (shouldPreserveReviewRedeemCode(coupon)) {
+            coupon.redeemCode
+        } else {
+            resolveRedeemCode(
+                current = coupon.redeemCode,
+                ocrText = ocrText,
+                allowNoCodeLiteral = true
+            )
+        }
         val refinedExpiry = resolveExpiry(coupon.expiryDate, ocrText, context.captureTimestamp)
         val normalized = PostOcrCouponNormalizer.normalize(
             currentDescription = coupon.description,
@@ -42,6 +51,7 @@ object CouponPostProcessor {
         return coupon.copy(
             storeName = refinedStore,
             redeemCode = refinedCode,
+            codeState = if (!refinedCode.isNullOrBlank()) Coupon.CodeState.PRESENT else coupon.codeState,
             expiryDate = refinedExpiry,
             description = refinedDescription,
             needsAttention = coupon.needsAttention || normalized.needsAttention || hadUnsupportedStore,
@@ -110,19 +120,25 @@ object CouponPostProcessor {
             .maxByOrNull { it.length }
     }
 
-    private fun resolveRedeemCode(current: String?, ocrText: String?): String? {
-        val noCodeRequired = hasNoCodeEvidence(ocrText)
+    private fun resolveRedeemCode(
+        current: String?,
+        ocrText: String?,
+        allowNoCodeLiteral: Boolean
+    ): String? {
         val explicitCode = extractExplicitCode(ocrText)
             ?.takeIf { !GenericFieldHeuristics.isGenericOrMissingCode(it) }
         val normalized = current?.takeIf { !GenericFieldHeuristics.isGenericOrMissingCode(it) }
+        val noCodeLiteral = NO_CODE_REDEEM_VALUE.takeIf {
+            allowNoCodeLiteral && hasNoCodeEvidence(ocrText)
+        }
         if (!explicitCode.isNullOrBlank() && explicitCode != normalized) {
             return explicitCode
         }
         if (normalized != null) {
             return normalized
         }
-        if (noCodeRequired) {
-            return null
+        if (noCodeLiteral != null) {
+            return noCodeLiteral
         }
 
         if (!ocrText.isNullOrBlank()) {
@@ -136,12 +152,16 @@ object CouponPostProcessor {
     }
 
     private fun hasNoCodeEvidence(ocrText: String?): Boolean {
-        val normalized = ocrText.orEmpty()
-            .lowercase()
-            .replace(Regex("[^a-z0-9]+"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-        return Regex("\\bno\\s+code(?:\\s+needed|required)?\\b").containsMatchIn(normalized)
+        return CouponTextBlocks.hasNoCodeEvidence(ocrText)
+    }
+
+    private fun shouldPreserveReviewRedeemCode(coupon: Coupon): Boolean {
+        if (!coupon.needsAttention) return false
+        if (coupon.extractionRunPath == FULL_IMAGE_FALLBACK_REVIEW_RUN_PATH) return true
+        val isBlankReviewStub = coupon.redeemCode.isNullOrBlank() &&
+            coupon.storeName == Coupon.Defaults.UNKNOWN_STORE &&
+            coupon.extractionRunPath.isNullOrBlank()
+        return isBlankReviewStub
     }
 
     private fun extractExplicitCode(ocrText: String?): String? {
@@ -189,4 +209,7 @@ object CouponPostProcessor {
             value.trim().equals(placeholder, ignoreCase = true)
         }
     }
+
+    private const val NO_CODE_REDEEM_VALUE = "NO CODE NEEDED"
+    private const val FULL_IMAGE_FALLBACK_REVIEW_RUN_PATH = "scanner_view_model -> full_image_fallback_guard"
 }

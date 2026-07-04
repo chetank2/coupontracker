@@ -20,6 +20,7 @@ import com.example.coupontracker.extraction.capture.FullImageFallbackProbeResult
 import com.example.coupontracker.extraction.capture.LlmProgress
 import com.example.coupontracker.extraction.capture.OcrFirstExtractionResult
 import com.example.coupontracker.extraction.capture.toDetectedCropFieldExtraction
+import com.example.coupontracker.extraction.ownership.CouponSaveEligibilityPolicy
 import com.example.coupontracker.ml.CouponInstance
 import com.example.coupontracker.util.AnalyticsTracker
 import com.example.coupontracker.util.ExtractionMethod
@@ -39,6 +40,7 @@ internal class ScannerPostExtractionOrchestrator(
     private val guardedFullImageFallbackUseCase: GuardedFullImageFallbackUseCase,
     private val detectedCropFieldExtractor: DetectedCropFieldExtractor,
     private val detectedCropCouponBuilder: DetectedCropCouponBuilder,
+    private val saveEligibilityPolicy: CouponSaveEligibilityPolicy = CouponSaveEligibilityPolicy(),
     private val finalizeCoupon: (Coupon, String?, Date?) -> Coupon,
     private val persistCouponCrop: suspend (Bitmap) -> String?,
     private val releaseCouponInstance: (CouponInstance) -> Unit,
@@ -247,7 +249,7 @@ internal class ScannerPostExtractionOrchestrator(
                 return
             }
 
-            if (probeResult != null && !finalCoupon.hasCaptureOwnershipProof()) {
+            if (probeResult != null && !saveEligibilityPolicy.hasCaptureOwnershipProof(finalCoupon)) {
                 saveFullImageFallbackReviewCoupon(
                     imageUri = imageUri,
                     rawOcrText = extraction.rawOcrText.ifBlank { probeResult.rawOcrText },
@@ -295,14 +297,6 @@ internal class ScannerPostExtractionOrchestrator(
                 failureReason = e.message ?: "OCR failed"
             )
         }
-    }
-
-    private fun Coupon.hasCaptureOwnershipProof(): Boolean {
-        val runPath = extractionRunPath.orEmpty()
-        val evidence = debugVisionEvidence.orEmpty()
-        return runPath.startsWith("owned_ocr_") ||
-            evidence.contains("owned_ocr_candidate_field_extraction") ||
-            evidence.contains("owned_ocr_field_extraction")
     }
 
     private suspend fun saveOcrOnlyCoupon(

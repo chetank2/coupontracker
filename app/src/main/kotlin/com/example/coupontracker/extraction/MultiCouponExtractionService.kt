@@ -5,7 +5,6 @@ import android.graphics.Bitmap
 import android.os.SystemClock
 import android.util.Log
 import com.example.coupontracker.data.model.Coupon
-import com.example.coupontracker.data.util.CouponDedupUtils
 import com.example.coupontracker.extraction.deterministic.DescriptionComposer
 import com.example.coupontracker.extraction.deterministic.DeterministicCouponExtractor
 import com.example.coupontracker.extraction.deterministic.SmartCouponSanitizer
@@ -59,6 +58,16 @@ class MultiCouponExtractionService @Inject constructor(
     private val screenshotClassifier = ScreenshotClassifier()
     private val hybridDetector = HybridCouponDetector(context, ocrEngine)
     private val multiEngineOCR = MultiEngineOCR(context, ocrEngine)
+    private val deduper = MultiCouponDeduper()
+    private val regionCropper = CouponRegionCropper()
+    private val progressiveFallbackExtractor = MultiCouponProgressiveFallbackExtractor(
+        context = context,
+        ocrEngine = ocrEngine,
+        progressiveExtractionService = progressiveExtractionService,
+        extractionValidator = extractionValidator,
+        screenshotClassifier = screenshotClassifier,
+        minConfidenceThreshold = MIN_CONFIDENCE_THRESHOLD
+    )
     private val regionizerConfig = CouponRegionizerConfig.load(context)
     private val regionizer = CouponRegionizer(regionizerConfig)
     private val storeCanon = StoreCanon(context)
@@ -167,7 +176,7 @@ class MultiCouponExtractionService @Inject constructor(
                     )
                 }
 
-                return@withContext fallbackToProgressiveExtraction(
+                return@withContext progressiveFallbackExtractor.fallbackToProgressiveExtraction(
                     bitmap = bitmap,
                     imageUri = imageUri,
                     failureReason = bootstrap.reason,
@@ -219,7 +228,7 @@ class MultiCouponExtractionService @Inject constructor(
             }
             
             val dedupedCoupons = timeStage("Deduping coupons") {
-                dedupeCoupons(extractedCoupons)
+                deduper.dedupe(extractedCoupons)
             }
 
             val dedupeDrop = extractedCoupons.size - dedupedCoupons.size
@@ -239,7 +248,7 @@ class MultiCouponExtractionService @Inject constructor(
                     )
                 }
 
-                return@withContext fallbackToProgressiveExtraction(
+                return@withContext progressiveFallbackExtractor.fallbackToProgressiveExtraction(
                     bitmap = bitmap,
                     imageUri = imageUri,
                     failureReason = "all regions filtered",
@@ -284,7 +293,7 @@ class MultiCouponExtractionService @Inject constructor(
         captureTimestamp: Date?
     ): CouponWithConfidence {
 
-        val regionBitmap = cropBitmapToRegion(bitmap, candidate.bounds)
+        val regionBitmap = regionCropper.crop(bitmap, candidate.bounds)
             ?: throw IllegalStateException("Failed to crop region $regionIndex")
 
         return try {
@@ -358,35 +367,6 @@ class MultiCouponExtractionService @Inject constructor(
     }
     
     /**
-     * Crop bitmap to region bounds (safe cropping with bounds validation)
-     */
-    private fun cropBitmapToRegion(
-        bitmap: Bitmap,
-        region: android.graphics.Rect
-    ): Bitmap? {
-        return try {
-            // Validate and constrain bounds
-            val left = region.left.coerceIn(0, bitmap.width)
-            val top = region.top.coerceIn(0, bitmap.height)
-            val right = region.right.coerceIn(left, bitmap.width)
-            val bottom = region.bottom.coerceIn(top, bitmap.height)
-            
-            val width = right - left
-            val height = bottom - top
-            
-            if (width <= 0 || height <= 0) {
-                Log.w(TAG, "Invalid crop dimensions: width=$width, height=$height")
-                return null
-            }
-            
-            Bitmap.createBitmap(bitmap, left, top, width, height)
-        } catch (e: Exception) {
-            Log.e(TAG, "Error cropping bitmap to region", e)
-            null
-        }
-    }
-    
-    /**
      * Quick check if image should use multi-coupon extraction
      * (Can be called before full extraction to route to appropriate flow)
      */
@@ -419,36 +399,6 @@ class MultiCouponExtractionService @Inject constructor(
             Log.e(TAG, "Error checking if should use multi-coupon extraction", e)
             return@withContext false
         }
-    }
-
-    private fun dedupeCoupons(coupons: List<CouponWithConfidence>): List<CouponWithConfidence> {
-        val seen = mutableSetOf<String>()
-        val deduped = mutableListOf<CouponWithConfidence>()
-        for (coupon in coupons) {
-            val codeKey = coupon.coupon.redeemCode?.uppercase()?.takeIf { it.isNotBlank() }
-            val storeKey = coupon.coupon.storeName.trim().lowercase()
-            val key = if (codeKey != null) {
-                "$storeKey|code|$codeKey"
-            } else {
-                buildString {
-                    append(storeKey)
-                    append("|no_code|")
-                    append(CouponDedupUtils.normalizeDescription(coupon.coupon.description))
-                    append('|')
-                    append(coupon.coupon.expiryDate?.time ?: "no_expiry")
-                    append('|')
-                    append(coupon.coupon.codeState)
-                    append('|')
-                    append(coupon.coupon.expiryState)
-                }
-            }
-            if (seen.add(key)) {
-                deduped.add(coupon)
-            } else {
-                Log.d(TAG, "Skipping duplicate coupon candidate for key=$key")
-            }
-        }
-        return deduped
     }
 
     private suspend fun bootstrapExtraction(bitmap: Bitmap): BootstrapOutcome {
@@ -545,72 +495,4 @@ class MultiCouponExtractionService @Inject constructor(
         return result
     }
 
-    private suspend fun fallbackToProgressiveExtraction(
-        bitmap: Bitmap,
-        imageUri: String?,
-        failureReason: String,
-        captureTimestamp: Date?
-    ): MultiCouponResult {
-        Log.w(TAG, "Falling back to progressive extraction due to $failureReason")
-
-        val fallbackText = runCatching { ocrEngine.recognize(bitmap) }
-            .onFailure { Log.e(TAG, "Fallback OCR recognize failed", it) }
-            .getOrElse { "" }
-
-        if (!screenshotClassifier.isLikelySingleCoupon(fallbackText)) {
-            Log.w(TAG, "Blocking full-OCR fallback because multiple coupons are visible")
-            return MultiCouponResult(
-                coupons = emptyList(),
-                screenshotType = ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP,
-                totalDetected = 0,
-                totalExtracted = 0,
-                totalFiltered = 1
-            )
-        }
-
-        val fallbackUri = imageUri ?: "multi_coupon_fallback"
-        val effectiveCaptureTimestamp = captureTimestamp
-
-        val progressive = timeStageSuspend("Progressive fallback") {
-            progressiveExtractionService.extractCoupon(
-                androidContext = context,
-                image = bitmap,
-                ocrText = fallbackText,
-                ocrBlocks = emptyList(),
-                imageUri = fallbackUri,
-                captureTimestamp = effectiveCaptureTimestamp
-            )
-        }
-
-        val refined = CouponPostProcessor.refine(
-            coupon = progressive.coupon,
-            context = CouponFixContext(
-                ocrText = fallbackText,
-                captureTimestamp = effectiveCaptureTimestamp
-            )
-        )
-
-        val validation = extractionValidator.validate(refined)
-        val couponWithConfidence = CouponWithConfidence(
-            coupon = refined,
-            confidence = maxOf(progressive.confidence, validation.validationResult.overallConfidence),
-            extractionQuality = validation.extractionQuality,
-            warnings = validation.actionableRecommendations
-        )
-
-        val acceptedCoupons = if (couponWithConfidence.confidence >= MIN_CONFIDENCE_THRESHOLD) {
-            listOf(couponWithConfidence)
-        } else {
-            Log.w(TAG, "Progressive fallback coupon below threshold (${couponWithConfidence.confidence})")
-            emptyList()
-        }
-
-        return MultiCouponResult(
-            coupons = acceptedCoupons,
-            screenshotType = ScreenshotClassifier.ScreenshotType.CAMERA_CAPTURE,
-            totalDetected = if (acceptedCoupons.isEmpty()) 0 else 1,
-            totalExtracted = acceptedCoupons.size,
-            totalFiltered = if (acceptedCoupons.isEmpty()) 1 else 0
-        )
-    }
 }

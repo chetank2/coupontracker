@@ -50,6 +50,13 @@ data class VisionLayoutResult(
     val rawEvidence: String
 )
 
+data class VisionLayoutIntent(
+    val layoutState: String,
+    val confidence: Float,
+    val foregroundOrModal: Boolean,
+    val rawEvidence: String
+)
+
 data class VisionLayoutCard(
     val id: String?,
     val bounds: VisionNormalizedBounds,

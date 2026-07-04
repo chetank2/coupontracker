@@ -10,8 +10,11 @@ internal object VisionVerificationPrompts {
 
     fun layout(): String {
         return "JSON only. Layout only. Do not return store, offer, code, or expiry. " +
-            "Return exactly {\"layoutState\":\"\",\"confidence\":0,\"cards\":[{\"active\":true,\"confidence\":0,\"bounds\":{\"x\":0,\"y\":0,\"w\":0,\"h\":0}}]}. " +
-            "Bounds are normalized 0..1. Pick one active foreground coupon/card/modal. " +
+            "Return this shape: {\"layoutState\":\"LOW_CONFIDENCE\",\"confidence\":0.0,\"cards\":[]}. " +
+            "For a found card, include active, confidence, and bounds with measured x,y,w,h. " +
+            "Bounds must be real non-zero normalized 0..1 values around the visible coupon/card/modal, not copied examples. " +
+            "Never return zero-size bounds. If unsure, return LOW_CONFIDENCE with cards:[]. " +
+            "In multi-coupon screenshots, active means the foreground/selected card with the matching offer, code/expiry area, and redeem/action row; do not select a cut-off previous or next card. " +
             "layoutState: COMPLETE, PARTIAL, MODAL_FOREGROUND, MULTI_CARD, or LOW_CONFIDENCE."
     }
 

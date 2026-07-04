@@ -26,6 +26,9 @@ class CouponCodeExtractorTest {
         """.trimIndent()
 
         assertEquals("WELCOME", CouponCodeExtractor.extract(text))
+        val candidate = CouponCodeExtractor.extractCandidate(text)
+        assertEquals("WELCOME", candidate?.value)
+        assertEquals("inline_labeled_code", candidate?.strategyId)
     }
 
     @Test
@@ -64,6 +67,9 @@ class CouponCodeExtractorTest {
         """.trimIndent()
 
         assertEquals("FLYMART", CouponCodeExtractor.extract(text))
+        val candidate = CouponCodeExtractor.extractCandidate(text)
+        assertEquals("FLYMART", candidate?.value)
+        assertEquals("foreground_modal_alpha", candidate?.strategyId)
     }
 
     @Test

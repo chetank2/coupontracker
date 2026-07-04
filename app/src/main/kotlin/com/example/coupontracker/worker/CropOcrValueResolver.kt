@@ -26,8 +26,9 @@ internal class CropOcrValueResolver(
         } else {
             null
         }
+        val cropText = lines.joinToString("\n")
         val noCodeSupported = card.codeState == Coupon.CodeState.NO_CODE_NEEDED &&
-            lines.any { CouponTextBlocks.isNoCodeLine(it) }
+            CouponTextBlocks.hasNoCodeEvidence(cropText)
         val resolvedCodeState = when {
             code != null -> Coupon.CodeState.PRESENT
             noCodeSupported -> Coupon.CodeState.NO_CODE_NEEDED
@@ -54,7 +55,7 @@ internal class CropOcrValueResolver(
             expiryText = expiryText,
             codeState = resolvedCodeState,
             expiryState = resolvedExpiryState,
-            evidence = lines.joinToString("\n"),
+            evidence = cropText,
             fieldEvidence = card.fieldEvidence + mapOf(
                 "store" to listOfNotNull(store),
                 "description" to listOfNotNull(description),

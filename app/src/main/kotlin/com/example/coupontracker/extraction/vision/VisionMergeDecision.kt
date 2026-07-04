@@ -2,6 +2,8 @@ package com.example.coupontracker.extraction.vision
 
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.model.FieldTrustSnapshot
+import com.example.coupontracker.data.util.DescriptionUtils
+import com.example.coupontracker.extraction.rules.CouponTextBlocks
 import com.example.coupontracker.util.GenericFieldHeuristics
 import com.example.coupontracker.util.ModelExpiryNormalizer
 import com.example.coupontracker.util.OcrEvidenceValidator
@@ -157,19 +159,31 @@ internal data class VisionMergeDecision(
                 }
             val supportedVisionDescription = card.description
                 ?.trim()
-                ?.takeIf { GenericFieldHeuristics.isMeaningfulDescription(it) }
+                ?.takeIf {
+                    GenericFieldHeuristics.isMeaningfulDescription(it) ||
+                        hasDescriptionTokenEvidence(it, rawOcr)
+                }
                 ?.takeIf {
                     card.isFieldVisible(FIELD_DESCRIPTION) &&
                         hasCropEvidence &&
-                        OcrEvidenceValidator.isPhraseSupported(it, rawOcr)
+                        (
+                            OcrEvidenceValidator.isPhraseSupported(it, rawOcr) ||
+                                hasDescriptionTokenEvidence(it, rawOcr)
+                            )
                 }
             val supportedCurrentDescription = current.description
                 .trim()
-                .takeIf { GenericFieldHeuristics.isMeaningfulDescription(it) }
+                .takeIf {
+                    GenericFieldHeuristics.isMeaningfulDescription(it) ||
+                        hasDescriptionTokenEvidence(it, rawOcr)
+                }
                 ?.takeIf {
                     card.isFieldVisible(FIELD_DESCRIPTION) &&
                         hasCropEvidence &&
-                        OcrEvidenceValidator.isPhraseSupported(it, rawOcr)
+                        (
+                            OcrEvidenceValidator.isPhraseSupported(it, rawOcr) ||
+                                hasDescriptionTokenEvidence(it, rawOcr)
+                            )
                 }
             val selectedStore = if (unsafeOcrTargetedFallback) {
                 current.storeName
@@ -203,7 +217,7 @@ internal data class VisionMergeDecision(
         ): CodeDecision {
             val currentSupportedCode = current.redeemCode
                 ?.trim()
-                ?.takeIf { it.isNotBlank() && !GenericFieldHeuristics.isGenericOrMissingCode(it) }
+                ?.takeIf { isSupportedRedeemCodeValue(it) }
                 ?.takeIf {
                     card.isFieldVisible(FIELD_CODE) &&
                         hasCropEvidence &&
@@ -211,23 +225,31 @@ internal data class VisionMergeDecision(
                 }
             val visionSupportedCode = card.redeemCode
                 ?.trim()
-                ?.takeIf { it.isNotBlank() && !GenericFieldHeuristics.isGenericOrMissingCode(it) }
+                ?.takeIf { isSupportedRedeemCodeValue(it) }
                 ?.takeIf {
                     card.isFieldVisible(FIELD_CODE) &&
                         hasCropEvidence &&
                         OcrEvidenceValidator.isPhraseSupported(it, rawOcr)
                 }
-            val exactCode = currentSupportedCode ?: visionSupportedCode
+            val trustedOwnedCrop = hasCropEvidence &&
+                (
+                    visionInputIsGemmaLayout(fallbackDecision) ||
+                        (
+                            fallbackDecision.fallbackEvidence.isOcrTargetedFallback &&
+                                !fallbackDecision.unsafeOcrTargetedFallback
+                            )
+                    )
             val provenOcrNoCodeFallback = !fallbackDecision.unsafeOcrTargetedFallback &&
                 fallbackDecision.fallbackEvidence.isOcrTargetedFallback &&
                 card.isFieldVisible(FIELD_CODE) &&
                 hasCropEvidence &&
                 hasNoCodeEvidence(rawOcr)
+            val exactCode = currentSupportedCode ?: visionSupportedCode
             val noCodeRequired = exactCode == null &&
                 (
                     card.codeState == Coupon.CodeState.NO_CODE_NEEDED &&
                         card.isFieldVisible(FIELD_CODE) &&
-                        hasCropEvidence &&
+                        trustedOwnedCrop &&
                         hasNoCodeEvidence(rawOcr) ||
                         provenOcrNoCodeFallback
                     )
@@ -283,7 +305,17 @@ internal data class VisionMergeDecision(
             } else {
                 null
             }
+            val cropHasExpirySignal = rawOcr
+                ?.lineSequence()
+                ?.any { line -> CouponTextBlocks.isExpiryLine(line) }
+                ?: false
+            val cropProvesExpiryNotVisible = hasCropEvidence &&
+                !cropHasExpirySignal &&
+                parsedVisionExpiry == null &&
+                parsedCropExpiry == null &&
+                current.expiryDate == null
             val visionPresentExpiryUnverified = card.expiryState == Coupon.ExpiryState.PRESENT &&
+                !cropProvesExpiryNotVisible &&
                 (card.expiryText.isNullOrBlank() || !visionExpirySupported || parsedVisionExpiry == null)
             val preservesCurrentExpiry = parsedVisionExpiry == null &&
                 parsedCropExpiry == null &&
@@ -297,6 +329,7 @@ internal data class VisionMergeDecision(
                 card.expiryState == Coupon.ExpiryState.NOT_VISIBLE
             val expiryState = when {
                 selectedExpiry != null -> Coupon.ExpiryState.PRESENT
+                cropProvesExpiryNotVisible -> Coupon.ExpiryState.NOT_VISIBLE
                 !hasCropEvidence -> Coupon.ExpiryState.UNKNOWN
                 !card.isFieldVisible(FIELD_EXPIRY) -> Coupon.ExpiryState.NOT_VISIBLE
                 card.expiryState in VALID_EXPIRY_STATES_FOR_FIELD_LABELS -> card.expiryState
@@ -336,12 +369,21 @@ internal data class VisionMergeDecision(
             expiryDecision: ExpiryDecision,
             layoutState: String
         ): Boolean {
+            val confidenceReviewRequired =
+                (vision.confidence < MIN_FIELD_LABEL_CONFIDENCE || card.confidence < MIN_FIELD_LABEL_CONFIDENCE) &&
+                    !canAcceptLowConfidenceStateVerification(
+                        visionInput = visionInput,
+                        fallbackDecision = fallbackDecision,
+                        storeDescriptionDecision = storeDescriptionDecision,
+                        codeDecision = codeDecision,
+                        expiryDecision = expiryDecision,
+                        layoutState = layoutState
+                    )
             return !visionInput.usedTargetedCrop ||
                 !hasCropEvidence ||
                 fallbackDecision.ambiguousOcrFallback ||
                 fallbackDecision.unprovenOcrFallbackBoundary ||
-                vision.confidence < MIN_FIELD_LABEL_CONFIDENCE ||
-                card.confidence < MIN_FIELD_LABEL_CONFIDENCE ||
+                confidenceReviewRequired ||
                 layoutState == Coupon.LayoutState.LOW_CONFIDENCE ||
                 storeDescriptionDecision.currentStoreUnsupportedByCrop ||
                 storeDescriptionDecision.currentDescriptionUnsupportedByCrop ||
@@ -352,6 +394,41 @@ internal data class VisionMergeDecision(
                 expiryDecision.visionPresentExpiryUnverified ||
                 (expiryDecision.expiryState == Coupon.ExpiryState.UNKNOWN && expiryDecision.selectedExpiry == null) ||
                 (expiryDecision.expiryState == Coupon.ExpiryState.PRESENT && expiryDecision.selectedExpiry == null)
+        }
+
+        private fun canAcceptLowConfidenceStateVerification(
+            visionInput: VisionFieldMergeInput,
+            fallbackDecision: OcrFallbackDecision,
+            storeDescriptionDecision: StoreDescriptionDecision,
+            codeDecision: CodeDecision,
+            expiryDecision: ExpiryDecision,
+            layoutState: String
+        ): Boolean {
+            val trustedCrop = visionInput.usedTargetedCrop &&
+                (
+                    visionInputIsGemmaLayout(fallbackDecision) ||
+                        (
+                            fallbackDecision.fallbackEvidence.isOcrTargetedFallback &&
+                                !fallbackDecision.unsafeOcrTargetedFallback
+                            )
+                    )
+            val codeResolved = codeDecision.exactCode != null ||
+                codeDecision.noCodeRequired ||
+                codeDecision.codeState == Coupon.CodeState.NOT_VISIBLE
+            val expiryResolved = expiryDecision.selectedExpiry != null ||
+                expiryDecision.expiryState == Coupon.ExpiryState.NOT_VISIBLE
+            return trustedCrop &&
+                layoutState != Coupon.LayoutState.LOW_CONFIDENCE &&
+                storeDescriptionDecision.selectedStore != Coupon.Defaults.UNKNOWN_STORE &&
+                storeDescriptionDecision.selectedDescription != DescriptionUtils.NEEDS_REVIEW_DESCRIPTION &&
+                !storeDescriptionDecision.currentStoreUnsupportedByCrop &&
+                !storeDescriptionDecision.currentDescriptionUnsupportedByCrop &&
+                codeResolved &&
+                expiryResolved &&
+                !codeDecision.presentCodeContradictedByNoCodeEvidence &&
+                !codeDecision.currentHasUnsupportedCode &&
+                !expiryDecision.currentExpiryContradictedByNotVisible &&
+                !expiryDecision.visionPresentExpiryUnverified
         }
 
         private fun decideRunPath(
@@ -465,16 +542,32 @@ internal data class VisionMergeDecision(
             return supported >= 2 || (storeTokens.size <= 2 && supported == storeTokens.size) || hasDistinctiveAcronym
         }
 
+        private fun hasDescriptionTokenEvidence(description: String, rawOcr: String?): Boolean {
+            if (rawOcr.isNullOrBlank()) return false
+            val ocrTokens = rawOcr.lowercase(Locale.ROOT)
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.isNotBlank() }
+                .toSet()
+            val descriptionTokens = description.lowercase(Locale.ROOT)
+                .split(Regex("[^a-z0-9]+"))
+                .filter { it.length >= 3 }
+                .filterNot { it in GENERIC_DESCRIPTION_TOKENS }
+            if (descriptionTokens.isEmpty()) return false
+            val supported = descriptionTokens.count { it in ocrTokens }
+            return supported >= 2 || (descriptionTokens.size <= 2 && supported == descriptionTokens.size)
+        }
+
         private fun hasNoCodeEvidence(rawOcr: String?): Boolean {
-            val normalized = rawOcr.orEmpty()
-                .lowercase(Locale.ROOT)
-                .replace(Regex("[^a-z0-9]+"), " ")
-                .replace(Regex("\\s+"), " ")
-                .trim()
-            if (normalized.isBlank()) return false
-            return Regex("\\bno\\s+code(?:\\s+needed|required)?\\b").containsMatchIn(normalized) ||
-                normalized.contains("nocodeneeded") ||
-                normalized.contains("no code needed")
+            return CouponTextBlocks.hasNoCodeEvidence(rawOcr)
+        }
+
+        private fun isSupportedRedeemCodeValue(value: String): Boolean {
+            return value.equals(NO_CODE_REDEEM_VALUE, ignoreCase = true) ||
+                (value.isNotBlank() && !GenericFieldHeuristics.isGenericOrMissingCode(value))
+        }
+
+        private fun visionInputIsGemmaLayout(fallbackDecision: OcrFallbackDecision): Boolean {
+            return !fallbackDecision.fallbackEvidence.isOcrTargetedFallback
         }
 
         private fun VisionCouponCard.isFieldVisible(field: String): Boolean {
@@ -526,6 +619,16 @@ internal data class VisionMergeDecision(
         private const val FIELD_DESCRIPTION = "description"
         private const val FIELD_CODE = "code"
         private const val FIELD_EXPIRY = "expiry"
+        private const val NO_CODE_REDEEM_VALUE = "NO CODE NEEDED"
+        private val GENERIC_DESCRIPTION_TOKENS = setOf(
+            "offer",
+            "details",
+            "coupon",
+            "code",
+            "valid",
+            "expiry",
+            "expires"
+        )
         private val VALID_CODE_STATES_FOR_FIELD_LABELS = setOf(
             Coupon.CodeState.PRESENT,
             Coupon.CodeState.NO_CODE_NEEDED,

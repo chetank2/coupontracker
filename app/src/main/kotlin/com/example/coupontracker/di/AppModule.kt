@@ -6,6 +6,7 @@ import android.content.SharedPreferences
 // SecurePreferencesManager import removed - now provided by LlmModule
 import com.example.coupontracker.extraction.MultiCouponExtractionService
 import com.example.coupontracker.extraction.capture.OcrFirstCouponExtractor
+import com.example.coupontracker.domain.usecase.PreSaveVisualOwnershipUseCase
 import com.example.coupontracker.util.CouponInputManager
 import com.example.coupontracker.util.ImageProcessor
 import com.example.coupontracker.util.ThemeManager
@@ -54,13 +55,15 @@ object AppModule {
         @ApplicationContext context: Context,
         imageProcessor: ImageProcessor,
         multiCouponExtractionService: MultiCouponExtractionService,
-        ocrFirstCouponExtractor: OcrFirstCouponExtractor
+        ocrFirstCouponExtractor: OcrFirstCouponExtractor,
+        preSaveVisualOwnershipUseCase: PreSaveVisualOwnershipUseCase
     ): CouponInputManager {
         return CouponInputManager(
             context = context,
             imageProcessor = imageProcessor,
             multiCouponExtractionService = multiCouponExtractionService,
-            ocrFirstCouponExtractor = ocrFirstCouponExtractor
+            ocrFirstCouponExtractor = ocrFirstCouponExtractor,
+            preSaveVisualOwnershipUseCase = preSaveVisualOwnershipUseCase
         )
     }
 

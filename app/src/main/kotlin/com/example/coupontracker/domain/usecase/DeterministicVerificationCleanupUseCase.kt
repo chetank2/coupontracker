@@ -3,6 +3,7 @@ package com.example.coupontracker.domain.usecase
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.util.CouponDedupUtils
 import com.example.coupontracker.extraction.quality.OfferTextQuality
+import com.example.coupontracker.extraction.rules.CouponTextBlocks
 import com.example.coupontracker.extraction.rules.TextExtractor
 import com.example.coupontracker.util.CouponExtractionConfidenceScorer
 import com.example.coupontracker.util.ExtractionRecommendation
@@ -25,18 +26,18 @@ class DeterministicVerificationCleanupUseCase(
         val allowUserEditedFallback = current.extractionSource == Coupon.ExtractionSource.USER_EDITED
         val info = textExtractor.extractCouponInfoSync(rawOcr, captureTimestamp ?: current.createdAt)
         val extractedCode = info.redeemCode?.trim()
-            ?.takeIf { !GenericFieldHeuristics.isGenericOrMissingCode(it) }
+            ?.takeIf { isSupportedRedeemCodeValue(it) }
             ?.takeIf { OcrEvidenceValidator.isPhraseSupported(it, rawOcr) }
         val currentStrongCode = current.redeemCode
-            ?.takeIf { it.isNotBlank() && !GenericFieldHeuristics.isGenericOrMissingCode(it) }
+            ?.takeIf { isSupportedRedeemCodeValue(it) }
             ?.takeIf { OcrEvidenceValidator.isPhraseSupported(it, rawOcr) }
-        val selectedCode = extractedCode ?: currentStrongCode ?: current.redeemCode
+        val noCodeLiteral = NO_CODE_REDEEM_VALUE.takeIf { hasNoCodeEvidence(rawOcr) }
+        val selectedCode = extractedCode ?: currentStrongCode ?: noCodeLiteral ?: current.redeemCode
             ?.takeIf { allowUserEditedFallback && it.isNotBlank() }
-        val noCodeRequired = hasNoCodeEvidence(rawOcr)
         val codeSource = when {
             extractedCode != null -> FIELD_SOURCE_OCR_RULE
             currentStrongCode != null -> FIELD_SOURCE_PRESERVED
-            noCodeRequired -> FIELD_SOURCE_OCR_RULE
+            noCodeLiteral != null -> FIELD_SOURCE_OCR_RULE
             selectedCode != null && allowUserEditedFallback -> FIELD_SOURCE_USER_EDITED
             else -> FIELD_SOURCE_MISSING
         }
@@ -104,7 +105,7 @@ class DeterministicVerificationCleanupUseCase(
             selectedExpiry != null && allowUserEditedFallback -> FIELD_SOURCE_USER_EDITED
             else -> FIELD_SOURCE_MISSING
         }
-        if (selectedCode.isNullOrBlank() && selectedExpiry == null && !noCodeRequired) {
+        if (selectedCode.isNullOrBlank() && selectedExpiry == null) {
             return null
         }
 
@@ -115,7 +116,6 @@ class DeterministicVerificationCleanupUseCase(
             redeemCode = selectedCode,
             codeState = when {
                 !selectedCode.isNullOrBlank() -> Coupon.CodeState.PRESENT
-                noCodeRequired -> Coupon.CodeState.NO_CODE_NEEDED
                 else -> current.codeState
             },
             expiryState = when {
@@ -201,15 +201,12 @@ class DeterministicVerificationCleanupUseCase(
     }
 
     private fun hasNoCodeEvidence(rawOcr: String?): Boolean {
-        val normalized = rawOcr.orEmpty()
-            .lowercase(Locale.ROOT)
-            .replace(Regex("[^a-z0-9]+"), " ")
-            .replace(Regex("\\s+"), " ")
-            .trim()
-        if (normalized.isBlank()) return false
-        return Regex("\\bno\\s+code(?:\\s+needed|required)?\\b").containsMatchIn(normalized) ||
-            normalized.contains("nocodeneeded") ||
-            normalized.contains("no code needed")
+        return CouponTextBlocks.hasNoCodeEvidence(rawOcr)
+    }
+
+    private fun isSupportedRedeemCodeValue(value: String): Boolean {
+        return value.equals(NO_CODE_REDEEM_VALUE, ignoreCase = true) ||
+            (value.isNotBlank() && !GenericFieldHeuristics.isGenericOrMissingCode(value))
     }
 
     private fun withConfidenceAssessment(coupon: Coupon, rawOcr: String?): Coupon {
@@ -229,5 +226,6 @@ class DeterministicVerificationCleanupUseCase(
         private const val FIELD_SOURCE_MISSING = "MISSING"
         private const val FIELD_SOURCE_USER_EDITED = "USER_EDITED"
         private const val FIELD_SOURCE_PRESERVED = "PRESERVED"
+        private const val NO_CODE_REDEEM_VALUE = "NO CODE NEEDED"
     }
 }

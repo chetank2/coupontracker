@@ -157,6 +157,86 @@ class VisionEvidenceMergePolicyTest {
     }
 
     @Test
+    fun `layout crop reconstructs split no-code state evidence without loosening exact code`() {
+        val base = coupon(
+            storeName = "LENSKART",
+            description = "Free Home Eye",
+            redeemCode = null,
+            rawOcrText = """
+                DDE
+                NEEDED
+                LENSKART
+                NO
+                CODE
+                NEEDED
+                Free Home Eye
+                Book Now
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "LENSKART",
+                description = "Free Home Eye",
+                redeemCode = "FLYMAR",
+                codeState = Coupon.CodeState.NO_CODE_NEEDED,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = "Gemma saw no-code state",
+                fieldVisibility = mapOf("code" to true, "expiry" to false)
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = cropInput(),
+            captureTimestamp = Date()
+        )
+
+        assertNull(merged.redeemCode)
+        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, merged.codeState)
+        assertEquals(Coupon.ExpiryState.NOT_VISIBLE, merged.expiryState)
+    }
+
+    @Test
+    fun `unproven OCR fallback cannot verify no-code state from reconstructed phrase`() {
+        val base = coupon(
+            storeName = "LENSKART",
+            description = "Free Home Eye",
+            redeemCode = null,
+            rawOcrText = """
+                LENSKART
+                NO
+                CODE
+                NEEDED
+                Free Home Eye
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "LENSKART",
+                description = "Free Home Eye",
+                codeState = Coupon.CodeState.NO_CODE_NEEDED,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = "Gemma saw no-code state",
+                fieldVisibility = mapOf("code" to true, "expiry" to false)
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = base.rawOcrText,
+            visionInput = ocrFallbackWithoutBoundaryProofInput(),
+            captureTimestamp = Date()
+        )
+
+        assertNull(merged.redeemCode)
+        assertEquals(Coupon.CodeState.UNKNOWN, merged.codeState)
+        assertTrue(merged.needsAttention)
+    }
+
+    @Test
     fun `noise evidence is not saved as coupon data`() {
         val base = coupon(
             storeName = Coupon.Defaults.UNKNOWN_STORE,
@@ -498,7 +578,7 @@ class VisionEvidenceMergePolicyTest {
         assertEquals("MAKEMYTRIP", merged.storeName)
         assertEquals("MAKEMYTRIP FLIGHTS Flat 15% off", merged.description)
         assertNull(merged.redeemCode)
-        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, merged.codeState)
+        assertEquals(Coupon.CodeState.UNKNOWN, merged.codeState)
         assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
         assertTrue(merged.needsAttention)
         assertNotEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
@@ -758,6 +838,68 @@ class VisionEvidenceMergePolicyTest {
         assertFalse(merged.needsAttention)
         assertEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
         assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"singleCardBoundaryProven\":true"))
+    }
+
+    @Test
+    fun `low confidence compact no-code state verifies when owned layout crop OCR proves it`() {
+        val base = coupon(
+            storeName = "UNI GOLDX CARD",
+            description = "Zero Forex Card",
+            redeemCode = null,
+            rawOcrText = """
+                me
+                Fve
+                Test
+                DD
+                K
+                UNI
+                GOLDX
+                CARD
+                7ero
+                Forex
+                Zero
+                Forex
+                Card
+                NO
+                CODE
+                NEEDED
+                CLAIM
+                NOW
+            """.trimIndent()
+        )
+        val parsed = VisionFieldJsonParser().parse(
+            """
+            {"ls":"MODAL_FOREGROUND","cs":"NO_CODE_NEEDED","cv":true,"sv":true,"dv":true,"es":true,"ev":true,"conf":"LOW_CONFIDENCE"}
+            """.trimIndent()
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = parsed,
+            rawOcr = base.rawOcrText,
+            visionInput = cropInput(),
+            captureTimestamp = localDate(2026, 7, 2)
+        )
+        val decision = VisionMergeDecision.build(
+            current = base,
+            vision = parsed,
+            rawOcr = base.rawOcrText,
+            visionInput = cropInput(),
+            captureTimestamp = localDate(2026, 7, 2)
+        )
+
+        assertEquals("UNI GOLDX CARD", merged.storeName)
+        assertEquals("Zero Forex Card", merged.description)
+        assertNull(merged.redeemCode)
+        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, merged.codeState)
+        assertEquals(Coupon.ExpiryState.NOT_VISIBLE, merged.expiryState)
+        assertFalse(
+            "decision=$decision mergedEvidence=${merged.debugVisionEvidence} runPath=${merged.extractionRunPath}",
+            decision.reviewRequired
+        )
+        assertEquals(Coupon.CleanupStatus.CLEANED, merged.cleanupStatus)
+        assertFalse(merged.needsAttention)
+        assertEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)
     }
 
     @Test

@@ -34,14 +34,21 @@ internal class OcrTargetedFallbackBoundaryPolicy {
             ?.takeIf { !GenericFieldHeuristics.isGenericOrMissingCode(it) }
             ?.let(::normalizeCodeToken)
         val codeLikeTokens = cropSpans
-            .flatMap { span -> CODE_LIKE_TOKEN_REGEX.findAll(span.text.uppercase(Locale.ROOT)).map { it.value } }
+            .flatMap { span ->
+                OcrFallbackBoundaryConfig.CODE_LIKE_TOKEN_REGEX
+                    .findAll(span.text.uppercase(Locale.ROOT))
+                    .map { it.value }
+            }
             .map(::normalizeCodeToken)
-            .filter { token -> token.length >= MIN_CODE_LIKE_TOKEN_LENGTH }
-            .filterNot { token -> token in GENERIC_CODE_TOKENS }
+            .filter { token -> token.length >= OcrFallbackBoundaryConfig.MIN_CODE_LIKE_TOKEN_LENGTH }
+            .filterNot { token -> token in OcrFallbackBoundaryConfig.GENERIC_CODE_TOKENS }
             .distinct()
         val competingCodes = codeLikeTokens.filter { token -> currentCode == null || token != currentCode }
         val markerRows = cropSpans
-            .filter { span -> COUPON_SECTION_MARKER_REGEX.containsMatchIn(normalizeEvidence(span.text)) }
+            .filter { span ->
+                OcrFallbackBoundaryConfig.COUPON_SECTION_MARKER_REGEX
+                    .containsMatchIn(normalizeEvidence(span.text))
+            }
             .map { rowBucket(it.boundingBox) }
             .distinct()
             .size
@@ -52,7 +59,9 @@ internal class OcrTargetedFallbackBoundaryPolicy {
         val reasons = buildList {
             if (codeLikeTokens.size >= 2) add("multiple_code_like_tokens")
             if (competingCodes.isNotEmpty() && currentCode != null) add("competing_code_like_token")
-            if (markerRows >= MIN_MULTI_SECTION_MARKER_ROWS && anchorRows >= MIN_MULTI_SECTION_ANCHOR_ROWS) {
+            if (markerRows >= OcrFallbackBoundaryConfig.MIN_MULTI_SECTION_MARKER_ROWS &&
+                anchorRows >= OcrFallbackBoundaryConfig.MIN_MULTI_SECTION_ANCHOR_ROWS
+            ) {
                 add("multiple_coupon_marker_rows")
             }
         }
@@ -73,7 +82,8 @@ internal class OcrTargetedFallbackBoundaryPolicy {
 
     fun evaluateNoCodeOwnershipGroup(group: CouponOwnershipGroup): OcrFallbackAmbiguity {
         val proof = OcrFallbackBoundaryProof(
-            proven = !group.ambiguous && group.ownershipConfidence >= MIN_OWNERSHIP_CONFIDENCE,
+            proven = !group.ambiguous &&
+                group.ownershipConfidence >= OcrFallbackBoundaryConfig.MIN_OWNERSHIP_CONFIDENCE,
             source = "ocr_no_code_ownership_group",
             reason = group.proofReason
         )
@@ -81,7 +91,9 @@ internal class OcrTargetedFallbackBoundaryPolicy {
             ambiguous = group.ambiguous || !proof.proven,
             reasons = buildList {
                 if (group.ambiguous) add("multiple_competing_ownership_groups")
-                if (group.ownershipConfidence < MIN_OWNERSHIP_CONFIDENCE) add("low_ownership_confidence")
+                if (group.ownershipConfidence < OcrFallbackBoundaryConfig.MIN_OWNERSHIP_CONFIDENCE) {
+                    add("low_ownership_confidence")
+                }
             },
             distinctCodeLikeTokens = 0,
             couponMarkerRows = 1,
@@ -129,7 +141,7 @@ internal class OcrTargetedFallbackBoundaryPolicy {
             storeTokens.any { token -> normalized.contains(token) }
         }
         if (storeIndex < 0) return null
-        val window = sorted.drop(storeIndex).take(MODAL_BOUNDARY_WINDOW_SPANS)
+        val window = sorted.drop(storeIndex).take(OcrFallbackBoundaryConfig.MODAL_BOUNDARY_WINDOW_SPANS)
         val hasOffer = window.any { span ->
             CouponTextBlocks.looksLikeSelectedCardOfferLine(span.text)
         }
@@ -137,10 +149,13 @@ internal class OcrTargetedFallbackBoundaryPolicy {
             CouponTextBlocks.isActionLine(span.text)
         }
         val hasStandaloneCode = window.any { span ->
-            STANDALONE_ALPHA_CODE_REGEX.matches(span.text.trim())
+            OcrFallbackBoundaryConfig.STANDALONE_ALPHA_CODE_REGEX.matches(span.text.trim())
         }
         val markerRows = window
-            .filter { span -> COUPON_SECTION_MARKER_REGEX.containsMatchIn(normalizeEvidence(span.text)) }
+            .filter { span ->
+                OcrFallbackBoundaryConfig.COUPON_SECTION_MARKER_REGEX
+                    .containsMatchIn(normalizeEvidence(span.text))
+            }
             .map { rowBucket(it.boundingBox) }
             .distinct()
             .size
@@ -156,7 +171,7 @@ internal class OcrTargetedFallbackBoundaryPolicy {
         return normalizeEvidence(value.orEmpty())
             .split(" ")
             .map { it.trim() }
-            .filter { it.length >= MIN_EVIDENCE_TOKEN_LENGTH }
+            .filter { it.length >= OcrFallbackBoundaryConfig.MIN_EVIDENCE_TOKEN_LENGTH }
             .distinct()
     }
 
@@ -175,26 +190,5 @@ internal class OcrTargetedFallbackBoundaryPolicy {
 
     private fun centerY(rect: Rect): Int = (rect.top + rect.bottom) / 2
 
-    private fun rowBucket(rect: Rect): Int = centerY(rect) / ROW_BUCKET_PX
-
-    private companion object {
-        private const val MIN_EVIDENCE_TOKEN_LENGTH = 4
-        private const val MIN_CODE_LIKE_TOKEN_LENGTH = 5
-        private const val MIN_MULTI_SECTION_MARKER_ROWS = 2
-        private const val MIN_MULTI_SECTION_ANCHOR_ROWS = 2
-        private const val MODAL_BOUNDARY_WINDOW_SPANS = 7
-        private const val MIN_OWNERSHIP_CONFIDENCE = 0.5f
-        private const val ROW_BUCKET_PX = 72
-        private val CODE_LIKE_TOKEN_REGEX = Regex("""\b(?=[A-Z0-9-]{5,}\b)(?=.*[A-Z])(?=.*\d)[A-Z0-9-]+\b""")
-        private val STANDALONE_ALPHA_CODE_REGEX = Regex("""^[A-Z]{5,16}$""")
-        private val COUPON_SECTION_MARKER_REGEX = Regex("""\b(code|coupon|promo|voucher|expires?|valid|redeem)\b""")
-        private val GENERIC_CODE_TOKENS = setOf(
-            "VALID",
-            "VOUCHER",
-            "COUPON",
-            "PROMO",
-            "REDEEM",
-            "EXPIRES"
-        )
-    }
+    private fun rowBucket(rect: Rect): Int = centerY(rect) / OcrFallbackBoundaryConfig.ROW_BUCKET_PX
 }

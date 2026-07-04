@@ -7,6 +7,7 @@ import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.extraction.quality.OfferTextQuality
 import com.example.coupontracker.util.IndianDateParser
 import com.example.coupontracker.util.StoreCandidateValidator
+import org.json.JSONObject
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.ZoneId
@@ -18,6 +19,8 @@ internal class UniversalCouponFactory(
 ) {
     private companion object {
         private const val TAG = "UniversalCouponFactory"
+        private const val UNOWNED_STAGE = "universal_full_text_candidate_review"
+        private const val UNOWNED_REASON = "full_text_candidates_without_owned_surface"
     }
 
     fun buildCouponFromFields(
@@ -34,7 +37,9 @@ internal class UniversalCouponFactory(
 
         val redeemCode = extractedFields[FieldType.COUPON_CODE]
             ?.text
-            ?.takeIf { !it.equals("NO_CODE_NEEDED", ignoreCase = true) }
+        val noCodeRequired = redeemCode?.equals("NO_CODE_NEEDED", ignoreCase = true) == true
+        val persistedRedeemCode = redeemCode
+            ?.takeIf { !noCodeRequired }
 
         val expiryFallbackText = listOfNotNull(
             cleanedOcr,
@@ -63,20 +68,40 @@ internal class UniversalCouponFactory(
             ?.let { listOf(it) }
             ?: emptyList()
 
-        val needsAttention = storeName == Coupon.Defaults.UNKNOWN_STORE ||
-            storeNameCandidate == null ||
-            storeNameCandidate.confidence < 0.5f
-
         val baseCoupon = Coupon(
             storeName = storeName,
             description = description,
-            redeemCode = redeemCode,
+            redeemCode = persistedRedeemCode,
             imageUri = imageUri,
             expiryDate = expiryDate,
             storeNameSource = storeSource,
             storeNameEvidence = storeEvidence,
             extractionConfidenceBreakdown = confidenceBreakdown,
-            needsAttention = needsAttention
+            extractionStage = "unowned_candidate",
+            extractionRunPath = buildUnownedRunPath(
+                candidateCount = extractedFields.size,
+                hasStoreCandidate = storeNameCandidate != null,
+                hasCodeCandidate = redeemCode != null,
+                hasExpiryCandidate = expiryDate != null
+            ),
+            needsAttention = true,
+            extractionSource = Coupon.ExtractionSource.OCR_FAST,
+            codeState = when {
+                noCodeRequired -> Coupon.CodeState.NO_CODE_NEEDED
+                persistedRedeemCode != null -> Coupon.CodeState.PRESENT
+                else -> Coupon.CodeState.UNKNOWN
+            },
+            expiryState = if (expiryDate != null) {
+                Coupon.ExpiryState.PRESENT
+            } else {
+                Coupon.ExpiryState.UNKNOWN
+            },
+            layoutState = Coupon.LayoutState.LOW_CONFIDENCE,
+            debugVisionEvidence = buildUnownedEvidence(
+                source = "universal_extraction",
+                cleanedOcr = cleanedOcr,
+                extractedFields = extractedFields
+            )
         )
         return if (cashbackDetail != null) {
             baseCoupon.withAdditionalDetails(cashbackDetail)
@@ -87,7 +112,7 @@ internal class UniversalCouponFactory(
 
     fun createReviewOnlyCoupon(cleanedOcr: String): Coupon {
         val description = textHeuristics.extractMeaningfulSnippet(cleanedOcr)
-            ?: cleanedOcr.take(160).ifBlank { "Review required" }
+            ?: cleanedOcr.take(160).ifBlank { "Captured coupon text" }
 
         return Coupon(
             storeName = Coupon.Defaults.UNKNOWN_STORE,
@@ -95,8 +120,65 @@ internal class UniversalCouponFactory(
             redeemCode = null,
             imageUri = null,
             status = "NEEDS_REVIEW",
-            needsAttention = true
+            extractionStage = "unowned_candidate",
+            extractionRunPath = buildUnownedRunPath(
+                candidateCount = 0,
+                hasStoreCandidate = false,
+                hasCodeCandidate = false,
+                hasExpiryCandidate = false
+            ),
+            needsAttention = true,
+            extractionSource = Coupon.ExtractionSource.OCR_FAST,
+            codeState = Coupon.CodeState.UNKNOWN,
+            expiryState = Coupon.ExpiryState.UNKNOWN,
+            layoutState = Coupon.LayoutState.LOW_CONFIDENCE,
+            debugVisionEvidence = buildUnownedEvidence(
+                source = "universal_extraction_error",
+                cleanedOcr = cleanedOcr,
+                extractedFields = emptyMap()
+            )
         )
+    }
+
+    private fun buildUnownedRunPath(
+        candidateCount: Int,
+        hasStoreCandidate: Boolean,
+        hasCodeCandidate: Boolean,
+        hasExpiryCandidate: Boolean
+    ): String {
+        return JSONObject()
+            .put("stage", UNOWNED_STAGE)
+            .put("reason", UNOWNED_REASON)
+            .put("candidateCount", candidateCount)
+            .put("hasStoreCandidate", hasStoreCandidate)
+            .put("hasCodeCandidate", hasCodeCandidate)
+            .put("hasExpiryCandidate", hasExpiryCandidate)
+            .toString()
+    }
+
+    private fun buildUnownedEvidence(
+        source: String,
+        cleanedOcr: String,
+        extractedFields: Map<FieldType, ExtractionCandidate>
+    ): String {
+        val fields = JSONObject()
+        extractedFields.forEach { (fieldType, candidate) ->
+            fields.put(
+                fieldType.name.lowercase(Locale.ROOT),
+                JSONObject()
+                    .put("source", candidate.source.name)
+                    .put("confidence", candidate.confidence)
+                    .put("contextSource", candidate.context["source"] ?: candidate.context["pass"])
+            )
+        }
+        return JSONObject()
+            .put("stage", UNOWNED_STAGE)
+            .put("source", source)
+            .put("ownership", "unproven")
+            .put("reason", UNOWNED_REASON)
+            .put("cleanedOcrLength", cleanedOcr.length)
+            .put("fields", fields)
+            .toString()
     }
 
     private fun buildDescription(

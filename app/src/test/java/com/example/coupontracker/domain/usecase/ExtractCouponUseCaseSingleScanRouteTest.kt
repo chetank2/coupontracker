@@ -29,10 +29,12 @@ class ExtractCouponUseCaseSingleScanRouteTest {
     private val extractor = mockk<OcrFirstCouponExtractor>()
     private val multiCouponExtractionService = mockk<MultiCouponExtractionService>()
     private val fallbackProbe = mockk<FullImageFallbackProbe>()
+    private val preSaveVisualOwnershipUseCase = mockk<PreSaveVisualOwnershipUseCase>()
     private val layoutFallbackRouter = SingleScanLayoutFallbackRouter(
         extractor = extractor,
         multiCouponExtractionService = multiCouponExtractionService,
-        fullImageFallbackProbe = fallbackProbe
+        fullImageFallbackProbe = fallbackProbe,
+        preSaveVisualOwnershipUseCase = preSaveVisualOwnershipUseCase
     )
     private val useCase = ExtractCouponUseCase(
         extractor = extractor,
@@ -148,13 +150,15 @@ class ExtractCouponUseCaseSingleScanRouteTest {
     }
 
     @Test
-    fun `guarded fallback direct ocr routes through extractor after layout has no candidates`() = runTest {
+    fun `guarded fallback direct ocr requires Gemma owned crop after layout has no candidates`() = runTest {
         val expected = OcrFirstExtractionResult(
             coupon = Coupon(
                 storeName = "Store",
                 description = "Offer",
                 redeemCode = null,
-                imageUri = "content://coupon"
+                imageUri = "content://coupon",
+                extractionRunPath = PreSaveVisualOwnershipUseCase.PRE_SAVE_RUN_PATH,
+                debugVisionEvidence = PreSaveVisualOwnershipUseCase.OWNERSHIP_EVIDENCE_STAGE
             ),
             rawOcrText = "Store\nOffer",
             confidence = 0.9f,
@@ -174,9 +178,10 @@ class ExtractCouponUseCaseSingleScanRouteTest {
             )
         )
         coEvery {
-            extractor.extract(
+            preSaveVisualOwnershipUseCase(
                 bitmap = any(),
                 imageUri = "content://coupon",
+                rawOcrText = "Store\nOffer",
                 captureTimestamp = null
             )
         } returns expected
@@ -195,16 +200,21 @@ class ExtractCouponUseCaseSingleScanRouteTest {
             listOf(
                 SingleScanRouteEvent("layout_multi_coupon_probe", "no_coupon_crop_detected"),
                 SingleScanRouteEvent("ocr_first_manual_clean", "no_coupon_crop_detected_layout_no_candidates"),
-                SingleScanRouteEvent("ocr_first_full_image_guarded", "no_coupon_crop_detected_likely_single_coupon")
+                SingleScanRouteEvent("ocr_first_full_image_guarded", "no_coupon_crop_detected_likely_single_coupon"),
+                SingleScanRouteEvent("gemma_owned_crop_ocr", "no_coupon_crop_detected_likely_single_coupon_gemma_layout_owned")
             ),
             outcome.events
         )
         coVerify {
-            extractor.extract(
+            preSaveVisualOwnershipUseCase(
                 bitmap = any(),
                 imageUri = "content://coupon",
+                rawOcrText = "Store\nOffer",
                 captureTimestamp = null
             )
+        }
+        coVerify(exactly = 0) {
+            extractor.extract(any(), any(), any())
         }
     }
 

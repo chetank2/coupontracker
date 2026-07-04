@@ -13,8 +13,14 @@ class CouponOwnershipGrouper {
         val groups = detectNoCodeGroups(source, spans)
         val best = groups.firstOrNull() ?: return null
         val runnerUp = groups.getOrNull(1)
-        return if (runnerUp != null && best.couponLikeScore - runnerUp.couponLikeScore <= AMBIGUOUS_SCORE_DELTA) {
-            best.copy(ambiguous = true, ownershipConfidence = minOf(best.ownershipConfidence, 0.49f))
+        return if (runnerUp != null && best.couponLikeScore - runnerUp.couponLikeScore <= OwnershipGeometryConfig.AMBIGUOUS_SCORE_DELTA) {
+            best.copy(
+                ambiguous = true,
+                ownershipConfidence = minOf(
+                    best.ownershipConfidence,
+                    CouponOwnershipConfig.AMBIGUOUS_CONFIDENCE_CAP
+                )
+            )
         } else {
             best
         }
@@ -36,32 +42,33 @@ class CouponOwnershipGrouper {
         noCodeSpan: OcrTextSpan
     ): List<CouponOwnershipGroup> {
         val preceding = sorted.filter {
-            it.boundingBox.bottom <= noCodeSpan.boundingBox.top + ROW_BUCKET_PX &&
-                it.boundingBox.bottom >= noCodeSpan.boundingBox.top - VERTICAL_SEARCH_PX
+            it.boundingBox.bottom <= noCodeSpan.boundingBox.top + OwnershipGeometryConfig.ROW_BUCKET_PX &&
+                it.boundingBox.bottom >= noCodeSpan.boundingBox.top - OwnershipGeometryConfig.VERTICAL_SEARCH_PX
         }
         val following = sorted.filter {
-            it.boundingBox.top >= noCodeSpan.boundingBox.top - ROW_BUCKET_PX &&
-                it.boundingBox.top <= noCodeSpan.boundingBox.bottom + VERTICAL_SEARCH_PX
+            it.boundingBox.top >= noCodeSpan.boundingBox.top - OwnershipGeometryConfig.ROW_BUCKET_PX &&
+                it.boundingBox.top <= noCodeSpan.boundingBox.bottom + OwnershipGeometryConfig.VERTICAL_SEARCH_PX
         }
         val offers = preceding
             .filter { CouponTextBlocks.looksLikeSelectedCardOfferLine(it.text) }
             .sortedBy { abs(it.boundingBox.bottom - noCodeSpan.boundingBox.top) }
-            .take(CANDIDATE_LIMIT)
+            .take(OwnershipGeometryConfig.CANDIDATE_LIMIT)
         val stores = preceding
             .filter(::looksLikeStoreLine)
             .sortedBy { abs(it.boundingBox.bottom - noCodeSpan.boundingBox.top) }
-            .take(CANDIDATE_LIMIT)
+            .take(OwnershipGeometryConfig.CANDIDATE_LIMIT)
         val actions = following
             .filter { CouponTextBlocks.isActionLine(it.text) }
             .sortedBy { abs(it.boundingBox.top - noCodeSpan.boundingBox.bottom) }
-            .take(CANDIDATE_LIMIT)
+            .take(OwnershipGeometryConfig.CANDIDATE_LIMIT)
 
         return stores.flatMap { store ->
             offers.flatMap { offer ->
                 actions.mapNotNull { action ->
                     if (!isOrderedGroup(store, offer, noCodeSpan, action)) return@mapNotNull null
                     val groupSpans = listOf(store, offer, noCodeSpan, action)
-                    val bounds = paddedBounds(source, groupSpans, GROUP_PADDING_PX) ?: return@mapNotNull null
+                    val bounds = paddedBounds(source, groupSpans, OwnershipGeometryConfig.GROUP_PADDING_PX)
+                        ?: return@mapNotNull null
                     val score = scoreNoCodeGroup(source, groupSpans, bounds)
                     CouponOwnershipGroup(
                         groupId = "ocr_no_code_${bounds.left}_${bounds.top}_${bounds.right}_${bounds.bottom}",
@@ -107,9 +114,9 @@ class CouponOwnershipGrouper {
         val offerY = centerY(offer.boundingBox)
         val noCodeY = centerY(noCode.boundingBox)
         val actionY = centerY(action.boundingBox)
-        return storeY <= offerY + ROW_BUCKET_PX &&
-            offerY <= noCodeY + ROW_BUCKET_PX &&
-            noCodeY <= actionY + ROW_BUCKET_PX
+        return storeY <= offerY + OwnershipGeometryConfig.ROW_BUCKET_PX &&
+            offerY <= noCodeY + OwnershipGeometryConfig.ROW_BUCKET_PX &&
+            noCodeY <= actionY + OwnershipGeometryConfig.ROW_BUCKET_PX
     }
 
     private fun paddedBounds(source: Bitmap, spans: List<OcrTextSpan>, padding: Int): Rect? {
@@ -124,13 +131,17 @@ class CouponOwnershipGrouper {
 
     private fun scoreNoCodeGroup(source: Bitmap, spans: List<OcrTextSpan>, bounds: Rect): Int {
         val centerDistance = abs(centerY(bounds) - source.height / 2)
-        val compactHeightBonus = (MAX_GROUP_HEIGHT_PX - bounds.height()).coerceAtLeast(0) / 20
+        val compactHeightBonus = (OwnershipGeometryConfig.MAX_GROUP_HEIGHT_PX - bounds.height()).coerceAtLeast(0) / 20
         val centerBonus = (source.height / 2 - centerDistance).coerceAtLeast(0) / 80
         val horizontalSpreadPenalty = spans.map { centerX(it.boundingBox) }
             .let { centers -> (centers.maxOrNull().orZero() - centers.minOrNull().orZero()) / 80 }
         val sequenceGapPenalty = spans
             .zipWithNext { first, second ->
-                (centerY(second.boundingBox) - centerY(first.boundingBox) - MAX_EXPECTED_ROW_GAP_PX).coerceAtLeast(0)
+                (
+                    centerY(second.boundingBox) -
+                        centerY(first.boundingBox) -
+                        OwnershipGeometryConfig.MAX_EXPECTED_ROW_GAP_PX
+                    ).coerceAtLeast(0)
             }
             .sum() / 40
         val textBonus = spans.map { span ->
@@ -145,7 +156,10 @@ class CouponOwnershipGrouper {
     }
 
     private fun confidenceForScore(score: Int): Float {
-        return (score / 40f).coerceIn(0.35f, 0.95f)
+        return (score / 40f).coerceIn(
+            CouponOwnershipConfig.LOW_CONFIDENCE_BOUND,
+            CouponOwnershipConfig.HIGH_CONFIDENCE_BOUND
+        )
     }
 
     private fun normalize(value: String): String {
@@ -162,13 +176,6 @@ class CouponOwnershipGrouper {
     private fun Int?.orZero(): Int = this ?: 0
 
     private companion object {
-        private const val ROW_BUCKET_PX = 72
-        private const val CANDIDATE_LIMIT = 8
-        private const val VERTICAL_SEARCH_PX = 720
-        private const val GROUP_PADDING_PX = 96
-        private const val MAX_GROUP_HEIGHT_PX = 620
-        private const val MAX_EXPECTED_ROW_GAP_PX = 180
-        private const val AMBIGUOUS_SCORE_DELTA = 0
         private val GENERIC_DESCRIPTION_ANCHORS = setOf(
             "coupon",
             "offer",

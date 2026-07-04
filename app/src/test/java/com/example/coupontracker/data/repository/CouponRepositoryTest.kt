@@ -289,6 +289,62 @@ class CouponRepositoryTest {
     }
 
     @Test
+    fun `saveOrMergeCoupon clears stale code when incoming coupon is multi coupon review`() = runBlocking {
+        val normalized = CouponDedupUtils.normalizeDescription("you won flat 50 off on your next")
+        val existing = Coupon(
+            id = 29,
+            storeName = "Zepto",
+            description = "you won flat 50 off on your next",
+            normalizedDescription = normalized,
+            redeemCode = "CREDBASS",
+            primaryRedeemCode = "CREDBASS",
+            redeemCodes = """["CREDBASS"]""",
+            imageUri = null,
+            createdAt = Date(0),
+            updatedAt = Date(0)
+        )
+        val incoming = existing.copy(
+            id = 0,
+            redeemCode = null,
+            primaryRedeemCode = null,
+            redeemCodes = null,
+            needsAttention = true,
+            cleanupStatus = Coupon.CleanupStatus.FAILED,
+            cleanupError = "Multi-coupon image needs crop selection before full-image OCR. reason=ownership_not_proven",
+            extractionStage = "MULTI_COUPON_IMPORT_REVIEW",
+            extractionSource = "MULTI_COUPON_IMPORT_REVIEW",
+            debugVisionEvidence = "multi_coupon_import_review; reason=ownership_not_proven",
+            rawOcrText = "code: CREDBASS\nZepto Cafe\ncode: CAFE50",
+            createdAt = Date(),
+            updatedAt = Date()
+        )
+
+        coEvery {
+            couponDao.findByStoreAndDescription(
+                storeName = incoming.storeName,
+                normalizedDescription = normalized,
+                imagePhash = null,
+                imageSignature = null
+            )
+        } returns existing
+        coEvery { couponDao.updateCoupon(any()) } returns Unit
+
+        repositoryImpl.saveOrMergeCoupon(incoming, normalized, null, null)
+
+        coVerify {
+            couponDao.updateCoupon(
+                match {
+                    it.id == existing.id &&
+                        it.redeemCode == null &&
+                        it.primaryRedeemCode == null &&
+                        it.redeemCodes == null &&
+                        it.needsAttention
+                }
+            )
+        }
+    }
+
+    @Test
     fun `saveOrMergeCoupon initializes OCR fields as guesses`() = runBlocking {
         val description = "Flat 40% Off"
         val normalized = CouponDedupUtils.normalizeDescription(description)
