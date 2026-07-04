@@ -45,6 +45,7 @@ class ExtractionSmokeTest {
         appendResults(results, expected.optJSONArray("samples"), "canary")
         appendResults(results, expected.optJSONArray("failures"), "failure")
         appendResults(results, expected.optJSONArray("changed"), "changed")
+        appendPendingRegressionTargets(results)
 
         val report = JSONObject()
             .put("llmBackend", BuildConfig.LLM_BACKEND)
@@ -117,6 +118,34 @@ class ExtractionSmokeTest {
             .open(assetPath)
         return BitmapFactory.decodeStream(stream)
             ?: error("Could not decode $assetPath")
+    }
+
+    private fun appendPendingRegressionTargets(results: JSONArray) {
+        val testContext = InstrumentationRegistry.getInstrumentation().context
+        val manifest = runCatching {
+            testContext.assets.open("regression_expected.json")
+                .bufferedReader()
+                .use { JSONObject(it.readText()) }
+        }.getOrNull() ?: return
+        val pending = manifest.optJSONArray("pending") ?: return
+        for (index in 0 until pending.length()) {
+            val sample = pending.getJSONObject(index)
+            val imagePath = sample.getString("image")
+            val assetExists = runCatching {
+                testContext.assets.open(imagePath).close()
+                true
+            }.getOrDefault(false)
+            if (!assetExists) {
+                results.put(
+                    JSONObject()
+                        .put("id", sample.getString("id"))
+                        .put("source", "regression_pending")
+                        .put("status", "missing_asset")
+                        .put("image", imagePath)
+                        .put("expected", sample.optJSONObject("expected") ?: JSONObject())
+                )
+            }
+        }
     }
 
     private fun firstCouponJson(result: MultiCouponExtractionService.MultiCouponResult): JSONObject {

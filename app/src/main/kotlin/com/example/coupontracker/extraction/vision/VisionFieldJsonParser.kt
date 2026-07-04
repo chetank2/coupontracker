@@ -152,8 +152,10 @@ class VisionFieldJsonParser @Inject constructor() {
         val description = root.optNullableString("d")
             ?.takeUnless { isReviewOnly || it.isPlaceholderFieldLabel("description", "offer") }
         val rawCode = root.optNullableString("c")
+            ?.takeUnless { it.isPlaceholderFieldLabel("code", "couponCode", "promoCode") }
         val rawExpiry = root.optNullableString("e")
             ?.takeUnless { malformedExpiryState }
+            ?.takeUnless { it.isPlaceholderFieldLabel("expiry", "validUntil", "expiryDate") }
         val storeVisible = root.optNullableBoolean("sv", "storeVisible")
         val descriptionVisible = root.optNullableBoolean("dv", "descriptionVisible", "offerVisible")
         val codeVisible = root.optNullableBoolean("cv", "codeVisible")
@@ -336,7 +338,11 @@ class VisionFieldJsonParser @Inject constructor() {
         val text = json.firstString("text", "value")
         if (state == "PRESENT") {
             require(!text.isNullOrBlank()) { "$field PRESENT requires text" }
+            require(!text.isPlaceholderFieldLabel(field, "value", "text")) { "$field PRESENT contains placeholder text" }
             require(evidence.isNotEmpty()) { "$field PRESENT requires evidence[]" }
+            require(evidence.none { it.isPlaceholderFieldLabel(field, "value", "text") }) {
+                "$field PRESENT contains placeholder evidence"
+            }
         }
         return VisionFieldLabel(
             state = state,

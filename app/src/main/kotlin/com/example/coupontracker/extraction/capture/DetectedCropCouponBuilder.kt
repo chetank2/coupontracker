@@ -5,6 +5,8 @@ import com.example.coupontracker.data.model.FieldType
 import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.extraction.FieldCandidate
 import com.example.coupontracker.extraction.TextBlock
+import com.example.coupontracker.extraction.ownership.CouponGroupType
+import com.example.coupontracker.extraction.ownership.CouponOwnershipSignal
 import com.example.coupontracker.extraction.validation.CouponFieldBundleValidator
 import com.example.coupontracker.extraction.validation.FieldValueBundle
 import com.example.coupontracker.ml.CouponInstance
@@ -22,6 +24,9 @@ import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
+
+private const val DETECTED_CROP_OWNERSHIP_STAGE = "detected_crop_ownership"
+private const val DETECTED_CROP_LEGACY_SOURCE = "source=single_detected_crop_ocr_only"
 
 class DetectedCropCouponBuilder {
     fun buildCoupon(
@@ -115,7 +120,8 @@ class DetectedCropCouponBuilder {
             extractionRunPath = runPathSummary,
             rawOcrText = extraction.fullOcrText,
             extractionSource = Coupon.ExtractionSource.OCR_FAST,
-            extractionTimestamp = Date()
+            extractionTimestamp = Date(),
+            debugVisionEvidence = buildDetectedCropOwnershipEvidence(couponInstance, extraction)
         )
     }
 
@@ -321,16 +327,7 @@ class DetectedCropCouponBuilder {
         }
 
         fun markOcrProvisional(coupon: Coupon): Coupon {
-            val pendingEvidence = listOf(
-                "background_vision_verification=pending",
-                "source=single_detected_crop_ocr_only"
-            )
-            val mergedEvidence = sequenceOf(
-                coupon.debugVisionEvidence,
-                pendingEvidence.joinToString("; ")
-            )
-                .filterNot { it.isNullOrBlank() }
-                .joinToString("; ")
+            val mergedEvidence = mergeDetectedCropPendingEvidence(coupon.debugVisionEvidence)
 
             return coupon.copy(
                 needsAttention = true,
@@ -346,7 +343,50 @@ class DetectedCropCouponBuilder {
                 debugVisionEvidence = mergedEvidence
             )
         }
+
+        private fun mergeDetectedCropPendingEvidence(existing: String?): String {
+            val pending = JSONObject()
+                .put("backgroundVisionVerification", "pending")
+                .put("legacySource", DETECTED_CROP_LEGACY_SOURCE)
+            if (existing.isNullOrBlank()) return pending.toString()
+
+            return runCatching {
+                JSONObject(existing).put("pendingVerification", pending).toString()
+            }.getOrElse {
+                listOf(existing, "background_vision_verification=pending", DETECTED_CROP_LEGACY_SOURCE)
+                    .filterNot { it.isBlank() }
+                    .joinToString("; ")
+            }
+        }
     }
+}
+
+private fun buildDetectedCropOwnershipEvidence(
+    couponInstance: CouponInstance,
+    extraction: DetectedCropFieldExtraction
+): String {
+    val proof = JSONObject()
+        .put("source", CouponOwnershipSignal.DETECTOR_REGION.name)
+        .put("groupType", CouponGroupType.CARD.name)
+        .put("confidence", couponInstance.confidence.toDouble())
+        .put("ambiguous", couponInstance.status != com.example.coupontracker.ml.CouponStatus.COMPLETE)
+        .put("containedSpanCount", extraction.ocrBlocks.size)
+        .put("reason", "detected_coupon_crop_${couponInstance.status.name.lowercase(Locale.ROOT)}")
+        .put(
+            "bounds",
+            JSONObject()
+                .put("left", couponInstance.boundingBox.left.toDouble())
+                .put("top", couponInstance.boundingBox.top.toDouble())
+                .put("right", couponInstance.boundingBox.right.toDouble())
+                .put("bottom", couponInstance.boundingBox.bottom.toDouble())
+        )
+
+    return JSONObject()
+        .put("stage", DETECTED_CROP_OWNERSHIP_STAGE)
+        .put("ownershipProof", proof)
+        .put("fieldCount", extraction.fields.size)
+        .put("legacySource", DETECTED_CROP_LEGACY_SOURCE)
+        .toString()
 }
 
 data class DetectedCropFieldExtraction(

@@ -9,6 +9,7 @@ import com.example.coupontracker.extraction.model.GemmaVisionCouponModel
 import com.example.coupontracker.extraction.model.ModelRole
 import com.example.coupontracker.extraction.model.ModelSelector
 import com.example.coupontracker.extraction.model.RawVisionExtractionModel
+import com.example.coupontracker.extraction.vision.GemmaVisionPrompts
 import com.example.coupontracker.extraction.vision.VisionFieldJsonParser
 import com.example.coupontracker.extraction.vision.VisionLayoutCard
 import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
@@ -72,14 +73,14 @@ class VlmCouponLayoutDetector(
                 val result = when (rawAdapter) {
                     is GemmaVisionCouponModel -> rawAdapter.extractLayoutFromImage(
                         image = bitmap,
-                        prompt = PROMPT,
+                        prompt = GemmaVisionPrompts.LAYOUT,
                         ocrText = context.ocrText.takeIf { it.isNotBlank() },
                         policy = runtimePolicy
                     )
                     else -> rawAdapter.extractRawFromImage(
                         image = bitmap,
                         ocrText = context.ocrText.takeIf { it.isNotBlank() },
-                        prompt = PROMPT
+                        prompt = GemmaVisionPrompts.LAYOUT
                     )
                 }
                 parseLayoutResult(result.canonicalJson, bitmap)
@@ -152,13 +153,5 @@ class VlmCouponLayoutDetector(
             "VLM_QWEN",
             "VLM_MINICPM"
         )
-        private const val PROMPT =
-            "JSON only. Layout only. Do not return store, offer, code, or expiry. " +
-            "Return this shape: {\"layoutState\":\"LOW_CONFIDENCE\",\"confidence\":0.0,\"cards\":[]}. " +
-            "For a found card, include active, confidence, and bounds with measured x,y,w,h. " +
-            "Bounds must be real non-zero normalized 0..1 values around the visible coupon/card/modal, not copied examples. " +
-            "Never return zero-size bounds. If unsure, return LOW_CONFIDENCE with cards:[]. " +
-            "In multi-coupon screenshots, active means the foreground/selected card with the matching offer, code/expiry area, and redeem/action row; do not select a cut-off previous or next card. " +
-            "layoutState: COMPLETE, PARTIAL, MODAL_FOREGROUND, MULTI_CARD, or LOW_CONFIDENCE."
     }
 }

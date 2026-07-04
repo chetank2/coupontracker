@@ -53,6 +53,25 @@ class CouponSaveEligibilityPolicyTest {
     }
 
     @Test
+    fun `accepts detected crop ownership proof evidence`() {
+        val coupon = coupon(
+            evidence = """
+                {
+                  "stage": "detected_crop_ownership",
+                  "ownershipProof": {
+                    "source": "DETECTOR_REGION",
+                    "groupType": "CARD",
+                    "confidence": 0.91,
+                    "ambiguous": false
+                  }
+                }
+            """.trimIndent()
+        )
+
+        assertTrue(policy.hasCaptureOwnershipProof(coupon))
+    }
+
+    @Test
     fun `rejects plain full image OCR without ownership evidence`() {
         val coupon = coupon(runPath = "ocr_first_full_image")
 

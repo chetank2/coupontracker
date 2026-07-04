@@ -3265,6 +3265,70 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradl
 
 Focused check passed.
 
+## 2026-07-04 - Post-90 Ownership, Prompt, Gemma, And Review Contract Pass
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/GemmaVisionPrompts.kt`
+- `app/src/main/kotlin/com/example/coupontracker/worker/VisionVerificationPrompts.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/layout/VlmCouponLayoutDetector.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionFieldJsonParser.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/VisualOwnershipDetector.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/capture/DetectedCropCouponBuilder.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/model/CouponEvidenceUiModel.kt`
+- `app/src/main/kotlin/com/example/coupontracker/universal/UniversalCandidatePassRunner.kt`
+- `app/src/main/kotlin/com/example/coupontracker/universal/UniversalExtractionService.kt`
+- `docs/knowledge-base/vlm-ocr-contract.md`
+- `docs/knowledge-base/extraction-function-map.md`
+- `docs/knowledge-base/ui-state-matrix.md`
+
+### Why
+
+After the 90+ modularity checkpoint, the remaining debt was propagation and
+hardening: prompt duplication, detected-crop ownership not using the shared
+proof contract, visual ownership detectors covering only bright neutral modals,
+Gemma placeholder field-label output, review UI lacking typed candidate/proof
+data, and `UniversalExtractionService` still owning too many candidate-pass
+details.
+
+### What It Solves
+
+- Gemma layout/field-label/verification prompts now have one canonical source.
+- Detected crop extraction emits typed `ownershipProof` evidence.
+- Gemma compact/nested field-label parsing drops or rejects placeholder
+  `store`/`offer`/`code`/`expiry` values.
+- Visual ownership recovery supports bright, dark, and colored foreground
+  surfaces plus lower bottom-sheet surfaces through the same `OwnershipProof`
+  output.
+- Review UI has a typed parser for ownership and field candidates from debug
+  evidence, and multi-coupon preview cards show compact ownership/candidate
+  evidence.
+- Android smoke reporting now includes a regression manifest for the known
+  BE10X, UNI, IXIGO, Airtel/IKEA, and Lenskart cases as pending targets until
+  their image assets are checked in.
+- Universal candidate-pass execution is split out of the extraction service.
+- Contract docs now specify VLM/OCR authority, routing, and UI state rules.
+
+### How Good It Is
+
+Good scalable propagation pass. It strengthens shared contracts and avoids
+brand-specific rules. The detector expansion is still geometry/color-class
+based, so it improves coverage without claiming every modal style is solved.
+
+### Remaining Risk
+
+- Device replay still requires a connected phone and checked-in image assets
+  for the pending regression targets.
+- Review screens surface structured evidence; accepting a candidate directly
+  into a field is still a future UX enhancement.
+- Further detector variants may be needed for transparent sheets or highly
+  irregular offer surfaces.
+
+### Tests/Evidence
+
+Focused checks passed for prompt/layout, detected crop ownership, visual
+ownership, Gemma parser, UI evidence parsing, and universal extraction.
+
 ## 2026-07-03 - Ownership Threshold Config Centralization
 
 ### Files Changed

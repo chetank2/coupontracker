@@ -55,13 +55,90 @@ class VisualOwnershipDetectorTest {
         assertNull(proof)
     }
 
-    private fun modalBitmap(): Bitmap {
+    @Test
+    fun `proves centered dark foreground surface with owned text`() {
+        val bitmap = modalBitmap(
+            background = Color.rgb(238, 238, 238),
+            surface = Color.rgb(42, 42, 48)
+        )
+
+        val proof = detector.detectForegroundSurface(
+            source = bitmap,
+            spans = modalSpans()
+        )
+
+        assertNotNull(proof)
+        requireNotNull(proof)
+        assertTrue(proof.proven)
+        assertTrue(proof.reason.contains("dark_foreground_surface"))
+    }
+
+    @Test
+    fun `proves centered colored foreground surface with owned text`() {
+        val bitmap = modalBitmap(
+            background = Color.rgb(244, 244, 244),
+            surface = Color.rgb(52, 122, 210)
+        )
+
+        val proof = detector.detectForegroundSurface(
+            source = bitmap,
+            spans = modalSpans()
+        )
+
+        assertNotNull(proof)
+        requireNotNull(proof)
+        assertTrue(proof.proven)
+        assertTrue(proof.reason.contains("colored_foreground_surface"))
+    }
+
+    @Test
+    fun `proves lower bottom sheet foreground surface with owned text`() {
+        val bitmap = bottomSheetBitmap()
+
+        val proof = detector.detectForegroundSurface(
+            source = bitmap,
+            spans = listOf(
+                span("IXIGO", 180, 1040, 360, 1090),
+                span("Up to 30% Off", 180, 1130, 560, 1180),
+                span("SWGG224CYNU9SPA", 180, 1220, 720, 1270)
+            )
+        )
+
+        assertNotNull(proof)
+        requireNotNull(proof)
+        assertTrue(proof.proven)
+        assertTrue(proof.reason.contains("bottom_sheet"))
+    }
+
+    private fun modalBitmap(
+        background: Int = Color.rgb(54, 54, 54),
+        surface: Int = Color.rgb(248, 248, 248)
+    ): Bitmap {
         val bitmap = Bitmap.createBitmap(1080, 1600, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(bitmap)
-        canvas.drawColor(Color.rgb(54, 54, 54))
+        canvas.drawColor(background)
         canvas.drawRect(
             Rect(320, 600, 800, 1020),
-            Paint().apply { color = Color.rgb(248, 248, 248) }
+            Paint().apply { color = surface }
+        )
+        return bitmap
+    }
+
+    private fun modalSpans(): List<OcrTextSpan> {
+        return listOf(
+            span("BE 10X", 340, 640, 520, 690),
+            span("Free AI Webinar", 340, 720, 720, 770),
+            span("NO CODE NEEDED", 340, 800, 760, 850)
+        )
+    }
+
+    private fun bottomSheetBitmap(): Bitmap {
+        val bitmap = Bitmap.createBitmap(1080, 1600, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        canvas.drawColor(Color.rgb(40, 40, 40))
+        canvas.drawRect(
+            Rect(120, 900, 960, 1580),
+            Paint().apply { color = Color.rgb(250, 250, 250) }
         )
         return bitmap
     }

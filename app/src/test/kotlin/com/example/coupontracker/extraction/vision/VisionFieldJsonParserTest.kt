@@ -115,6 +115,40 @@ class VisionFieldJsonParserTest {
     }
 
     @Test
+    fun `compact placeholder code and expiry are not accepted as field values`() {
+        val parsed = parser.parse(
+            """
+            {"ls":"MODAL_FOREGROUND","cs":"PRESENT","cv":true,"c":"code","es":"PRESENT","ev":true,"e":"expiry","conf":0.8}
+            """.trimIndent()
+        )
+
+        assertEquals(Coupon.CodeState.PRESENT, parsed.activeCard?.codeState)
+        assertEquals(Coupon.ExpiryState.PRESENT, parsed.activeCard?.expiryState)
+        assertNull(parsed.activeCard?.redeemCode)
+        assertNull(parsed.activeCard?.expiryText)
+    }
+
+    @Test
+    fun `nested field labels reject placeholder present text`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            parser.parseFieldLabels(
+                """
+                {
+                  "layoutState": "MODAL_FOREGROUND",
+                  "confidence": 0.8,
+                  "fields": {
+                    "store": {"state":"PRESENT","text":"store","evidence":["store"],"confidence":0.8},
+                    "description": {"state":"PRESENT","text":"offer","evidence":["offer"],"confidence":0.8},
+                    "code": {"state":"UNKNOWN","text":null,"evidence":[],"confidence":0.8},
+                    "expiry": {"state":"UNKNOWN","text":null,"evidence":[],"confidence":0.8}
+                  }
+                }
+                """.trimIndent()
+            )
+        }
+    }
+
+    @Test
     fun `compact low confidence no-code state is preserved for OCR verification`() {
         val parsed = parser.parse(
             """

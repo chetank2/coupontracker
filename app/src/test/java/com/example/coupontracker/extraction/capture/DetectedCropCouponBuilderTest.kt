@@ -8,6 +8,7 @@ import com.example.coupontracker.ml.CouponStatus
 import com.example.coupontracker.util.ExtractionStage
 import com.example.coupontracker.util.RunPath
 import io.mockk.mockk
+import org.json.JSONObject
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -56,6 +57,11 @@ class DetectedCropCouponBuilderTest {
         assertNotNull(coupon.expiryDate)
         assertTrue(coupon.needsAttention)
         assertTrue(coupon.debugVisionEvidence.orEmpty().contains("source=single_detected_crop_ocr_only"))
+        val evidence = JSONObject(coupon.debugVisionEvidence.orEmpty())
+        assertEquals("detected_crop_ownership", evidence.getString("stage"))
+        assertEquals("DETECTOR_REGION", evidence.getJSONObject("ownershipProof").getString("source"))
+        assertEquals("CARD", evidence.getJSONObject("ownershipProof").getString("groupType"))
+        assertTrue(evidence.getJSONObject("pendingVerification").getString("legacySource").contains("single_detected_crop"))
         assertTrue(coupon.extractionRunPath.orEmpty().contains("detected_coupon_instance"))
     }
 

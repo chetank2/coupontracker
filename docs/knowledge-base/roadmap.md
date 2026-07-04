@@ -17,8 +17,10 @@ For the active modularity score and the remaining 90+ gates, use
 
 ### 1. End-To-End Function Map
 
-The docs say the app is crop-first and state-aware, but they do not yet provide
-a complete function-level routing map.
+Implemented starter map: [Extraction Function Map](extraction-function-map.md).
+
+Remaining work is to keep the map current as feature flags and legacy routes
+are removed.
 
 Needed:
 
@@ -65,7 +67,10 @@ Include:
 
 ### 3. VLM/OCR Contract Spec
 
-The knowledge base has rules, but it needs a formal contract spec.
+Implemented starter spec: [VLM/OCR Contract](vlm-ocr-contract.md).
+
+Remaining work is to add more real invalid/valid Gemma examples from device
+fixtures as they are captured.
 
 Needed:
 
@@ -219,8 +224,11 @@ Device/logcat/DB check
 
 ### 6. UI State Matrix
 
-The docs say to show `No code needed`, `Not visible`, and `Needs review`, but
-they do not fully specify UI behavior.
+Implemented starter matrix: [UI State Matrix](ui-state-matrix.md).
+
+Multi-coupon preview now surfaces structured ownership/candidate evidence from
+the UI evidence model. Remaining work is to wire direct candidate-accept actions
+into manual field edits and expand screenshot tests for the mapped states.
 
 Needed matrix:
 

@@ -19,6 +19,8 @@ import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.extraction.ExtractionValidator
 import com.example.coupontracker.extraction.MultiCouponExtractionService
 import com.example.coupontracker.data.util.DescriptionUtils
+import com.example.coupontracker.ui.model.FieldCandidateUiModel
+import com.example.coupontracker.ui.model.toEvidenceUiModel
 
 /**
  * Multi-Coupon Preview Screen
@@ -177,6 +179,7 @@ private fun CouponPreviewCard(
 ) {
     val coupon = couponWithConfidence.coupon
     val quality = couponWithConfidence.extractionQuality
+    val evidence = remember(coupon.debugVisionEvidence) { coupon.toEvidenceUiModel() }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
@@ -289,6 +292,16 @@ private fun CouponPreviewCard(
                 }
             }
 
+            if (evidence.hasStructuredReviewData) {
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider()
+                Spacer(modifier = Modifier.height(8.dp))
+                EvidenceSummary(
+                    ownership = evidence.ownership,
+                    candidates = evidence.fieldCandidates
+                )
+            }
+
             // Warnings (if any)
             if (couponWithConfidence.warnings.isNotEmpty()) {
                 Spacer(modifier = Modifier.height(12.dp))
@@ -314,6 +327,64 @@ private fun CouponPreviewCard(
                     Spacer(modifier = Modifier.height(4.dp))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun EvidenceSummary(
+    ownership: com.example.coupontracker.ui.model.OwnershipEvidenceUiModel?,
+    candidates: List<FieldCandidateUiModel>
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        ownership?.let {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(
+                    Icons.Default.Info,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                    tint = MaterialTheme.colorScheme.primary
+                )
+                Text(
+                    text = "Owner: ${it.groupType} via ${it.source} (${(it.confidence * 100).toInt()}%)",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+        }
+
+        candidates.take(4).forEach { candidate ->
+            CandidateChip(candidate)
+        }
+    }
+}
+
+@Composable
+private fun CandidateChip(candidate: FieldCandidateUiModel) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                if (candidate.exactCodeEvidence) Icons.Default.CheckCircle else Icons.Default.LocalOffer,
+                contentDescription = null,
+                modifier = Modifier.size(14.dp),
+                tint = MaterialTheme.colorScheme.secondary
+            )
+            Text(
+                text = "${candidate.field}: ${candidate.text}",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1
+            )
         }
     }
 }
