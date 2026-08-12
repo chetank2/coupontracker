@@ -31,6 +31,12 @@ fun escapeBuildConfigString(value: String): String {
 
 val includeGitHash = parseBooleanProperty(project.findProperty("includeGitHash") as? String)
     || parseBooleanProperty(System.getenv("INCLUDE_GIT_HASH"))
+val candidateSingleAutoSaveEnabled = parseBooleanProperty(
+    project.findProperty("candidateSingleAutoSaveEnabled") as? String
+)
+val candidateMultiAutoSaveEnabled = parseBooleanProperty(
+    project.findProperty("candidateMultiAutoSaveEnabled") as? String
+)
 val gitHash = if (includeGitHash) Versioning.currentGitHash(project) else null
 val resolvedVersionName = versionInfo.formatted(versionInfo.metadata, gitHash)
 val sanitizedVersionName = Versioning.sanitizeForFilename(resolvedVersionName)
@@ -82,6 +88,16 @@ android {
         buildConfigField("String", "WEBSITE_URL", "\"${escapeBuildConfigString(websiteUrl)}\"")
         buildConfigField("String", "PRIVACY_POLICY_URL", "\"${escapeBuildConfigString(privacyPolicyUrl)}\"")
         buildConfigField("String", "LLM_BACKEND", "\"${escapeBuildConfigString(llmBackend)}\"")
+        buildConfigField(
+            "boolean",
+            "CANDIDATE_SINGLE_AUTO_SAVE_ENABLED",
+            candidateSingleAutoSaveEnabled.toString()
+        )
+        buildConfigField(
+            "boolean",
+            "CANDIDATE_MULTI_AUTO_SAVE_ENABLED",
+            candidateMultiAutoSaveEnabled.toString()
+        )
 
         testInstrumentationRunner = "com.example.coupontracker.HiltTestRunner"
 
@@ -182,7 +198,14 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Keep local release candidates installable over the existing debug-signed
+            // device build. Distribution builds still use the configured release key.
             signingConfig = signingConfigs.findByName("release")
+                ?: signingConfigs.getByName("debug")
+            // Candidate auto-save is not release-ready. Gradle properties may open
+            // the gates for explicit debug/device experiments, never for release.
+            buildConfigField("boolean", "CANDIDATE_SINGLE_AUTO_SAVE_ENABLED", "false")
+            buildConfigField("boolean", "CANDIDATE_MULTI_AUTO_SAVE_ENABLED", "false")
         }
         debug {
             isMinifyEnabled = false
@@ -219,6 +242,10 @@ android {
             java.srcDir("tests")
             resources.srcDir("tests/fixtures")
             resources.srcDir("${rootDir}/benchmark/goldenset")
+        }
+        getByName("androidTest") {
+            // Room's MigrationTestHelper loads exported schemas from test assets.
+            assets.srcDir("$projectDir/schemas")
         }
     }
 
