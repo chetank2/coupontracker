@@ -7,6 +7,12 @@ import android.content.SharedPreferences
 import com.example.coupontracker.extraction.MultiCouponExtractionService
 import com.example.coupontracker.extraction.capture.OcrFirstCouponExtractor
 import com.example.coupontracker.domain.usecase.PreSaveVisualOwnershipUseCase
+import com.example.coupontracker.data.local.CouponProcessingSessionDao
+import com.example.coupontracker.data.processing.CandidateProcessingScheduler
+import com.example.coupontracker.data.processing.RoomCouponProcessingCoordinator
+import com.example.coupontracker.data.processing.WorkManagerCandidateProcessingScheduler
+import com.example.coupontracker.domain.processing.CouponProcessingCoordinator
+import com.example.coupontracker.domain.processing.CandidatePipelineModeProvider
 import com.example.coupontracker.util.CouponInputManager
 import com.example.coupontracker.util.ImageProcessor
 import com.example.coupontracker.util.ThemeManager
@@ -56,14 +62,20 @@ object AppModule {
         imageProcessor: ImageProcessor,
         multiCouponExtractionService: MultiCouponExtractionService,
         ocrFirstCouponExtractor: OcrFirstCouponExtractor,
-        preSaveVisualOwnershipUseCase: PreSaveVisualOwnershipUseCase
+        preSaveVisualOwnershipUseCase: PreSaveVisualOwnershipUseCase,
+        processingSessionDao: CouponProcessingSessionDao,
+        couponProcessingCoordinator: CouponProcessingCoordinator,
+        candidatePipelineModeProvider: CandidatePipelineModeProvider
     ): CouponInputManager {
         return CouponInputManager(
             context = context,
             imageProcessor = imageProcessor,
             multiCouponExtractionService = multiCouponExtractionService,
             ocrFirstCouponExtractor = ocrFirstCouponExtractor,
-            preSaveVisualOwnershipUseCase = preSaveVisualOwnershipUseCase
+            preSaveVisualOwnershipUseCase = preSaveVisualOwnershipUseCase,
+            processingSessionDao = processingSessionDao,
+            couponProcessingCoordinator = couponProcessingCoordinator,
+            candidatePipelineModeProvider = candidatePipelineModeProvider
         )
     }
 
@@ -72,4 +84,16 @@ object AppModule {
     fun provideWorkManager(
         @ApplicationContext context: Context
     ): WorkManager = WorkManager.getInstance(context)
+
+    @Provides
+    @Singleton
+    fun provideCandidateProcessingScheduler(
+        scheduler: WorkManagerCandidateProcessingScheduler
+    ): CandidateProcessingScheduler = scheduler
+
+    @Provides
+    @Singleton
+    fun provideCouponProcessingCoordinator(
+        coordinator: RoomCouponProcessingCoordinator
+    ): CouponProcessingCoordinator = coordinator
 }

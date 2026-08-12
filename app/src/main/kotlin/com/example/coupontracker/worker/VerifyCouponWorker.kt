@@ -12,6 +12,7 @@ import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.domain.usecase.DeterministicVerificationCleanupUseCase
 import com.example.coupontracker.domain.usecase.VerifyCouponUseCase
 import com.example.coupontracker.extraction.model.GemmaVisionCouponModel
+import com.example.coupontracker.extraction.ownership.CouponFieldAuthorityPolicy
 import com.example.coupontracker.extraction.vision.VisionFieldExtraction
 import com.example.coupontracker.extraction.vision.VisionFieldJsonParser
 import com.example.coupontracker.extraction.vision.VisionEvidenceMergePolicy
@@ -44,6 +45,7 @@ class VerifyCouponWorker @AssistedInject constructor(
     private val visionEvidenceMergePolicy = VisionEvidenceMergePolicy()
     private val cleanupStatusWriter = CouponCleanupStatusWriter(couponRepository)
     private val verifyCouponUseCase = VerifyCouponUseCase()
+    private val fieldAuthorityPolicy = CouponFieldAuthorityPolicy()
     private val deterministicCleanupUseCase = DeterministicVerificationCleanupUseCase(textExtractor)
     private val visionFieldLabelReader = VisionFieldLabelReader(
         ocrEngine = ocrEngine,
@@ -82,20 +84,32 @@ class VerifyCouponWorker @AssistedInject constructor(
             val gemmaEnabled = securePreferencesManager.isGemmaVisionVerifierEnabled()
             val gemmaStatus = ModelPaths.getGemmaVisionInstallStatus(applicationContext)
 
-            val deterministicCleaned = deterministicCleanupUseCase.clean(
-                current = coupon,
-                rawOcr = ocrText,
-                captureTimestamp = extractCaptureTimestamp(coupon) ?: coupon.createdAt
-            )
+            val canRunDeterministicCleanup = fieldAuthorityPolicy.canMutateFromFullImageOcr(coupon)
+            if (!canRunDeterministicCleanup) {
+                Log.i(
+                    TAG,
+                    "FULL_IMAGE_OCR_MUTATION_BLOCKED couponId=$couponId reason=ownership_required"
+                )
+            }
+            val deterministicCleaned = if (canRunDeterministicCleanup) {
+                deterministicCleanupUseCase.clean(
+                    current = coupon,
+                    rawOcr = ocrText,
+                    captureTimestamp = extractCaptureTimestamp(coupon) ?: coupon.createdAt
+                )
+            } else {
+                null
+            }
+            val verificationCandidate = deterministicCleaned ?: coupon
             val shouldRunVision = verifyCouponUseCase.shouldRunVisionVerification(
                 userRequested = userRequested,
                 automaticVerification = automaticVerification,
-                deterministicCleaned = deterministicCleaned,
+                deterministicCleaned = verificationCandidate,
                 rawOcr = ocrText,
                 gemmaEnabled = gemmaEnabled,
                 gemmaInstalled = gemmaStatus.installed
             )
-            val visionBaseCoupon = deterministicCleaned ?: coupon
+            val visionBaseCoupon = verificationCandidate
             if (deterministicCleaned != null) {
                 val deterministicState = if (shouldRunVision) {
                     verifyCouponUseCase.markDeterministicBaselineRunning(deterministicCleaned)

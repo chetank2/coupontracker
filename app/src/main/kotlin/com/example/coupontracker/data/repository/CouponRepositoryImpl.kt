@@ -4,6 +4,8 @@ import com.example.coupontracker.data.local.CouponDao
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.model.FieldTrustSnapshot
 import com.example.coupontracker.extraction.ownership.RedeemCodeOwnershipGate
+import com.example.coupontracker.domain.policy.CouponProductVisibilityPolicy
+import com.example.coupontracker.util.RedeemCodeSanitizer
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.Date
@@ -18,27 +20,37 @@ class CouponRepositoryImpl @Inject constructor(
     private val reminderScheduler: CouponReminderScheduler
 ) : CouponRepository {
     private val redeemCodeOwnershipGate = RedeemCodeOwnershipGate()
+
+    private fun List<Coupon>.visibleCoupons(): List<Coupon> =
+        asSequence()
+            .filter(CouponProductVisibilityPolicy::isUserCoupon)
+            .map { it.withInitializedFieldTrust() }
+            .toList()
     // Existing methods
     override fun getAllCoupons(): Flow<List<Coupon>> = couponDao.getAllCoupons()
-        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
+        .map { coupons -> coupons.visibleCoupons() }
 
     override fun observeCouponById(couponId: Long): Flow<Coupon?> = couponDao.observeCouponById(couponId)
-        .map { coupon -> coupon?.withInitializedFieldTrust() }
+        .map { coupon -> coupon?.takeIf(CouponProductVisibilityPolicy::isUserCoupon)?.withInitializedFieldTrust() }
 
     override suspend fun getCouponById(couponId: Long): Coupon? = couponDao.getCouponById(couponId)
+        ?.takeIf(CouponProductVisibilityPolicy::isUserCoupon)
         ?.withInitializedFieldTrust()
 
     override fun searchCoupons(query: String): Flow<List<Coupon>> = couponDao.searchCoupons(query)
-        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
+        .map { coupons -> coupons.visibleCoupons() }
 
     override fun getCouponsByName(): Flow<List<Coupon>> = couponDao.getCouponsByName()
-        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
+        .map { coupons -> coupons.visibleCoupons() }
 
     override fun getExpiringCoupons(date: Date): Flow<List<Coupon>> = couponDao.getExpiringCoupons(date)
-        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
+        .map { coupons -> coupons.visibleCoupons() }
 
     override suspend fun insertCoupon(coupon: Coupon): Long {
-        val normalized = normalizeReminder(coupon.withInitializedFieldTrust())
+        if (!CouponProductVisibilityPolicy.isUserCoupon(coupon)) return 0L
+        val normalized = normalizeReminder(
+            redeemCodeOwnershipGate.sanitizeForPersistence(coupon).withInitializedFieldTrust()
+        )
         val id = couponDao.insertCoupon(normalized)
         if (id > 0) {
             val persisted = normalized.copy(id = id)
@@ -50,7 +62,10 @@ class CouponRepositoryImpl @Inject constructor(
     }
 
     override suspend fun updateCoupon(coupon: Coupon) {
-        val normalized = normalizeReminder(coupon.withInitializedFieldTrust())
+        if (!CouponProductVisibilityPolicy.isUserCoupon(coupon)) return
+        val normalized = normalizeReminder(
+            redeemCodeOwnershipGate.sanitizeForPersistence(coupon).withInitializedFieldTrust()
+        )
         couponDao.updateCoupon(normalized)
         if (normalized.reminderLeadTimeMinutes != null) {
             reminderScheduler.schedule(normalized, normalized.reminderDate)
@@ -87,17 +102,17 @@ class CouponRepositoryImpl @Inject constructor(
 
     // New methods
     override fun getPriorityCoupons(): Flow<List<Coupon>> = couponDao.getPriorityCoupons()
-        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
+        .map { coupons -> coupons.visibleCoupons() }
 
     override fun getCouponsByPlatform(platformType: String): Flow<List<Coupon>> =
         couponDao.getCouponsByPlatform(platformType)
-            .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
+            .map { coupons -> coupons.visibleCoupons() }
 
     override fun getCouponsWithReminders(): Flow<List<Coupon>> = couponDao.getCouponsWithReminders()
-        .map { coupons -> coupons.map { it.withInitializedFieldTrust() } }
+        .map { coupons -> coupons.visibleCoupons() }
 
     override suspend fun getCouponsExpiringBetween(startDate: Date, endDate: Date): List<Coupon> =
-        couponDao.getCouponsExpiringBetween(startDate, endDate).map { it.withInitializedFieldTrust() }
+        couponDao.getCouponsExpiringBetween(startDate, endDate).visibleCoupons()
 
     override suspend fun updateCouponUsageCount(couponId: Long) {
         val coupon = couponDao.getCouponById(couponId) ?: return
@@ -153,12 +168,15 @@ class CouponRepositoryImpl @Inject constructor(
         imagePhash: String?,
         imageSignature: String?
     ): Long {
-        val normalizedCoupon = coupon.withInitializedFieldTrust().copy(
+        if (!CouponProductVisibilityPolicy.isUserCoupon(coupon)) return 0L
+        val normalizedCoupon = redeemCodeOwnershipGate.sanitizeForPersistence(coupon)
+            .withInitializedFieldTrust()
+            .copy(
             normalizedDescription = normalizedDescription,
             imagePhash = imagePhash,
             imageSignature = imageSignature,
             extractionConfidenceBreakdown = coupon.extractionConfidenceBreakdown
-        )
+            )
 
         val existing = couponDao.findByStoreAndDescription(
             storeName = normalizedCoupon.storeName,
@@ -324,7 +342,7 @@ class CouponRepositoryImpl @Inject constructor(
     }
 
     private fun isReliableDuplicateCode(code: String): Boolean {
-        val normalized = code.trim().uppercase()
+        val normalized = RedeemCodeSanitizer.comparisonKey(code) ?: return false
         if (normalized.length < 6) return false
         if (normalized in unreliableDuplicateCodes) return false
         return normalized.any { it.isDigit() } && normalized.any { it.isLetter() }

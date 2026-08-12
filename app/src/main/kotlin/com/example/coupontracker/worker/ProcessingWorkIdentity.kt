@@ -1,0 +1,59 @@
+package com.example.coupontracker.worker
+
+/**
+ * Stable identities for extraction and verification work.
+ *
+ * WorkManager uniqueness is the concurrency boundary: retries for the same
+ * entity and pipeline version converge, while a new pipeline version cannot
+ * be suppressed by completed or in-flight work from an older implementation.
+ */
+object ProcessingWorkIdentity {
+    const val COUPON_VERIFICATION_PIPELINE_VERSION = "verify-v2"
+
+    fun couponVerification(
+        couponId: Long,
+        pipelineVersion: String = COUPON_VERIFICATION_PIPELINE_VERSION
+    ): String {
+        require(couponId > 0L) { "Coupon verification requires a persisted coupon ID" }
+        return "coupon-verification-${component(pipelineVersion)}-$couponId"
+    }
+
+    fun couponVerificationTag(couponId: Long): String =
+        "coupon_gemma_verification_$couponId"
+
+    fun couponVerificationVersionTag(
+        couponId: Long,
+        pipelineVersion: String = COUPON_VERIFICATION_PIPELINE_VERSION
+    ): String = "${couponVerificationTag(couponId)}-${component(pipelineVersion)}"
+
+    fun candidatePipeline(sessionId: String, pipelineVersion: String): String =
+        "candidate-pipeline-${component(pipelineVersion)}-${component(sessionId)}"
+
+    fun candidateDeadline(sessionId: String, pipelineVersion: String): String =
+        "candidate-deadline-${component(pipelineVersion)}-${component(sessionId)}"
+
+    fun candidateLayout(sessionId: String, pipelineVersion: String): String =
+        "candidate-layout-${component(pipelineVersion)}-${component(sessionId)}"
+
+    fun candidateVerification(
+        sessionId: String,
+        candidateId: String,
+        pipelineVersion: String
+    ): String =
+        "candidate-verification-${component(pipelineVersion)}-" +
+            "${component(sessionId)}-${component(candidateId)}"
+
+    fun candidateVerificationLane(sessionId: String, pipelineVersion: String): String =
+        "candidate-verification-lane-${component(pipelineVersion)}-${component(sessionId)}"
+
+    private fun component(value: String): String {
+        require(value.isNotBlank()) { "Work identity components must not be blank" }
+        require(value.length <= MAX_COMPONENT_LENGTH) { "Work identity component is too long" }
+        require(value.all { it.isLetterOrDigit() || it == '.' || it == '_' || it == '-' }) {
+            "Unsafe work identity component"
+        }
+        return value
+    }
+
+    private const val MAX_COMPONENT_LENGTH = 128
+}
