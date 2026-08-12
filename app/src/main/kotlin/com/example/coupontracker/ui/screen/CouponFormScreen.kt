@@ -8,16 +8,23 @@ import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -30,6 +37,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -41,7 +49,12 @@ import com.example.coupontracker.util.ExtractionLogBuffer
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.viewmodel.CouponFormViewModel
 import com.example.coupontracker.ui.viewmodel.CouponSaveResult
-import com.example.coupontracker.ui.viewmodel.ScannerViewModel
+import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.domain.processing.SourceType
+import com.example.coupontracker.ui.viewmodel.CandidateFormStage
+import com.example.coupontracker.ui.viewmodel.CandidateReviewModel
+import coil.compose.AsyncImage
+import coil.request.ImageRequest
 import java.text.SimpleDateFormat
 import java.util.Locale
 
@@ -57,8 +70,9 @@ fun CouponFormScreen(
     imageUri: String?,
     editCouponId: Long? = null,
     isBatchMode: Boolean = false,
+    sourceType: SourceType = SourceType.GALLERY,
     viewModel: CouponFormViewModel = hiltViewModel(),
-    scannerViewModel: ScannerViewModel? = null
+    previewCoupon: Coupon? = null
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
@@ -85,25 +99,18 @@ fun CouponFormScreen(
         }
     }
 
-    LaunchedEffect(scannerViewModel, editCouponId) {
+    LaunchedEffect(previewCoupon, editCouponId) {
         if ((editCouponId ?: 0L) > 0L) return@LaunchedEffect
-        scannerViewModel?.getPendingPreviewCoupon()?.let { previewCoupon ->
-            viewModel.loadPreviewCoupon(previewCoupon)
-        }
+        previewCoupon?.let(viewModel::loadPreviewCoupon)
     }
 
     // Initialize with image URI
-    LaunchedEffect(imageUri, editCouponId, uiState.isProcessing, uiState.couponInfo, scannerViewModel) {
+    LaunchedEffect(imageUri, editCouponId, previewCoupon) {
         if ((editCouponId ?: 0L) > 0L) return@LaunchedEffect
-        if (scannerViewModel?.getPendingPreviewCoupon() != null) return@LaunchedEffect
+        if (previewCoupon != null) return@LaunchedEffect
         val uriString = imageUri?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
 
-        val hasExtractedInfo = uiState.couponInfo != null
-        val isCurrentlyProcessing = uiState.isProcessing
-
-        if (!hasExtractedInfo && !isCurrentlyProcessing) {
-            viewModel.processImageUri(Uri.parse(uriString))
-        }
+        viewModel.processImageUri(Uri.parse(uriString), sourceType)
     }
 
     // Update form fields when coupon info changes
@@ -134,8 +141,6 @@ fun CouponFormScreen(
             CouponSaveResult.ALREADY_SAVED -> "Coupon already saved"
         }
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
-        scannerViewModel?.clearPendingPreview()
-
         if ((editCouponId ?: 0L) > 0L) {
             navController.popBackStack()
         } else if (isBatchMode) {
@@ -187,6 +192,55 @@ fun CouponFormScreen(
                     )
                 }
             }
+        } else if (uiState.candidateStage == CandidateFormStage.PROCESSING_CONTINUES) {
+            CandidateStatusPanel(
+                title = "Processing continues in the background",
+                message = "You can leave this screen. This upload keeps the same processing session and will not start again.",
+                imageUri = previewImageUriString,
+                onBack = { navController.popBackStack() },
+                onHome = {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Home.route) { inclusive = true }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+            )
+        } else if (uiState.candidateStage == CandidateFormStage.REVIEW_REQUIRED) {
+            CandidateReviewPanel(
+                title = "Coupon needs review",
+                message = uiState.error
+                    ?: "The coupon could not be isolated with enough evidence to show editable extracted fields.",
+                candidates = uiState.candidateReviewModels,
+                onReviewCandidate = viewModel::reviewCandidate,
+                onBack = { navController.popBackStack() },
+                onHome = {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Home.route) { inclusive = true }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+            )
+        } else if (uiState.candidateStage == CandidateFormStage.FAILED &&
+            uiState.couponInfo == null
+        ) {
+            CandidateStatusPanel(
+                title = "Coupon extraction failed",
+                message = uiState.error ?: "No reviewable coupon was found.",
+                imageUri = previewImageUriString,
+                onBack = { navController.popBackStack() },
+                onHome = {
+                    navController.navigate(Screen.Home.route) {
+                        popUpTo(Screen.Home.route) { inclusive = true }
+                    }
+                },
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(paddingValues)
+            )
         } else {
             UnifiedCouponForm(
                 storeName = storeName,
@@ -235,6 +289,123 @@ fun CouponFormScreen(
                     .padding(paddingValues)
                     .padding(BrandSpacing.ContentEdge)
             )
+        }
+    }
+}
+
+@Composable
+private fun CandidateReviewPanel(
+    title: String,
+    message: String,
+    candidates: List<CandidateReviewModel>,
+    onReviewCandidate: (String) -> Unit,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    LazyColumn(
+        modifier = modifier.padding(BrandSpacing.ContentEdge),
+        verticalArrangement = Arrangement.spacedBy(12.dp)
+    ) {
+        item {
+            Text(text = title, style = MaterialTheme.typography.headlineSmall)
+            Spacer(modifier = Modifier.height(12.dp))
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        items(candidates, key = { it.candidateId }) { candidate ->
+            HorizontalDivider()
+            Text(
+                text = "${candidate.completeness.replace('_', ' ')} · ${candidate.status.replace('_', ' ')}",
+                style = MaterialTheme.typography.titleSmall
+            )
+            candidate.imageUri?.takeIf(String::isNotBlank)?.let { uri ->
+                AsyncImage(
+                    model = ImageRequest.Builder(context).data(uri).crossfade(true).build(),
+                    contentDescription = "Detected coupon crop",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxWidth().height(200.dp)
+                )
+            }
+            candidate.acceptedFields.forEach { (field, value) ->
+                Text("${field.lowercase().replaceFirstChar(Char::uppercase)}: $value")
+            }
+            candidate.reason?.takeIf(String::isNotBlank)?.let { reason ->
+                Text(
+                    text = reason,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            if (candidate.canReview) {
+                OutlinedButton(onClick = { onReviewCandidate(candidate.candidateId) }) {
+                    Text("Review this coupon")
+                }
+            }
+        }
+        item {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
+                    Text("Back")
+                }
+                Button(onClick = onHome, modifier = Modifier.weight(1f)) {
+                    Text("Home")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun CandidateStatusPanel(
+    title: String,
+    message: String,
+    imageUri: String?,
+    onBack: () -> Unit,
+    onHome: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val context = LocalContext.current
+    Column(
+        modifier = modifier.padding(BrandSpacing.ContentEdge),
+        verticalArrangement = Arrangement.Top
+    ) {
+        Text(text = title, style = MaterialTheme.typography.headlineSmall)
+        Spacer(modifier = Modifier.height(12.dp))
+        Text(
+            text = message,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        imageUri?.takeIf { it.isNotBlank() }?.let { uri ->
+            Spacer(modifier = Modifier.height(20.dp))
+            AsyncImage(
+                model = ImageRequest.Builder(context).data(uri).crossfade(true).build(),
+                contentDescription = "Coupon source or owned crop",
+                contentScale = ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(240.dp)
+            )
+        }
+        Spacer(modifier = Modifier.height(24.dp))
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
+                Text("Back")
+            }
+            Button(onClick = onHome, modifier = Modifier.weight(1f)) {
+                Text("Home")
+            }
         }
     }
 }

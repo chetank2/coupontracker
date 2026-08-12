@@ -8,8 +8,6 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.data.util.CouponDedupUtils
 import com.example.coupontracker.debug.ExtractionDebugSnapshot
-import com.example.coupontracker.domain.usecase.GuardedFullImageFallbackResult
-import com.example.coupontracker.domain.usecase.GuardedFullImageFallbackUseCase
 import com.example.coupontracker.domain.usecase.SaveScannedCouponResult
 import com.example.coupontracker.domain.usecase.SaveScannedCouponUseCase
 import com.example.coupontracker.domain.usecase.SingleScanExtractionOutcome
@@ -37,7 +35,6 @@ internal class ScannerPostExtractionOrchestrator(
     private val analyticsTracker: AnalyticsTracker,
     private val uriPersistenceManager: UriPersistenceManager,
     private val saveScannedCouponUseCase: SaveScannedCouponUseCase,
-    private val guardedFullImageFallbackUseCase: GuardedFullImageFallbackUseCase,
     private val detectedCropFieldExtractor: DetectedCropFieldExtractor,
     private val detectedCropCouponBuilder: DetectedCropCouponBuilder,
     private val saveEligibilityPolicy: CouponSaveEligibilityPolicy = CouponSaveEligibilityPolicy(),
@@ -48,7 +45,6 @@ internal class ScannerPostExtractionOrchestrator(
 ) {
     internal interface Sink {
         var pendingPreview: PendingPreview?
-        var pendingMultiCouponPreview: List<CouponProcessingSummary>
         var lastExtractionResult: Pair<com.example.coupontracker.universal.UniversalExtractionResult, String>?
 
         fun setUiState(state: ScannerUiState)
@@ -73,14 +69,9 @@ internal class ScannerPostExtractionOrchestrator(
                 false
             }
             is SingleScanExtractionOutcome.ShowMultiCouponSelection -> {
-                sink.setUiState(
-                    ScannerUiState.MultiCouponDetected(
-                        couponInstances = outcome.couponInstances,
-                        originalBitmap = originalBitmap,
-                        imageUri = imageUri.toString()
-                    )
-                )
-                true
+                outcome.couponInstances.forEach(releaseCouponInstance)
+                sink.setUiState(ScannerUiState.Initial)
+                false
             }
             is SingleScanExtractionOutcome.LayoutCoupons -> {
                 handleLayoutCoupons(
@@ -136,7 +127,6 @@ internal class ScannerPostExtractionOrchestrator(
             }
             if (previews.size == 1) {
                 val preview = previews.first()
-                sink.pendingMultiCouponPreview = emptyList()
                 sink.pendingPreview = PendingPreview(
                     coupon = preview.coupon,
                     normalizedDescription = CouponDedupUtils.normalizeDescription(preview.coupon.description),
@@ -146,8 +136,7 @@ internal class ScannerPostExtractionOrchestrator(
                 sink.setUiState(ScannerUiState.Success(preview.coupon, preview.llmStatus))
             } else {
                 sink.pendingPreview = null
-                sink.pendingMultiCouponPreview = previews
-                sink.setUiState(ScannerUiState.MultiCouponPreview(previews))
+                sink.setUiState(ScannerUiState.Initial)
             }
             return
         }
@@ -185,25 +174,13 @@ internal class ScannerPostExtractionOrchestrator(
         persistImmediately: Boolean,
         reason: String
     ) {
-        when (val result = guardedFullImageFallbackUseCase(
-            imageUri = imageUri,
-            rawOcrText = rawOcrText,
-            reason = reason,
-            persistImmediately = persistImmediately
-        )) {
-            is GuardedFullImageFallbackResult.Persisted -> {
-                applySaveResult(result.saveResult, LlmProgress.NEEDS_REVIEW)
-            }
-            is GuardedFullImageFallbackResult.Preview -> {
-                sink.pendingPreview = PendingPreview(
-                    coupon = result.coupon,
-                    normalizedDescription = result.normalizedDescription,
-                    llmStatus = LlmProgress.NEEDS_REVIEW,
-                    debugSnapshot = null
-                )
-                sink.setUiState(ScannerUiState.Success(result.coupon, LlmProgress.NEEDS_REVIEW))
-            }
-        }
+        Log.w(
+            TAG,
+            "Extraction stopped without Coupon write: reason=$reason " +
+                "uri=$imageUri ocrChars=${rawOcrText.length} immediate=$persistImmediately"
+        )
+        sink.pendingPreview = null
+        sink.setUiState(ScannerUiState.Initial)
     }
 
     private suspend fun handleOcrFirstExtraction(
@@ -447,6 +424,11 @@ internal class ScannerPostExtractionOrchestrator(
             SaveScannedCouponResult.Kind.SAVED -> {
                 sink.setUiState(ScannerUiState.Saved(result.couponForUi))
                 Log.d(TAG, "Coupon saved with ID: ${result.savedCouponId}, store: ${result.couponForUi.storeName}")
+            }
+            SaveScannedCouponResult.Kind.REJECTED -> {
+                sink.pendingPreview = null
+                sink.setUiState(ScannerUiState.Initial)
+                Log.w(TAG, "Internal extraction artifact rejected before persistence")
             }
         }
     }

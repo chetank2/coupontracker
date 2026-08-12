@@ -76,12 +76,7 @@
     <string name="scanner_progress_default">Preparing on-device AI…</string>
     <string name="llm_verifying_model">Verifying offline reader…</string>
     <string name="llm_download_error_network">Check your internet connection and try setup again.</string>
-    <string name="multi_coupon_missing_data">Unable to open detected coupons. Please try scanning again.</string>
-    <string name="multi_coupon_missing_image">Original scan preview unavailable.</string>
-    <string name="multi_coupon_all_saved_snackbar">Successfully saved %1$d coupons.</string>
-    <string name="multi_coupon_single_saved_snackbar">Coupon processed successfully.</string>
-    <string name="multi_coupon_already_saved_snackbar">Coupon was already saved.</string>
-    
+
     <!-- Widget strings -->
     <string name="widget_description">Shows expiring coupons at a glance</string>
     <string name="widget_total_coupons">total coupons</string>
@@ -120,8 +115,8 @@
     <string name="common_close">Close</string>
 
     <!-- Settings data safety card -->
-    <string name="settings_data_safety_title">Private by design</string>
-    <string name="settings_data_safety_summary">Screenshots stay on your device. Set up the offline reader for private scanning.</string>
+    <string name="settings_data_safety_title">Data safety</string>
+    <string name="settings_data_safety_summary">See what stays on this device and how coupon images are processed.</string>
     <string name="settings_data_safety_button">View data safety details</string>
     <string name="settings_app_version_label">Version</string>
     <string name="settings_build_commit">Commit %1$s</string>

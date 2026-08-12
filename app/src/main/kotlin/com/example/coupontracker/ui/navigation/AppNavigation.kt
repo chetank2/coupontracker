@@ -30,6 +30,8 @@ import com.example.coupontracker.ui.screen.SmartCameraScreen
 import com.example.coupontracker.ui.screen.UnifiedCameraScreen
 import com.example.coupontracker.ui.screen.UnifiedUploadScreen
 import com.example.coupontracker.ui.viewmodel.ScannerViewModel
+import com.example.coupontracker.ui.intake.PendingSharedImageStore
+import com.example.coupontracker.domain.processing.SourceType
 
 sealed class Screen(val route: String) {
     object Onboarding : Screen("onboarding")
@@ -40,7 +42,14 @@ sealed class Screen(val route: String) {
     object CouponEdit : Screen("coupon_edit/{couponId}") {
         fun createRoute(couponId: Long) = "coupon_edit/$couponId"
     }
-    object Scanner : Screen("scanner")
+    object Scanner : Screen("scanner") {
+        const val ARG_SHARED_INPUT_ID = "sharedInputId"
+        const val destinationRoute = "scanner?$ARG_SHARED_INPUT_ID={$ARG_SHARED_INPUT_ID}"
+
+        fun createRoute(sharedInputId: String? = null): String =
+            sharedInputId?.let { "scanner?$ARG_SHARED_INPUT_ID=${android.net.Uri.encode(it)}" }
+                ?: route
+    }
     object SmartCapture : Screen("smart_capture")
     object SmartCamera : Screen("smart_camera")
     object BatchScanner : Screen("batch_scanner")
@@ -48,6 +57,14 @@ sealed class Screen(val route: String) {
     object ManualEntry : Screen("manual_entry")
     object ManualEntryWithCode : Screen("manual_entry/{code}") {
         fun createRoute(code: String) = "manual_entry/$code"
+    }
+    object CandidateRecovery : Screen(
+        "candidate_recovery/{sessionId}/{candidateId}?imageUri={imageUri}"
+    ) {
+        fun createRoute(sessionId: String, candidateId: String, imageUri: String?): String =
+            "candidate_recovery/${android.net.Uri.encode(sessionId)}/" +
+                "${android.net.Uri.encode(candidateId)}?imageUri=" +
+                android.net.Uri.encode(imageUri.orEmpty())
     }
     object Settings : Screen("settings")
     object PrivacyPolicy : Screen("privacy_policy")
@@ -57,12 +74,20 @@ sealed class Screen(val route: String) {
     // New screens for simplified add coupon flow
     object UnifiedUpload : Screen("unified_upload")
     object UnifiedCamera : Screen("unified_camera")
-    object CouponForm : Screen("coupon_form/{imageUri}?isBatchMode={isBatchMode}") {
-        fun createRoute(imageUri: String, isBatchMode: Boolean = false): String {
-            return "coupon_form/${android.net.Uri.encode(imageUri)}?isBatchMode=$isBatchMode"
+    object CouponForm : Screen(
+        "coupon_form/{imageUri}?isBatchMode={isBatchMode}&sourceType={sourceType}"
+    ) {
+        const val PREVIEW_COUPON_KEY = "coupon_form_preview"
+
+        fun createRoute(
+            imageUri: String,
+            isBatchMode: Boolean = false,
+            sourceType: SourceType = SourceType.GALLERY
+        ): String {
+            return "coupon_form/${android.net.Uri.encode(imageUri)}?isBatchMode=$isBatchMode" +
+                "&sourceType=${sourceType.name}"
         }
     }
-    
     object ExtractionDashboard : Screen("extraction_dashboard")
 }
 
@@ -93,7 +118,10 @@ fun AppNavigation(
                 Screen.CouponDetail.createRoute(couponId)
             }
             sharedPreferences.getString("shared_image_uris", null) != null -> Screen.BatchScanner.route
-            sharedPreferences.getString("shared_image_uri", null) != null -> Screen.Scanner.route
+            sharedPreferences.getString("shared_image_uri", null) != null -> {
+                val request = PendingSharedImageStore(sharedPreferences).peek()
+                Screen.Scanner.createRoute(request?.id)
+            }
             sharedPreferences.getString("shared_url", null) != null -> Screen.ManualEntry.route
             else -> null
         }
@@ -148,8 +176,22 @@ fun AppNavigation(
             )
         }
 
-        composable(Screen.Scanner.route) {
-            ScannerScreen(navController = navController)
+        composable(
+            route = Screen.Scanner.destinationRoute,
+            arguments = listOf(
+                navArgument(Screen.Scanner.ARG_SHARED_INPUT_ID) {
+                    type = NavType.StringType
+                    nullable = true
+                    defaultValue = null
+                }
+            )
+        ) { backStackEntry ->
+            ScannerScreen(
+                navController = navController,
+                sharedInputId = backStackEntry.arguments
+                    ?.getString(Screen.Scanner.ARG_SHARED_INPUT_ID),
+                previewSavedStateHandle = backStackEntry.savedStateHandle
+            )
         }
 
         composable(Screen.SmartCapture.route) {
@@ -163,7 +205,8 @@ fun AppNavigation(
                     navController.navigate(
                         Screen.CouponForm.createRoute(
                             imageUri = uri.toString(),
-                            isBatchMode = false
+                            isBatchMode = false,
+                            sourceType = SourceType.SCANNER
                         )
                     )
                 },
@@ -205,6 +248,25 @@ fun AppNavigation(
             ManualEntryScreen(navController = navController, initialCode = code)
         }
 
+        composable(
+            route = Screen.CandidateRecovery.route,
+            arguments = listOf(
+                navArgument("sessionId") { type = NavType.StringType },
+                navArgument("candidateId") { type = NavType.StringType },
+                navArgument("imageUri") {
+                    type = NavType.StringType
+                    defaultValue = ""
+                }
+            )
+        ) { backStackEntry ->
+            ManualEntryScreen(
+                navController = navController,
+                reviewSessionId = backStackEntry.arguments?.getString("sessionId"),
+                reviewCandidateId = backStackEntry.arguments?.getString("candidateId"),
+                reviewImageUri = backStackEntry.arguments?.getString("imageUri")
+            )
+        }
+
         // New screens for simplified add coupon flow
         composable(Screen.UnifiedUpload.route) {
             UnifiedUploadScreen(navController = navController)
@@ -221,25 +283,42 @@ fun AppNavigation(
                 navArgument("isBatchMode") {
                     type = NavType.BoolType
                     defaultValue = false
+                },
+                navArgument("sourceType") {
+                    type = NavType.StringType
+                    defaultValue = SourceType.GALLERY.name
                 }
             )
         ) { backStackEntry ->
             val imageUri = backStackEntry.arguments?.getString("imageUri")
             val isBatchMode = backStackEntry.arguments?.getBoolean("isBatchMode") ?: false
-            val scannerBackStackEntry = remember(backStackEntry) {
-                navController.previousBackStackEntry?.takeIf {
-                    it.destination.route == Screen.Scanner.route
+            val sourceType = backStackEntry.arguments?.getString("sourceType")
+                ?.let { runCatching { SourceType.valueOf(it) }.getOrNull() }
+                ?: SourceType.GALLERY
+            val previewCoupon = remember(backStackEntry) {
+                val destinationHandle = backStackEntry.savedStateHandle
+                destinationHandle.get<com.example.coupontracker.data.model.Coupon>(
+                    Screen.CouponForm.PREVIEW_COUPON_KEY
+                ) ?: navController.previousBackStackEntry?.savedStateHandle?.let { sourceHandle ->
+                    sourceHandle.get<com.example.coupontracker.data.model.Coupon>(
+                        Screen.CouponForm.PREVIEW_COUPON_KEY
+                    )?.also { coupon ->
+                        destinationHandle[Screen.CouponForm.PREVIEW_COUPON_KEY] = coupon
+                        sourceHandle.remove<com.example.coupontracker.data.model.Coupon>(
+                            Screen.CouponForm.PREVIEW_COUPON_KEY
+                        )
+                    }
                 }
             }
-            val scannerViewModel: ScannerViewModel? = scannerBackStackEntry?.let { hiltViewModel(it) }
             CouponFormScreen(
                 navController = navController,
                 imageUri = imageUri,
                 isBatchMode = isBatchMode,
-                scannerViewModel = scannerViewModel
+                sourceType = sourceType,
+                previewCoupon = previewCoupon
             )
         }
-        
+
         composable(Screen.ExtractionDashboard.route) {
             ExtractionDashboardScreen(navController = navController)
         }

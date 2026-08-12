@@ -103,58 +103,8 @@ object ImageMetadataExtractor {
      * Extract timestamp from EXIF data
      */
     private fun extractFromExif(context: Context, uri: Uri): Date? {
-        return try {
-            val inputStream: InputStream = context.contentResolver.openInputStream(uri)
-                ?: return null
-
-            inputStream.use { stream ->
-                val exif = ExifInterface(stream)
-                
-                // Try different EXIF date tags in order of preference
-                val dateTags = listOf(
-                    ExifInterface.TAG_DATETIME_ORIGINAL,  // When photo was taken
-                    ExifInterface.TAG_DATETIME_DIGITIZED, // When photo was digitized
-                    ExifInterface.TAG_DATETIME           // When file was modified
-                )
-
-                for (tag in dateTags) {
-                    val dateString = exif.getAttribute(tag)
-                    if (!dateString.isNullOrBlank()) {
-                        try {
-                            // EXIF date format: "YYYY:MM:DD HH:MM:SS"
-                            val parts = dateString.split(" ")
-                            if (parts.size == 2) {
-                                val datePart = parts[0].replace(":", "-")
-                                val timePart = parts[1]
-                                val isoDateTime = "${datePart}T$timePart"
-                                
-                                val calendar = Calendar.getInstance()
-                                val dateTimeParts = dateString.split(" ")
-                                val dateParts = dateTimeParts[0].split(":")
-                                val timeParts = dateTimeParts[1].split(":")
-                                
-                                calendar.set(
-                                    dateParts[0].toInt(), // year
-                                    dateParts[1].toInt() - 1, // month (0-based)
-                                    dateParts[2].toInt(), // day
-                                    timeParts[0].toInt(), // hour
-                                    timeParts[1].toInt(), // minute
-                                    timeParts[2].toInt()  // second
-                                )
-                                
-                                return calendar.time
-                            }
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Error parsing EXIF date: $dateString", e)
-                        }
-                    }
-                }
-                null
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Error extracting timestamp from EXIF", e)
-            null
-        }
+        val dates = extractExifDates(context, uri) ?: return null
+        return dates.original ?: dates.digitized ?: dates.modified
     }
 
     /**
@@ -205,5 +155,83 @@ object ImageMetadataExtractor {
         }
         
         return dateCalendar.after(tenYearsAgo) && dateCalendar.before(now)
+    }
+
+    data class CaptureTimestampEvidence(
+        val timestamp: Date,
+        val source: String,
+        val confidence: Double
+    )
+
+    fun extractCaptureTimestampEvidence(
+        context: Context,
+        uri: Uri
+    ): CaptureTimestampEvidence? {
+        val exifDates = extractExifDates(context, uri)
+        exifDates?.let(::classifyExifCaptureEvidence)?.let { return it }
+        extractFromMediaStore(context, uri)?.let {
+            return CaptureTimestampEvidence(it, "MEDIASTORE_MEDIUM", 0.7)
+        }
+        exifDates?.modified?.let {
+            return CaptureTimestampEvidence(it, "FILESYSTEM_LOW", 0.35)
+        }
+        extractFromFileSystem(context, uri)?.let {
+            return CaptureTimestampEvidence(it, "FILESYSTEM_LOW", 0.35)
+        }
+        return null
+    }
+
+    internal fun classifyExifCaptureEvidence(dates: ExifDates): CaptureTimestampEvidence? {
+        dates.original?.let { return CaptureTimestampEvidence(it, "EXIF_HIGH", 1.0) }
+        dates.digitized?.let { return CaptureTimestampEvidence(it, "EXIF_HIGH", 1.0) }
+        return null
+    }
+
+    internal data class ExifDates(
+        val original: Date?,
+        val digitized: Date?,
+        val modified: Date?
+    )
+
+    private fun extractExifDates(context: Context, uri: Uri): ExifDates? {
+        return try {
+            val inputStream: InputStream = context.contentResolver.openInputStream(uri)
+                ?: return null
+            inputStream.use { stream ->
+                val exif = ExifInterface(stream)
+                ExifDates(
+                    original = parseExifDate(exif.getAttribute(ExifInterface.TAG_DATETIME_ORIGINAL)),
+                    digitized = parseExifDate(exif.getAttribute(ExifInterface.TAG_DATETIME_DIGITIZED)),
+                    modified = parseExifDate(exif.getAttribute(ExifInterface.TAG_DATETIME))
+                )
+            }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error extracting timestamp from EXIF", e)
+            null
+        }
+    }
+
+    private fun parseExifDate(value: String?): Date? {
+        if (value.isNullOrBlank()) return null
+        return runCatching {
+            val dateTimeParts = value.split(" ")
+            require(dateTimeParts.size == 2)
+            val dateParts = dateTimeParts[0].split(":")
+            val timeParts = dateTimeParts[1].split(":")
+            require(dateParts.size == 3 && timeParts.size == 3)
+            Calendar.getInstance().apply {
+                set(Calendar.MILLISECOND, 0)
+                set(
+                    dateParts[0].toInt(),
+                    dateParts[1].toInt() - 1,
+                    dateParts[2].toInt(),
+                    timeParts[0].toInt(),
+                    timeParts[1].toInt(),
+                    timeParts[2].toInt()
+                )
+            }.time
+        }.onFailure { error ->
+            Log.w(TAG, "Error parsing EXIF date: $value", error)
+        }.getOrNull()
     }
 }

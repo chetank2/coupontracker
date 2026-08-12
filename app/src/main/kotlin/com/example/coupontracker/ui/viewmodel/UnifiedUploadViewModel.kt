@@ -8,6 +8,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.util.CouponInputManager
+import com.example.coupontracker.util.CouponImageIntakeResult
+import com.example.coupontracker.domain.processing.SourceType
 import com.google.gson.Gson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import android.content.Context
@@ -39,7 +41,10 @@ class UnifiedUploadViewModel @Inject constructor(
      * @param uri Image URI to process
      */
     fun addSingleImage(uri: Uri) {
-        processMedia(uri, "image")
+        _uiState.value = _uiState.value.copy(
+            selectedSingleImageUri = uri,
+            error = null
+        )
     }
 
     /**
@@ -94,16 +99,36 @@ class UnifiedUploadViewModel @Inject constructor(
                     error = null
                 )
 
-                val coupon = if (mediaType == "pdf") {
-                    couponInputManager.processPdfUri(uri)
+                val intake = if (mediaType == "pdf") {
+                    couponInputManager.processPdfIntake(uri)
                 } else {
-                    couponInputManager.processCouponFromImageUriWithPersistence(uri)
+                    couponInputManager.processImageIntake(
+                            imageUri = uri,
+                            sourceType = SourceType.GALLERY,
+                            persistLegacyImage = true
+                        )
                 }
-
-                _uiState.value = _uiState.value.copy(
-                    isProcessing = false,
-                    processedCoupon = coupon
-                )
+                when (intake) {
+                    is CouponImageIntakeResult.CandidateSession -> {
+                        _uiState.value = _uiState.value.copy(
+                            isProcessing = false,
+                            processingAccepted = true
+                        )
+                    }
+                    is CouponImageIntakeResult.LegacyCoupon -> {
+                        _uiState.value = _uiState.value.copy(
+                            isProcessing = false,
+                            processedCoupon = intake.coupon
+                        )
+                    }
+                    CouponImageIntakeResult.NoCoupon -> {
+                        _uiState.value = _uiState.value.copy(
+                            isProcessing = false,
+                            processingAccepted = false,
+                            error = "No trusted coupon could be extracted from this image"
+                        )
+                    }
+                }
             } catch (e: Exception) {
                 handleError(e, "Error processing ${mediaType}")
             }
@@ -144,5 +169,7 @@ data class UnifiedUploadUiState(
     val processedCoupon: Coupon? = null,
     val navigateToBatchScanner: Boolean = false,
     val error: String? = null,
-    val pendingBatchCount: Int = 0
+    val pendingBatchCount: Int = 0,
+    val processingAccepted: Boolean = false,
+    val selectedSingleImageUri: Uri? = null
 )

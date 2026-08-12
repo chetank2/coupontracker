@@ -12,8 +12,10 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 
 import com.example.coupontracker.extraction.rules.CouponInfo
-import com.example.coupontracker.util.ImageOptimizer
-import com.example.coupontracker.util.ImageProcessor
+import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.util.CouponInputManager
+import com.example.coupontracker.util.CouponImageIntakeResult
+import com.example.coupontracker.domain.processing.SourceType
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -21,7 +23,6 @@ import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -43,7 +44,8 @@ data class SmartCaptureUiState(
     val detectedBarcode: Barcode? = null,
     val detectedMultipleCoupons: Boolean = false,
     val couponInfo: CouponInfo? = null,
-    val errorMessage: String? = null
+    val errorMessage: String? = null,
+    val processingAccepted: Boolean = false
 )
 
 /**
@@ -63,13 +65,11 @@ enum class CaptureMode {
 class SmartCaptureViewModel @Inject constructor(
     application: Application,
     @ApplicationContext private val context: Context,
-    private val imageProcessor: ImageProcessor
+    private val couponInputManager: CouponInputManager
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(SmartCaptureUiState())
     val uiState: StateFlow<SmartCaptureUiState> = _uiState.asStateFlow()
-
-    private val imageOptimizer = ImageOptimizer(context)
 
     // Barcode scanner options
     private val barcodeOptions = BarcodeScannerOptions.Builder()
@@ -236,9 +236,6 @@ class SmartCaptureViewModel @Inject constructor(
                     val savedUri = Uri.fromFile(photoFile)
                     _uiState.value = _uiState.value.copy(capturedImageUri = savedUri)
                     onImageSaved(savedUri)
-
-                    // Process the captured image
-                    processImageUri(savedUri)
                 }
 
                 override fun onError(exception: ImageCaptureException) {
@@ -261,18 +258,31 @@ class SmartCaptureViewModel @Inject constructor(
             try {
                 _uiState.value = _uiState.value.copy(isProcessing = true)
 
-                // Optimize the image before processing
-                Log.d(TAG, "Optimizing image: $uri")
-                val optimizedUri = withContext(Dispatchers.IO) {
-                    imageOptimizer.optimizeImage(uri)
-                }
-                Log.d(TAG, "Image optimized: $optimizedUri")
-
-                // Process the optimized image to extract coupon information
+                // All image-derived fields use the ownership-gated intake lane.
+                // This prevents Smart Capture from bypassing pre-save crop proof.
                 val processingStartTime = System.currentTimeMillis()
-                val couponInfo = withContext(Dispatchers.IO) {
-                    imageProcessor.processImage(optimizedUri) // URI-based processing includes metadata extraction
+                val intake = couponInputManager.processImageIntake(
+                    imageUri = uri,
+                    sourceType = SourceType.SMART_CAPTURE,
+                    persistLegacyImage = true
+                )
+                if (intake is CouponImageIntakeResult.CandidateSession) {
+                    _uiState.value = _uiState.value.copy(
+                        isProcessing = false,
+                        processingAccepted = true
+                    )
+                    return@launch
                 }
+                if (intake is CouponImageIntakeResult.NoCoupon) {
+                    _uiState.value = _uiState.value.copy(
+                        isProcessing = false,
+                        processingAccepted = false,
+                        errorMessage = "No trusted coupon could be extracted from this image"
+                    )
+                    return@launch
+                }
+                val coupon = (intake as CouponImageIntakeResult.LegacyCoupon).coupon
+                val couponInfo = coupon.toCouponInfo()
                 val processingTime = System.currentTimeMillis() - processingStartTime
 
                 _uiState.value = _uiState.value.copy(
@@ -294,7 +304,7 @@ class SmartCaptureViewModel @Inject constructor(
                     Log.e(TAG, "Error logging processing", e)
                 }
 
-                Log.d(TAG, "Processed image URI: $optimizedUri, extracted info: $couponInfo")
+                Log.d(TAG, "Processed image URI: $uri, extracted info: $couponInfo")
             } catch (e: Exception) {
                 Log.e(TAG, "Failed to process image URI", e)
                 _uiState.value = _uiState.value.copy(
@@ -329,11 +339,26 @@ class SmartCaptureViewModel @Inject constructor(
         _uiState.value = _uiState.value.copy(errorMessage = null)
     }
 
+    private fun Coupon.toCouponInfo() = CouponInfo(
+        storeName = storeName,
+        description = description,
+        expiryDate = expiryDate,
+        redeemCode = redeemCode,
+        category = category,
+        rating = rating,
+        status = status,
+        needsAttention = needsAttention,
+        storeNameSource = storeNameSource,
+        storeNameEvidence = storeNameEvidence,
+        minimumPurchase = minimumPurchase,
+        maximumDiscount = maximumDiscount,
+        paymentMethod = paymentMethod,
+        platformType = platformType,
+        usageLimit = usageLimit
+    )
+
     override fun onCleared() {
         super.onCleared()
         barcodeScanner.close()
-        viewModelScope.launch(Dispatchers.IO) {
-            imageOptimizer.clearCache()
-        }
     }
 }

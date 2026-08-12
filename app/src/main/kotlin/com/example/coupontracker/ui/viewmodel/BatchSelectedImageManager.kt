@@ -4,13 +4,15 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import android.util.Log
+import com.example.coupontracker.domain.processing.SourceType
 
 internal class BatchSelectedImageManager(
     private val context: Context
 ) {
     fun addImages(
         currentImages: List<SelectedImage>,
-        uris: List<Uri>
+        uris: List<Uri>,
+        sourceType: SourceType = SourceType.BATCH
     ): List<SelectedImage> {
         if (uris.isEmpty()) return currentImages
 
@@ -30,7 +32,8 @@ internal class BatchSelectedImageManager(
                 createSelectedImage(
                     uri = uri,
                     selectionOrder = selectionOrder,
-                    explicitMimeType = null
+                    explicitMimeType = null,
+                    sourceType = sourceType
                 )
             )
         }
@@ -42,7 +45,8 @@ internal class BatchSelectedImageManager(
 
     fun addPdf(
         currentImages: List<SelectedImage>,
-        uri: Uri
+        uri: Uri,
+        sourceType: SourceType = SourceType.BATCH
     ): List<SelectedImage> {
         val uriKey = uri.toString()
         if (currentImages.any { it.uri.toString() == uriKey }) {
@@ -53,14 +57,16 @@ internal class BatchSelectedImageManager(
         return currentImages + createSelectedImage(
             uri = uri,
             selectionOrder = currentImages.size + 1,
-            explicitMimeType = PDF_MIME_TYPE
+            explicitMimeType = PDF_MIME_TYPE,
+            sourceType = sourceType
         )
     }
 
     private fun createSelectedImage(
         uri: Uri,
         selectionOrder: Int,
-        explicitMimeType: String?
+        explicitMimeType: String?,
+        sourceType: SourceType
     ): SelectedImage {
         val displayName = resolveDisplayName(uri) ?: "Image $selectionOrder"
         val resolvedMimeType = explicitMimeType ?: context.contentResolver.getType(uri)
@@ -69,7 +75,8 @@ internal class BatchSelectedImageManager(
             uri = uri,
             displayName = displayName,
             mimeType = guessedMimeType,
-            selectionOrder = selectionOrder
+            selectionOrder = selectionOrder,
+            sourceType = sourceType
         )
     }
 

@@ -6,6 +6,8 @@ import android.util.Log
 import androidx.lifecycle.viewModelScope
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.repository.CouponRepository
+import com.example.coupontracker.data.local.CouponCandidateFieldEvidenceDao
+import com.example.coupontracker.domain.usecase.ResolveCandidateReviewUseCase
 import com.example.coupontracker.util.CouponInputManager
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -22,7 +24,9 @@ import javax.inject.Inject
 class ManualEntryViewModel @Inject constructor(
     application: Application,
     private val couponRepository: CouponRepository,
-    private val couponInputManager: CouponInputManager
+    private val couponInputManager: CouponInputManager,
+    private val evidenceDao: CouponCandidateFieldEvidenceDao,
+    private val resolveCandidateReview: ResolveCandidateReviewUseCase
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(ManualEntryUiState())
@@ -104,7 +108,10 @@ class ManualEntryViewModel @Inject constructor(
         description: String,
         code: String?,
         expiryDate: Date?,
-        category: String?
+        category: String?,
+        reviewSessionId: String? = null,
+        reviewCandidateId: String? = null,
+        reviewImageUri: String? = null
     ) {
         if (storeName.isBlank()) {
             _uiState.value = _uiState.value.copy(error = "Store name is required")
@@ -121,7 +128,7 @@ class ManualEntryViewModel @Inject constructor(
                     description = description,
                     expiryDate = expiryDate,
                     redeemCode = code.takeIf { !it.isNullOrBlank() },
-                    imageUri = null,
+                    imageUri = reviewImageUri?.takeIf { it.isNotBlank() },
                     category = category.takeIf { !it.isNullOrBlank() },
                     status = com.example.coupontracker.data.model.Coupon.Status.ACTIVE,
                     extractionSource = Coupon.ExtractionSource.USER_EDITED,
@@ -129,7 +136,11 @@ class ManualEntryViewModel @Inject constructor(
                     updatedAt = Date()
                 )
 
-                couponRepository.insertCoupon(coupon)
+                if (reviewSessionId != null && reviewCandidateId != null) {
+                    resolveCandidateReview.accept(reviewSessionId, reviewCandidateId, coupon)
+                } else {
+                    couponRepository.insertCoupon(coupon)
+                }
 
                 _uiState.value = _uiState.value.copy(isSaving = false, isSaved = true)
             } catch (e: Exception) {
@@ -139,6 +150,30 @@ class ManualEntryViewModel @Inject constructor(
                     error = "Error saving coupon: ${e.message}"
                 )
             }
+        }
+    }
+
+    fun loadCandidateReview(sessionId: String, candidateId: String) {
+        if (_uiState.value.reviewData != null) return
+        viewModelScope.launch {
+            val evidence = evidenceDao.getForCandidate(sessionId, candidateId)
+            fun value(fieldType: String): String? = evidence
+                .filter { it.fieldType == fieldType && !it.proposedValue.isNullOrBlank() }
+                .sortedWith(
+                    compareByDescending<com.example.coupontracker.data.local.CouponCandidateFieldEvidence> {
+                        it.status == "ACCEPTED"
+                    }.thenByDescending { it.confidence }
+                )
+                .firstOrNull()
+                ?.proposedValue
+            _uiState.value = _uiState.value.copy(
+                reviewData = CandidateReviewData(
+                    storeName = value("STORE").orEmpty(),
+                    description = value("OFFER").orEmpty(),
+                    code = value("CODE").orEmpty(),
+                    expiryDate = value("EXPIRY")?.toLongOrNull()?.let(::Date)
+                )
+            )
         }
     }
 
@@ -157,7 +192,15 @@ data class ManualEntryUiState(
     val urlData: UrlData? = null,
     val isSaving: Boolean = false,
     val isSaved: Boolean = false,
-    val error: String? = null
+    val error: String? = null,
+    val reviewData: CandidateReviewData? = null
+)
+
+data class CandidateReviewData(
+    val storeName: String,
+    val description: String,
+    val code: String,
+    val expiryDate: Date?
 )
 
 /**

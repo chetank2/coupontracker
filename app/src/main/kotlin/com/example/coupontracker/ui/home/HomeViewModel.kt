@@ -6,6 +6,9 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.viewModelScope
 import com.example.coupontracker.data.SortOrder
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.local.CandidateRecoveryItem
+import com.example.coupontracker.data.local.CouponProcessingCandidateDao
+import com.example.coupontracker.domain.usecase.ResolveCandidateReviewUseCase
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
 import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.debug.ExtractionDebugRepository
@@ -60,7 +63,8 @@ data class HomeUiState(
     val showModelCard: Boolean = true,
     val modelError: String? = null,
     val extractionDebug: Map<Long, ExtractionDebugSnapshot> = emptyMap(),
-    val verificationQueueStates: Map<Long, CouponVerificationQueueState> = emptyMap()
+    val verificationQueueStates: Map<Long, CouponVerificationQueueState> = emptyMap(),
+    val recoverableCandidates: List<CandidateRecoveryItem> = emptyList()
 )
 
 @HiltViewModel
@@ -69,7 +73,9 @@ class HomeViewModel @Inject constructor(
     private val modelImportManager: com.example.coupontracker.model.ModelImportManager,
     private val securePreferencesManager: SecurePreferencesManager,
     private val debugRepository: ExtractionDebugRepository,
-    private val verificationScheduler: CouponVerificationScheduler
+    private val verificationScheduler: CouponVerificationScheduler,
+    candidateDao: CouponProcessingCandidateDao,
+    private val resolveCandidateReview: ResolveCandidateReviewUseCase
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -81,6 +87,13 @@ class HomeViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
+
+    private val walletContentFlow = combine(
+        allCouponsFlow,
+        candidateDao.observeRecoverableCandidates()
+    ) { coupons, recoverableCandidates ->
+        coupons to recoverableCandidates
+    }
 
     private val modelStatusFlow = MutableStateFlow(ModelAvailabilityStatus.NOT_INSTALLED)
     private val modelProgressFlow = MutableStateFlow(0)
@@ -116,12 +129,13 @@ class HomeViewModel @Inject constructor(
 
     private fun observeCoupons() {
         combine(
-            allCouponsFlow,
+            walletContentFlow,
             modelStatusFlow,
             _filters,
             debugRepository.snapshots,
             verificationQueueStatesFlow
-        ) { coupons, modelStatus, filters, debugSnapshots, verificationQueueStates ->
+        ) { walletContent, modelStatus, filters, debugSnapshots, verificationQueueStates ->
+            val (coupons, recoverableCandidates) = walletContent
             val filteredCoupons = applyCouponFilters(coupons, filters)
             val visibleCouponIds = filteredCoupons.map { it.id }.toSet()
             syncVerificationQueueObservers(visibleCouponIds)
@@ -134,11 +148,18 @@ class HomeViewModel @Inject constructor(
                 modelError = if (modelStatus == ModelAvailabilityStatus.ERROR) modelMessageFlow.value else null,
                 showModelCard = shouldShowModelCard(modelStatus),
                 extractionDebug = debugSnapshots,
-                verificationQueueStates = verificationQueueStates.filterKeys { it in visibleCouponIds }
+                verificationQueueStates = verificationQueueStates.filterKeys { it in visibleCouponIds },
+                recoverableCandidates = recoverableCandidates
             )
         }.onEach { updated ->
             _uiState.value = updated
         }.launchIn(viewModelScope)
+    }
+
+    fun dismissCandidateRecovery(sessionId: String, candidateId: String) {
+        viewModelScope.launch {
+            resolveCandidateReview.reject(sessionId, candidateId)
+        }
     }
 
     private fun syncVerificationQueueObservers(visibleCouponIds: Set<Long>) {

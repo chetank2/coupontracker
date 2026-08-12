@@ -104,7 +104,27 @@ fun UnifiedUploadScreen(
             )
         }
     }
-    
+
+    LaunchedEffect(uiState.selectedSingleImageUri) {
+        uiState.selectedSingleImageUri?.let { uri ->
+            navController.navigate(
+                Screen.CouponForm.createRoute(
+                    imageUri = uri.toString(),
+                    sourceType = com.example.coupontracker.domain.processing.SourceType.GALLERY
+                )
+            )
+            viewModel.resetState()
+        }
+    }
+
+    LaunchedEffect(uiState.processingAccepted) {
+        if (uiState.processingAccepted) {
+            navController.navigate(Screen.Home.route) {
+                popUpTo(Screen.Home.route) { inclusive = true }
+            }
+        }
+    }
+
     // Handle navigation to batch scanner
     LaunchedEffect(uiState.navigateToBatchScanner) {
         if (uiState.navigateToBatchScanner) {

@@ -92,7 +92,6 @@ fun HomeScreen(
 ) {
     val homeUiState by viewModel.uiState.collectAsState()
     val coupons = homeUiState.coupons
-    val showModelCard = homeUiState.showModelCard
     val context = LocalContext.current
     val sharedPreferences = remember {
         context.getSharedPreferences("coupon_tracker_prefs", Context.MODE_PRIVATE)
@@ -283,24 +282,6 @@ fun HomeScreen(
             .fillMaxSize()
             .padding(paddingValues)
     ) {
-        if (showModelCard) {
-            ModelDownloadCard(
-                status = homeUiState.modelStatus,
-                progress = homeUiState.modelProgress,
-                message = homeUiState.modelMessage,
-                onDownloadClick = { navController.navigate(Screen.Settings.route) },
-                onOpenSettings = { navController.navigate(Screen.Settings.route) },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(
-                        start = BrandSpacing.Medium,
-                        end = BrandSpacing.Medium,
-                        top = BrandSpacing.Small,
-                        bottom = BrandSpacing.Small
-                    )
-            )
-        }
-
         SearchAndFilterBar(
             onFiltersClick = { showFilterSortBottomSheet = true },
             sortOrderLabel = filters.sortOrder.displayName,
@@ -335,6 +316,58 @@ fun HomeScreen(
                     viewModel.updateSearchQuery("")
                 }
             )
+
+        homeUiState.recoverableCandidates.firstOrNull()?.let { recovery ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Small),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                )
+            ) {
+                Column(modifier = Modifier.padding(BrandSpacing.Medium)) {
+                    Text(
+                        text = "${homeUiState.recoverableCandidates.size} upload${if (homeUiState.recoverableCandidates.size == 1) "" else "s"} need attention",
+                        style = MaterialTheme.typography.titleSmall
+                    )
+                    Text(
+                        text = "Check the detected fields before saving.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onErrorContainer
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End
+                    ) {
+                        TextButton(
+                            onClick = {
+                                viewModel.dismissCandidateRecovery(
+                                    recovery.candidate.sessionId,
+                                    recovery.candidate.candidateId
+                                )
+                            }
+                        ) {
+                            Text("Dismiss")
+                        }
+                        TextButton(
+                            onClick = {
+                                navController.navigate(
+                                    Screen.CandidateRecovery.createRoute(
+                                        sessionId = recovery.candidate.sessionId,
+                                        candidateId = recovery.candidate.candidateId,
+                                        imageUri = recovery.candidate.cropArtifactUri
+                                            ?: recovery.sourceUri
+                                    )
+                                )
+                            }
+                        ) {
+                            Text("Review")
+                        }
+                    }
+                }
+            }
+        }
 
         if (coupons.isEmpty()) {
                 Box(

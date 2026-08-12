@@ -57,6 +57,14 @@ fun BatchScannerScreen(
 
     val uiState by viewModel.uiState.collectAsState()
 
+    LaunchedEffect(uiState.processingAccepted) {
+        if (uiState.processingAccepted) {
+            navController.navigate(Screen.Home.route) {
+                popUpTo(Screen.Home.route) { inclusive = true }
+            }
+        }
+    }
+
     // Camera permission state
     val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
 
@@ -92,10 +100,20 @@ fun BatchScannerScreen(
     LaunchedEffect(Unit) {
         val sharedPrefs = context.getSharedPreferences("coupon_tracker_prefs", Context.MODE_PRIVATE)
         val sharedImageUris = sharedPrefs.getString("shared_image_uris", null)
+        val sharedSourceType = sharedPrefs.getString("shared_media_source_type", null)
+            ?.let { stored ->
+                runCatching {
+                    com.example.coupontracker.domain.processing.SourceType.valueOf(stored)
+                }.getOrNull()
+            }
+            ?: com.example.coupontracker.domain.processing.SourceType.BATCH
         
         if (sharedImageUris != null) {
             // Clear the shared URIs to prevent reuse
-            sharedPrefs.edit().remove("shared_image_uris").apply()
+            sharedPrefs.edit()
+                .remove("shared_image_uris")
+                .remove("shared_media_source_type")
+                .apply()
             
             try {
                 // Parse the JSON array of URI strings
@@ -104,7 +122,7 @@ fun BatchScannerScreen(
                 val uris = uriStrings.map { Uri.parse(it) }
                 
                 // Add the shared images to the batch scanner
-                viewModel.addImages(uris)
+                viewModel.addImages(uris, sharedSourceType)
             } catch (e: Exception) {
                 Log.e("BatchScannerScreen", "Error parsing shared image URIs", e)
             }
@@ -228,7 +246,8 @@ fun BatchScannerScreen(
                                 navController.navigate(
                                     Screen.CouponForm.createRoute(
                                         imageUri = imageUri,
-                                        isBatchMode = true
+                                        isBatchMode = true,
+                                        sourceType = com.example.coupontracker.domain.processing.SourceType.BATCH
                                     )
                                 )
                             }

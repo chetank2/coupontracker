@@ -7,6 +7,8 @@ import androidx.lifecycle.viewModelScope
 import com.example.coupontracker.R
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
 import com.example.coupontracker.model.*
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -34,7 +36,10 @@ data class ModelImportUiState(
     val importMessage: String = "",
     val importError: String? = null,
     val selfTestRunning: Boolean = false,
-    val selfTestResult: SelfTestResult? = null
+    val selfTestResult: SelfTestResult? = null,
+    val gemmaRuntimeState: GemmaVisionRuntimeState = GemmaVisionRuntimeState.NOT_INSTALLED,
+    val gemmaRuntimeMessage: String = "",
+    val gemmaRuntimeCheckRunning: Boolean = false
 )
 
 @HiltViewModel
@@ -44,7 +49,8 @@ class ModelImportViewModel @Inject constructor(
     private val modelSelfTest: ModelSelfTest,
     private val modelDownloadManager: com.example.coupontracker.llm.ModelDownloadManager,
     private val secureDownloader: com.example.coupontracker.network.SecureModelDownloader,
-    private val securePreferencesManager: SecurePreferencesManager
+    private val securePreferencesManager: SecurePreferencesManager,
+    private val gemmaVisionRuntime: GemmaVisionRuntime
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(ModelImportUiState())
@@ -61,6 +67,7 @@ class ModelImportViewModel @Inject constructor(
         val gemmaInfo = if (gemmaInstalled) modelImportManager.getGemmaVisionManifest() else null
         val sizeMB = if (installed) modelImportManager.getInstalledModelSizeMB() else 0
         val gemmaSizeMB = if (gemmaInstalled) modelImportManager.getGemmaVisionSizeMB() else 0
+        val gemmaHealth = gemmaVisionRuntime.currentHealth()
         if (installed && sizeMB > 0) {
             securePreferencesManager.setLlmModelSizeMB(sizeMB.toFloat())
         }
@@ -71,7 +78,9 @@ class ModelImportViewModel @Inject constructor(
             modelInfo = info,
             gemmaVisionInfo = gemmaInfo,
             modelSizeMB = sizeMB,
-            gemmaVisionSizeMB = gemmaSizeMB
+            gemmaVisionSizeMB = gemmaSizeMB,
+            gemmaRuntimeState = gemmaHealth.state,
+            gemmaRuntimeMessage = gemmaHealth.message
         )
     }
 
@@ -141,12 +150,16 @@ class ModelImportViewModel @Inject constructor(
 
             when (result) {
                 is ImportResult.Success -> {
+                    gemmaVisionRuntime.invalidateHealth()
+                    val health = gemmaVisionRuntime.currentHealth()
                     _uiState.value = _uiState.value.copy(
                         isImporting = false,
                         activeSetupTarget = ModelSetupTarget.GEMMA_VISION,
                         isGemmaVisionInstalled = true,
                         gemmaVisionInfo = result.manifest,
                         gemmaVisionSizeMB = result.sizeMB,
+                        gemmaRuntimeState = health.state,
+                        gemmaRuntimeMessage = health.message,
                         importProgress = 100,
                         importMessage = "Gemma Vision import complete"
                     )
@@ -206,6 +219,7 @@ class ModelImportViewModel @Inject constructor(
 
     fun deleteGemmaVisionModel() {
         viewModelScope.launch {
+            gemmaVisionRuntime.invalidateHealth()
             modelImportManager.deleteGemmaVisionModel()
             _uiState.value = _uiState.value.copy(
                 isGemmaVisionInstalled = false,
@@ -214,6 +228,29 @@ class ModelImportViewModel @Inject constructor(
                 activeSetupTarget = null,
                 importError = null
             )
+        }
+    }
+
+    fun runGemmaVisionHealthCheck() {
+        if (!_uiState.value.isGemmaVisionInstalled || _uiState.value.gemmaRuntimeCheckRunning) return
+        viewModelScope.launch(Dispatchers.IO) {
+            withContext(Dispatchers.Main) {
+                _uiState.value = _uiState.value.copy(
+                    gemmaRuntimeCheckRunning = true,
+                    gemmaRuntimeMessage = "Testing image inference..."
+                )
+            }
+            val health = gemmaVisionRuntime.runHealthCheck()
+            if (health.state != GemmaVisionRuntimeState.READY) {
+                securePreferencesManager.setGemmaVisionVerifierEnabled(false)
+            }
+            withContext(Dispatchers.Main) {
+                _uiState.value = _uiState.value.copy(
+                    gemmaRuntimeCheckRunning = false,
+                    gemmaRuntimeState = health.state,
+                    gemmaRuntimeMessage = health.message
+                )
+            }
         }
     }
 
@@ -241,6 +278,7 @@ class ModelImportViewModel @Inject constructor(
 
                 when (result) {
                     is com.example.coupontracker.llm.DownloadResult.Success -> {
+                        gemmaVisionRuntime.invalidateHealth()
                         withContext(Dispatchers.Main) {
                             _uiState.value = _uiState.value.copy(
                                 isImporting = false,

@@ -82,8 +82,16 @@ class BatchScannerViewModel @Inject constructor(
      * Add images to the batch
      * @param uris List of image URIs to add
      */
-    fun addImages(uris: List<Uri>) {
-        val updatedImages = selectedImageManager.addImages(_uiState.value.selectedImages, uris)
+    fun addImages(
+        uris: List<Uri>,
+        sourceType: com.example.coupontracker.domain.processing.SourceType =
+            com.example.coupontracker.domain.processing.SourceType.BATCH
+    ) {
+        val updatedImages = selectedImageManager.addImages(
+            _uiState.value.selectedImages,
+            uris,
+            sourceType
+        )
         if (updatedImages !== _uiState.value.selectedImages) {
             _uiState.value = _uiState.value.copy(selectedImages = updatedImages)
         }
@@ -169,6 +177,31 @@ class BatchScannerViewModel @Inject constructor(
                 // V2: Get active strategy
                 val strategy = com.example.coupontracker.util.ExtractionConfig.getStrategy()
                 Log.d(TAG, "Batch: Starting with strategy ${strategy.name}, ${_uiState.value.selectedImages.size} images")
+
+                val candidateSessions = _uiState.value.selectedImages.mapNotNull { selected ->
+                    if (selected.isPdf()) {
+                        couponInputManager.startPdfCandidateProcessing(selected.uri)
+                    } else {
+                        couponInputManager.startCandidateProcessing(
+                            selected.uri,
+                            selected.sourceType
+                        )
+                    }
+                }
+                if (
+                    candidateSessions.isNotEmpty() &&
+                    couponInputManager.isCandidatePipelineAuthoritative()
+                ) {
+                    updateState {
+                        it.copy(
+                            isProcessing = false,
+                            processingAccepted = true,
+                            notice = null,
+                            error = null
+                        )
+                    }
+                    return@launch
+                }
 
                 when (val readiness = readinessHandler.evaluate(
                     twoStageDetectorAvailable = twoStageDetector != null,
@@ -360,14 +393,17 @@ data class BatchScannerUiState(
     val error: String? = null,
     val imageProcessingStatuses: List<ImageProcessingStatus> = emptyList(),
     val currentlyProcessingImage: SelectedImage? = null,
-    val notice: String? = null
+    val notice: String? = null,
+    val processingAccepted: Boolean = false
 )
 
 data class SelectedImage(
     val uri: Uri,
     val displayName: String,
     val mimeType: String,
-    val selectionOrder: Int
+    val selectionOrder: Int,
+    val sourceType: com.example.coupontracker.domain.processing.SourceType =
+        com.example.coupontracker.domain.processing.SourceType.BATCH
 ) {
     fun isImage(): Boolean = mimeType.startsWith("image/") || mimeType == "image/*"
     fun isPdf(): Boolean = mimeType == "application/pdf"

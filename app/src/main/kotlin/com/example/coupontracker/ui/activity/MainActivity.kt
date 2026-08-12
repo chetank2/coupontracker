@@ -16,6 +16,9 @@ import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import com.example.coupontracker.ui.navigation.AppNavigation
 import com.example.coupontracker.ui.navigation.Screen
+import com.example.coupontracker.ui.intake.PendingSharedImageStore
+import com.example.coupontracker.domain.usecase.ReconcileStaleLegacySessionsUseCase
+import com.example.coupontracker.domain.processing.CandidatePipelineModeProvider
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import com.example.coupontracker.util.ThemeManager
 import com.example.coupontracker.util.ThemeMode
@@ -42,9 +45,16 @@ class MainActivity : ComponentActivity() {
     @Inject
     lateinit var uriMigrationManager: CouponUriMigrationManager
 
+    @Inject
+    lateinit var reconcileStaleLegacySessions: ReconcileStaleLegacySessionsUseCase
+
+    @Inject
+    lateinit var candidatePipelineModeProvider: CandidatePipelineModeProvider
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         Log.d(TAG, "MainActivity onCreate started")
+        candidatePipelineModeProvider.current()
 
         setContent {
             // Collect the current theme mode
@@ -65,13 +75,20 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Handle shared content if this activity was started from a share intent
-        handleSharedContent(intent)
+        // Android restores the existing navigation state after recreation. Replaying the
+        // launch intent here would enqueue the same image a second time.
+        if (savedInstanceState == null) {
+            handleSharedContent(intent)
+        }
 
         // Defer URI migration until after first frame is rendered (performance optimization)
         window.decorView.post {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
+                    val reconciled = reconcileStaleLegacySessions()
+                    if (reconciled > 0) {
+                        Log.i(TAG, "Reconciled $reconciled stale legacy processing session(s)")
+                    }
                     uriMigrationManager.performMigrationIfNeeded()
                 } catch (e: Exception) {
                     Log.e(TAG, "Error during URI migration", e)
@@ -95,12 +112,14 @@ class MainActivity : ComponentActivity() {
             Intent.ACTION_SEND -> {
                 if (intent.isImageLikeShare()) {
                     handleSharedImage(intent)
+                } else if (intent.isPdfShare()) {
+                    handleSharedPdf(intent)
                 } else if (intent.type == "text/plain") {
                     handleSharedText(intent)
                 }
             }
             Intent.ACTION_SEND_MULTIPLE -> {
-                if (intent.isImageLikeShare()) {
+                if (intent.isImageLikeShare() || intent.isPdfShare()) {
                     handleMultipleSharedImages(intent)
                 }
             }
@@ -131,12 +150,12 @@ class MainActivity : ComponentActivity() {
                 persistReadPermissionIfAvailable(intent, imageUri)
                 val scannerUri = copySharedImageToCache(imageUri) ?: imageUri
 
-                // Store the URI in a temporary location for the scanner to access
                 val sharedPrefs = getSharedPreferences("coupon_tracker_prefs", MODE_PRIVATE)
-                sharedPrefs.edit().putString("shared_image_uri", scannerUri.toString()).apply()
+                val request = PendingSharedImageStore(sharedPrefs).enqueue(scannerUri.toString())
 
-                // Navigate to the scanner screen
-                navControllerRef?.navigate(Screen.Scanner.route)
+                navControllerRef?.navigate(Screen.Scanner.createRoute(request.id)) {
+                    launchSingleTop = true
+                }
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error handling shared image", e)
@@ -153,18 +172,41 @@ class MainActivity : ComponentActivity() {
                 val gson = com.google.gson.Gson()
                 val uriStrings = imageUris.map { uri ->
                     persistReadPermissionIfAvailable(intent, uri)
-                    (copySharedImageToCache(uri) ?: uri).toString()
+                    if (intent.isPdfShare()) {
+                        uri.toString()
+                    } else {
+                        (copySharedImageToCache(uri) ?: uri).toString()
+                    }
                 }
                 val uriJson = gson.toJson(uriStrings)
 
                 val sharedPrefs = getSharedPreferences("coupon_tracker_prefs", MODE_PRIVATE)
-                sharedPrefs.edit().putString("shared_image_uris", uriJson).apply()
+                sharedPrefs.edit()
+                    .putString("shared_image_uris", uriJson)
+                    .putString("shared_media_source_type", "SHARE_INTENT")
+                    .apply()
 
                 // Navigate to the batch scanner screen
                 navControllerRef?.navigate(Screen.BatchScanner.route)
             }
         } catch (e: Exception) {
             Log.e(TAG, "Error handling multiple shared images", e)
+        }
+    }
+
+    private fun handleSharedPdf(intent: Intent) {
+        try {
+            val pdfUri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM) ?: return
+            persistReadPermissionIfAvailable(intent, pdfUri)
+            val uriJson = com.google.gson.Gson().toJson(listOf(pdfUri.toString()))
+            getSharedPreferences("coupon_tracker_prefs", MODE_PRIVATE)
+                .edit()
+                .putString("shared_image_uris", uriJson)
+                .putString("shared_media_source_type", "SHARE_INTENT")
+                .apply()
+            navControllerRef?.navigate(Screen.BatchScanner.route)
+        } catch (error: Exception) {
+            Log.e(TAG, "Error handling shared PDF", error)
         }
     }
 
@@ -220,6 +262,8 @@ class MainActivity : ComponentActivity() {
     private fun Intent.isImageLikeShare(): Boolean {
         return type?.startsWith("image/") == true || type == "application/octet-stream"
     }
+
+    private fun Intent.isPdfShare(): Boolean = type == "application/pdf"
 
     private fun persistReadPermissionIfAvailable(intent: Intent, uri: Uri) {
         val readFlag = Intent.FLAG_GRANT_READ_URI_PERMISSION

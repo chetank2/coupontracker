@@ -167,7 +167,17 @@ fun SmartCaptureScreen(
         }
     }
 
-    // Handle coupon info
+    LaunchedEffect(uiState.capturedImageUri) {
+        uiState.capturedImageUri?.let { uri ->
+            navController.navigate(
+                Screen.CouponForm.createRoute(
+                    imageUri = uri.toString(),
+                    sourceType = com.example.coupontracker.domain.processing.SourceType.SMART_CAPTURE
+                )
+            )
+        }
+    }
+
     LaunchedEffect(uiState.couponInfo) {
         uiState.couponInfo?.let { couponInfo ->
             if (couponInfo.storeName.isNotBlank() || couponInfo.description.isNotBlank()) {
@@ -177,7 +187,8 @@ fun SmartCaptureScreen(
                     navController.navigate(
                         Screen.CouponForm.createRoute(
                             imageUri = uri.toString(),
-                            isBatchMode = false
+                            isBatchMode = false,
+                            sourceType = com.example.coupontracker.domain.processing.SourceType.SMART_CAPTURE
                         )
                     )
                 }

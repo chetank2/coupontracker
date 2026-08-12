@@ -14,7 +14,6 @@ import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.data.util.CouponDedupUtils
 import com.example.coupontracker.domain.usecase.ExtractCouponUseCase
 import com.example.coupontracker.domain.usecase.SaveScannedCouponUseCase
-import com.example.coupontracker.domain.usecase.GuardedFullImageFallbackUseCase
 import com.example.coupontracker.extraction.capture.DetectedCropCouponBuilder
 import com.example.coupontracker.extraction.capture.DetectedCropFieldExtractor
 import com.example.coupontracker.extraction.capture.LlmProgress
@@ -22,7 +21,6 @@ import com.example.coupontracker.universal.UniversalExtractionService
 import com.example.coupontracker.util.ExtractionPerformanceMonitor
 import com.example.coupontracker.ml.MultiCouponDetectorDisabledException
 import com.example.coupontracker.ml.TwoStageDetector
-import com.example.coupontracker.ml.CouponInstance
 import com.example.coupontracker.util.AnalyticsTracker
 import com.example.coupontracker.util.CouponFixContext
 import com.example.coupontracker.util.CouponExtractionConfidenceScorer
@@ -67,13 +65,12 @@ class ScannerViewModel @Inject constructor(
     private val validatorFeedbackRecorder: ValidatorFeedbackRecorder,
     private val extractCouponUseCase: ExtractCouponUseCase,
     private val saveScannedCouponUseCase: SaveScannedCouponUseCase,
-    private val guardedFullImageFallbackUseCase: GuardedFullImageFallbackUseCase,
-    private val detectedCropFieldExtractor: DetectedCropFieldExtractor
+    private val detectedCropFieldExtractor: DetectedCropFieldExtractor,
+    private val couponInputManager: com.example.coupontracker.util.CouponInputManager
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow<ScannerUiState>(ScannerUiState.Initial)
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()
-
     private val multiEngineOCR: MultiEngineOCR = MultiEngineOCR(context, ocrEngine)
     private val detectorInitializationResult = initializeTwoStageDetector()
     private val twoStageDetector: TwoStageDetector? = detectorInitializationResult.detector
@@ -81,19 +78,6 @@ class ScannerViewModel @Inject constructor(
     private val uriPersistenceManager = UriPersistenceManager(context)
     private val detectedCropCouponBuilder = DetectedCropCouponBuilder()
     private var pendingPreview: PendingPreview? = null
-    private var pendingMultiCouponPreview: List<CouponProcessingSummary> = emptyList()
-    private val multiCouponBatchCoordinator by lazy {
-        ScannerMultiCouponBatchCoordinator(
-            detectedCropFieldExtractor = detectedCropFieldExtractor,
-            detectedCropCouponBuilder = detectedCropCouponBuilder,
-            saveScannedCouponUseCase = saveScannedCouponUseCase,
-            analyticsTracker = analyticsTracker,
-            persistCouponCrop = { bitmap -> persistCouponCrop(bitmap) },
-            releaseCouponInstance = { instance -> twoStageDetector?.releaseInstances(listOf(instance)) },
-            setUiState = { state -> _uiState.value = state }
-        )
-    }
-
     private val postExtractionOrchestrator by lazy {
         ScannerPostExtractionOrchestrator(
             context = context,
@@ -102,7 +86,6 @@ class ScannerViewModel @Inject constructor(
             analyticsTracker = analyticsTracker,
             uriPersistenceManager = uriPersistenceManager,
             saveScannedCouponUseCase = saveScannedCouponUseCase,
-            guardedFullImageFallbackUseCase = guardedFullImageFallbackUseCase,
             detectedCropFieldExtractor = detectedCropFieldExtractor,
             detectedCropCouponBuilder = detectedCropCouponBuilder,
             finalizeCoupon = { coupon, ocrText, captureTimestamp ->
@@ -115,11 +98,6 @@ class ScannerViewModel @Inject constructor(
                     get() = this@ScannerViewModel.pendingPreview
                     set(value) {
                         this@ScannerViewModel.pendingPreview = value
-                    }
-                override var pendingMultiCouponPreview: List<CouponProcessingSummary>
-                    get() = this@ScannerViewModel.pendingMultiCouponPreview
-                    set(value) {
-                        this@ScannerViewModel.pendingMultiCouponPreview = value
                     }
                 override var lastExtractionResult: Pair<com.example.coupontracker.universal.UniversalExtractionResult, String>?
                     get() = this@ScannerViewModel.lastExtractionResult
@@ -149,7 +127,6 @@ class ScannerViewModel @Inject constructor(
     }
     private val previewCoordinator by lazy {
         ScannerPreviewCoordinator(
-            couponRepository = couponRepository,
             postExtractionOrchestrator = postExtractionOrchestrator,
             sink = object : ScannerPreviewCoordinator.Sink {
                 override var pendingPreview: PendingPreview?
@@ -157,24 +134,10 @@ class ScannerViewModel @Inject constructor(
                     set(value) {
                         this@ScannerViewModel.pendingPreview = value
                     }
-                override var pendingMultiCouponPreview: List<CouponProcessingSummary>
-                    get() = this@ScannerViewModel.pendingMultiCouponPreview
-                    set(value) {
-                        this@ScannerViewModel.pendingMultiCouponPreview = value
-                    }
-
                 override fun setUiState(state: ScannerUiState) {
                     _uiState.value = state
                 }
             }
-        )
-    }
-    private val couponSelectionCoordinator by lazy {
-        ScannerCouponSelectionCoordinator(
-            postExtractionOrchestrator = postExtractionOrchestrator,
-            multiCouponBatchCoordinator = multiCouponBatchCoordinator,
-            captureTimestampProvider = { imageUri -> extractCaptureTimestamp(imageUri) },
-            setUiState = { state -> _uiState.value = state }
         )
     }
     private val feedbackCoordinator by lazy {
@@ -290,8 +253,24 @@ class ScannerViewModel @Inject constructor(
     /**
      * Enhanced scan method that uses two-stage detection for multi-coupon support
      */
-    fun scanImage(imageUri: Uri, persistImmediately: Boolean = true) {
+    fun scanImage(
+        imageUri: Uri,
+        persistImmediately: Boolean = true,
+        sourceType: com.example.coupontracker.domain.processing.SourceType =
+            com.example.coupontracker.domain.processing.SourceType.SCANNER
+    ) {
         viewModelScope.launch {
+            val candidateSession = couponInputManager.startCandidateProcessing(
+                imageUri,
+                sourceType
+            )
+            if (
+                candidateSession != null &&
+                couponInputManager.isCandidatePipelineAuthoritative()
+            ) {
+                _uiState.value = ScannerUiState.ProcessingAccepted
+                return@launch
+            }
             scanCoordinator.scanImage(imageUri, persistImmediately)
         }
     }
@@ -299,12 +278,6 @@ class ScannerViewModel @Inject constructor(
     fun confirmPreviewSave(updatedCoupon: Coupon? = null) {
         viewModelScope.launch {
             previewCoordinator.confirmPreviewSave(updatedCoupon)
-        }
-    }
-
-    fun confirmMultiCouponPreviewSave() {
-        viewModelScope.launch {
-            previewCoordinator.confirmMultiCouponPreviewSave()
         }
     }
 
@@ -322,30 +295,6 @@ class ScannerViewModel @Inject constructor(
             llmStatus = llmStatus,
             debugSnapshot = null
         )
-    }
-
-    /**
-     * Handle selection of a specific coupon from multiple detected coupons
-     */
-    fun selectCoupon(selectedInstance: CouponInstance, originalImageUri: String?) {
-        viewModelScope.launch {
-            couponSelectionCoordinator.selectCoupon(selectedInstance, originalImageUri)
-        }
-    }
-
-    /**
-     * Process all detected coupons and save them
-     */
-    fun processAllCoupons(couponInstances: List<CouponInstance>, originalImageUri: String?) {
-        viewModelScope.launch {
-            couponSelectionCoordinator.processAllCoupons(couponInstances, originalImageUri)
-        }
-    }
-
-    fun processSelectedCoupons(couponInstances: List<CouponInstance>, originalImageUri: String?) {
-        viewModelScope.launch {
-            couponSelectionCoordinator.processSelectedCoupons(couponInstances, originalImageUri)
-        }
     }
 
     private suspend fun persistCouponCrop(bitmap: Bitmap): String? = withContext(Dispatchers.IO) {
@@ -475,15 +424,7 @@ sealed class ScannerUiState {
     data class Saved(val coupon: Coupon) : ScannerUiState()
     data class AlreadySaved(val existingCoupon: Coupon, val llmStatus: LlmProgress) : ScannerUiState()
     data class Error(val message: String) : ScannerUiState()
-    
-    // New states for multi-coupon support
-    data class MultiCouponDetected(
-        val couponInstances: List<CouponInstance>, 
-        val originalBitmap: Bitmap, 
-        val imageUri: String?
-    ) : ScannerUiState()
-
-    data class MultiCouponPreview(val extractedCoupons: List<CouponProcessingSummary>) : ScannerUiState()
+    object ProcessingAccepted : ScannerUiState()
     
     data class AllCouponsSaved(val processedCoupons: List<CouponProcessingSummary>) : ScannerUiState()
 }

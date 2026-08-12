@@ -96,7 +96,12 @@ fun UnifiedCameraScreen(
             navController.navigate(
                 Screen.CouponForm.createRoute(
                     imageUri = uri.toString(),
-                    isBatchMode = uiState.isBatchMode
+                    isBatchMode = uiState.isBatchMode,
+                    sourceType = if (uiState.isBatchMode) {
+                        com.example.coupontracker.domain.processing.SourceType.BATCH
+                    } else {
+                        com.example.coupontracker.domain.processing.SourceType.SCANNER
+                    }
                 )
             )
         }

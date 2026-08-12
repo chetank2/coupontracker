@@ -1,8 +1,6 @@
 package com.example.coupontracker.ui.fragment
 
 import android.Manifest
-import android.app.Activity
-import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Bundle
@@ -26,7 +24,6 @@ import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
 import com.example.coupontracker.R
 import com.example.coupontracker.databinding.FragmentScannerBinding
-import com.example.coupontracker.ui.activity.MultiCouponSelectionActivity
 import com.example.coupontracker.ui.viewmodel.ScannerViewModel
 import com.example.coupontracker.ui.viewmodel.ScannerUiState
 import com.example.coupontracker.extraction.rules.CouponInfo
@@ -69,46 +66,6 @@ class ScannerFragment : Fragment() {
         }
     }
 
-    private val multiCouponSelectionLauncher = registerForActivityResult(
-        ActivityResultContracts.StartActivityForResult()
-    ) { result ->
-        val currentBinding = _binding
-
-        if (result.resultCode == Activity.RESULT_OK) {
-            val data = result.data
-            val processedCount = data?.getIntExtra(
-                MultiCouponSelectionActivity.EXTRA_RESULT_PROCESSED_COUNT,
-                0
-            ) ?: 0
-            val resultType = data?.getStringExtra(MultiCouponSelectionActivity.EXTRA_RESULT_TYPE)
-            val explicitMessage = data?.getStringExtra(MultiCouponSelectionActivity.EXTRA_RESULT_MESSAGE)
-
-            val fallbackMessage = when (resultType) {
-                MultiCouponSelectionActivity.RESULT_TYPE_ALL_PROCESSED ->
-                    getString(R.string.multi_coupon_all_saved_snackbar, processedCount)
-
-                MultiCouponSelectionActivity.RESULT_TYPE_SINGLE_PROCESSED ->
-                    getString(R.string.multi_coupon_single_saved_snackbar)
-
-                MultiCouponSelectionActivity.RESULT_TYPE_ALREADY_SAVED ->
-                    getString(R.string.multi_coupon_already_saved_snackbar)
-
-                else -> if (processedCount > 0) {
-                    getString(R.string.multi_coupon_all_saved_snackbar, processedCount)
-                } else {
-                    null
-                }
-            }
-
-            val messageToShow = explicitMessage ?: fallbackMessage
-            if (!messageToShow.isNullOrBlank() && currentBinding != null) {
-                Snackbar.make(currentBinding.root, messageToShow, Snackbar.LENGTH_LONG).show()
-            }
-        }
-
-        viewModel.resetState()
-    }
-    
     override fun onCreateView(
         inflater: LayoutInflater,
         container: ViewGroup?,
@@ -221,41 +178,6 @@ class ScannerFragment : Fragment() {
                         ).show()
                         findNavController().navigateUp()
                     }
-                    is ScannerUiState.MultiCouponDetected -> {
-                        binding.progressBar.visibility = View.GONE
-                        binding.progressMessage.visibility = View.GONE
-                        binding.captureButton.isEnabled = true
-
-                        val selectionIntent = Intent(
-                            requireContext(),
-                            MultiCouponSelectionActivity::class.java
-                        ).apply {
-                            putParcelableArrayListExtra(
-                                MultiCouponSelectionActivity.EXTRA_COUPON_INSTANCES,
-                                ArrayList(state.couponInstances)
-                            )
-                            putExtra(
-                                MultiCouponSelectionActivity.EXTRA_ORIGINAL_BITMAP,
-                                state.originalBitmap
-                            )
-                            state.imageUri?.let {
-                                putExtra(MultiCouponSelectionActivity.EXTRA_IMAGE_URI, it)
-                            }
-                        }
-
-                        multiCouponSelectionLauncher.launch(selectionIntent)
-                    }
-                    is ScannerUiState.MultiCouponPreview -> {
-                        binding.progressBar.visibility = View.GONE
-                        binding.progressMessage.visibility = View.GONE
-                        binding.captureButton.isEnabled = true
-
-                        Snackbar.make(
-                            binding.root,
-                            "Detected ${state.extractedCoupons.size} coupons for review",
-                            Snackbar.LENGTH_LONG
-                        ).show()
-                    }
                     is ScannerUiState.AllCouponsSaved -> {
                         binding.progressBar.visibility = View.GONE
                         binding.progressMessage.visibility = View.GONE
@@ -267,6 +189,9 @@ class ScannerFragment : Fragment() {
                             Snackbar.LENGTH_LONG
                         ).show()
                         
+                        findNavController().navigateUp()
+                    }
+                    ScannerUiState.ProcessingAccepted -> {
                         findNavController().navigateUp()
                     }
                     }

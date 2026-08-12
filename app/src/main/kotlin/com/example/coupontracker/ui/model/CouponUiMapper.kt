@@ -29,7 +29,7 @@ fun Coupon.toCouponCardModel(
         brandName = brandDisplayName(),
         brandInitial = initial,
         brandColor = null,
-        valueLabel = cardOfferSummary(displayDescription),
+        valueLabel = cardDescription(displayDescription),
         code = codeDisplayText(),
         expiresAt = expiryDisplayText(),
         statusLabel = cleanupStatusLabel(verificationQueueState),
@@ -126,31 +126,21 @@ private fun Coupon.isVerificationInProgress(
 }
 
 @Composable
-private fun Coupon.cardOfferSummary(displayDescription: String): String {
-    val cashback = getCashbackDisplayText()
-        .replace(WHITESPACE_REGEX, " ")
-        .trim()
-        .takeIf { it.isNotBlank() && it.length <= MAX_CARD_OFFER_LENGTH && !it.equals("0.0", ignoreCase = true) }
-
-    if (cashback != null) return cashback
-
-    val normalizedDescription = displayDescription
-        .replace(WHITESPACE_REGEX, " ")
-        .trim()
-    val matchedOffer = OFFER_SUMMARY_REGEX.find(normalizedDescription)?.value
-        ?.replace(WHITESPACE_REGEX, " ")
-        ?.trim()
-        ?.take(MAX_CARD_OFFER_LENGTH)
-
-    return matchedOffer?.ifBlank { null }
-        ?: normalizedDescription.takeIf { it.isSpecificOfferText() }
-            ?.take(MAX_CARD_OFFER_LENGTH)
+private fun cardDescription(displayDescription: String): String {
+    val normalizedDescription = normalizeCouponCardDescription(displayDescription)
+    return normalizedDescription
         ?: when {
-            normalizedDescription.contains("voucher", ignoreCase = true) -> stringResource(R.string.coupon_saved_voucher)
-            normalizedDescription.contains("coupon", ignoreCase = true) -> stringResource(R.string.coupon_saved_coupon)
+            displayDescription.contains("voucher", ignoreCase = true) -> stringResource(R.string.coupon_saved_voucher)
+            displayDescription.contains("coupon", ignoreCase = true) -> stringResource(R.string.coupon_saved_coupon)
             else -> stringResource(R.string.coupon_saved_offer)
         }
 }
+
+internal fun normalizeCouponCardDescription(displayDescription: String): String? =
+    displayDescription
+        .replace(WHITESPACE_REGEX, " ")
+        .trim()
+        .takeIf { it.isSpecificOfferText() }
 
 private fun String.isSpecificOfferText(): Boolean {
     if (length < MIN_CARD_DESCRIPTION_LENGTH) return false
@@ -160,10 +150,6 @@ private fun String.isSpecificOfferText(): Boolean {
 }
 
 private const val DEFAULT_COUPON_INITIAL = 'C'
-private const val MAX_CARD_OFFER_LENGTH = 44
 private const val MIN_CARD_DESCRIPTION_LENGTH = 10
 private val WHITESPACE_REGEX = Regex("\\s+")
-private val OFFER_SUMMARY_REGEX = Regex(
-    pattern = """(?i)(₹\s*\d[\d,]*(?:\s*off)?|\d+\s*%\s*(?:off|cashback)?|flat\s+[^.]{1,32}|free\s+[^.]{1,32}|save\s+[^.]{1,32})""",
-)
 private val OFFER_KEYWORD_REGEX = Regex("""(?i)\b(discount|cashback|off|free|prime|premium|plus|voucher|coupon|membership)\b""")
