@@ -6,10 +6,42 @@ not Android runtime agents and must not be implemented inside the app.
 Start here when assigning or executing coding-agent work:
 
 1. Read `AGENTS.md`.
-2. Read `docs/agentic-build-agents.md` to choose the responsible specialist.
-3. Follow `docs/agents/orchestration-workflow.md` for gates and handoffs.
-4. Use the templates in `docs/agents/templates/` for evidence, audit, and KB
+2. Run the project-scoped `planner`, `developer`, and `tester` agents defined
+   under `.codex/agents/`.
+3. Read `docs/agentic-build-agents.md` to choose the responsible engineering
+   specialist within the Developer role.
+4. Follow `docs/agents/orchestration-workflow.md` for gates and handoffs.
+5. Use the templates in `docs/agents/templates/` for evidence, audit, and KB
    decisions.
+
+## Executable Delivery Roles
+
+The default delivery chain is:
+
+```text
+Planner -> orchestrator acceptance -> Developer -> Tester
+```
+
+- `.codex/agents/planner.toml` defines the read-only planning, architecture,
+  first-loss, and scope authority.
+- `.codex/agents/developer.toml` defines the workspace-writing implementation
+  authority for an accepted packet.
+- `.codex/agents/tester.toml` defines independent acceptance and release
+  verification. Its workspace writes are limited to generated test/build
+  artifacts.
+
+There is no separate Knowledge Agent. Developer performs the required
+knowledge-base update in the same work item and Tester verifies it. Existing
+specialists in `docs/agentic-build-agents.md` remain engineering capabilities,
+not additional approval authorities. `.codex/config.toml` limits the project to
+three concurrent subagent threads; write-heavy delivery remains sequential.
+
+For code-changing tasks, Planner defines the canonical commit subject, problem
+statement, and exact scope. Developer creates the local task commit only after
+its required checks pass, using the subject and problem statement verbatim.
+Tester verifies the commit message, hash, tested tree, and file set before
+`READY`. Broad staging, unrelated dirty-worktree changes, history rewriting,
+and automatic pushing are forbidden.
 
 ## Operating Rule
 

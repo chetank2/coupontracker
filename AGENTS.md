@@ -6,6 +6,40 @@ changes small, behavior-preserving, and verified after each package move.
 For development-agent roles that help build and repair this app from outside
 the Android runtime, use `docs/agentic-build-agents.md`.
 
+## Orchestration Activation
+
+For every non-trivial planning, code-change, bug-fix, migration, extraction,
+worker, UI, or release task, the main thread is the orchestrator and must use
+the project agents under `.codex/agents/` in this order:
+
+```text
+planner -> orchestrator acceptance -> developer -> tester
+```
+
+- `planner` is read-only and must prove the current path, first loss, root
+  cause, ownership, scope, acceptance criteria, rollback, and required proof.
+- `developer` is the only production-code writer. It may start only from an
+  accepted Planner packet, owns the task-scoped local commit after its checks
+  pass, and cannot approve its own release.
+- `tester` independently verifies the exact change and returns exactly one of
+  `READY`, `PARTIAL`, or `BLOCKED`. Its workspace writes are limited to
+  generated test/build evidence; it must not edit source or expected results.
+
+Run these roles sequentially when they concern the same change. Use parallel
+agents only for independent read-only investigation. Tester defects return to
+Developer when scope and root cause remain stable; changed cause, scope, target
+layer, or rollout risk returns to Planner. The orchestrator must reject any
+handoff that skips the gates in `docs/agents/orchestration-workflow.md`.
+
+For code-changing tasks, Planner must provide a canonical commit subject,
+canonical problem statement, and exact commit scope. Developer must use the
+subject verbatim and include the problem statement verbatim in the commit body.
+Developer must stage only explicit task-owned files or separable hunks; never
+use broad staging in this dirty repository. Tester must verify the commit hash,
+message, tested tree, and committed file set before `READY`. An inseparable
+mixture of task and pre-existing user changes blocks the commit. Agents must not
+amend, rewrite, push, or force-push unless the user explicitly requests it.
+
 ## Architecture
 
 Target package shape, not the current full package map:

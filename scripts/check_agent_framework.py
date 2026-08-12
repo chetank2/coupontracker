@@ -9,6 +9,47 @@ from pathlib import Path
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
 REQUIRED_SNIPPETS = {
+    Path("AGENTS.md"): [
+        "planner -> orchestrator acceptance -> developer -> tester",
+        "canonical commit subject",
+        "Tester must verify the commit hash",
+        "must not",
+    ],
+    Path(".codex/config.toml"): [
+        "[agents]",
+        "max_concurrent_threads_per_session = 3",
+    ],
+    Path(".codex/agents/planner.toml"): [
+        'name = "planner"',
+        'sandbox_mode = "read-only"',
+        "first failing stage",
+        "rejected alternate causes",
+        "PLAN READY or BLOCKED",
+        "Commit subject:",
+        "Commit problem statement:",
+        "Commit scope manifest:",
+    ],
+    Path(".codex/agents/developer.toml"): [
+        'name = "developer"',
+        'sandbox_mode = "workspace-write"',
+        "cannot approve your own release",
+        "existing independent",
+        "scripts/check_candidate_pipeline_invariants.py",
+        "git diff --cached --name-only",
+        "Problem: ",
+        "Do not amend, rebase, squash",
+    ],
+    Path(".codex/agents/tester.toml"): [
+        'name = "tester"',
+        'sandbox_mode = "workspace-write"',
+        "do not fix",
+        "do not apply patches",
+        "Status: READY",
+        "Status: PARTIAL",
+        "Status: BLOCKED",
+        "Verify commit integrity before READY",
+        "match the Planner subject",
+    ],
     Path("docs/agentic-build-agents.md"): [
         "docs/agents/orchestration-workflow.md",
         "product intake",
@@ -21,6 +62,11 @@ REQUIRED_SNIPPETS = {
     ],
     Path("docs/agents/README.md"): [
         "not Android runtime agents",
+        ".codex/agents/planner.toml",
+        "Planner -> orchestrator acceptance -> Developer -> Tester",
+        "There is no separate Knowledge Agent",
+        "canonical commit subject",
+        "Broad staging",
         "scripts/check_agent_framework.py",
         "senior architectural software engineers",
         "Product Company Operating Model",
@@ -37,6 +83,12 @@ REQUIRED_SNIPPETS = {
         "Do not let graph output override source-code reading",
     ],
     Path("docs/agents/orchestration-workflow.md"): [
+        "Default Agent Chain",
+        "planner -> orchestrator acceptance -> developer -> tester",
+        "Developer is the only production-code writer",
+        "Commit Gate",
+        "git add -A",
+        "tested tree equals the committed tree",
         "Product Intake Gate",
         "Engineering Ownership Gate",
         "Pre-Change Evidence Gate",

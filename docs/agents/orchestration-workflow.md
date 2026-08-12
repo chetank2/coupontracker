@@ -3,6 +3,28 @@
 The main thread is the orchestrator. It chooses the agent, verifies gate output,
 and refuses handoffs that lack evidence. Implementation agents make file edits.
 
+## Default Agent Chain
+
+Use the project-scoped custom agents in this order:
+
+```text
+planner -> orchestrator acceptance -> developer -> tester
+```
+
+Planner is read-only. Developer is the only production-code writer and cannot
+approve its own release. Tester independently returns `READY`, `PARTIAL`, or
+`BLOCKED`; its workspace writes are restricted to generated test/build evidence.
+A failed test returns to Developer when the accepted root cause and scope remain
+stable. Evidence that changes the root cause, scope, target layer, or rollout
+risk returns to Planner before further edits. Do not run these roles as
+competing writers.
+
+For code-changing tasks, Planner also owns commit intent: one canonical subject,
+one canonical problem statement, and an exact file/hunk scope. Developer owns
+the local task commit after its implementation checks pass. Tester verifies the
+commit and tested tree before `READY`. Committing does not transfer release
+authority from Tester or accountability from the orchestrator.
+
 AI Orch should run like a small software product company. The orchestrator is
 accountable for product intent, engineering ownership, QA evidence, release
 readiness, documentation, and postmortem learning. Delegation does not remove
@@ -192,6 +214,35 @@ git diff --check
 ```
 
 If a required check is not run, the handoff must say why and what risk remains.
+
+## 9A. Commit Gate
+
+For a code-changing task, the Planner packet must include:
+
+```text
+Commit subject:
+Commit problem statement:
+Commit scope manifest:
+Commit readiness: READY | BLOCKED
+```
+
+The commit subject must be imperative, specific, no more than 72 characters,
+and describe the solution to the proven problem. Developer must use it verbatim.
+The commit body must copy the Planner problem statement verbatim after
+`Problem:` and include evidence-backed `First loss:`, `Solution:`, and `Tests:`
+lines.
+
+Developer is the only commit author in this chain. It may commit only after its
+required implementation checks pass. It must stage explicit task-owned paths or
+separable hunks and verify the staged file list and staged diff. `git add .`,
+`git add -A`, wildcard staging, unrelated dirty-worktree changes, and
+`--no-verify` are forbidden. If task changes cannot be separated from existing
+user changes, the commit is blocked.
+
+Tester must verify the commit hash, exact subject and problem statement,
+committed file list, and that the tested tree equals the committed tree before
+returning `READY`. A local commit is not permission to amend, rebase, squash,
+push, or force-push; those actions require an explicit user request.
 
 ## 10. Release Decision Gate
 
