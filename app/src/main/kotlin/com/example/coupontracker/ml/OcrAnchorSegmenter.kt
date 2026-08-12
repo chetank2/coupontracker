@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Rect
 import android.util.Log
 import com.example.coupontracker.ocr.OcrEngine
+import com.example.coupontracker.ocr.OcrTextSpan
 import com.example.coupontracker.util.MultiEngineOCR
 
 /**
@@ -55,8 +56,35 @@ class OcrAnchorSegmenter(
         val textBlock: String,
         val boundingBox: Rect?,
         val anchorMatches: List<String>,
-        val segmentIndex: Int
+        val segmentIndex: Int,
+        val spanIndexes: Set<Int> = emptySet()
     )
+
+    fun segmentByBounds(
+        bitmap: Bitmap,
+        spans: List<OcrTextSpan>
+    ): List<CouponSegment> = BoundedOcrSpatialSegmenter().segment(
+        sourceWidth = bitmap.width,
+        sourceHeight = bitmap.height,
+        spans = spans.mapIndexed { index, span ->
+            BoundedOcrSpatialSegmenter.Span(
+                index = index,
+                text = span.text,
+                left = span.boundingBox.left,
+                top = span.boundingBox.top,
+                right = span.boundingBox.right,
+                bottom = span.boundingBox.bottom
+            )
+        }
+    ).mapIndexed { index, segment ->
+        CouponSegment(
+            textBlock = segment.spanIndexes.sorted().joinToString("\n") { spans[it].text },
+            boundingBox = Rect(segment.left, segment.top, segment.right, segment.bottom),
+            anchorMatches = emptyList(),
+            segmentIndex = index,
+            spanIndexes = segment.spanIndexes
+        )
+    }
     
     /**
      * Anchor position found in OCR text

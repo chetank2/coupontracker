@@ -7,6 +7,7 @@ import com.example.coupontracker.data.model.FieldType
 import com.example.coupontracker.extraction.ProgressiveExtractionResult
 import com.example.coupontracker.extraction.ProgressiveExtractionService
 import com.example.coupontracker.util.IndianDateParser
+import kotlinx.coroutines.CancellationException
 
 internal class UniversalCandidatePassRunner(
     private val androidContext: Context,
@@ -23,11 +24,17 @@ internal class UniversalCandidatePassRunner(
         context: ExtractionContext
     ): MutableMap<FieldType, MutableList<ExtractionCandidate>> {
         val candidateBuckets = mutableMapOf<FieldType, MutableList<ExtractionCandidate>>()
-        runDeterministicPass(image, cleanedOcr, context, candidateBuckets)
-        runProgressivePass(image, cleanedOcr, imageUri, context, candidateBuckets)
-        runLearnedPatternPass(cleanedOcr, context, candidateBuckets)
-        runHeuristicPass(cleanedOcr, context, candidateBuckets)
-        runDefaultPass(cleanedOcr, context, candidateBuckets)
+        // java.util.Date is mutable. Snapshot its value once, then give each pass a
+        // defensive context so no pass can change another pass's relative-date clock.
+        val captureTimestampMillis = context.captureTimestamp?.time
+        fun passContext(): ExtractionContext = context.copy(
+            captureTimestamp = captureTimestampMillis?.let { java.util.Date(it) }
+        )
+        runDeterministicPass(image, cleanedOcr, passContext(), candidateBuckets)
+        runProgressivePass(image, cleanedOcr, imageUri, passContext(), candidateBuckets)
+        runLearnedPatternPass(cleanedOcr, passContext(), candidateBuckets)
+        runHeuristicPass(cleanedOcr, passContext(), candidateBuckets)
+        runDefaultPass(cleanedOcr, passContext(), candidateBuckets)
         return candidateBuckets
     }
 
@@ -54,8 +61,11 @@ internal class UniversalCandidatePassRunner(
                 image = image,
                 ocrText = cleanedOcr,
                 ocrBlocks = context.ocrBlocks,
-                imageUri = imageUri
+                imageUri = imageUri,
+                captureTimestamp = context.captureTimestamp?.let { java.util.Date(it.time) }
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Progressive pipeline failed: ${e.message}")
             return
@@ -247,6 +257,8 @@ internal class UniversalCandidatePassRunner(
         return try {
             val calibrated = confidenceScorer.scoreCandidate(candidate, fieldType)
             candidate.copy(confidence = calibrated)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.w(TAG, "Failed to score candidate for $fieldType", e)
             candidate

@@ -2,6 +2,7 @@ package com.example.coupontracker.extraction.vision
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.example.coupontracker.extraction.ownership.OwnershipProof
 import com.example.coupontracker.data.model.Coupon
 
 data class VisionNormalizedBounds(
@@ -102,7 +103,8 @@ data class VisionFieldMergeInput(
     val normalizedBoundsJson: String?,
     val pixelCrop: Rect?,
     val layoutState: String?,
-    val debugEvidence: String?
+    val debugEvidence: String?,
+    val ownershipProof: OwnershipProof? = null
 )
 
 data class VisionCouponCard(

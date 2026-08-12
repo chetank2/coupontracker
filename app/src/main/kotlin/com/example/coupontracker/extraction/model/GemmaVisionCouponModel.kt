@@ -65,9 +65,11 @@ class GemmaVisionCouponModel @Inject constructor(
         ocrText: String? = null,
         policy: VisionRuntimePolicy = VisionRuntimePolicy.default()
     ): ModelExtractionResult {
+        // Layout is visual topology only. Omitting global OCR both preserves that
+        // authority boundary and leaves the bounded context budget for complete JSON.
         return extractRawFromImage(
             image = image,
-            ocrText = ocrText,
+            ocrText = null,
             prompt = prompt,
             options = VisionRequestOptions(
                 stage = "layout",

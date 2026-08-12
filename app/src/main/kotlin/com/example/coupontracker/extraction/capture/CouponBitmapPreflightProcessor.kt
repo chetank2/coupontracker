@@ -6,7 +6,6 @@ import android.graphics.RectF
 import android.util.Log
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.extraction.MultiCouponExtractionService
-import com.example.coupontracker.extraction.MultiCouponExtractionService.MultiCouponResult
 import com.example.coupontracker.extraction.TextBlock
 import com.example.coupontracker.domain.usecase.PreSaveVisualOwnershipUseCase
 import com.example.coupontracker.ml.ScreenshotClassifier
@@ -14,7 +13,6 @@ import com.example.coupontracker.ocr.MlKitOcrEngine
 import com.example.coupontracker.util.CouponFixContext
 import com.example.coupontracker.util.CouponPostProcessor
 import com.example.coupontracker.util.ExtractionLogBuffer
-import com.example.coupontracker.util.createMultiCouponImportReviewCoupon
 import java.util.Date
 
 internal class CouponBitmapPreflightProcessor(
@@ -30,7 +28,8 @@ internal class CouponBitmapPreflightProcessor(
     suspend fun process(
         bitmap: Bitmap,
         imageUri: String?,
-        captureTimestamp: Date?
+        captureTimestamp: Date?,
+        allowModelAssistance: Boolean = true
     ): CouponBitmapPreflightResult {
         val quickOcrText = recognizeQuickOcrText(bitmap)
         val quickOcrBlocks = recognizeQuickOcrBlocks(bitmap)
@@ -47,21 +46,24 @@ internal class CouponBitmapPreflightProcessor(
             imageUri = imageUri,
             quickOcrText = quickOcrText,
             classification = classification,
-            captureTimestamp = captureTimestamp
-        )?.let { routedCoupon ->
-            return CouponBitmapPreflightResult.CouponReady(routedCoupon)
+            captureTimestamp = captureTimestamp,
+            allowModelAssistance = allowModelAssistance
+        )?.let { result ->
+            return result
         }
 
         return when (val gateDecision = captureOwnershipGate.evaluate(quickOcrText, classification)) {
             CaptureOwnershipGateDecision.Allow -> CouponBitmapPreflightResult.Continue
             is CaptureOwnershipGateDecision.BlockFullImageExtraction -> {
-                tryGemmaOwnedForegroundExtraction(
-                    bitmap = bitmap,
-                    imageUri = imageUri,
-                    quickOcrText = quickOcrText,
-                    captureTimestamp = captureTimestamp
-                )?.let { ownedCoupon ->
-                    return CouponBitmapPreflightResult.CouponReady(ownedCoupon)
+                if (allowModelAssistance) {
+                    tryGemmaOwnedForegroundExtraction(
+                        bitmap = bitmap,
+                        imageUri = imageUri,
+                        quickOcrText = quickOcrText,
+                        captureTimestamp = captureTimestamp
+                    )?.let { ownedCoupon ->
+                        return CouponBitmapPreflightResult.CouponReady(ownedCoupon)
+                    }
                 }
                 tryOwnedForegroundExtraction(
                     bitmap = bitmap,
@@ -77,13 +79,7 @@ internal class CouponBitmapPreflightProcessor(
                     TAG,
                     "Capture ownership gate blocked full-image OCR: ${gateDecision.reason}"
                 )
-                CouponBitmapPreflightResult.CouponReady(
-                    createMultiCouponImportReviewCoupon(
-                        reason = gateDecision.reason,
-                        rawOcrText = quickOcrText,
-                        captureTimestamp = captureTimestamp
-                    ).copy(imageUri = imageUri)
-                )
+                CouponBitmapPreflightResult.Blocked(gateDecision.reason)
             }
         }
     }
@@ -119,8 +115,9 @@ internal class CouponBitmapPreflightProcessor(
         imageUri: String?,
         quickOcrText: String,
         classification: ScreenshotClassifier.ClassificationResult,
-        captureTimestamp: Date?
-    ): Coupon? {
+        captureTimestamp: Date?,
+        allowModelAssistance: Boolean
+    ): CouponBitmapPreflightResult? {
         val singleCouponOverride = screenshotClassifier.isLikelySingleCoupon(quickOcrText)
         if (singleCouponOverride && classification.type == ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP) {
             Log.d(TAG, "Single-coupon override triggered despite MULTI_COUPON_APP classification")
@@ -163,11 +160,7 @@ internal class CouponBitmapPreflightProcessor(
                 "Multi-coupon suspected; blocked full-image OCR (unique=$uniqueIndicatorCount, " +
                     "total=$indicatorCount, codes=$codeCount, ctas=$ctaTokenCount, confidence=${classification.confidence})"
             )
-            return createMultiCouponImportReviewCoupon(
-                reason = "multi_suspected_below_extraction_threshold",
-                rawOcrText = quickOcrText,
-                captureTimestamp = captureTimestamp
-            ).copy(imageUri = imageUri)
+            return CouponBitmapPreflightResult.Blocked("multi_suspected_below_extraction_threshold")
         }
 
         Log.d(TAG, "Multi-coupon screenshot detected (indicator hits=$indicatorCount, unique=$uniqueIndicatorCount)")
@@ -175,6 +168,15 @@ internal class CouponBitmapPreflightProcessor(
             TAG,
             "Multi-coupon screenshot detected (indicator hits=$indicatorCount, unique=$uniqueIndicatorCount)"
         )
+
+        if (!allowModelAssistance) {
+            Log.d(TAG, "Deferring multi-coupon layout to asynchronous candidate processing")
+            ExtractionLogBuffer.appendInfo(
+                TAG,
+                "Foreground fast path blocked full-image OCR and deferred model layout"
+            )
+            return CouponBitmapPreflightResult.Blocked("multi_layout_deferred_to_candidate_pipeline")
+        }
 
         val multiResult = multiCouponExtractionService?.let { service ->
             runCatching {
@@ -194,15 +196,13 @@ internal class CouponBitmapPreflightProcessor(
         if (multiResult == null || multiResult.coupons.isEmpty()) {
             Log.w(TAG, "Multi-coupon extraction returned no coupons; blocking full-image OCR")
             ExtractionLogBuffer.appendWarning(TAG, "Multi-coupon extraction returned no coupons")
-            return createMultiCouponImportReviewCoupon(
-                reason = if (multiResult == null) {
+            return CouponBitmapPreflightResult.Blocked(
+                if (multiResult == null) {
                     "multi_extraction_failed_or_unavailable"
                 } else {
                     "multi_extraction_returned_no_coupons"
-                },
-                rawOcrText = quickOcrText,
-                captureTimestamp = captureTimestamp
-            ).copy(imageUri = imageUri)
+                }
+            )
         }
 
         val extractedCount = multiResult.coupons.size
@@ -214,40 +214,22 @@ internal class CouponBitmapPreflightProcessor(
         )
 
         return if (extractedCount >= 2 || detectedCount >= 2) {
-            handleMultiCouponResult(
-                multiResult = multiResult,
-                captureTimestamp = captureTimestamp
-            )
+            // Multiple crops belong to the candidate/session pipeline. They are
+            // never collapsed into a synthetic Coupon for the product UI.
+            CouponBitmapPreflightResult.Blocked("multiple_coupon_candidates")
         } else {
             Log.d(TAG, "Multi-coupon pipeline produced a single coupon; reusing extracted result")
             ExtractionLogBuffer.appendInfo(TAG, "Multi-coupon pipeline produced a single coupon; reusing result")
 
             val singleResult = multiResult.coupons.first()
-            CouponPostProcessor.refine(
+            CouponBitmapPreflightResult.CouponReady(CouponPostProcessor.refine(
                 coupon = singleResult.coupon,
                 context = CouponFixContext(
                     ocrText = quickOcrText.takeIf { it.isNotBlank() },
                     captureTimestamp = captureTimestamp
                 )
-            )
-        }?.copy(imageUri = imageUri)
-    }
-
-    private fun handleMultiCouponResult(
-        multiResult: MultiCouponResult,
-        captureTimestamp: Date?
-    ): Coupon? {
-        if (multiResult.coupons.isEmpty()) {
-            Log.w(TAG, "Multi-coupon result contained no coupons")
-            return null
+            ).copy(imageUri = imageUri))
         }
-
-        val bestCoupon = multiResult.coupons.maxByOrNull { it.confidence } ?: return null
-        val coupon = bestCoupon.coupon
-        return coupon.copy(
-            createdAt = captureTimestamp ?: coupon.createdAt,
-            updatedAt = Date()
-        )
     }
 
     private suspend fun tryGemmaOwnedForegroundExtraction(
@@ -313,4 +295,8 @@ internal class CouponBitmapPreflightProcessor(
 internal sealed interface CouponBitmapPreflightResult {
     data object Continue : CouponBitmapPreflightResult
     data class CouponReady(val coupon: Coupon) : CouponBitmapPreflightResult
+    data class Blocked(val reason: String) : CouponBitmapPreflightResult
 }
+
+internal class NoTrustedCouponExtractionException(reason: String) :
+    IllegalStateException("No trusted coupon was extracted: $reason")

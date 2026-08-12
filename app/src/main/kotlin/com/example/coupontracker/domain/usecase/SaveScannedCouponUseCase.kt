@@ -9,6 +9,7 @@ import com.example.coupontracker.util.AnalyticsTracker
 import com.example.coupontracker.util.CouponExtractionConfidenceScorer
 import com.example.coupontracker.util.ExtractionRecommendation
 import com.example.coupontracker.worker.CouponVerificationScheduler
+import com.example.coupontracker.domain.policy.CouponProductVisibilityPolicy
 import java.util.Date
 import javax.inject.Inject
 
@@ -27,6 +28,23 @@ class SaveScannedCouponUseCase @Inject constructor(
         debugSnapshot: ExtractionDebugSnapshot?
     ): SaveScannedCouponResult {
         val safeCoupon = redeemCodeOwnershipGate.sanitizeForPersistence(coupon)
+        if (!CouponProductVisibilityPolicy.isUserCoupon(safeCoupon)) {
+            analyticsTracker.trackEvent(
+                AnalyticsTracker.EVENT_CAPTURE_COMPLETED,
+                mapOf(
+                    "persisted" to false,
+                    "result" to "rejected_internal_artifact",
+                    "llm_status" to llmStatusName
+                )
+            )
+            return SaveScannedCouponResult(
+                savedCouponId = 0L,
+                couponForUi = safeCoupon,
+                kind = SaveScannedCouponResult.Kind.REJECTED,
+                analyticsResult = "rejected_internal_artifact",
+                persisted = false
+            )
+        }
         val savedCouponId = couponRepository.saveOrMergeCoupon(
             coupon = safeCoupon,
             normalizedDescription = normalizedDescription,
@@ -122,6 +140,7 @@ data class SaveScannedCouponResult(
 ) {
     enum class Kind {
         SAVED,
-        ALREADY_SAVED
+        ALREADY_SAVED,
+        REJECTED
     }
 }

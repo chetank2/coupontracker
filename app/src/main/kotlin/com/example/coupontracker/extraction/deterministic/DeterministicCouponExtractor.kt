@@ -42,7 +42,10 @@ class DeterministicCouponExtractor(
         Regex("""(?i)you\s*won\s+.*?worth\s*₹?\s*\d+.*?for\s*₹?\s*\d+""")
     )
 
-    private val codePattern = Regex("""(?=\b[A-Z0-9-]{6,}\b)(?=.*[A-Z])(?=.*\d)[A-Z0-9-]+""")
+    private val codePattern = Regex(
+        """\b(?=[A-Z0-9-]{6,}\b)(?=[A-Z0-9-]*[A-Z])(?=[A-Z0-9-]*\d)[A-Z0-9-]+\b""",
+        RegexOption.IGNORE_CASE
+    )
     private val expiryPattern = Regex("""(?i)(?:expires|valid\s*(?:till|until|by)|ends\s*on)\s*[:\-]?\s*(\d{1,2}\s*[A-Za-z]{3,9}\s*\d{4})""")
     private val relativeExpiryPattern = Regex("""(?i)\bexpires?\s+in\s+(\d+)\s+days?\b""")
     private val codeStoplist = setOf("ONTIME", "NOW", "JOIN", "REDEEM")
@@ -50,7 +53,6 @@ class DeterministicCouponExtractor(
     fun extract(rawText: String, mode: RegionMode, captureTimestamp: Date? = null): Result {
         val normalized = normalizeText(rawText, mode)
         val flat = normalized.replace("\n", " ")
-        val upperFlat = flat.uppercase(Locale.ROOT)
         val baseDate = captureTimestamp
             ?.toInstant()
             ?.atZone(ZoneId.systemDefault())
@@ -62,7 +64,7 @@ class DeterministicCouponExtractor(
         val offerMatch = offerPatterns.firstOrNull { pattern -> pattern.find(flat) != null }
         val offerText = offerMatch?.find(flat)?.value
 
-        val codeCandidate = codePattern.findAll(upperFlat)
+        val codeCandidate = codePattern.findAll(flat)
             .map { it.value }
             .firstOrNull { value -> value.uppercase(Locale.ROOT) !in codeStoplist }
         val noCodeRequired = hasNoCodeEvidence(flat)

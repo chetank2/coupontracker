@@ -21,19 +21,22 @@ import java.util.Locale
 
 internal class CouponUriInputProcessor(
     private val context: Context,
-    private val processBitmap: suspend (Bitmap, Date?) -> Coupon
+    private val processBitmap: suspend (Bitmap, Date?, Boolean) -> Coupon
 ) {
     private val contentResolver: ContentResolver = context.contentResolver
     private val uriPersistenceManager = UriPersistenceManager(context)
 
-    suspend fun processImageUri(imageUri: Uri): Coupon {
+    suspend fun processImageUri(
+        imageUri: Uri,
+        allowModelAssistance: Boolean = true
+    ): Coupon {
         return withContext(Dispatchers.IO) {
             try {
                 Log.d(TAG, "Processing coupon from image URI: $imageUri")
                 ExtractionLogBuffer.appendInfo(TAG, "Processing coupon from image URI: $imageUri")
 
                 if (isPdfFile(imageUri)) {
-                    return@withContext processPdfUri(imageUri)
+                    return@withContext processPdfUri(imageUri, allowModelAssistance)
                 }
 
                 val captureTimestamp = ImageMetadataExtractor.extractCaptureTimestamp(context, imageUri)
@@ -44,7 +47,7 @@ internal class CouponUriInputProcessor(
                     ExtractionLogBuffer.appendWarning(TAG, "No capture timestamp found, using fallback")
                 }
 
-                processBitmap(loadBitmapFromUri(imageUri), captureTimestamp)
+                processBitmap(loadBitmapFromUri(imageUri), captureTimestamp, allowModelAssistance)
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing coupon from image URI", e)
                 ExtractionLogBuffer.appendError(TAG, "Error processing coupon from image URI", e)
@@ -53,7 +56,10 @@ internal class CouponUriInputProcessor(
         }
     }
 
-    suspend fun processImageUriWithPersistence(imageUri: Uri): Coupon {
+    suspend fun processImageUriWithPersistence(
+        imageUri: Uri,
+        allowModelAssistance: Boolean = true
+    ): Coupon {
         return withContext(Dispatchers.IO) {
             try {
                 Log.d(TAG, "Processing and persisting coupon from image URI: $imageUri")
@@ -67,7 +73,7 @@ internal class CouponUriInputProcessor(
                     ExtractionLogBuffer.appendInfo(TAG, "Persisted image URI: $persistedUri")
                 }
 
-                processImageUri(imageUri).copy(
+                processImageUri(imageUri, allowModelAssistance).copy(
                     imageUri = (persistedUri ?: imageUri).toString()
                 )
             } catch (e: Exception) {
@@ -78,11 +84,24 @@ internal class CouponUriInputProcessor(
         }
     }
 
-    suspend fun processPdfUri(pdfUri: Uri): Coupon {
+    suspend fun processPdfUri(
+        pdfUri: Uri,
+        allowModelAssistance: Boolean = true
+    ): Coupon {
         return withContext(Dispatchers.IO) {
+            val bitmap = renderFirstPdfPage(pdfUri)
+            try {
+                processBitmap(bitmap, null, allowModelAssistance)
+            } finally {
+                if (!bitmap.isRecycled) bitmap.recycle()
+            }
+        }
+    }
+
+    fun renderFirstPdfPage(pdfUri: Uri): Bitmap {
             var descriptor: ParcelFileDescriptor? = null
             var renderer: PdfRenderer? = null
-            try {
+            return try {
                 Log.d(TAG, "Processing coupon from PDF: $pdfUri")
 
                 descriptor = contentResolver.openFileDescriptor(pdfUri, "r")
@@ -98,7 +117,7 @@ internal class CouponUriInputProcessor(
                 page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
                 page.close()
 
-                processBitmap(bitmap, null)
+                bitmap
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing coupon from PDF", e)
                 throw e
@@ -106,7 +125,6 @@ internal class CouponUriInputProcessor(
                 renderer?.close()
                 descriptor?.close()
             }
-        }
     }
 
     suspend fun processBatch(imageUris: List<Uri>, persist: Boolean): List<Coupon> {

@@ -4,7 +4,10 @@ internal object VisionVerificationConfig {
     const val FIELD_LABEL_RESPONSE_TIMEOUT_MS = 130_000L
     const val FIELD_LABEL_TIMEOUT_GRACE_MS = 5_000L
     const val FIELD_LABEL_TIMEOUT_MS = FIELD_LABEL_RESPONSE_TIMEOUT_MS + FIELD_LABEL_TIMEOUT_GRACE_MS
-    const val LAYOUT_RESPONSE_TIMEOUT_MS = 120_000L
+    // Moto G82 corpus runs repeatedly crossed 120s after the context budget was
+    // raised enough to produce complete JSON. Keep one bounded request; do not
+    // add an expensive detector-level retry.
+    const val LAYOUT_RESPONSE_TIMEOUT_MS = 150_000L
     const val LAYOUT_TIMEOUT_GRACE_MS = 5_000L
     const val LAYOUT_DETECTOR_TIMEOUT_MS = LAYOUT_RESPONSE_TIMEOUT_MS + LAYOUT_TIMEOUT_GRACE_MS
     const val LAYOUT_MAX_IMAGE_EDGE = VisionCropConfig.LAYOUT_MAX_IMAGE_EDGE

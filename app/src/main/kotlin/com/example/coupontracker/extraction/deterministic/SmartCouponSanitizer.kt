@@ -2,6 +2,7 @@ package com.example.coupontracker.extraction.deterministic
 
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.extraction.region.CouponRegionizer
+import com.example.coupontracker.util.RedeemCodeSanitizer
 import java.time.ZoneId
 import java.util.Date
 import java.util.Locale
@@ -41,8 +42,7 @@ class SmartCouponSanitizer(
             issues.add("Store matched stopword")
         }
 
-        val code = fields.code
-        val sanitizedCode = code?.uppercase(Locale.ROOT)
+        val sanitizedCode = RedeemCodeSanitizer.sanitizePreserve(fields.code)
         val codeState = when {
             !sanitizedCode.isNullOrBlank() -> Coupon.CodeState.PRESENT
             fields.noCodeRequired -> Coupon.CodeState.NO_CODE_NEEDED

@@ -108,22 +108,28 @@ class ProgressiveExtractionService @Inject constructor(
         ocrText: String,
         ocrBlocks: List<TextBlock> = emptyList(),
         imageUri: String,
-        captureTimestamp: Date? = null  // FIXED: Accept timestamp as parameter
+        captureTimestamp: Date? = null
     ): ProgressiveExtractionResult = withContext(Dispatchers.Default) {
         
         Log.d(TAG, "🚀 Starting OCR-first extraction pipeline")
         Log.d(TAG, "OCR text length: ${ocrText.length} characters")
         
-        // FIXED: Use provided timestamp if available, otherwise try to extract from URI
-        val effectiveCaptureTimestamp = captureTimestamp ?: try {
-            ImageMetadataExtractor.extractCaptureTimestamp(androidContext, Uri.parse(imageUri))
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to extract capture timestamp: ${e.message}")
-            null
-        }
+        // Capture time is intake evidence. Preserve the supplied value across every pass;
+        // only perform metadata lookup when a real source URI was explicitly provided.
+        val providedCaptureTimestamp = captureTimestamp?.let { Date(it.time) }
+        val effectiveCaptureTimestamp = providedCaptureTimestamp ?: imageUri
+            .takeIf { it.isNotBlank() }
+            ?.let { sourceUri ->
+                try {
+                    ImageMetadataExtractor.extractCaptureTimestamp(androidContext, Uri.parse(sourceUri))
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to extract capture timestamp: ${e.message}")
+                    null
+                }
+            }
         
         if (effectiveCaptureTimestamp != null) {
-            Log.d(TAG, "📸 Screenshot timestamp: $effectiveCaptureTimestamp (${if (captureTimestamp != null) "provided" else "extracted"})")
+            Log.d(TAG, "📸 Screenshot timestamp: $effectiveCaptureTimestamp (${if (providedCaptureTimestamp != null) "provided" else "extracted"})")
         } else {
             Log.w(TAG, "⚠️ No screenshot timestamp found, relative dates will use current time")
         }

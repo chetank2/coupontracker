@@ -104,6 +104,8 @@ class GemmaRuntime @Inject constructor(
         const val DEFAULT_MAX_TOKENS = 512
 
         internal const val LLM_INFERENCE_CLASS = "com.google.mediapipe.tasks.genai.llminference.LlmInference"
+        internal const val LLM_BACKEND_CLASS =
+            "com.google.mediapipe.tasks.genai.llminference.LlmInference\$Backend"
         internal const val LLM_OPTIONS_CLASS =
             "com.google.mediapipe.tasks.genai.llminference.LlmInference\$LlmInferenceOptions"
         internal const val LLM_SESSION_CLASS =
@@ -124,7 +126,8 @@ class GemmaRuntime @Inject constructor(
             modelPath: String,
             maxTokens: Int,
             maxImages: Int,
-            visionOptions: Any?
+            visionOptions: Any?,
+            preferredBackendName: String? = null
         ): Any {
             val optionsClass = Class.forName(LLM_OPTIONS_CLASS)
             val builder = optionsClass.getMethod("builder").invoke(null)
@@ -134,6 +137,15 @@ class GemmaRuntime @Inject constructor(
             builder.callIfPresent("setMaxNumImages", Int::class.javaPrimitiveType!!, maxImages)
             builder.callIfPresent("setMaxTopK", Int::class.javaPrimitiveType!!, 1)
             builder.callIfPresent("setSupportedLoraRanks", List::class.java, Collections.emptyList<Int>())
+            preferredBackendName?.let { backendName ->
+                val backendClass = Class.forName(LLM_BACKEND_CLASS)
+                @Suppress("UNCHECKED_CAST")
+                val backend = java.lang.Enum.valueOf(
+                    backendClass as Class<out Enum<*>>,
+                    backendName
+                )
+                builder.callBuilder("setPreferredBackend", backendClass, backend)
+            }
             visionOptions?.let {
                 builder.callIfPresent("setVisionModelOptions", Class.forName(VISION_OPTIONS_CLASS), it)
             }

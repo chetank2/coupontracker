@@ -20,7 +20,10 @@ data class CouponCardRegion(
     val reason: String? = null,
     val sourceIndex: Int = 0,
     val regionMode: CouponRegionizer.RegionMode = CouponRegionizer.RegionMode.DEFAULT,
-    val sourceRegion: HybridCouponDetector.CouponRegion? = null
+    val sourceRegion: HybridCouponDetector.CouponRegion? = null,
+    /** Structural VLM metadata only; never authorizes exact coupon fields. */
+    val foreground: Boolean = false,
+    val modal: Boolean = false
 )
 
 enum class CardCompleteness {
@@ -50,7 +53,9 @@ data class LayoutDiagnostics(
     val rawCardCount: Int = 0,
     val acceptedCardCount: Int = 0,
     val rejectedReasons: List<String> = emptyList(),
-    val fallbackUsed: Boolean = false
+    val fallbackUsed: Boolean = false,
+    val contractVersion: String? = null,
+    val parserPath: String? = null
 )
 
 data class LayoutDetectionContext(

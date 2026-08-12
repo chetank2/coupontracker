@@ -8,13 +8,40 @@ object GemmaVisionPrompts {
             "Use visible text only. Code must be exact. Missing fields are null."
 
     const val LAYOUT: String =
-        "JSON only. Layout only. Do not return store, offer, code, or expiry. " +
-            "Return this shape: {\"layoutState\":\"LOW_CONFIDENCE\",\"confidence\":0.0,\"cards\":[]}. " +
-            "For a found card, include active, confidence, and bounds with measured x,y,w,h. " +
-            "Bounds must be real non-zero normalized 0..1 values around the visible coupon/card/modal, not copied examples. " +
-            "Never return zero-size bounds. If unsure, return LOW_CONFIDENCE with cards:[]. " +
-            "In multi-coupon screenshots, active means the foreground/selected card with the matching offer, code/expiry area, and redeem/action row; do not select a cut-off previous or next card. " +
-            "layoutState: COMPLETE, PARTIAL, MODAL_FOREGROUND, MULTI_CARD, or LOW_CONFIDENCE."
+        "JSON only. Layout only; never return visible text, store, offer, code, or expiry. " +
+            "Use exactly root keys layoutState,confidence,cards. " +
+            "Each cards item uses only bounds,layoutState,active,modal,confidence. " +
+            "Bounds must be an object with exactly numeric keys x,y,w,h; never use an array. " +
+            "Measure non-zero decimal 0..1 card or modal edges; never use 0..1000, not copied examples. " +
+            "Return every visible complete or partial coupon surface, including viewport-edge cards. " +
+            "Each item must be a distinct surface; never repeat or duplicate a box. " +
+            "Do not return the whole screenshot as a coupon surface. " +
+            "active is true only for a visually proven foreground or selected surface. " +
+            "States: COMPLETE,PARTIAL,MODAL_FOREGROUND,MULTI_CARD,LOW_CONFIDENCE. " +
+            "No markdown or explanation. " +
+            "If no boundary is reliable or more than 12 surfaces are visible, return " +
+            "{\"layoutState\":\"LOW_CONFIDENCE\",\"confidence\":0.0,\"cards\":[]}."
+
+    fun layoutAdjudication(proposalIds: List<String>): String {
+        require(proposalIds.isNotEmpty())
+        val ids = proposalIds.joinToString(",")
+        return "JSON only. Classify every labeled region ID in this image exactly once. " +
+            "Required IDs: $ids. Never create IDs or return coordinates, bounds, visible text, " +
+            "merchant, offer, code, expiry, or explanation. Root key: proposals. " +
+            "proposals is an array with one row per required ID. Every row has exactly these " +
+            "keys: id, role, completeness, foreground, modal, confidence. " +
+            "role is COUPON, NON_COUPON, or UNKNOWN. completeness is COMPLETE, " +
+            "PARTIAL_TOP, PARTIAL_BOTTOM, or OCCLUDED. " +
+            "COUPON means the outlined region is a whole coupon surface or a complete " +
+            "single-coupon detail bundle with offer identity and redemption area. A text band, " +
+            "button, code row, expiry row, image, or other nested control is NON_COUPON even " +
+            "when it contains coupon-related content. Prefer the enclosing complete region over " +
+            "its nested controls. " +
+            "Inspect each outlined region before choosing values. Use UNKNOWN only when its " +
+            "visual role is genuinely indiscernible. confidence is a number from 0 to 1. " +
+            "Use foreground=true only for a visually elevated active surface. " +
+            "Use modal=true only when a bounded modal surface is visually proven."
+    }
 
     const val FIELD_LABELS: String =
         "JSON only, no markdown. Verify field states for this cropped foreground coupon. " +

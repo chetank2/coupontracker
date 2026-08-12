@@ -128,7 +128,9 @@ class PreSaveVisualOwnershipUseCase @Inject constructor(
             layoutState = visionInput.layoutState ?: extraction.coupon.layoutState,
             debugVisionEvidence = evidence,
             extractionRunPath = PRE_SAVE_RUN_PATH,
-            rawOcrText = rawOcrText,
+            // The persisted OCR evidence must have the same ownership scope as
+            // the extracted fields. Full-screen OCR is candidate evidence only.
+            rawOcrText = cropText,
             extractionSource = Coupon.ExtractionSource.OCR_FAST
         )
         Log.i(

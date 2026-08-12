@@ -9,11 +9,23 @@ class CouponLayoutJsonParser {
 
     fun parse(raw: String): CouponLayoutDetection {
         val root = JSONObject(extractJsonObject(raw))
+        rejectFinalCouponFields(root, "root")
         val cardsArray = root.optJSONArray("cards") ?: JSONArray()
+        val rejected = mutableListOf<String>()
         val cards = buildList {
             for (i in 0 until cardsArray.length()) {
-                val item = cardsArray.optJSONObject(i) ?: continue
-                parseCard(item, i)?.let(::add)
+                val item = cardsArray.optJSONObject(i)
+                if (item == null) {
+                    rejected += "card_${i}_not_object"
+                    continue
+                }
+                rejectFinalCouponFields(item, "card_$i")
+                val card = parseCard(item, i)
+                if (card == null) {
+                    rejected += "card_${i}_missing_or_invalid_bounds"
+                } else {
+                    add(card)
+                }
             }
         }
         return CouponLayoutDetection(
@@ -22,7 +34,11 @@ class CouponLayoutJsonParser {
             confidence = root.optDouble("confidence", cards.map { it.confidence }.averageOrZero()).toFloat(),
             diagnostics = LayoutDiagnostics(
                 detectorName = "vlm",
-                rawCardCount = cardsArray.length()
+                rawCardCount = cardsArray.length(),
+                acceptedCardCount = cards.size,
+                rejectedReasons = rejected,
+                contractVersion = LAYOUT_CONTRACT_VERSION,
+                parserPath = "legacy_pixel_bounds"
             )
         )
     }
@@ -34,6 +50,8 @@ class CouponLayoutJsonParser {
         val width = box.optDouble("width", Double.NaN)
         val height = box.optDouble("height", Double.NaN)
         if (!x.isFinite() || !y.isFinite() || !width.isFinite() || !height.isFinite()) return null
+        if (x < 0.0 || y < 0.0 || width <= 0.0 || height <= 0.0) return null
+        if (x + width > Int.MAX_VALUE || y + height > Int.MAX_VALUE) return null
 
         val completeness = parseCompleteness(json.optString("completeness", "partial"))
         val confidence = json.optDouble("confidence", 0.5).toFloat().coerceIn(0f, 1f)
@@ -104,6 +122,13 @@ class CouponLayoutJsonParser {
         error("Unterminated JSON object in layout response")
     }
 
+    private fun rejectFinalCouponFields(json: JSONObject, location: String) {
+        val forbidden = FINAL_COUPON_FIELDS.firstOrNull(json::has) ?: return
+        throw IllegalArgumentException(
+            "$LAYOUT_CONTRACT_VERSION $location contains forbidden final field '$forbidden'"
+        )
+    }
+
     private fun String.normalizeToken(): String {
         return trim()
             .lowercase(Locale.ROOT)
@@ -113,5 +138,23 @@ class CouponLayoutJsonParser {
 
     private fun List<Float>.averageOrZero(): Double {
         return if (isEmpty()) 0.0 else average()
+    }
+
+    private companion object {
+        private const val LAYOUT_CONTRACT_VERSION = "layout-v2"
+        private val FINAL_COUPON_FIELDS = setOf(
+            "store",
+            "storeName",
+            "merchant",
+            "description",
+            "offer",
+            "code",
+            "redeemCode",
+            "couponCode",
+            "promoCode",
+            "expiry",
+            "expiryText",
+            "expiryDate"
+        )
     }
 }

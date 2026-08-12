@@ -116,7 +116,7 @@ class OcrFirstCouponExtractor @Inject constructor(
             )
         }
 
-        val extractionContext = buildExtractionContext(ocrText, ocrHints, captureTimestamp)
+        val extractionContext = buildExtractionContext(ocrText, ocrHints, imageUri, captureTimestamp)
         val extractionResult = universalExtractionService.extractCoupon(
             image = bitmap,
             ocrText = ocrText,
@@ -223,6 +223,7 @@ class OcrFirstCouponExtractor @Inject constructor(
     private fun buildExtractionContext(
         ocrText: String,
         extractedInfo: Map<String, String>,
+        imageUri: String?,
         captureTimestamp: Date?
     ): ExtractionContext {
         val fallbackBrand = ocrText.lineSequence()
@@ -252,7 +253,8 @@ class OcrFirstCouponExtractor @Inject constructor(
             brandHint = brandHint,
             categoryHint = categoryHint,
             previousSuccesses = brandHint?.let { listOf(it) } ?: emptyList(),
-            captureTimestamp = captureTimestamp
+            sourceImageUri = imageUri,
+            captureTimestamp = captureTimestamp?.let { Date(it.time) }
         )
     }
 

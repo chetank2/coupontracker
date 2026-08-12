@@ -25,7 +25,7 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 
-private const val DETECTED_CROP_OWNERSHIP_STAGE = "detected_crop_ownership"
+private const val DETECTED_CROP_REGION_STAGE = "detected_crop_region"
 private const val DETECTED_CROP_LEGACY_SOURCE = "source=single_detected_crop_ocr_only"
 
 class DetectedCropCouponBuilder {
@@ -121,7 +121,7 @@ class DetectedCropCouponBuilder {
             rawOcrText = extraction.fullOcrText,
             extractionSource = Coupon.ExtractionSource.OCR_FAST,
             extractionTimestamp = Date(),
-            debugVisionEvidence = buildDetectedCropOwnershipEvidence(couponInstance, extraction)
+            debugVisionEvidence = buildDetectedCropRegionEvidence(couponInstance, extraction)
         )
     }
 
@@ -361,15 +361,15 @@ class DetectedCropCouponBuilder {
     }
 }
 
-private fun buildDetectedCropOwnershipEvidence(
+private fun buildDetectedCropRegionEvidence(
     couponInstance: CouponInstance,
     extraction: DetectedCropFieldExtraction
 ): String {
-    val proof = JSONObject()
+    val region = JSONObject()
         .put("source", CouponOwnershipSignal.DETECTOR_REGION.name)
         .put("groupType", CouponGroupType.CARD.name)
         .put("confidence", couponInstance.confidence.toDouble())
-        .put("ambiguous", couponInstance.status != com.example.coupontracker.ml.CouponStatus.COMPLETE)
+        .put("detectionStatus", couponInstance.status.name)
         .put("containedSpanCount", extraction.ocrBlocks.size)
         .put("reason", "detected_coupon_crop_${couponInstance.status.name.lowercase(Locale.ROOT)}")
         .put(
@@ -382,8 +382,9 @@ private fun buildDetectedCropOwnershipEvidence(
         )
 
     return JSONObject()
-        .put("stage", DETECTED_CROP_OWNERSHIP_STAGE)
-        .put("ownershipProof", proof)
+        .put("stage", DETECTED_CROP_REGION_STAGE)
+        // A detector crop is provenance, not proof that every extracted field belongs to one coupon.
+        .put("detectedRegion", region)
         .put("fieldCount", extraction.fields.size)
         .put("legacySource", DETECTED_CROP_LEGACY_SOURCE)
         .toString()

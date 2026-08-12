@@ -25,9 +25,11 @@ internal data class VisionMergeDecision(
     val runPath: String,
     val fieldTrustJson: String,
     val hasCropEvidence: Boolean,
+    val fieldMutationAllowed: Boolean,
     val noCodeRequired: Boolean,
     val ambiguousOcrFallback: Boolean,
-    val unprovenOcrFallbackBoundary: Boolean
+    val unprovenOcrFallbackBoundary: Boolean,
+    val contradictionReasons: List<String>
 ) {
     companion object {
         fun build(
@@ -43,6 +45,15 @@ internal data class VisionMergeDecision(
             val hasOcrEvidence = !rawOcr.isNullOrBlank()
             val hasCropEvidence = visionInput.usedTargetedCrop && hasOcrEvidence
             val fallbackDecision = decideOcrFallbackSafety(visionInput)
+            val fieldMutationAllowed = hasCropEvidence &&
+                (
+                    visionInput.ownershipProof?.proven == true ||
+                        visionInput.source == SOURCE_LAYOUT ||
+                        (
+                            fallbackDecision.fallbackEvidence.isOcrTargetedFallback &&
+                                !fallbackDecision.unsafeOcrTargetedFallback
+                            )
+                    )
             val storeDescriptionDecision = decideStoreAndDescription(
                 current = current,
                 card = card,
@@ -65,7 +76,7 @@ internal data class VisionMergeDecision(
                 hasCropEvidence = hasCropEvidence,
                 captureTimestamp = captureTimestamp
             )
-            val layoutState = decideLayoutState(card, visionInput)
+            val layoutState = decideLayoutState(card, visionInput, fallbackDecision)
             val reviewRequired = decideReviewRequired(
                 current = current,
                 vision = vision,
@@ -89,7 +100,12 @@ internal data class VisionMergeDecision(
             val extractionSource = decideExtractionSource(current, reviewRequired)
             val fieldTrustJson = decideFieldTrustJson(
                 current = current,
-                reviewRequired = reviewRequired,
+                fieldMutationAllowed = fieldMutationAllowed,
+                storeDescriptionDecision = storeDescriptionDecision,
+                codeDecision = codeDecision,
+                expiryDecision = expiryDecision
+            )
+            val contradictionReasons = buildContradictionReasons(
                 storeDescriptionDecision = storeDescriptionDecision,
                 codeDecision = codeDecision,
                 expiryDecision = expiryDecision
@@ -108,9 +124,11 @@ internal data class VisionMergeDecision(
                 runPath = runPath,
                 fieldTrustJson = fieldTrustJson,
                 hasCropEvidence = hasCropEvidence,
+                fieldMutationAllowed = fieldMutationAllowed,
                 noCodeRequired = codeDecision.noCodeRequired,
                 ambiguousOcrFallback = fallbackDecision.ambiguousOcrFallback,
-                unprovenOcrFallbackBoundary = fallbackDecision.unprovenOcrFallbackBoundary
+                unprovenOcrFallbackBoundary = fallbackDecision.unprovenOcrFallbackBoundary,
+                contradictionReasons = contradictionReasons
             )
         }
 
@@ -185,6 +203,9 @@ internal data class VisionMergeDecision(
                                 hasDescriptionTokenEvidence(it, rawOcr)
                             )
                 }
+            val unsupportedVisionStore = !card.storeName.isNullOrBlank() && supportedVisionStore == null
+            val unsupportedVisionDescription = !card.description.isNullOrBlank() &&
+                supportedVisionDescription == null
             val selectedStore = if (unsafeOcrTargetedFallback) {
                 current.storeName
             } else {
@@ -203,7 +224,9 @@ internal data class VisionMergeDecision(
                 selectedStore = selectedStore,
                 selectedDescription = selectedDescription,
                 currentStoreUnsupportedByCrop = supportedVisionStore == null && supportedCurrentStore == null,
-                currentDescriptionUnsupportedByCrop = supportedVisionDescription == null && supportedCurrentDescription == null
+                currentDescriptionUnsupportedByCrop = supportedVisionDescription == null && supportedCurrentDescription == null,
+                unsupportedVisionStore = unsupportedVisionStore,
+                unsupportedVisionDescription = unsupportedVisionDescription
             )
         }
 
@@ -245,6 +268,13 @@ internal data class VisionMergeDecision(
                 hasCropEvidence &&
                 hasNoCodeEvidence(rawOcr)
             val exactCode = currentSupportedCode ?: visionSupportedCode
+            val ocrCodeContradictedByNoCodeState = exactCode != null &&
+                card.codeState == Coupon.CodeState.NO_CODE_NEEDED
+            val unsupportedVisionExactCode = card.redeemCode
+                ?.trim()
+                ?.takeIf { isSupportedRedeemCodeValue(it) }
+                ?.let { visionSupportedCode == null }
+                ?: false
             val noCodeRequired = exactCode == null &&
                 (
                     card.codeState == Coupon.CodeState.NO_CODE_NEEDED &&
@@ -275,7 +305,9 @@ internal data class VisionMergeDecision(
                 noCodeRequired = noCodeRequired,
                 codeState = codeState,
                 presentCodeContradictedByNoCodeEvidence = presentCodeContradictedByNoCodeEvidence,
-                currentHasUnsupportedCode = currentHasUnsupportedCode
+                currentHasUnsupportedCode = currentHasUnsupportedCode,
+                ocrCodeContradictedByNoCodeState = ocrCodeContradictedByNoCodeState,
+                unsupportedVisionExactCode = unsupportedVisionExactCode
             )
         }
 
@@ -295,20 +327,23 @@ internal data class VisionMergeDecision(
             } else {
                 null
             }
+            val cropHasExpirySignal = rawOcr
+                ?.lineSequence()
+                ?.any { line -> CouponTextBlocks.isExpiryLine(line) }
+                ?: false
             val parsedCropExpiry = if (
                 parsedVisionExpiry == null &&
                 hasCropEvidence &&
                 card.isFieldVisible(FIELD_EXPIRY) &&
-                card.expiryState != Coupon.ExpiryState.NOT_VISIBLE
+                (card.expiryState != Coupon.ExpiryState.NOT_VISIBLE || cropHasExpirySignal)
             ) {
                 ModelExpiryNormalizer.parse(rawOcr, captureTimestamp)
             } else {
                 null
             }
-            val cropHasExpirySignal = rawOcr
-                ?.lineSequence()
-                ?.any { line -> CouponTextBlocks.isExpiryLine(line) }
-                ?: false
+            val ocrExpiryContradictedByNotVisibleState = hasCropEvidence &&
+                cropHasExpirySignal &&
+                card.expiryState == Coupon.ExpiryState.NOT_VISIBLE
             val cropProvesExpiryNotVisible = hasCropEvidence &&
                 !cropHasExpirySignal &&
                 parsedVisionExpiry == null &&
@@ -342,17 +377,22 @@ internal data class VisionMergeDecision(
                 parsedCropExpiry = parsedCropExpiry,
                 preservesCurrentExpiry = preservesCurrentExpiry,
                 currentExpiryContradictedByNotVisible = currentExpiryContradictedByNotVisible,
-                visionPresentExpiryUnverified = visionPresentExpiryUnverified
+                visionPresentExpiryUnverified = visionPresentExpiryUnverified,
+                ocrExpiryContradictedByNotVisibleState = ocrExpiryContradictedByNotVisibleState
             )
         }
 
         private fun decideLayoutState(
             card: VisionCouponCard,
-            visionInput: VisionFieldMergeInput
+            visionInput: VisionFieldMergeInput,
+            fallbackDecision: OcrFallbackDecision
         ): String {
+            if (fallbackDecision.unsafeOcrTargetedFallback) {
+                return visionInput.layoutState ?: Coupon.LayoutState.LOW_CONFIDENCE
+            }
             return when {
-                card.layoutState != Coupon.LayoutState.LOW_CONFIDENCE -> card.layoutState
                 visionInput.layoutState != null -> visionInput.layoutState
+                card.layoutState != Coupon.LayoutState.LOW_CONFIDENCE -> card.layoutState
                 else -> Coupon.LayoutState.LOW_CONFIDENCE
             }
         }
@@ -387,11 +427,16 @@ internal data class VisionMergeDecision(
                 layoutState == Coupon.LayoutState.LOW_CONFIDENCE ||
                 storeDescriptionDecision.currentStoreUnsupportedByCrop ||
                 storeDescriptionDecision.currentDescriptionUnsupportedByCrop ||
+                storeDescriptionDecision.unsupportedVisionStore ||
+                storeDescriptionDecision.unsupportedVisionDescription ||
                 (codeDecision.codeState == Coupon.CodeState.UNKNOWN && current.redeemCode.isNullOrBlank()) ||
                 codeDecision.presentCodeContradictedByNoCodeEvidence ||
                 codeDecision.currentHasUnsupportedCode ||
+                codeDecision.ocrCodeContradictedByNoCodeState ||
+                codeDecision.unsupportedVisionExactCode ||
                 expiryDecision.currentExpiryContradictedByNotVisible ||
                 expiryDecision.visionPresentExpiryUnverified ||
+                expiryDecision.ocrExpiryContradictedByNotVisibleState ||
                 (expiryDecision.expiryState == Coupon.ExpiryState.UNKNOWN && expiryDecision.selectedExpiry == null) ||
                 (expiryDecision.expiryState == Coupon.ExpiryState.PRESENT && expiryDecision.selectedExpiry == null)
         }
@@ -423,12 +468,31 @@ internal data class VisionMergeDecision(
                 storeDescriptionDecision.selectedDescription != DescriptionUtils.NEEDS_REVIEW_DESCRIPTION &&
                 !storeDescriptionDecision.currentStoreUnsupportedByCrop &&
                 !storeDescriptionDecision.currentDescriptionUnsupportedByCrop &&
+                !storeDescriptionDecision.unsupportedVisionStore &&
+                !storeDescriptionDecision.unsupportedVisionDescription &&
                 codeResolved &&
                 expiryResolved &&
                 !codeDecision.presentCodeContradictedByNoCodeEvidence &&
                 !codeDecision.currentHasUnsupportedCode &&
+                !codeDecision.ocrCodeContradictedByNoCodeState &&
+                !codeDecision.unsupportedVisionExactCode &&
                 !expiryDecision.currentExpiryContradictedByNotVisible &&
-                !expiryDecision.visionPresentExpiryUnverified
+                !expiryDecision.visionPresentExpiryUnverified &&
+                !expiryDecision.ocrExpiryContradictedByNotVisibleState
+        }
+
+        private fun buildContradictionReasons(
+            storeDescriptionDecision: StoreDescriptionDecision,
+            codeDecision: CodeDecision,
+            expiryDecision: ExpiryDecision
+        ): List<String> = buildList {
+            if (storeDescriptionDecision.unsupportedVisionStore) add("VLM_STORE_NOT_SUPPORTED_BY_CROP_OCR")
+            if (storeDescriptionDecision.unsupportedVisionDescription) add("VLM_OFFER_NOT_SUPPORTED_BY_CROP_OCR")
+            if (codeDecision.ocrCodeContradictedByNoCodeState) add("OCR_CODE_CONTRADICTS_VLM_NO_CODE_STATE")
+            if (codeDecision.unsupportedVisionExactCode) add("VLM_EXACT_CODE_NOT_SUPPORTED_BY_CROP_OCR")
+            if (codeDecision.presentCodeContradictedByNoCodeEvidence) add("VLM_CODE_PRESENT_CONTRADICTS_OCR_NO_CODE_EVIDENCE")
+            if (expiryDecision.ocrExpiryContradictedByNotVisibleState) add("OCR_EXPIRY_CONTRADICTS_VLM_NOT_VISIBLE_STATE")
+            if (expiryDecision.visionPresentExpiryUnverified) add("VLM_EXPIRY_PRESENT_NOT_SUPPORTED_BY_CROP_OCR")
         }
 
         private fun decideRunPath(
@@ -478,12 +542,12 @@ internal data class VisionMergeDecision(
 
         private fun decideFieldTrustJson(
             current: Coupon,
-            reviewRequired: Boolean,
+            fieldMutationAllowed: Boolean,
             storeDescriptionDecision: StoreDescriptionDecision,
             codeDecision: CodeDecision,
             expiryDecision: ExpiryDecision
         ): String {
-            return if (reviewRequired) {
+            return if (!fieldMutationAllowed) {
                 current.fieldTrustJson
             } else {
                 FieldTrustSnapshot.markVisionMerge(
@@ -589,7 +653,9 @@ internal data class VisionMergeDecision(
             val selectedStore: String,
             val selectedDescription: String,
             val currentStoreUnsupportedByCrop: Boolean,
-            val currentDescriptionUnsupportedByCrop: Boolean
+            val currentDescriptionUnsupportedByCrop: Boolean,
+            val unsupportedVisionStore: Boolean,
+            val unsupportedVisionDescription: Boolean
         )
 
         private data class CodeDecision(
@@ -597,7 +663,9 @@ internal data class VisionMergeDecision(
             val noCodeRequired: Boolean,
             val codeState: String,
             val presentCodeContradictedByNoCodeEvidence: Boolean,
-            val currentHasUnsupportedCode: Boolean
+            val currentHasUnsupportedCode: Boolean,
+            val ocrCodeContradictedByNoCodeState: Boolean,
+            val unsupportedVisionExactCode: Boolean
         )
 
         private data class ExpiryDecision(
@@ -607,7 +675,8 @@ internal data class VisionMergeDecision(
             val parsedCropExpiry: Date?,
             val preservesCurrentExpiry: Boolean,
             val currentExpiryContradictedByNotVisible: Boolean,
-            val visionPresentExpiryUnverified: Boolean
+            val visionPresentExpiryUnverified: Boolean,
+            val ocrExpiryContradictedByNotVisibleState: Boolean
         )
 
         private const val MIN_FIELD_LABEL_CONFIDENCE = 0.5f
@@ -619,6 +688,7 @@ internal data class VisionMergeDecision(
         private const val FIELD_DESCRIPTION = "description"
         private const val FIELD_CODE = "code"
         private const val FIELD_EXPIRY = "expiry"
+        private const val SOURCE_LAYOUT = "layout"
         private const val NO_CODE_REDEEM_VALUE = "NO CODE NEEDED"
         private val GENERIC_DESCRIPTION_TOKENS = setOf(
             "offer",

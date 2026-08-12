@@ -14,8 +14,8 @@ import javax.inject.Inject
  * Coordinates batch region detection and review-safe isolation decisions.
  *
  * This keeps the ViewModel out of crop ownership policy: only isolated coupon
- * regions are sent into field extraction, while fallback/full-image regions
- * produce a review coupon instead of a trusted save.
+ * regions are sent into field extraction. Failure returns no coupons and can
+ * never be persisted as user data.
  */
 class BatchRegionIsolationCoordinator @Inject constructor() {
 
@@ -31,8 +31,8 @@ class BatchRegionIsolationCoordinator @Inject constructor() {
         try {
             val ocrResult = runOcr(bitmap)
             if (ocrResult !is MultiEngineOCR.OCRResult.Success) {
-                Log.w(TAG, "OCR failed before region isolation; returning review coupon")
-                return@withContext listOf(createCropIsolationFailedCoupon(uri, "ocr_failed_before_region_detection"))
+                Log.w(TAG, "OCR failed before region isolation; returning no coupons")
+                return@withContext emptyList()
             }
 
             val couponRegions = detectRegions(bitmap, ocrResult)
@@ -40,8 +40,8 @@ class BatchRegionIsolationCoordinator @Inject constructor() {
 
             val isolatedRegions = couponRegions.filterNot { isFallbackOrFullImageRegion(bitmap, it) }
             if (isolatedRegions.isEmpty()) {
-                Log.w(TAG, "Region isolation failed; returning review coupon")
-                return@withContext listOf(createCropIsolationFailedCoupon(uri, "no_isolated_coupon_regions"))
+                Log.w(TAG, "Region isolation failed; returning no coupons")
+                return@withContext emptyList()
             }
 
             if (isolatedRegions.size < couponRegions.size) {
@@ -53,14 +53,14 @@ class BatchRegionIsolationCoordinator @Inject constructor() {
 
             val extractedCoupons = extractIsolatedRegions(isolatedRegions)
             if (extractedCoupons.isEmpty()) {
-                Log.w(TAG, "No coupons extracted from isolated regions; returning review coupon")
-                return@withContext listOf(createCropIsolationFailedCoupon(uri, "isolated_region_extraction_failed"))
+                Log.w(TAG, "No coupons extracted from isolated regions")
+                return@withContext emptyList()
             }
 
             extractedCoupons
         } catch (e: Exception) {
             Log.e(TAG, "Error in multi-coupon detection", e)
-            listOf(createCropIsolationFailedCoupon(uri, "region_detection_exception"))
+            emptyList()
         }
     }
 

@@ -13,6 +13,7 @@ import com.example.coupontracker.extraction.validation.FieldValueBundle
 import com.example.coupontracker.extraction.validation.SpatialFieldConsistencyValidator
 import com.example.coupontracker.util.OcrTextCleaner
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -56,6 +57,26 @@ class UniversalExtractionService @Inject constructor(
         context: ExtractionContext = ExtractionContext(),
         ocrBlocks: List<TextBlock> = emptyList()
     ): UniversalExtractionResult = withContext(Dispatchers.Default) {
+        if (context.authoritativeCandidateMode) {
+            require(!context.sessionId.isNullOrBlank()) {
+                "Authoritative extraction requires a processing session"
+            }
+            require(!context.candidateId.isNullOrBlank()) {
+                "Authoritative extraction requires a processing candidate"
+            }
+            require(context.ownershipProof?.proven == true) {
+                "Authoritative extraction requires positive crop ownership proof"
+            }
+            require(context.cropBounds != null) {
+                "Authoritative extraction requires crop bounds"
+            }
+            require((context.sourceWidth ?: 0) > 0 && (context.sourceHeight ?: 0) > 0) {
+                "Authoritative extraction requires source dimensions"
+            }
+            require(ocrBlocks.isNotEmpty() || context.ocrBlocks.isNotEmpty()) {
+                "Authoritative extraction requires crop-scoped OCR blocks"
+            }
+        }
         val cleanedOcr = OcrTextCleaner.cleanOcrText(ocrText).trim().ifBlank { ocrText }
         val contextWithText = context.copy(
             cleanedOcrText = cleanedOcr,
@@ -64,7 +85,10 @@ class UniversalExtractionService @Inject constructor(
         )
 
         var candidateBuckets = emptyMap<FieldType, List<ExtractionCandidate>>()
-        val imageUri = image.toString()
+        // A Bitmap's toString() value is an object identity, not a resolvable URI. Keeping
+        // the absence explicit prevents metadata extraction from silently changing the
+        // relative-expiry reference time in a downstream pass.
+        val imageUri = contextWithText.sourceImageUri.orEmpty()
 
         return@withContext try {
             Log.d(TAG, "Starting universal extraction with cleaned OCR length=${cleanedOcr.length}")
@@ -132,6 +156,8 @@ class UniversalExtractionService @Inject constructor(
                 allCandidates = allCandidates,
                 success = blendedFields.isNotEmpty()
             )
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Universal extraction failed", e)
             UniversalExtractionResult(

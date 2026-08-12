@@ -538,5 +538,14 @@ data class ExtractionContext(
     val cleanedOcrText: String? = null,
     val originalOcrText: String? = null,
     val ocrBlocks: List<com.example.coupontracker.extraction.TextBlock> = emptyList(),
-    val captureTimestamp: Date? = null
+    /** Durable source URI, when one exists. Never synthesize this from a Bitmap identity. */
+    val sourceImageUri: String? = null,
+    val captureTimestamp: Date? = null,
+    val sessionId: String? = null,
+    val candidateId: String? = null,
+    val ownershipProof: com.example.coupontracker.extraction.ownership.OwnershipProof? = null,
+    val cropBounds: com.example.coupontracker.extraction.candidate.PixelBounds? = null,
+    val sourceWidth: Int? = null,
+    val sourceHeight: Int? = null,
+    val authoritativeCandidateMode: Boolean = false
 )

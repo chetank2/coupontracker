@@ -2,6 +2,7 @@ package com.example.coupontracker.ocr
 
 import android.graphics.Bitmap
 import com.example.coupontracker.util.ExtractionTelemetryService
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
@@ -17,6 +18,8 @@ class OcrCoordinator(
     private val predicates: List<OcrFallbackPredicate>,
     private val telemetry: ExtractionTelemetryService? = null
 ) : OcrEngine {
+
+    private val secondaryUnavailableReported = AtomicBoolean(false)
 
     @Inject
     constructor(
@@ -46,6 +49,14 @@ class OcrCoordinator(
             return primarySpans
         }
 
+        if (!secondary.isReady()) {
+            telemetry?.recordOcrFallback(reason.name, triggered = false)
+            if (secondaryUnavailableReported.compareAndSet(false, true)) {
+                telemetry?.recordOcrFallbackFailure(reason.name, SECONDARY_UNAVAILABLE)
+            }
+            return primarySpans
+        }
+
         telemetry?.recordOcrFallback(reason.name, triggered = true)
         val secondarySpans = runCatching { secondary.recognizeWithBoxes(bitmap) }
             .getOrElse {
@@ -60,5 +71,9 @@ class OcrCoordinator(
     override fun release() {
         runCatching { primary.release() }
         runCatching { secondary.release() }
+    }
+
+    private companion object {
+        const val SECONDARY_UNAVAILABLE = "EngineUnavailable"
     }
 }

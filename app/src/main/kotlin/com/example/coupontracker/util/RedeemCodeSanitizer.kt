@@ -30,6 +30,11 @@ object RedeemCodeSanitizer {
         return sanitizeInternal(raw, preserveInterior = true)
     }
 
+    /** Canonical form for matching only; never persist it over OCR text. */
+    fun comparisonKey(raw: String?): String? {
+        return sanitizePreserve(raw)?.uppercase(Locale.ROOT)
+    }
+
     private fun sanitizeInternal(raw: String?, preserveInterior: Boolean): String? {
         if (raw.isNullOrBlank()) return null
 
@@ -55,7 +60,7 @@ object RedeemCodeSanitizer {
         }
 
         val sanitized = collapsed.trimEnd { !it.isLetterOrDigit() && it != '-' && it != '_' }
-        val uppercase = sanitized.uppercase()
-        return uppercase.takeIf { it.isNotBlank() }
+        val result = if (preserveInterior) sanitized else sanitized.uppercase(Locale.ROOT)
+        return result.takeIf { it.isNotBlank() }
     }
 }

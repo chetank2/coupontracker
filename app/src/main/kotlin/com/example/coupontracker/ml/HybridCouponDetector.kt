@@ -7,6 +7,7 @@ import android.graphics.RectF
 import android.util.Log
 import com.example.coupontracker.BuildConfig
 import com.example.coupontracker.ocr.OcrEngine
+import com.example.coupontracker.ocr.OcrTextSpan
 import com.example.coupontracker.util.MultiEngineOCR
 import kotlin.math.max
 import kotlin.math.min
@@ -88,6 +89,7 @@ class HybridCouponDetector(
         val confidence: Float,
         val source: DetectionSource,
         val anchorMatches: List<String> = emptyList(),
+        val ocrSpanIndexes: Set<Int> = emptySet(),
         val regionIndex: Int = 0
     )
     
@@ -106,7 +108,8 @@ class HybridCouponDetector(
      */
     suspend fun detectCoupons(
         bitmap: Bitmap,
-        ocrResult: MultiEngineOCR.OCRResult.Success
+        ocrResult: MultiEngineOCR.OCRResult.Success,
+        boundedOcrSpans: List<OcrTextSpan> = emptyList()
     ): List<CouponRegion> {
         
         Log.d(TAG, "Starting hybrid coupon detection")
@@ -131,7 +134,11 @@ class HybridCouponDetector(
         // Step 2: Run OCR anchor-based segmentation
         val ocrSegments = if (ocrSegmenter != null) {
             try {
-                ocrSegmenter.segmentByAnchors(bitmap, ocrResult)
+                if (boundedOcrSpans.isNotEmpty()) {
+                    ocrSegmenter.segmentByBounds(bitmap, boundedOcrSpans)
+                } else {
+                    ocrSegmenter.segmentByAnchors(bitmap, ocrResult)
+                }
             } catch (e: Exception) {
                 Log.w(TAG, "OCR segmentation failed: ${e.message}")
                 emptyList()
@@ -210,6 +217,7 @@ class HybridCouponDetector(
                             confidence = (contourConfidence + overlap) / 2f,
                             source = DetectionSource.FUSED,
                             anchorMatches = ocrSegment.anchorMatches,
+                            ocrSpanIndexes = ocrSegment.spanIndexes,
                             regionIndex = fusedRegions.size
                         )
                     )
@@ -227,6 +235,7 @@ class HybridCouponDetector(
                             confidence = 0.6f,
                             source = DetectionSource.OCR_ANCHOR_ONLY,
                             anchorMatches = ocrSegment.anchorMatches,
+                            ocrSpanIndexes = ocrSegment.spanIndexes,
                             regionIndex = fusedRegions.size
                         )
                     )
@@ -275,6 +284,7 @@ class HybridCouponDetector(
                             confidence = 0.7f,
                             source = DetectionSource.OCR_ANCHOR_ONLY,
                             anchorMatches = segment.anchorMatches,
+                            ocrSpanIndexes = segment.spanIndexes,
                             regionIndex = fusedRegions.size
                         )
                     )

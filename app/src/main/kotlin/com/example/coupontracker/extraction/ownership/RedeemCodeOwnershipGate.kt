@@ -24,7 +24,11 @@ class RedeemCodeOwnershipGate(
     }
 
     fun shouldClearExistingRedeemCode(incoming: Coupon): Boolean {
-        return hasUnsafeUnownedRedeemCode(incoming) || isReviewOnlyMultiCoupon(incoming)
+        return hasUnsafeUnownedRedeemCode(incoming) ||
+            (
+                isReviewOnlyMultiCoupon(incoming) &&
+                    !saveEligibilityPolicy.hasCaptureOwnershipProof(incoming)
+                )
     }
 
     private fun hasUnsafeUnownedRedeemCode(coupon: Coupon): Boolean {

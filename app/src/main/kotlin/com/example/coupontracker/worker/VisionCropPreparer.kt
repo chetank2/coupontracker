@@ -6,6 +6,8 @@ import android.util.Log
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.extraction.model.GemmaVisionCouponModel
 import com.example.coupontracker.extraction.ownership.CouponOwnershipGroup
+import com.example.coupontracker.extraction.ownership.CouponGroupType
+import com.example.coupontracker.extraction.ownership.CouponOwnershipSignal
 import com.example.coupontracker.extraction.ownership.OwnershipProof
 import com.example.coupontracker.extraction.rules.TextExtractor
 import com.example.coupontracker.extraction.vision.VisionEvidenceMergePolicy
@@ -38,7 +40,8 @@ internal data class VisionInput(
             normalizedBoundsJson = normalizedBoundsJson,
             pixelCrop = pixelCrop,
             layoutState = layoutState,
-            debugEvidence = debugEvidence
+            debugEvidence = debugEvidence,
+            ownershipProof = ownershipProof
         )
     }
 }
@@ -119,10 +122,11 @@ internal class VisionCropPreparer(
         card: VisionLayoutCard,
         ownershipProof: OwnershipProof? = null
     ): VisionInput? {
+        val ownedBounds = card.bounds.toPixelRect(source, 0f)
         val pixelCrop = card.bounds.toPixelRect(source, VisionVerificationConfig.LAYOUT_CROP_PADDING_RATIO)
-        val widthRatio = pixelCrop.width().toFloat() / source.width.toFloat()
-        val heightRatio = pixelCrop.height().toFloat() / source.height.toFloat()
-        val areaRatio = (pixelCrop.width().toFloat() * pixelCrop.height().toFloat()) /
+        val widthRatio = ownedBounds.width().toFloat() / source.width.toFloat()
+        val heightRatio = ownedBounds.height().toFloat() / source.height.toFloat()
+        val areaRatio = (ownedBounds.width().toFloat() * ownedBounds.height().toFloat()) /
             (source.width.toFloat() * source.height.toFloat())
         if (widthRatio >= VisionVerificationConfig.MAX_LAYOUT_CROP_WIDTH_RATIO ||
             heightRatio >= VisionVerificationConfig.MAX_LAYOUT_CROP_HEIGHT_RATIO ||
@@ -143,6 +147,19 @@ internal class VisionCropPreparer(
         )
         val crop = Bitmap.createBitmap(source, pixelCrop.left, pixelCrop.top, pixelCrop.width(), pixelCrop.height())
         Log.i(TAG, "GEMMA_LAYOUT_CROP_READY source=${source.width}x${source.height} crop=${crop.width}x${crop.height}")
+        val resolvedOwnershipProof = ownershipProof ?: OwnershipProof(
+            source = CouponOwnershipSignal.VLM_LAYOUT,
+            groupType = if (card.layoutState == Coupon.LayoutState.MODAL_FOREGROUND) {
+                CouponGroupType.MODAL
+            } else {
+                CouponGroupType.CARD
+            },
+            bounds = ownedBounds,
+            confidence = card.confidence,
+            reason = "vision_layout_active_card",
+            containedSpanCount = 0,
+            ambiguous = false
+        )
         return VisionInput(
             bitmap = crop,
             usedTargetedCrop = true,
@@ -152,7 +169,7 @@ internal class VisionCropPreparer(
             layoutState = card.layoutState,
             debugEvidence = null,
             ownershipGroup = null,
-            ownershipProof = ownershipProof
+            ownershipProof = resolvedOwnershipProof
         )
     }
 

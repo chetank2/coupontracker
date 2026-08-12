@@ -275,11 +275,23 @@ class VisionFieldJsonParser @Inject constructor() {
     }
 
     private fun parseLayoutCard(json: JSONObject, index: Int): VisionLayoutCard {
-        val bounds = parseNormalizedBounds(
-            box = json.optJSONObject("bounds") ?: json.optJSONObject("box"),
-            required = true,
-            context = "Layout card $index"
-        )
+        val explicitBounds = json.opt("bounds")
+        val boundsValue = explicitBounds ?: json.opt("box")
+        val allowThousandScale = explicitBounds != null && explicitBounds != JSONObject.NULL
+        val bounds = when (boundsValue) {
+            is JSONObject -> parseNormalizedBounds(
+                box = boundsValue,
+                required = true,
+                context = "Layout card $index",
+                allowThousandScale = allowThousandScale
+            )
+            is JSONArray -> parseNormalizedBoundsArray(
+                values = boundsValue,
+                context = "Layout card $index",
+                allowThousandScale = allowThousandScale
+            )
+            else -> null
+        }
             ?: throw IllegalArgumentException("Layout card $index missing bounds")
         require(bounds.isUsable()) { "Layout card $index has unusable normalized bounds" }
         val layoutState = parseState(
@@ -445,11 +457,12 @@ class VisionFieldJsonParser @Inject constructor() {
             json.has("conf") && !json.isNull("conf") -> json.opt("conf")
             else -> fallback
         }
-        val value = when (raw) {
+        val parsed = when (raw) {
             is Number -> raw.toFloat()
             is String -> raw.trim().toFloatOrNull() ?: confidenceLabelToScore(raw)
             else -> fallback
         }
+        val value = if (parsed > 1f && parsed <= 100f) parsed / 100f else parsed
         require(value.isFinite()) { "Invalid confidence" }
         require(value in MIN_USABLE_CONFIDENCE..1f) { "Unusable confidence: $value" }
         return value
@@ -467,7 +480,8 @@ class VisionFieldJsonParser @Inject constructor() {
     private fun parseNormalizedBounds(
         box: JSONObject?,
         required: Boolean,
-        context: String
+        context: String,
+        allowThousandScale: Boolean = false
     ): VisionNormalizedBounds? {
         if (box == null) {
             require(!required) { "$context missing normalized bounds" }
@@ -481,14 +495,69 @@ class VisionFieldJsonParser @Inject constructor() {
             require(!required) { "$context has malformed normalized bounds" }
             return null
         }
-        val bounds = normalizeBoundsWithMinorDrift(
-            x = x.toFloat(),
-            y = y.toFloat(),
-            w = width.toFloat(),
-            h = height.toFloat()
-        )
+        val bounds = if (allowThousandScale) {
+            normalizeCoordinateScale(x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat())
+        } else {
+            normalizeBoundsWithMinorDrift(x.toFloat(), y.toFloat(), width.toFloat(), height.toFloat())
+        }
         if (!required && !bounds.isUsable()) return null
         return bounds
+    }
+
+    /** Compatibility for compact VLM output. Array order is strictly x,y,w,h. */
+    private fun parseNormalizedBoundsArray(
+        values: JSONArray,
+        context: String,
+        allowThousandScale: Boolean
+    ): VisionNormalizedBounds {
+        require(values.length() == 4) { "$context has malformed normalized bounds array" }
+        val coordinates = (0 until 4).map { index -> values.optDouble(index, Double.NaN) }
+        require(coordinates.all { it.isFinite() }) {
+            "$context has malformed normalized bounds array"
+        }
+        return if (allowThousandScale) {
+            normalizeCoordinateScale(
+                x = coordinates[0].toFloat(),
+                y = coordinates[1].toFloat(),
+                w = coordinates[2].toFloat(),
+                h = coordinates[3].toFloat()
+            )
+        } else {
+            normalizeBoundsWithMinorDrift(
+                x = coordinates[0].toFloat(),
+                y = coordinates[1].toFloat(),
+                w = coordinates[2].toFloat(),
+                h = coordinates[3].toFloat()
+            )
+        }
+    }
+
+    /**
+     * Gemma sometimes uses the standard 0..1000 vision-coordinate convention.
+     * Scale it only when every component and both far edges consistently fit
+     * that space; mixed or out-of-range coordinates remain unusable.
+     */
+    private fun normalizeCoordinateScale(
+        x: Float,
+        y: Float,
+        w: Float,
+        h: Float
+    ): VisionNormalizedBounds {
+        val values = listOf(x, y, w, h)
+        if (values.any { it > 1f }) {
+            val fitsThousandScale = values.all { it in 0f..THOUSAND_SCALE } &&
+                values.all { it == 0f || it >= 1f } &&
+                x + w <= THOUSAND_SCALE &&
+                y + h <= THOUSAND_SCALE
+            if (!fitsThousandScale) return VisionNormalizedBounds(x, y, w, h)
+            return normalizeBoundsWithMinorDrift(
+                x = x / THOUSAND_SCALE,
+                y = y / THOUSAND_SCALE,
+                w = w / THOUSAND_SCALE,
+                h = h / THOUSAND_SCALE
+            )
+        }
+        return normalizeBoundsWithMinorDrift(x, y, w, h)
     }
 
     private fun normalizeBoundsWithMinorDrift(
@@ -655,5 +724,6 @@ class VisionFieldJsonParser @Inject constructor() {
         private const val MIN_LAYOUT_CONFIDENCE = 0.35f
         private const val MIN_USABLE_CONFIDENCE = 0f
         private const val NORMALIZED_BOUNDS_DRIFT = 0.02f
+        private const val THOUSAND_SCALE = 1_000f
     }
 }
