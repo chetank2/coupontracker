@@ -1,6 +1,39 @@
 # Extraction Function Map
 
-This is the current high-level routing map for the Compose scanner flow.
+This is the current high-level routing map. Authoritative image intake uses the
+candidate-first coordinator; the older direct-Coupon paths below remain only
+for `OFF`/`SHADOW` compatibility.
+
+## Authoritative Candidate-First Intake
+
+```text
+CouponInputManager.processImageIntake / direct source adapter
+-> RoomCouponProcessingCoordinator.start
+-> CandidatePipelineWorker normalizes and persists source evidence
+-> LayoutResolutionWorker
+-> CandidateLayoutProposalEngine
+   -> HybridDetectorProposalGenerator
+   -> VisualSurfaceProposalGenerator
+   -> RepeatedLayoutProposalGenerator
+   -> CouponSurfaceCompositionPolicy (measured outer, nested panel, fragment)
+   -> CandidateSceneGraphFuser
+   -> DefaultProposalAnnotationRenderer (unresolved measured regions only)
+   -> GemmaLayoutAdjudicator (known IDs and visual roles only)
+   -> ProposalAdjudicationPolicy (same bounds, fail closed)
+-> persisted candidate crop
+-> CandidateVerificationWorker / CandidateCropExtractionService
+-> crop OCR -> parser/role proposals -> CandidateFieldProposalArbitrator
+-> candidate-scoped typed field evidence with crop span ownership
+-> bundle validation
+-> CommitProcessingCandidateUseCase
+```
+
+Gemma does not generate authoritative candidate bounds. OCR-only bands,
+Gemma-coordinate output, isolated OCR clusters, and full-image sentinels cannot
+own complete geometry. Only a four-sided, viewport-complete measured outer
+surface can reach Gemma adjudication; contained panels and clipped fragments
+remain non-owning diagnostic candidates. `LayoutResolutionWorker` never writes a Coupon, and only
+`CommitProcessingCandidateUseCase` may automatically commit a candidate.
 
 ## Single URI Upload
 
@@ -14,8 +47,13 @@ ScannerViewModel.scanCouponFromUri
 -> SaveScannedCouponUseCase persists and schedules verification
 ```
 
-Clean save requires an owned crop/proof. Otherwise the path must save a
-review-gated candidate.
+This is the legacy `OFF`/`SHADOW` path. `AUTHORITATIVE_REVIEW_ONLY` owns intake
+without creating a Coupon-shaped artifact: it persists candidates and evidence,
+then Coupon Form observes the session and waits for explicit user Save. A
+single complete outer candidate opens directly even when partial exclusion
+zones are present. Multiple complete outer candidates remain separate review
+items; choosing one maps its persisted crop and evidence into the same form
+without starting extraction or creating another session.
 
 ## Camera/Captured Bitmap
 

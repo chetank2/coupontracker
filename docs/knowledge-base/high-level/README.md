@@ -59,15 +59,29 @@ Core jobs:
 The extraction architecture must be:
 
 ```text
-full screenshot
--> coupon/card/modal ownership
--> crop active region
--> OCR exact text inside crop
+source -> CouponProcessingCoordinator
+-> durable processing session
+-> global OCR proposal evidence
+-> region proposal ensemble
+-> optional Gemma classification of stable proposal IDs
+-> fused persisted candidates
+-> owned crop artifacts
+-> crop OCR + typed field evidence
 -> VLM field labels/states inside crop
--> field bundle
--> validation/scoring
--> save or needs review
+-> bundle validation
+-> transactional candidate commit or internal safe failure
 ```
+
+`CouponInputManager.processImageIntake(...)` is the rollout adapter: `OFF` and
+`SHADOW` preserve the legacy Coupon result, while authoritative modes use the
+durable session and never invoke the legacy writer. Processing sessions,
+candidates, ownership scores, retries, and failure reasons are internal
+control-plane state; they are not product screens or user decisions.
+
+The product surface remains simple: upload or capture, then return to the
+normal coupon list. Only candidates that pass ownership and bundle validation
+may appear as saved coupons. Partial, ambiguous, or failed candidates write no
+Coupon and remain available only for diagnostics and retry policy.
 
 Avoid:
 
@@ -106,7 +120,8 @@ Qwen/Gemma/MiniCPM can propose or clean fields, but Gemma Vision has a specific
 role in the current architecture:
 
 ```text
-Gemma Vision = layout ownership + visual field labels/states
+Gemma Vision = proposal-role adjudication + crop visual field labels/states
+geometry detectors = candidate bounds
 OCR = exact coupon text and code evidence
 validator/scorer = trust decision
 ```

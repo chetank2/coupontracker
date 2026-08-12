@@ -43,8 +43,15 @@ Review against shipped behavior before submitting.
   - user can request deletion by deleting coupons, clearing app data, or uninstalling
 
 ## Commands
-- Debug build: `./gradlew :app:assembleDebug`
-- Release bundle: `./gradlew :app:bundleRelease`
-- Release APK: `./gradlew :app:assembleRelease`
+- Debug build: `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:assembleDebug`
+- Release bundle: `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:bundleRelease`
+- Release APK: `JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:assembleRelease`
 - Release bundle with custom public links:
   - `./gradlew :app:bundleRelease -PWEBSITE_URL=https://your-domain.example/ -PPRIVACY_POLICY_URL=https://your-domain.example/privacy.html`
+
+Before installing an APK, verify its signing certificate with `apksigner`.
+`adb install -r` preserves Coupons and downloaded models only when the installed
+package and replacement APK use the same application ID and signing
+certificate. Do not uninstall or clear app data to work around a debug/release
+signature mismatch; install a matching-signed build instead. App bundles are
+for Play upload and cannot be installed directly with `adb install`.

@@ -3218,6 +3218,248 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradl
 
 Both checks passed.
 
+## 2026-08-06 - Versioned Per-Entity Verification Work Identity
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/worker/ProcessingWorkIdentity.kt`
+- `app/src/main/kotlin/com/example/coupontracker/worker/CouponVerificationScheduler.kt`
+- Candidate pipeline, layout, and verification enqueue call sites
+- `app/src/test/java/com/example/coupontracker/worker/CouponVerificationSchedulerTest.kt`
+
+### Why
+
+Legacy coupon verification first queried work by tag and then appended to one
+global unique-work chain. The query and enqueue were not atomic, so independent
+save/form callers could both observe no live work and append duplicate Gemma
+verification for the same coupon. User-requested verification also cancelled by
+tag before appending, which left another cancellation/enqueue race.
+
+Candidate work names were scoped to session/candidate IDs but omitted the
+pipeline version, allowing work from an older implementation to suppress a new
+version after an app upgrade.
+
+### What It Solves
+
+- Automatic verification uses one coupon-and-version unique name with
+  `ExistingWorkPolicy.KEEP`; duplicate callers converge atomically inside
+  WorkManager.
+- User-requested verification uses the same identity with `KEEP`, so it cannot
+  cancel or overlap live automatic work. Once that work is terminal, the same
+  policy permits a new explicit verification request.
+- Queue observation reads the same unique-work identity used for scheduling.
+- Candidate intake, layout, layout retry, and candidate verification names now
+  include the persisted pipeline version.
+- Work-name components are validated instead of accepting unbounded path-like
+  strings.
+
+### How Good It Is
+
+This is an architectural concurrency fix rather than caller-specific
+debouncing. Correctness no longer depends on how many UI/use-case paths request
+verification or on a process-local preflight query.
+
+### Remaining Risk
+
+- Per-coupon identities no longer serialize different coupons through the old
+  global append chain. A separate process-wide model-runtime lease is still
+  required before enabling parallel expensive VLM verification broadly.
+- Work already persisted under the retired global queue name may finish once
+  after an app upgrade; new requests cannot add more work to that queue.
+- A user request made while automatic verification is live joins the existing
+  work rather than upgrading its input mode. The UI exposes the live state, so
+  an explicit vision retry can be requested after that work becomes terminal.
+
+### Tests/Evidence
+
+Focused tests cover automatic `KEEP`, user-requested `KEEP`, version
+separation for every candidate stage, and rejection of unsafe work components.
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.worker.CouponVerificationSchedulerTest
+```
+
+Focused checks passed.
+
+## 2026-07-28 - Candidate-First Ownership and Commit Boundary
+
+### Why
+
+The previous image-to-`Coupon` paths could collapse a full screenshot before a
+durable card/modal identity existed. Later verification could reject a mixed
+update, but it could not undo an earlier cross-card save. Session/candidate
+tables existed as a foundation but were not connected to proposal, crop,
+evidence, or commit execution.
+
+### What It Solves
+
+- Schema 20 gives sessions typed source/hash/timestamp/stage/count state and
+  candidates typed geometry, completeness, ownership, crop, rejection,
+  idempotency, and linked-Coupon state.
+- Candidate exact-field provenance is stored in
+  `coupon_candidate_field_evidence`; diagnostic JSON cannot authorize commit.
+- Intake work persists the original and SHA-256 before OCR/model execution.
+- Fast contour/OCR/heuristic proposals are fused before conditional Gemma
+  layout. Full-image sentinels and partial cards remain non-saveable exclusion
+  zones.
+- Selected candidates receive durable original-resolution crops with padding
+  clamped at neighboring candidates.
+- `CandidateVerificationWorker` reads the crop only, persists crop-scoped OCR
+  evidence, applies the bundle gate, and calls a single transactional
+  `CommitProcessingCandidateUseCase`.
+- `OFF`, `SHADOW`, review-only, single, and multi rollout modes are typed;
+  shadow candidates perform zero Coupon writes.
+- Authoritative scanner, gallery/form upload, Smart Capture, batch,
+  share-routed scanner/batch, and rendered PDF-page inputs return durable
+  sessions without invoking the legacy writer.
+- The main app exposes a reopenable processing-session inbox. Candidate cards
+  show crops and typed evidence and support user edit/save, reject, and
+  pre-commit layout retry.
+
+### How Good It Is
+
+This repairs the structural trust boundary rather than adding a merchant
+exception. A Coupon commit now requires persisted candidate ownership,
+accepted crop provenance, bundle validation, repository preservation, and an
+idempotency key inside one Room transaction.
+
+### Remaining Risk
+
+- Legacy XML-only compatibility entry points still use the old Coupon-returning
+  adapter; the active Compose scanner/upload/batch surfaces use the session
+  handoff. The compatibility adapter fails closed if called in authoritative
+  mode.
+- Shadow sessions persist candidate bounds, evidence, decisions, and zero
+  candidate Coupon writes, but a single typed record joining the asynchronous
+  candidate result to the legacy result/latency is still pending.
+- Bounded global OCR spans and crop OCR spans are persisted in separate typed
+  tables; the review UI still needs to expose their provenance clearly.
+- Real-device smoke evidence is still required for detector/VLM geometry,
+  process restart, and WorkManager retry behavior.
+
+### Tests/Evidence
+
+- Java 17 debug Kotlin compilation passed after the schema, proposal, crop,
+  provenance, worker, and commit slices.
+- Candidate geometry, selection, padding, sentinel, shadow, relative-expiry,
+  and auto-save policies have focused unit coverage.
+- The focused coordinator, selection, universal-authority, and migration suite
+  passes; architecture-dependent migration cases are skipped on arm64 hosts.
+- Migration coverage includes version 17, 18, and 19 inputs to schema 20.
+
+## 2026-07-26 - Verification Field Authority Boundary
+
+### Files Changed
+
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/CouponFieldAuthorityPolicy.kt`
+- `app/src/main/kotlin/com/example/coupontracker/worker/VerifyCouponWorker.kt`
+- `app/src/main/kotlin/com/example/coupontracker/worker/VisionCropPreparer.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionFieldModels.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionMergeDecision.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/vision/VisionEvidenceMergePolicy.kt`
+- `app/src/main/kotlin/com/example/coupontracker/extraction/ownership/RedeemCodeOwnershipGate.kt`
+- `app/src/main/kotlin/com/example/coupontracker/data/repository/CouponRepositoryImpl.kt`
+
+### Why
+
+A Zepto voucher screenshot contained `CREDBASS` on a partially visible card and
+`CAFE50` on the active Zepto Cafe card. Initial capture correctly created a
+multi-coupon review record, but `VerifyCouponWorker` later ran deterministic
+cleanup against the saved full-screen OCR. That rebuilt a cross-card bundle
+before ownership was established. The subsequent vision merge reported
+`MERGE_REJECTED` but could still write candidate fields, and direct repository
+updates did not reapply the redeem-code ownership gate.
+
+### What It Solves
+
+- Multi-coupon review records can no longer run field-mutating deterministic
+  cleanup against full-screen OCR, including later runs that already have an
+  unrelated crop proof.
+- Automatic verification still proceeds to layout/crop isolation when
+  deterministic cleanup is intentionally blocked.
+- Ambiguous, unproven, or full-image vision inputs cannot mutate store,
+  description, code, expiry, or their states.
+- Owned crops can update individually supported fields while unresolved fields
+  remain review-only.
+- Vision ownership proof is typed through the merge input and serialized into
+  persisted evidence.
+- Crop-size limits are evaluated on the owned bounds before padding, so a valid
+  near-full-width coupon is not rejected merely because safety padding reaches
+  the image edge.
+- Direct insert/update/save-or-merge repository paths sanitize unsafe mixed-OCR
+  redeem codes.
+
+### How Good It Is
+
+This changes the authority contract rather than adding brand- or code-specific
+exceptions: full-screen OCR is candidate evidence, owned crop OCR is exact-text
+evidence, and persistence remains gated. A rejected ownership boundary now
+means no field mutation, not only a failed cleanup label.
+
+### Remaining Risk
+
+- Foreground recovery must still isolate enough of the active card to expose
+  every desired field. A proven crop may correctly recover code and offer while
+  leaving expiry unresolved for review.
+- Device OCR and Gemma layout latency remain independent reliability issues.
+- The live Zepto screenshot should be replayed after install to verify the
+  actual device path produces `CAFE50` or leaves the code unset; it must never
+  persist `CREDBASS` from the background card.
+
+### Tests/Evidence
+
+Focused unit coverage includes:
+
+- `CouponFieldAuthorityPolicyTest`
+- `VisionEvidenceMergePolicyTest`
+- `VerifyCouponWorkerTest`
+- `CouponRepositoryTest`
+- `RedeemCodeOwnershipGateTest`
+
+The focused suite passed with Java 17. Full unit, build, diff, and device replay
+checks are recorded in the final handoff for this change.
+
+## 2026-07-26 - Detector Evidence And Cancellation Boundaries
+
+### Why
+
+A review found that detected-crop metadata was shaped like an
+`ownershipProof`, allowing batch OCR to bypass the mixed-code ownership gate.
+The universal extraction path also caught coroutine cancellation and converted
+it into a review-only extraction result.
+
+### What Changed
+
+- `DetectedCropCouponBuilder` now records `detectedRegion` provenance rather
+  than an `ownershipProof`. A detector rectangle alone cannot establish that
+  every extracted field belongs to the same coupon.
+- `CouponSaveEligibilityPolicy` therefore continues to require a proof emitted
+  by an ownership component before mixed OCR codes can bypass
+  `RedeemCodeOwnershipGate`.
+- `UniversalCandidatePassRunner` and `UniversalExtractionService` rethrow
+  `CancellationException`; ordinary extraction failures still produce their
+  existing fallback behavior.
+
+### How Good It Is
+
+This restores the authority contract without brand rules: detector geometry is
+useful provenance, owned OCR or Gemma-backed layout proof is ownership, and
+cancelled work is never repackaged as a coupon result.
+
+### Remaining Risk
+
+Detected-crop batch extraction still needs real-device screenshot replay. The
+fix prevents false proof from bypassing the code gate, but cannot make an
+incorrect detector crop contain the right coupon.
+
+### Tests/Evidence
+
+- `RedeemCodeOwnershipGateTest` covers mixed code text with detector-only
+  evidence.
+- `CouponSaveEligibilityPolicyTest` rejects detector-region metadata.
+- `UniversalExtractionServiceTest` asserts progressive extraction cancellation
+  propagates to its caller.
+
 ## 2026-07-04 - Universal Full-Text Extraction Is Review-Gated
 
 ### Files Changed
@@ -4031,3 +4273,1212 @@ JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradl
 ```
 
 Both checks passed.
+## 2026-08-06 - Immutable Capture Time and OCR Fallback Health
+
+### Why
+
+The universal deterministic pass used the intake capture timestamp, but its
+progressive pass omitted that value and supplied `Bitmap.toString()` as an image
+URI. Relative expiry could therefore be calculated from two different clocks,
+and metadata lookup attempted to resolve an object identity. Separately, every
+low-quality ML Kit result attempted Tesseract even after its process health gate
+had disabled the engine, producing repeated failures for the same known state.
+
+### What Changed
+
+- Universal extraction carries an explicit durable source URI and a defensive
+  copy of capture time into the progressive pass.
+- Missing source identity remains empty; bitmap object identities are never
+  treated as content URIs or metadata sources.
+- Progressive extraction prefers supplied capture-time evidence and consults
+  source metadata only when an explicit nonblank URI exists.
+- `OcrCoordinator` checks secondary readiness before scheduling Tesseract and
+  emits the unavailable-engine diagnostic once per coordinator lifetime.
+
+### Quality and Remaining Risk
+
+The change is source- and merchant-independent: all relative-expiry phrases now
+share one temporal reference, and all OCR fallback predicates share the same
+engine-health circuit breaker. The current context still models capture time as
+`Date`; defensive copies prevent mutation across this boundary, while a future
+domain-wide migration to epoch-based timestamp evidence can remove mutable
+dates entirely. Explicit recovery of a disabled Tesseract engine still requires
+a new engine/coordinator lifecycle or a separately designed health re-probe.
+
+### Tests/Evidence
+
+- Universal extraction tests verify that capture time and durable URI reach the
+  progressive pass and that absent URI never becomes a bitmap identity.
+- OCR coordinator tests verify repeated fallback predicates do not invoke an
+  unavailable Tesseract engine and report its unavailable state only once.
+
+## 2026-08-06 - VLM Geometry and Crop-Evidence Contract Hardening
+
+### Why
+
+Gemma could correctly describe foreground intent while omitting usable bounds,
+and crop OCR could contain an exact code or expiry while the field-state pass
+claimed `NO_CODE_NEEDED` or `NOT_VISIBLE`. These responses are useful diagnostic
+signals, but neither may become ownership or a trusted field bundle.
+
+### What Changed
+
+- Layout output now carries `layout-v2` diagnostics for normalized and legacy
+  parser paths. Missing, non-positive, out-of-source, or final-field-bearing
+  layout cards produce no ownership region.
+- Existing raw vision extraction is preserved so coupon-schema cleanup cannot
+  strip layout cards before structural parsing.
+- Crop merge records `field-state-v2` plus stable contradiction reasons.
+  Unsupported VLM exact text and OCR/VLM state disagreements route the bundle
+  to review while preserving crop-owned OCR exact evidence.
+
+### Quality and Remaining Risk
+
+This is merchant- and layout-independent contract enforcement. It does not
+improve model recall; malformed topology still requires deterministic visual
+surface recovery or user review. Candidate verification is currently OCR-only,
+so the contradiction matrix applies to the VLM verification path until a
+candidate-scoped VLM adapter is wired to typed field evidence.
+
+### Tests/Evidence
+
+- Focused layout/parser and vision merge suites cover geometry-less modal
+  intent, invalid bounds, forbidden final fields, unsupported VLM codes, OCR
+  code versus no-code state, and OCR expiry versus not-visible state.
+- The focused 56-test suite passed with Java 17.
+## 2026-08-06 - Candidate Pipeline Activation and Pre-Commit Trust
+
+### Why
+
+Device evidence showed that the candidate-first foundation could be present but
+inactive: an unset preference resolved to `OFF`, so a repeated-section screenshot
+used the legacy full-image path and reached the form before ownership validation.
+The candidate commit boundary also re-evaluated caller-supplied validation without
+requiring a persisted bundle decision.
+
+### What Changed
+
+- New installations default to `AUTHORITATIVE_REVIEW_ONLY`; `OFF` remains an
+  explicit rollback mode.
+- A compile-time release policy downgrades single/multi auto-save modes to review
+  only until their independent acceptance gates are opened.
+- Sessions persist configured mode, effective mode, downgrade reason, and
+  pipeline version, and the review UI surfaces that state.
+- Candidates persist a versioned bundle decision and reason. Automatic commit
+  requires the persisted `ACCEPT`, `VALIDATED` state, matching effective mode,
+  crop artifact, boundary/ownership proof, required accepted span provenance,
+  and a fresh commit-time policy decision.
+- Legacy image intake records its route and typed mode in its diagnostic session.
+- A fused hybrid detector output is now one producer, not two invented contour
+  and OCR producers. Independent boundary proof requires another real producer.
+- Candidate identity is derived from region type and geometry, so proposal
+  ordering alone cannot change the idempotency boundary.
+
+### Quality and Remaining Risk
+
+This closes the observed activation and false-proof gaps generically without
+merchant or screenshot-specific routing. Auto-save intentionally remains closed;
+the current safe outcome for unresolved candidates is durable review. Geometry
+IDs are stable for a durable normalized source but a future detector-version
+migration may need a normalized-bound matching policy for small boundary drift.
+
+### Evidence
+
+- Focused release-policy and coordinator unit tests pass with Java 17.
+- Candidate scene-graph tests cover false fused provenance and order-stable IDs.
+- `scripts/check_candidate_pipeline_invariants.py` checks the commit-time guards.
+
+## 2026-08-08 - Candidate-Scoped VLM Visual-State Evidence
+
+### Why
+
+Candidate verification previously stopped after crop OCR. That made candidate
+ownership durable, but it did not satisfy the authority contract for visually
+grounded absence states, and the candidate evidence table contained no typed
+record of model success, failure, or contradiction.
+
+### What Changed
+
+- Candidate verification now runs Gemma only against the persisted crop bitmap
+  and passes only that crop's OCR anchors.
+- The model is restricted to layout/visibility/code-state/expiry-state output.
+  Exact model text is never copied into candidate fields or evidence values.
+- Typed `VLM_VISUAL_STATE` evidence records the versioned result. Disabled,
+  missing, timeout, inference, schema, and contradiction failures persist a
+  rejected result and route the candidate to review.
+- Bundle validation requires a successful, contradiction-free crop visual state
+  only when absence or unresolved ownership depends on it. Independently owned
+  OCR-exact PRESENT code and expiry bundles do not run Gemma.
+- The compile-time single/multi auto-save release switches remain false.
+
+### Quality and Remaining Risk
+
+The adapter is source- and merchant-independent and closes the candidate VLM
+authority gap without giving the model exact-text authority. The current model
+runtime is still Gemma-specific; supporting another visual runtime should be a
+new implementation behind the same crop-only result contract. Device smoke
+evidence is still required for latency, cancellation, and memory pressure on
+real hardware before either auto-save release switch can open.
+
+### Tests/Evidence
+
+- Focused tests cover verified typed evidence, no exact VLM mutation, OCR code
+  versus no-code, OCR expiry versus not-visible, unsupported exact VLM text,
+  disabled/missing models, malformed output, timeout, and bundle-policy gates.
+- Main debug Kotlin compilation passes with Java 17.
+
+## 2026-08-08 - Lean Candidate Retry and Intake Reconstruction
+
+### Why
+
+WorkManager is at-least-once and survives process death, so candidate work must
+decide from persisted session/candidate state whether it should proceed before
+running crop OCR or commit. The intake audit also found a real duplicate: the
+scanner camera callback invoked the same scan both inside `CameraView` and in
+its parent callback. Shared inputs lost their `SHARE_INTENT` source, and shared
+PDFs were not routed to the rendered-page adapter.
+
+### What Changed
+
+- A pure candidate execution policy makes terminal sessions and terminal
+  candidates no-ops before OCR, and rejects stale/full-source crop identities.
+- Layout restart reconstruction re-enqueues unfinished `SELECTED`, `EXTRACTING`,
+  or `VALIDATED` candidates only when they still have an uncommitted crop.
+- The duplicate inner camera scan was removed; one capture now creates one
+  intake request.
+- Scanner and batch items preserve typed `SHARE_INTENT` provenance, while
+  shared PDFs route through batch PDF detection and `PDF_PAGE` rendering.
+- Static invariants now forbid candidate-stage direct Coupon repository writes,
+  require coordinator routing tokens for scanner/gallery/Smart Capture/batch/
+  share/PDF, and reject duplicate camera callback intake.
+
+### How Good It Is
+
+This uses existing Room candidate state plus WorkManager unique identities. No
+lease table was added because a concurrent real-Room test proved the current
+transaction and idempotency-key boundary serializes duplicate commit attempts:
+one repository write succeeds and the other reconstructs the linked coupon ID.
+
+### Remaining Risk
+
+- WorkManager remains the process-restart scheduler; there is no separate app-
+  startup sweep for sessions whose WorkManager database was externally cleared.
+- Explicit user saves in Scanner, Coupon Form, and QR flows still write through
+  their user-confirmed save use cases. They are not candidate auto-save bypasses,
+  but should remain outside automatic extraction paths.
+- Real-device share-provider and PDF-provider compatibility still needs smoke
+  coverage because JVM tests cannot reproduce every external URI provider.
+
+### Tests/Evidence
+
+```bash
+JAVA_HOME=/Library/Java/JavaVirtualMachines/temurin-17.jdk/Contents/Home ./gradlew :app:testDebugUnitTest --tests com.example.coupontracker.worker.CandidateWorkerExecutionPolicyTest --tests com.example.coupontracker.domain.usecase.CommitProcessingCandidateUseCaseIdempotencyTest --tests com.example.coupontracker.util.CouponInputManagerCandidateIntakeTest --tests com.example.coupontracker.ui.viewmodel.BatchSelectedImageManagerTest
+python3 scripts/check_candidate_pipeline_invariants.py
+git diff --check
+```
+
+All focused tests and invariants passed. Single- and multi-candidate auto-save
+release switches remain `false`.
+
+## 2026-08-08 - Candidate Regression Corpus Is Now a Hard Gate
+
+### Why
+
+The previous Android smoke path treated absent registered screenshots as a
+soft `missing_asset` result, and two instrumented tests used
+`multi_coupon_fixture.png`, a uniform gray placeholder. That could produce a
+green report without exercising candidate ownership, crop extraction, or Room
+state. The five externally supplied modal/mixed-card screenshots referenced by
+`regression_expected.json` are not present in the repository's test assets, so
+their behavior must not be claimed as verified.
+
+### What Changed
+
+- Registered external regression images now fail the Android test when absent
+  or undecodable; the harness no longer emits a successful soft-missing row.
+- A hash-pinned structural manifest registers the three real canary screenshots
+  that currently exist. It records normalized coupon surfaces and explicitly
+  keeps every outcome review-only with Coupon commits forbidden.
+- The candidate device harness calls `CouponProcessingCoordinator`, waits for
+  WorkManager, then asserts persisted source identity, session/candidate state,
+  bounded crops, candidate-scoped evidence, and zero Coupon writes in Room.
+- JVM manifest validation checks PNG signature/IHDR, content hash, minimum file
+  size, normalized annotation validity, and rejects the known gray placeholder
+  hash. Android instrumentation additionally checks sampled luminance variance.
+- Instrumented region/OCR tests now use the real Swiggy canary rather than the
+  gray placeholder. No merchant-specific production routing was added.
+
+### Evidence and Remaining Risk
+
+The JVM manifest test and Android-test compilation pass with Java 17. On a Moto
+g82 5G running Android 13, the real Kapiva canary reached the durable candidate
+pipeline in `AUTHORITATIVE_REVIEW_ONLY` mode, but failed the structural gate:
+no persisted COMPLETE/CARD candidate overlapped the annotated coupon surface
+(`bestIoU=0.0`). This is useful red evidence that the current proposal/fusion
+implementation does not yet satisfy the corpus contract; the fixture must not
+be weakened to hide it, and auto-save gates remain closed.
+
+The exact external assets still required are:
+
+- `regression/be10x_foreground_modal_no_code.png`
+- `regression/uni_goldx_no_code_modal.png`
+- `regression/ixigo_exact_code_modal.png`
+- `regression/airtel_ikea_mixed_expiry_guard.png`
+- `regression/lenskart_home_eye_no_code_modal.png`
+
+Once those original bytes are supplied, add hashes and structural annotations
+before using them in acceptance claims. Do not synthesize substitutes or infer
+brand-specific extraction rules from their filenames.
+
+## 2026-08-08 - Bounded OCR Geometry and Independent Boundary Provenance
+
+### Why
+
+The candidate proposal engine obtained bounded `OcrTextSpan` values, flattened
+them into text, and then invoked the legacy anchor segmenter with no geometry.
+That segmenter estimated Y coordinates from line indexes and could turn a
+coupon in the middle of a screenshot into a broad top-edge region. The
+heuristic regionizer then wrapped the same OCR-derived region as `LIST_GRID`,
+and source-label counting incorrectly treated the derived copy as independent
+boundary agreement.
+
+### What Changed
+
+- Candidate layout now supplies its original OCR boxes to the hybrid detector.
+- A merchant-independent spatial segmenter groups nearby bounded spans, retains
+  edge-touching regions as partial proposals, ignores unrelated chrome without
+  coupon signals, and returns no full-image fallback of its own.
+- OCR span indexes survive hybrid fusion into region proposals and are recorded
+  in persisted ownership diagnostics using the global OCR evidence IDs.
+- Region proposals now carry boundary provenance separately from detector
+  labels. Heuristic proposals derived from a hybrid/OCR region inherit that
+  provenance, so `OCR_ANCHOR + LIST_GRID` cannot validate a boundary when both
+  are the same observation.
+- Full-image fallback remains non-owning, partial proposals remain exclusion
+  zones, and all candidate auto-save release flags remain closed.
+
+### Tests/Evidence
+
+Focused JVM tests cover real-coordinate preservation, peer grid separation,
+edge partial retention, chrome rejection, stable scene-graph behavior, and
+shared-origin boundary rejection. The focused suite passes with Java 17.
+
+### Remaining Risk
+
+Bounded OCR is still a proposal source, not positive boundary proof. A candidate
+derived only from OCR remains ambiguous until an independent visual boundary or
+valid modal proof agrees. Real-device corpus reruns remain required to measure
+OCR box quality and tune generic spatial thresholds before auto-save rollout.
+
+## 2026-08-08 - Candidate Rollout and Worker Failure Semantics
+
+### Why
+
+The installed mode defaulted to `AUTHORITATIVE_REVIEW_ONLY`. Closed automatic
+save gates also downgraded writing modes to review-only, so the candidate path
+could never produce the normal automatic result. Worker exceptions were then
+recorded as successful review outcomes, which prevented WorkManager retries.
+
+### What Changed
+
+- New and invalid preferences default to `OFF`; the obsolete review-only value
+  is migrated to `OFF` and is no longer authoritative.
+- Closed single/multi release gates downgrade to `SHADOW`, never to a user
+  review workflow. The gates are BuildConfig-backed Gradle release properties,
+  so they can be deliberately opened after acceptance without changing domain
+  policy code.
+- Source, layout, and crop-extraction workers retry failures for at most three
+  total attempts. Exhaustion records internal `FAILED` state and performs no
+  Coupon write.
+- Ownership ambiguity, crop identity mismatch, visual contradictions, and
+  rejected bundles terminate internally instead of creating review work.
+- Shadow validation uses the same structural bundle rules as authoritative
+  processing while still committing zero Coupons.
+
+### Release Switch and Remaining Risk
+
+After the single-coupon acceptance suite passes, build with
+`-PcandidateSingleAutoSaveEnabled=true` and configure
+`AUTHORITATIVE_SINGLE`. Multi-candidate writes additionally require
+`-PcandidateMultiAutoSaveEnabled=true` and `AUTHORITATIVE_MULTI`; the multi gate
+cannot open unless the single gate is also open. Both properties remain false
+by default. Real-device corpus evidence is still required before either switch
+is used for a release build.
+
+## 2026-08-08 - Internal Pipeline, Normal Product Flow
+
+### Why
+
+Candidate/session diagnostics had leaked into the product as processing inbox,
+review, selection, confidence, rejection-reason, and layout-retry screens. That
+made users operate the extraction implementation even though upload should be
+an automatic product action. The legacy scanner also retained a multi-coupon
+preview/confirm gate.
+
+### What Changed
+
+- Removed processing-session inbox/review routes, screens, view models, Home
+  entry points, and user-reviewed candidate use cases.
+- Removed the legacy multi-coupon preview/selection activity and its dead
+  coordinators. Untrusted legacy multi-coupon outcomes now release resources,
+  reset the scanner, and write nothing.
+- Authoritative scanner, gallery, Smart Capture, batch, share, and form adapters
+  now treat durable-session creation as one internal completion event and
+  return to Home without exposing candidate state or technical messages.
+- Added a static invariant that rejects reintroduction of candidate-review
+  product surfaces, routes, or reviewed-candidate use cases.
+- Updated the Android screenshot harness to run the candidate pipeline in
+  `SHADOW`: it requires durable crops and candidate evidence while asserting
+  zero Coupon writes. The removed review-only mode can no longer make the smoke
+  test silently run with the pipeline disabled.
+- Intake routing now uses the coordinator's effective release mode, not the
+  configured preference. If an authoritative preference is downgraded because
+  its release gate is closed, shadow evidence runs and the legacy writer stays
+  active; uploads cannot silently disappear behind a closed gate.
+
+### Evidence and Remaining Risk
+
+Java 17 main and Android-test compilation, focused geometry/worker/coordinator/
+scanner tests, and the static invariant pass. No ADB device was connected for
+the real screenshot instrumentation rerun, so single and multi automatic-save
+release gates remain closed. The default installed mode remains `OFF`; this is
+a deliberate rollback posture, not an acceptance claim for automatic writes.
+
+## 2026-08-08 - Extraction Failures Are Not Coupons
+
+### Why
+
+An unresolved multi-card upload was converted into a synthetic Coupon with
+`Unknown Store`, `Multiple coupons could not be isolated`, and raw ownership
+diagnostics. That internal record was then persisted and rendered on Coupon
+details. The first loss was the failure-to-Coupon conversion, not the details
+screen formatting.
+
+### What Changed
+
+- Replaced synthetic review Coupons with a typed blocked preflight result.
+  Ambiguous layout, failed isolation, and unowned full-image OCR now create no
+  Coupon object, preview, or database write.
+- Removed the full-image fallback review-Coupon factory and save use case.
+- Added shared repository and save-use-case guards so old or newly attempted
+  internal processing artifacts cannot appear in product queries or mutate the
+  Coupon table.
+- Removed extraction cleanup, verification, and debug controls from Coupon
+  details. Diagnostics remain in logs and typed processing state.
+- Added static invariants that reject future failure-to-Coupon factories and
+  require the shared visibility and persistence guards.
+
+### Evidence and Remaining Risk
+
+Java 17 main and unit-test Kotlin compilation pass. Existing synthetic rows are
+hidden non-destructively rather than deleted, preserving rollback safety. A
+connected-device install and screenshot rerun are still required to verify the
+exact product flow on the user's handset.
+
+## 2026-08-08 - Model-Optional Proof for an Isolated Coupon
+
+### Why
+
+The emulator corpus initially produced zero Coupons. The safety gates worked,
+but the pipeline had no usable boundary source when the packaged visual
+detector was a placeholder and MediaPipe Gemma attempted an unavailable OpenCL
+path. ML Kit also returned many token-sized OCR blocks, so exact code and expiry
+labels were not reconstructed as spatial lines. Treating zero writes as
+successful extraction was incorrect.
+
+### What Changed
+
+- Added spatial OCR line reconstruction without changing OCR's exact text.
+- Added a generic isolated-field-cluster proposal that is eligible only when
+  there is exactly one coherent labelled code cluster and one expiry cluster.
+  Multiple, competing, or unlabelled code-like clusters remain ineligible.
+- Made that proof a boundary source for clean isolated coupons; it is not a
+  full-image sentinel and contains no merchant- or screenshot-specific rule.
+- Bound reconstructed expiry evidence back to the contributing crop OCR spans,
+  and accepted ordinary punctuation such as a comma in an absolute date.
+- Made commit finalization tolerate terminal failed non-owning siblings and
+  link a later idempotent session to the existing Coupon after revalidating the
+  current candidate's evidence and bundle.
+
+### Evidence and Remaining Risk
+
+On the emulator, the clean Kapiva fixture produced an `AUTO_SAVED` candidate
+and Coupon 1 with the crop-owned store, offer, code `KAPW1M3LAFAHSE`, and
+expiry 31 May 2025. The visible Coupon details screen matched the fixture.
+Focused proposal, OCR reconstruction, date, worker-policy, and transactional
+commit tests pass. This proves the clean isolated model-optional path, not the
+entire corpus. Multi-card, modal, partial-card, and visually ambiguous layouts
+still require a working generic boundary detector or Gemma image runtime; their
+automatic-save gate must stay closed until their corpus gates pass.
+
+## 2026-08-08 - Model Installation Is Not Runtime Readiness
+
+### Why
+
+Settings reported the Gemma model as ready solely because its file existed.
+On the local Android emulator, a real image request initialized the MediaPipe
+runtime but failed while attaching the vision GPU delegate because the emulator
+does not expose the required OpenCL runtime. As a result, layout processing
+could repeatedly attempt an inference path that could never execute, while the
+UI implied that Gemma had been tested.
+
+### What Changed
+
+- Added persisted, model-signature-scoped runtime health with explicit
+  `NOT_TESTED`, `READY`, `INCOMPATIBLE_RUNTIME`, and `FAILED` states.
+- Added a Settings action that runs real image inference rather than checking
+  only model presence. Incompatible native-runtime errors are summarized for
+  users without exposing a native stack trace.
+- Gemma layout is enabled only after that probe succeeds. An incompatible
+  runtime is capability-gated so later candidate jobs keep their safe OCR and
+  deterministic paths without repeatedly invoking the known-broken delegate.
+- Removed visible Qwen/model-download promotion from Home and replaced the
+  mixed model card in Settings with one Gemma-specific management surface.
+- Candidate-created Coupons now persist crop-OCR field trust so product actions
+  such as copying an owned exact code reflect the provenance that authorized
+  the commit.
+- Candidate commit idempotency now verifies that a linked Coupon row still
+  exists. A dangling link is repaired by re-running the guarded repository
+  commit instead of returning a nonexistent Coupon ID.
+- The device screenshot harness now treats `VALIDATED` as terminal in shadow
+  mode. Previously it waited forever after a successful shadow verification.
+- Coupon details render the complete owned crop with fit scaling; the compact
+  preview no longer clips evidence at the top and bottom.
+
+### Evidence and Remaining Risk
+
+The Settings probe reached `GEMMA_VISION_STAGE_STARTED` with an actual bitmap,
+then failed at the emulator's missing OpenCL delegate before model inference.
+This is a genuine negative runtime result, not proof that Gemma extracted the
+coupon. Unit coverage checks runtime-error classification, owned crop-OCR trust,
+and commit idempotency. Genuine Gemma vision inference still requires supported
+Android GPU hardware or a deliberate migration to a runtime/model format that
+supports the target emulator; deterministic extraction success must not be
+reported as Gemma success.
+
+## 2026-08-08 - External Voucher Corpus Exposed Field-Role Confusion
+
+### Why
+
+The registered fixtures were too small to measure realistic coverage. Running
+all 41 images from the repository's `Coupons ` directory showed that safe
+ownership rejection and correct extraction are different outcomes. The fast
+layout ensemble rejected multi-card/list/grid screenshots without writing, but
+18 isolated detail screenshots reached crop validation. Several of those crops
+then selected prominent nouns such as `Extra`, `Smartwatches`, `Minimum`, or
+`Radiance` as the merchant and truncated multi-line offers. Mere OCR presence
+was being mistaken for semantic field ownership.
+
+### What Changed
+
+- Added an instrumentation corpus runner that sends every external screenshot
+  through the persisted coordinator and WorkManager pipeline in shadow mode,
+  asserts zero Coupon writes, and records sessions, candidate geometry, crop
+  OCR, field evidence, eligibility, and rejection reasons.
+- Added a crop-only field-role resolver. Merchant evidence must now occur in a
+  generic commercial role such as `at/from/on ...`, `by ...`, or
+  `purchase of ...`; arbitrary headings and offer nouns cannot authorize the
+  merchant field.
+- Reconstruct the offer from the contiguous crop-owned offer block before the
+  code/CTA/expiry boundary so percentage modifiers and qualification lines are
+  not silently discarded.
+- Candidates whose crop has no merchant-role evidence remain ineligible. The
+  resolver contains no merchant names or coupon-specific routing.
+
+### Evidence and Remaining Risk
+
+The first 41-image emulator shadow run produced 23 safe failures and 18
+isolated crops with zero Coupon writes. It proved a real geometry miss for
+`Screenshot_20250502-192634.png`: the detector proposed a small control strip
+and a partial neighbor rather than the complete Times Prime surface, then
+correctly refused to save. Field inspection found the role-confusion defects
+above, and focused resolver tests now cover commercial-role selection,
+multi-line offer reconstruction, and rejection of an unowned prominent noun.
+Gemma was not attempted for this corpus because the emulator runtime is already
+classified `INCOMPATIBLE_RUNTIME`; list/grid recovery therefore remains
+unverified and multi-candidate auto-save must stay closed.
+
+After the field-role correction, the final detailed emulator run still wrote
+zero Coupons in shadow mode. It produced 18 isolated crops: 17 passed the full
+single-candidate eligibility predicate and the OTTplay crop was correctly
+rejected because its owned crop contained no merchant-role evidence. The
+accepted evidence now resolves the earlier failures to `PUMA`, `ACWO`, `aha`,
+`AJIO`, `Virgio`, and `Nykaa`, with complete crop-owned offer blocks. A domain-
+only Minimalist crop resolves to the supported host identity `beminimalist`;
+canonical display naming from logo-only visual evidence remains a VLM/crop-
+boundary improvement rather than an OCR authority shortcut.
+
+An authoritative rerun then created or linked 17 real Coupons and rejected 24
+uploads without writes. It exposed a lifecycle inconsistency: six sessions
+were left `REVIEW_REQUIRED` after their selected candidate was `AUTO_SAVED`
+because terminal partial-card exclusion zones were included in the review
+count. Commit finalization now counts only actual `REVIEW_REQUIRED` candidates;
+partial zones remain terminal ownership guards. The next full authoritative
+rerun produced 17 `COMPLETED`, 24 `FAILED`, zero review sessions, and zero
+duplicate Coupon rows.
+
+## 2026-08-09 - Home Cards Must Not Re-Summarize Extracted Descriptions
+
+### Why
+
+The Coupon table and details screen contained the complete crop-owned offer,
+but Home cards displayed only values such as `50% Off` or `40% Off`. The loss
+occurred after persistence: `CouponUiMapper` applied a regex summary and a
+44-character truncation before passing text to the card. The card container
+also stayed at a 150dp minimum while a two-line description plus code and
+expiry needed more vertical space, causing the bottom row to clip.
+
+### What Changed
+
+- Home mapping now preserves the complete formatted description and performs
+  only whitespace normalization. Generic placeholder text still uses the
+  existing localized fallback.
+- Wallet/list cards use a 190dp minimum height so two description lines, code,
+  and expiry remain visible. Compose still applies a two-line visual ellipsis;
+  it no longer mutates the underlying display string.
+- Added focused mapping tests proving that long PUMA and Kapiva descriptions
+  are not collapsed to percentage-only summaries.
+
+### Evidence and Remaining Risk
+
+The updated emulator Home screen exposes the full PUMA description
+`Get Upto 50% Off* + Extra 33% Off at PUMA` and the complete Minimalist-domain
+description in accessibility output. Visual inspection confirms code and
+expiry rows are no longer clipped on two-line cards. Very long descriptions
+still receive a two-line UI ellipsis by design and remain fully available on
+Coupon details.
+
+## 2026-08-09 - Emulator Corpus Code Must Stay Outside Production Orchestration
+
+### Why
+
+The 41-image emulator audit was useful, but its first implementation lived as
+one large method inside the general extraction smoke test. At the same time,
+`CandidateVerificationWorker` combined crop OCR, field provenance, visual-state
+verification, validation, session settlement, and commit orchestration. Neither
+problem changed extraction behavior, but both made future pipeline changes
+harder to review and easier to couple accidentally to test-only concerns.
+
+### What Changed
+
+- Moved the external screenshot corpus into a dedicated instrumentation test
+  with a separate JSON report builder. The regular smoke test now contains only
+  registered app fixtures; shared WorkManager/session waiting is a small test
+  helper.
+- Split crop OCR, deterministic field resolution, visual-state verification,
+  conflict counting, and candidate-scoped evidence construction into
+  `CandidateCropExtractionService`. It has no DAO or Coupon-writing dependency.
+- Split terminal candidate/session state settlement into
+  `CandidateSessionFinalizer`. It has no OCR or model dependency.
+- Reduced `CandidateVerificationWorker` to orchestration and preserved the
+  transactional `CommitProcessingCandidateUseCase` as the only Coupon writer.
+- Added focused tests for crop-scoped conflict/evidence behavior and terminal
+  authoritative/shadow session settlement.
+
+### Evidence and Remaining Risk
+
+Production and Android-test Kotlin compilation pass after the split, along with
+the focused service/finalizer tests and the full debug unit suite. The split is
+behavior-preserving: it adds no brand rule, detector threshold, emulator bypass,
+direct database seed, or alternate extraction path. After reinstalling both
+APKs without clearing app data, the dedicated authoritative corpus test passed
+all 41 images: 17 sessions completed and linked Coupons 1 through 17, 24 failed
+closed with `NO_TRUSTED_CANDIDATE`, 18 crop artifacts and 90 evidence rows were
+observed, and zero new Coupon rows were written on the idempotency rerun.
+
+## 2026-08-09 - Stabilization Release Must Fail Visibly and Keep Candidate Writes Closed
+
+### Why
+
+An authoritative device-test build was installed over normal app data with the
+single-candidate write gate open. Gallery intake correctly created sessions,
+but ambiguous layouts finished as `NO_TRUSTED_CANDIDATE`. Upload, Scanner,
+Smart Capture, and Form treated both session acceptance and `NoCoupon` as a
+successful UI outcome and navigated away before the terminal state was known.
+The result looked like a broken picker even though the first loss was the
+accepted-as-success UI transition followed by a fail-closed layout result.
+
+Gemma setup also invalidated runtime health after Qwen import instead of Gemma
+import, leaving successful Gemma imports with stale install/runtime state.
+
+### What Changed
+
+- Release variants hard-close both candidate auto-save gates even when a local
+  Gradle property was previously used for device experiments. Debug variants
+  remain the only place where the explicit experimental property can open them.
+- `NoCoupon` is now a visible extraction error in Upload, Smart Capture, and
+  Coupon Form; it is never translated into background-processing success.
+- Gemma import success invalidates and refreshes Gemma runtime health; Qwen
+  import no longer mutates Gemma health.
+- Settings uses the established combined Qwen/Gemma model manager again so the
+  stabilization release does not hide an existing model path.
+
+### Remaining Risk
+
+Authoritative candidate UI still needs a real session observer before its gates
+can open: `ACCEPTED` is not a terminal success state. The stabilization release
+therefore keeps legacy extraction as the only user-visible writer while
+candidate processing remains off by default or shadow-only after a stale test
+preference is downgraded by the closed release gates.
+
+## 2026-08-09 - Phone Corpus Exposed Layout Truncation and Cross-Card Field Ownership
+
+### Why
+
+Six structurally different screenshots were processed on a Moto G82 with the
+installed Gemma model. Gemma inference completed, but layout responses ended at
+508-543 characters with unterminated JSON, so parsing produced zero VLM
+proposals. OCR bands then dominated dense list/grid geometry. More critically,
+an IKEA crop crossed its action row and included `EXPIRES IN 243 DAYS` from the
+following IDFC surface; the bundle was incorrectly marked auto-save eligible.
+Kapiva code evidence also changed `KAPW1M3LAfAhSe` into an uppercased and later
+misread value. These were shared contract failures, not merchant-specific
+failures.
+
+### What Changed
+
+- Gemma layout now uses a compact geometry-only response contract, omits global
+  OCR from the layout request, has sufficient shared image/prompt/output context,
+  and reports response completeness while still rejecting malformed JSON.
+- OCR anchors can contribute text spans but cannot own complete candidate
+  geometry. Direct surface proposals own bounds; partial OCR edge regions remain
+  ambiguous exclusion zones.
+- Candidate exact code and expiry fields must remain in the same visual section
+  as store/offer evidence. Crossing a generic action-row boundary rejects that
+  field before provenance, validation, or commit.
+- Redeem-code persistence preserves OCR case and character identity; a separate
+  comparison key is used only for matching and deduplication.
+- Timestamp evidence no longer promotes generic EXIF modification time to
+  `EXIF_HIGH`; metadata-free retries keep the immutable session intake time.
+- Warm and cold shares use a durable request ID consumed exactly once by the
+  scanner.
+- Existing typed session/candidate state now provides atomic worker stage claims
+  and stale-lease recovery without a new table or schema migration.
+
+### Evidence and Remaining Risk
+
+Focused tests cover malformed layout output, geometry authority, warm-share
+identity, exact case-sensitive codes, timestamp provenance, worker leases, and
+cross-action-boundary code/expiry rejection. Automatic-save release gates remain
+closed until the real-device corpus confirms nonzero parsed Gemma proposals and
+zero cross-card associations with the combined build.
+
+The combined build was subsequently exercised against all six screenshots on
+the Moto G82 in `SHADOW`. The instrumentation test passed in 479 seconds and
+performed zero Coupon writes. Two Gemma layout calls returned complete JSON in
+roughly 110-112 seconds; one call timed out at 120 seconds and failed closed to
+a non-owning full-image sentinel. The corpus produced no parsed VLM proposals,
+so model latency and layout usefulness are still release blockers.
+
+The persisted evidence proved that the IKEA expiry was rejected while its code,
+store, and offer remained crop-owned. It also preserved the exact Kapiva code
+`KAPW1M3LAfAhSe`. The first action-boundary version treated the `COPY` control
+beside a code as a card terminator, which incorrectly rejected valid detail-page
+expiries. `COPY` is now treated as part of the code row; only terminal navigation
+actions such as Details/Redeem/Claim separate sections. A focused regression
+test covers this generic detail-page structure. Auto-save gates remain closed
+because the corpus still has zero usable Gemma surface proposals and a high
+model timeout/latency rate.
+
+A later fresh diagnostic established why completed Gemma calls still yielded
+zero proposals. The model found one or two surfaces but returned duplicate
+whole-screenshot bounds, first as `[x,y,w,h]` and later as object coordinates in
+the common 0..1000 vision scale. The parser now accepts both compact forms and
+normalizes consistent 0..1000 `bounds`, while legacy pixel `box` responses keep
+their old path. Duplicate regions collapse, and near-full geometry remains
+unusable/non-owning. The response deadline is 150 seconds; calls that still fail
+to terminate route safely to the sentinel/recovery path rather than retrying
+inside the detector.
+
+The final combined `final-six-fixed` Moto G82 run completed six fresh sessions
+in 489 seconds with zero Coupon writes and no crash. Kapiva and Lenskart detail
+candidates reached `VALIDATED` with exact crop-owned codes and expiries. The
+IKEA candidate rejected the neighboring IDFC expiry, partial candidates remained
+non-saveable, and full-image/model failures produced no owned crop. Gemma
+returned only near-full geometry on completed calls and timed out on two calls,
+so it supplied zero trusted regions. Automatic gates therefore remain closed;
+the safety pipeline is proven, but this Gemma artifact is not a reliable box
+detector for the supplied corpus.
+
+The same device run exposed a stale/double recovery-dismiss race. Recovery
+dismissal is now transactional and idempotent for missing, linked, terminal, or
+otherwise nonrecoverable candidates, with zero Coupon writes. The compact Home
+attention card and existing manual-entry form remain the only recovery UI.
+
+## 2026-08-09 - Shared Images Need a Durable Request Identity
+
+### Why
+
+Single-image shares were handed to Scanner through a preference that Scanner
+read only from `LaunchedEffect(Unit)`. A warm `ACTION_SEND` could update that
+preference while the existing Scanner composition stayed alive, so the new
+image was never scanned.
+
+### What Changed
+
+- The existing app-owned cache copy remains the source passed to extraction.
+- The pending URI is now paired with a request ID in one small durable store.
+- Scanner navigation carries that ID and Scanner consumes only the matching
+  request, exactly once. A new warm share therefore changes the effect key.
+- Activity recreation no longer re-enqueues its original launch intent, while
+  legacy URI-only pending requests are upgraded in place.
+
+### Evidence and Remaining Risk
+
+Focused Robolectric tests cover matching-ID consumption, mismatch rejection,
+exactly-once behavior, legacy handoff upgrade, and route identity. This change
+does not alter camera/gallery extraction or any OCR, model, ownership, or save
+policy. Batch/PDF shares retain their existing separate handoff.
+
+## 2026-08-09 - OCR Bands Are Evidence, Not Candidate Geometry
+
+### Why
+
+Dense lists and grids produced high-confidence OCR text bands that could win
+scene fusion over a lower-confidence full card surface. The resulting narrow
+crop was not a coupon boundary. A derived list/grid copy could also appear to
+add boundary evidence even though it came from the same OCR detector.
+
+### What Changed
+
+- Scene fusion now selects candidate bounds only from surface-capable proposals
+  (contour, visual/Gemma surface, modal, isolated full-field cluster, or a
+  surface-backed grouped proposal).
+- OCR anchors still contribute span evidence and may corroborate a real
+  surface, but cannot own complete candidate bounds.
+- Complete OCR-only bands are dropped from the candidate scene. Edge partials
+  remain ambiguous exclusion zones so their fields cannot leak into neighbors.
+- Independent boundary agreement now counts direct detector origins; derived
+  list/grid and fused wrapper proposals cannot impersonate extra detector votes.
+
+### Evidence and Remaining Risk
+
+Fifteen focused scene-graph tests pass, including synthetic dense-band,
+surface-ownership, exactly-derived evidence, sentinel, modal, partial, overlap,
+and padding cases. This remains fail-closed when no surface detector succeeds;
+layout/model recovery must supply a real surface instead of promoting OCR text.
+
+## 2026-08-09 - Failed Candidate Sessions Need a Small User Recovery Loop
+
+### Why
+
+Ambiguous candidates correctly performed zero Coupon writes, but the removed
+review inbox left authoritative failures invisible and permanently unresolved.
+Users had no way to confirm fields or reject the candidate.
+
+### What Changed
+
+- Home observes only unresolved candidates from authoritative failed/review
+  sessions; shadow diagnostics and completed sessions remain invisible.
+- One compact Home card opens the existing Manual Entry form with the persisted
+  candidate crop (or durable source) and proposed candidate-scoped fields.
+- User confirmation saves through one Room transaction, links the candidate,
+  records typed `USER` evidence for all four required fields, and settles the
+  session. Dismissal rejects the candidate and writes no Coupon; stale or
+  repeated dismissals are transactional no-ops so UI/worker races cannot crash.
+- The path reuses Home and Manual Entry instead of restoring a separate review
+  inbox or adding an alternate automatic extraction route.
+
+### Evidence and Remaining Risk
+
+Focused in-memory Room tests cover user commit/provenance, zero-write rejection,
+double-dismiss idempotency, stale worker transitions, and suppression of
+shadow/completed diagnostics. Main Kotlin compilation and the five focused
+tests pass. Zero-candidate layout failures still have no crop
+to review and require a fresh upload; this path intentionally does not invent a
+candidate from the full image.
+
+## 2026-08-09 - Proposal-First Gemma Layout Recovery
+
+### Why
+
+Device evidence showed that Gemma inference could run successfully yet still
+return duplicate near-full-screen boxes, while other calls exceeded the layout
+deadline. Supporting more coordinate encodings fixed observability, not the
+first loss: a general generative VLM was being asked to act as a precise object
+detector. Those boxes could not safely become candidate ownership.
+
+### What Changed
+
+- `CandidateLayoutProposalEngine` no longer calls
+  `VlmCouponLayoutDetector` or converts Gemma coordinates into authoritative
+  proposals.
+- Existing detector output is adapted through `RegionProposalGenerator` and a
+  small generic pixel-boundary generator measures high-contrast surfaces around
+  seeds without inspecting merchant names or coupon text.
+- Stable fused-region IDs are rendered on a disposable image. Gemma receives at
+  most 12 known IDs and may return only role, completeness, foreground/modal
+  state, and confidence.
+- The `layout-adjudication-v1` parser rejects unknown, duplicate, or missing IDs,
+  coordinates, exact coupon fields, extra keys, malformed states, and partial
+  responses. Gemma can rank measured geometry but cannot move it or upgrade a
+  partial surface.
+- Scene fusion retains direct geometry origins. OCR bands, derived layout rows,
+  `GEMMA_LAYOUT`, isolated OCR clusters, and full-image sentinels cannot own
+  complete geometry.
+- If no measured non-sentinel surface exists, Gemma is skipped because there is
+  nothing safe to adjudicate; the session follows the existing recovery path
+  with zero Coupon writes.
+
+### Quality, Evidence, and Remaining Risk
+
+This is a generic architectural correction rather than a prompt, merchant, or
+coordinate-format patch. Focused tests cover strict ID authority, forbidden
+geometry/text output, stable identity, partial-surface downgrade, unchanged
+bounds, visual surface measurement, flat-image rejection, modal ownership, OCR
+evidence, and sentinel behavior. The full `:app:testDebugUnitTest` suite passes.
+
+Device corpus evidence for the new adjudication route is still required before
+opening automatic save gates. The pixel surface detector is intentionally
+strict; missed boundaries must increase safe recovery volume rather than create
+wrong saves. Measure proposal recall and Gemma latency on the six-image corpus
+before changing thresholds or adding a dedicated lightweight detector.
+
+## 2026-08-10 - Phone Corpus Geometry and Adjudication First-Loss Repair
+
+### Why
+
+A 41-image phone shadow run was safe but not useful: it wrote zero Coupons,
+yet 40 sessions failed and only one produced a crop. The first loss was before
+field extraction. Local OCR/control rectangles were replacing a larger measured
+coupon surface, and Gemma could not reliably associate nine-character region
+labels after the runtime reduced a 1080x2400 screenshot to 172x384.
+
+### What Changed
+
+- A coherent exact-field OCR cluster is only a search seed. It has no boundary
+  provenance and cannot validate ownership by itself.
+- Pixel surface measurement accepts a subtle white-on-light-gray side when the
+  other measured edges and downstream ownership gates remain intact.
+- Shared OCR spans merge only geometrically comparable proposals, preventing a
+  small nested control from replacing an enclosing measured coupon region.
+- Gemma proposal labels are deterministic short IDs (`R1` through `R12`), and
+  the prompt lists required IDs without a copyable default JSON response.
+- The role contract defines `COUPON` as a whole coupon surface or complete
+  single-coupon detail bundle. Nested text, code, expiry, image, and button
+  controls are `NON_COUPON`, even when they contain coupon-related content.
+- Role-only classifications and parser failure messages are persisted as
+  bounded diagnostics; no exact coupon text is logged or authorized.
+
+### Evidence and Remaining Risk
+
+Focused JVM tests pass for non-owning OCR seeds, subtle surface edges, nested
+proposal separation, stable short labels, strict ID parsing, and whole-surface
+prompt semantics. On the Moto G82, Room migration 13 to 14 and OCR sidecar tests
+pass. The corrected detector measured the intended Kapiva region at normalized
+`0.021,0.330-0.975,0.626`; Gemma completed real layout and crop-vision calls.
+Before the final whole-surface role wording, it still promoted two nested
+controls and left the enclosing region unknown. The final phone rerun was
+interrupted by USB disconnection, so full connected/corpus evidence remains a
+release-gate requirement. Automatic save gates remain closed.
+
+## 2026-08-11 - Grid Continuity, Candidate Lane, and Gemma Schema Repair
+
+### Why
+
+The real 1080x2400 multi-card phone fixture exposed three independent first
+losses after layout inference: unbounded final-row surface searches merged two
+vertical cards, viewport-clipped cards were absent as exclusion zones, and a
+valid Gemma `conf:100` response was rejected because the shared parser accepted
+only fractional confidence. Four crop workers also competed for one model
+runtime, and a terminal candidate failure could stop a chained lane.
+
+### What Changed
+
+- OCR/grid peers now bound an open-ended surface search using the preceding or
+  following measured row pitch, preventing an internal lower card edge from
+  replacing the current card boundary.
+- Repeated measured rows and columns may infer only viewport-clipped
+  `PARTIAL_TOP` and `PARTIAL_BOTTOM` exclusion zones. These derived zones have
+  no boundary ownership and can never authorize extraction or persistence.
+- Candidate crop verification runs in one per-session WorkManager lane. A
+  terminal candidate outcome is persisted as candidate failure but completes
+  the work item so later candidates still run; cancellation remains
+  cancellation and transient model failures retain bounded retries.
+- The shared vision parser normalizes valid percentage confidence in `(1,100]`
+  to the canonical `[0,1]` range. Malformed responses persist a bounded schema
+  reason without logging coupon text.
+- A negative Gemma role still rejects ordinary measured or nested geometry,
+  but cannot erase a complete candidate already corroborated by an isolated
+  exact-field bundle and an independently validated visual boundary.
+
+### Evidence and Remaining Risk
+
+Focused JVM tests cover row-pitch bounds, non-owning grid partial inference,
+single-row refusal, pixel boundaries, scene fusion, candidate worker policy,
+and fractional/percentage confidence parsing. On the Moto G82, real Gemma
+layout produced four separate complete surfaces at pixel rows `420-960` and
+`960-1473`, plus two top and two bottom `PARTIAL_ONLY` zones; the prior
+`conf:100` crop completed without retry and the next crop started. Full JVM
+tests, debug assembly, and minified release assembly pass. CPU-only Gemma
+latency remains high (about 49-65 seconds per crop and 112-151 seconds for the
+multi-card layout), so automatic save gates remain closed pending the complete
+device corpus and performance acceptance gate.
+
+The registered phone fixtures then passed individually: the Swiggy grid in
+313.9 seconds, Lenskart in 183.6 seconds, and Kapiva in 182.0 seconds. The final
+single-detail runs also proved the negative-role correction: Lenskart retained
+the independently proven bundle while nested surfaces remained failed or
+rejected. The Swiggy pass preceded only that isolated-bundle adjudication
+addition; focused tests prove ordinary non-coupon geometry remains rejected.
+
+## 2026-08-11 - Foreground Intake Must Precede Shadow Inference
+
+### Why
+
+A gallery upload remained on `Extracting coupon data...` for more than ten
+minutes on the Moto G82. Runtime logs and persisted sessions showed that the
+same image started candidate SHADOW processing and then synchronous legacy
+extraction. Several older layout and crop retries were already waiting on the
+single Gemma runtime mutex, so the user-facing writer waited behind diagnostic
+work. Gemma calls themselves completed; the first loss was orchestration and
+queue ownership, not model installation or parsing.
+
+### What Changed
+
+- Non-authoritative intake now runs the foreground legacy writer before it
+  schedules the same image for SHADOW comparison.
+- Authoritative intake remains candidate-only and returns its durable session
+  immediately; OFF remains legacy-only.
+- SHADOW candidate work is constrained to device-idle, battery-safe execution.
+  Authoritative candidate work keeps immediate scheduling.
+- Scanner previews now transfer explicitly through the scanner back-stack
+  entry's `SavedStateHandle`, and `CouponForm` consumes that parcelable value
+  exactly once. The scanner resets only after the transfer. This survives
+  route/viewmodel scoping differences and prevents the form from extracting
+  the same image or creating a second candidate session.
+- `CouponFormViewModel` no longer starts image extraction from its constructor.
+  Coupon Form has one intake owner: its screen effect either loads an explicit
+  scanner preview or starts URI extraction, never both. Constructor extraction
+  previously raced ahead of the preview and was the hidden second writer.
+- Extraction, ownership, OCR authority, validation, and persistence rules were
+  not changed.
+
+### Evidence and Remaining Risk
+
+Focused JVM tests cover authoritative-only, legacy-only, downgraded-shadow
+ordering, and the idle shadow scheduling policy. The connected phone contained
+multiple pre-fix WorkManager requests; those requests must be cancelled or
+allowed to finish once when installing the corrected build. CPU-only Gemma
+latency is still material, but new SHADOW diagnostics can no longer enqueue
+ahead of the foreground writer for the same upload.
+
+## 2026-08-11 - Gallery Intake Is Single-Claim and Shadow Foreground Is Fast
+
+### Why
+
+A connected-device Gallery run still exceeded two minutes after shadow work
+was moved behind the foreground writer. The foreground legacy preflight itself
+could synchronously enter Gemma layout/ownership for about 152 seconds. After
+the safe ownership rejection, mutable Compose effect keys fired again and the
+ViewModel had already cleared its in-flight URI marker, so the same URI started
+a second identical extraction. The first loss was request ownership plus an
+incorrect foreground execution policy, not OCR, model installation, or the
+candidate commit gate.
+
+### What Changed
+
+- Coupon Form now claims each URI once per ViewModel. Completion or failure
+  does not release that claim, and the screen effect is keyed only to the input
+  identity rather than processing/output state.
+- The `LEGACY_THEN_SHADOW` foreground writer explicitly disables synchronous
+  model assistance. It remains within quick OCR and local ownership logic.
+- Suspected multi-card input in that fast lane fails closed and defers layout
+  to the existing asynchronous, idle-constrained unique candidate work.
+- OFF-mode legacy behavior and authoritative candidate behavior are unchanged.
+  Crop ownership, exact-field OCR authority, validation, and zero-write
+  rejection gates remain intact.
+
+### Evidence and Remaining Risk
+
+Focused JVM coverage proves one claim per URI and proves the shadow route
+disables foreground model assistance. The candidate invariant checker guards
+both policies and the fail-closed multi-card handoff. Device timing and the
+absence of a second session remain release evidence for the independent Tester
+phase; this implementation does not treat deferred SHADOW Gemma completion as
+a foreground success condition.
+
+## 2026-08-11 - Abandoned Legacy Sessions Reconcile Without Retrying Work
+
+### Why
+
+Two pre-fix `legacy-v1` sessions survived reinstall in `RUNNING` for roughly
+32 minutes and 134 minutes. They no longer owned live work, but their persisted
+state made runtime verification appear blocked. Reinstall correctly preserves
+the Room database, so process-local cleanup or WorkManager cancellation cannot
+repair these rows.
+
+### What Changed
+
+- Startup invokes a domain reconciliation use case after the first frame.
+- One transactional Room update changes only `legacy-v1` rows that are still
+  `RUNNING`, have no completion timestamp, and have an `updatedAt` older than
+  the bounded ten-minute deadline.
+- Reconciled rows become `FAILED` with failure code
+  `LEGACY_SESSION_TIMEOUT`, stage `LEGACY_STALE_RECONCILED`, and a terminal
+  timestamp. Repeated startup calls update zero rows.
+- The transition does not read or mutate candidate rows, stage leases, crop or
+  field evidence, Coupons, or WorkManager. It never retries extraction.
+
+### Evidence and Remaining Risk
+
+DAO coverage distinguishes stale legacy, fresh legacy, terminal legacy, and a
+candidate lease-shaped session, proves idempotency, and compares Coupons before
+and after. Use-case coverage proves typed parameters and deadline bounds. The
+independent Tester must still install once and verify the two historical rows
+transition exactly once while fresh runtime sessions remain unaffected.
+
+## 2026-08-11 - Three Project-Scoped Delivery Agents Activated
+
+### Why
+
+The repository had orchestration gates and a specialist roster but no
+executable project-scoped Planner, Developer, and Tester definitions. The main
+thread could therefore perform or accept work without consistently separating
+root-cause planning, implementation ownership, and independent release proof.
+
+### What Changed
+
+- Added project-scoped custom agents under `.codex/agents/`: a read-only
+  Planner, workspace-writing Developer, and independent Tester whose writes are
+  limited to generated build/test evidence.
+- Activated the sequential `planner -> orchestrator acceptance -> developer ->
+  tester` chain in `AGENTS.md` and the orchestration docs.
+- Kept knowledge-base updates inside the Developer work item and made Tester
+  verify them instead of creating a fourth Knowledge Agent.
+- Added static framework validation for the agent files, sandbox boundaries,
+  first-loss gates, rollout restrictions, and exact Tester decisions.
+- Added a task-scoped commit gate: Planner defines the canonical subject,
+  problem statement, and scope; Developer commits only explicitly staged task
+  changes after its checks pass; Tester verifies the commit and tested tree.
+
+### Quality, Evidence, and Remaining Risk
+
+Quality is durable for repo workflow: the agents preserve candidate-first
+ownership, OCR/VLM/validator authority, safe failure, closed auto-save gates,
+dirty-worktree protection, and independent device/release evidence. This change
+does not alter Android runtime behavior. Validation is
+`python3 scripts/check_agent_framework.py` plus `git diff --check`; Android
+builds are unnecessary for this agent/configuration-only update. Enforcement
+still depends on the main orchestrator following root `AGENTS.md` and rejecting
+incomplete handoffs.
+
+Commit automation remains local-only. Broad staging, mixed user changes,
+history rewriting, and pushing are excluded; an inseparable dirty-worktree
+overlap blocks the commit instead of absorbing unrelated work.
+
+## 2026-08-11 - Candidate Review Mode Owns Gallery Intake End to End
+
+### Why
+
+The candidate pipeline could create durable sessions but Gallery immediately
+navigated Home after session acceptance. SHADOW foreground extraction could
+therefore fail safely while the candidate result remained disconnected from
+the form. OCR grouping also entered the proposal set before image pixels had
+proved a coupon surface, so Gemma had no trustworthy measured topology to
+adjudicate.
+
+### What Changed
+
+- `AUTHORITATIVE_REVIEW_ONLY` is now the safe default and the destination for
+  closed single/multi auto-save gates. SHADOW remains comparison-only.
+- Generic bounded OCR groups are search seeds only. Candidate geometry comes
+  from contour/fused detector bounds or four-edge pixel surface measurement;
+  OCR-only groups and isolated field clusters cannot authorize ownership.
+- Gemma layout remains an adjudicator over unresolved measured surfaces. Crop
+  Gemma remains limited to visual states and contradictions, while OCR owns
+  exact field values.
+- Review-only verification persists `VALIDATED` or `REVIEW_REQUIRED`, exposes
+  candidate-scoped field evidence, and performs zero Coupon writes.
+- Coupon Form owns one session, observes a typed durable outcome with a bounded
+  deadline, fills the form from the candidate crop/evidence, and uses the
+  transactional idempotent review resolver only after the user presses Save.
+
+### Evidence and Remaining Risk
+
+Focused release-mode, coordinator, outcome, surface-boundary, finalizer, and
+review-resolution tests pass with Java 17. Static invariants guard the default,
+zero-write review boundary, measured-geometry rule, and form observation/save
+contract. Full unit tests, debug assembly, and device evidence remain the
+independent Tester gate; automatic single/multi writes remain closed.
+
+### Presentation Safety Correction
+
+Candidate presentation is also ownership-gated. The form opens only when one
+coupon surface has accepted candidate-scoped OCR evidence for both STORE and
+OFFER. Missing required evidence, multiple/partial coupon surfaces, or a
+non-reviewable state shows a dedicated top-level review panel with the source
+or crop and a reason; it never manufactures `Unknown Store` or `Coupon offer`
+as extracted data and exposes no Save action. Accepted typed absence evidence
+maps code/expiry states without inventing exact values: OCR can ground visible
+`NO_CODE_NEEDED`, while VLM can ground visually verified absence.
+
+Foreground waiting is bounded separately from the durable worker deadline.
+After 15 seconds Coupon Form stops blocking, shows that processing continues
+in the same session, and offers Back/Home without retrying or claiming the URI
+again. Observation continues until the original 180-second deadline, whose
+idempotent DAO transition terminalizes the session once. A unique delayed
+WorkManager deadline job owns this fail-safe after the UI leaves or the process
+is recreated. Layout and crop-verification workers re-read terminal session
+state after model inference, so a late Gemma result cannot overwrite the
+deadline failure or resume persistence.
+
+### Production Activation Semantics
+
+Existing installations can carry a SHADOW preference written under the retired
+rollout semantics. The mode provider now owns a versioned, one-time migration:
+an old or missing-version SHADOW value becomes
+`AUTHORITATIVE_REVIEW_ONLY`, while explicit OFF remains OFF as the rollback
+control. New installations also persist review-only plus the current semantics
+version. Once that version is recorded, an explicitly selected future SHADOW
+value remains SHADOW. `set()` writes mode and semantics version atomically, and
+MainActivity invokes `current()` at startup so activation does not depend on a
+test command, `run-as`, or the first upload.
+
+## 2026-08-11 - Measured Surface Composition and Candidate-Scoped Review
+
+### Why
+
+Pixel detectors could report both a coupon's outer enclosure and an inner
+details panel as peer coupon regions. Literal viewport-edge completeness also
+allowed OCR quality to blur the difference between a clipped surface and an
+unreadable complete surface. At crop extraction, parser and role-resolver
+outputs could collapse too early, making blank overwrite and conflicting OCR
+roles difficult to preserve safely.
+
+### What Changed
+
+- Added one generic surface-composition policy before scene-graph fusion. It
+  classifies existing measured rectangles as outer surfaces, nested panels, or
+  fragments without creating or expanding bounds.
+- Completeness now comes only from measured enclosure geometry. Clipped or
+  missing-edge surfaces remain partial/occluded exclusion zones; only complete
+  measured outer CARD/MODAL candidates may reach Gemma adjudication.
+- Added typed parser and role-resolver OCR proposals with a single arbitrator.
+  Blank output cannot replace supported text, agreement selects one value, and
+  conflicting supported values route to review. Accepted evidence retains its
+  candidate crop span IDs and bounds.
+- Added generic OFFER-role exclusions for expiry/status/code labels, CTA text,
+  ratings, and chrome.
+- Extended the existing Coupon Form review state to render each candidate crop,
+  completeness/status, accepted fields, and reason independently. It adds no
+  new route or persistence path and exposes the existing form/Save only for one
+  candidate with supported STORE and OFFER evidence.
+- Partial and nested diagnostic surfaces no longer count as peer ownership
+  candidates. One complete outer coupon opens directly beside those exclusion
+  zones. When several complete outer coupons exist, each supported item offers
+  `Review this coupon`; selection maps only that persisted crop/evidence into
+  the same form and preserves the existing session/candidate identity without
+  rerunning OCR, Gemma, or intake.
+- Review eligibility is derived only from typed candidate columns plus accepted
+  crop-OCR evidence. `ownershipProofJson` remains diagnostic and cannot control
+  form access or saving.
+
+### Quality, Evidence, and Remaining Risk
+
+Focused composition, scene-graph, field resolver, proposal arbitration, crop
+evidence, and presentation tests pass with Java 17. The correction remains
+brand-independent and keeps automatic single/multi writes closed. Full unit,
+assembly, Android-test compilation, invariant, and device proof remain release
+gates; detector quality may still increase review volume, but cannot authorize
+a fragment, nested panel, or cross-candidate field write.

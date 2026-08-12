@@ -8,37 +8,63 @@ OCR owns exact visible text.
 Merge/save policy owns trust and overwrite authority.
 ```
 
+Capture timestamp is immutable intake evidence for an extraction run. Every
+deterministic, progressive, crop, and validation pass must receive the same
+reference time. A bitmap object identity is not a source URI; when no durable
+URI exists, metadata lookup is skipped rather than silently changing to import
+time or the current clock.
+
+OCR fallback is capability-gated. A fallback predicate may request a secondary
+engine, but a secondary engine known to be unavailable is not invoked again for
+each source or crop. The primary OCR result remains usable, and engine
+unavailability is reported once for the coordinator lifecycle.
+
 ## Pipeline
 
 ```text
-full screenshot
--> visual ownership/layout
--> owned crop
--> crop OCR exact text
--> Gemma field-state verification
--> merge/save trust policy
--> review UI or clean coupon
+durable source/session
+-> global OCR proposal evidence (non-authoritative)
+-> measured contour/visual-surface/OCR layout proposals
+-> optional Gemma adjudication of known proposal IDs
+-> fused persisted candidates
+-> boundary validation and owned crop artifact
+-> crop OCR exact text with candidate field evidence
+-> optional Gemma crop field-state verification
+-> bundle validation and transactional commit
+-> trusted coupon(s) or internal safe failure
 ```
 
-Full-screen OCR may create candidates and evidence. It must not create clean
-coupon truth when a modal, multi-card screen, or unproven foreground surface is
-present.
+Full-screen OCR may create proposal hints and global evidence. It cannot write
+candidate field evidence, populate final fields, or authorize a commit.
+`FULL_IMAGE_SENTINEL` is never ownership-eligible. `debugVisionEvidence` and
+other diagnostic JSON cannot replace typed candidate/provenance state.
 
-## Layout Prompt Contract
+Candidate identity survives process death through
+`CouponProcessingSession`/`CouponProcessingCandidate`. Exact-field evidence is
+stored in `coupon_candidate_field_evidence`, and only
+`CommitProcessingCandidateUseCase` may turn an eligible candidate into a
+Coupon.
 
-Canonical source: `GemmaVisionPrompts.LAYOUT`.
+## Layout Adjudication Contract
+
+Canonical source: `GemmaVisionPrompts.layoutAdjudication(...)`.
+
+The authoritative candidate pipeline does not ask Gemma to generate bounds.
+Fast geometry sources produce stable regions first. A disposable annotated image
+labels those regions, and Gemma may classify only the supplied IDs.
 
 Allowed output:
 
 ```json
 {
-  "layoutState": "MODAL_FOREGROUND",
-  "confidence": 0.82,
-  "cards": [
+  "proposals": [
     {
-      "active": true,
-      "confidence": 0.81,
-      "bounds": { "x": 0.12, "y": 0.24, "w": 0.76, "h": 0.42 }
+      "id": "R12AB34CD",
+      "role": "COUPON",
+      "completeness": "COMPLETE",
+      "foreground": true,
+      "modal": true,
+      "confidence": 0.81
     }
   ]
 }
@@ -46,11 +72,15 @@ Allowed output:
 
 Rules:
 
-- Layout pass must not return store, offer, code, expiry, or `fields`.
-- Bounds must be measured normalized `0..1` values around the visible
-  coupon/card/modal.
-- Zero-size, malformed, copied/default, or low-confidence bounds are rejected.
-- If unsure, return `LOW_CONFIDENCE` with `cards: []`.
+- Every supplied ID must appear exactly once; unknown, missing, or duplicate IDs
+  reject the entire response.
+- Bounds, coordinates, store, offer, code, expiry, `fields`, and extra schema
+  keys are forbidden.
+- Gemma may downgrade a region, mark it non-coupon, or corroborate a visual role.
+  It cannot create, resize, merge, or split geometry.
+- A model role is useful only when the same region already has a direct
+  geometry-capable origin. Full-image sentinels and OCR-only bands are omitted.
+- A partial measured region cannot be upgraded to complete by model output.
 
 ## Field-Label Prompt Contract
 
@@ -83,9 +113,11 @@ Rules:
 
 ## Rejected Gemma Output
 
-Reject or downgrade to review-only when:
+Reject the candidate without a Coupon write when:
 
-- layout bounds are zero, malformed, default-looking, or low confidence;
+- layout adjudication returns bounds, unknown/missing/duplicate IDs, extra
+  keys, malformed states, or low confidence;
+- a proposed role has no measured geometry-capable source;
 - layout includes final coupon fields;
 - field labels include placeholders such as `store`, `offer`, `code`, or
   `expiry` as PRESENT text;
@@ -103,8 +135,134 @@ Reject or downgrade to review-only when:
   `NO_CODE_NEEDED` or `NOT_VISIBLE`.
 - `VISION_VALUE_VERIFIED`: vision-supported value, still requiring OCR exact
   support for code.
-- `USER_CONFIRMED`: explicit user edit/review confirmation only.
+- `USER_CONFIRMED`: legacy/manual-entry evidence only; candidate-first image
+  intake does not depend on a separate candidate inbox. Review-only intake
+  returns to the existing Coupon Form, which reads candidate-scoped evidence
+  and commits only after explicit user confirmation.
 
-Weak OCR cannot overwrite verified or user-confirmed values. Review-only vision
-failures must preserve useful existing fields and add review metadata instead
-of replacing them with generic values.
+Weak OCR cannot overwrite verified or user-confirmed values. Vision failures
+must preserve useful existing Coupon fields in legacy verification, while new
+candidate-first intake records an internal failure and performs no write.
+
+Candidate-first commits additionally require a complete CARD/MODAL, validated
+boundary, non-ambiguous ownership above threshold, one spatially consistent
+crop-owned field bundle, adequate timestamp provenance for relative expiry,
+and an unused candidate idempotency key. Shadow mode performs no Coupon writes.
+
+Completeness is geometric: all four coupon sides must be measured inside the
+content viewport. OCR coherence may promote a complete measured enclosure to
+an outer coupon surface, but it cannot turn a clipped surface into COMPLETE.
+Contained detail panels are diagnostic and non-owning. Gemma receives only the
+stable IDs of complete measured outer proposals and cannot return new bounds.
+
+Inside one owned crop, parser and role-resolver results remain separate typed
+OCR proposals until arbitration. Blank or unsupported output cannot overwrite
+a supported proposal; incompatible supported values make the candidate
+review-required. Generic role exclusions prevent expiry/status/code labels,
+actions, ratings, and app chrome from becoming OFFER text. Candidate review
+renders each crop and its accepted fields independently; it never combines
+fields from different candidates. Partial and nested surfaces are view-only
+diagnostics and do not count as competing owners. For multiple complete outer
+candidates, only an item with accepted crop-OCR STORE and OFFER evidence may
+open the existing form; that selection reuses the same session/candidate IDs
+and performs no OCR or Gemma rerun.
+UI eligibility uses typed candidate columns only: region type, completeness,
+boundary validation, ownership ambiguity, and status. Diagnostic ownership JSON
+never authorizes form access or saving.
+
+## Versioned Contract and Contradiction Invariants
+
+- Authoritative layout adjudication reports `layout-adjudication-v1`. A modal or
+  foreground state without measured geometry creates no ownership region.
+- The older `layout-v2` coordinate parser is compatibility/shadow diagnostic
+  code only. Its regions cannot enter `CandidateLayoutProposalEngine` or
+  authorize candidate ownership.
+- The legacy pixel-bounds compatibility parser rejects non-positive or
+  out-of-source geometry and any final coupon fields. It cannot turn a model's
+  store, offer, code, or expiry text into structural authority.
+- Crop field-state diagnostics report `field-state-v2` and stable contradiction
+  reasons. Crop OCR exact code or expiry evidence wins as value evidence, but a
+  conflicting VLM `NO_CODE_NEEDED` or `NOT_VISIBLE` state makes the whole bundle
+  ineligible for commit.
+- An exact value emitted by the VLM but unsupported by owned-crop OCR is never
+  accepted silently. It is excluded from mutation and recorded as a
+  contradiction so verification cannot be marked clean.
+
+## Candidate Crop Visual-State Adapter
+
+`CandidateVerificationWorker` invokes `CandidateCropVisualStateVerifier` only
+while the persisted crop bitmap is open and only when visual state supplies a
+missing proof. The adapter has no source-image URI and cannot fall back to
+full-image pixels or OCR. A validated, non-ambiguous crop with independently
+owned OCR-exact PRESENT code and expiry skips Gemma.
+
+- Candidate VLM evidence uses source `VLM_VISUAL_STATE` and contract
+  `candidate-crop-field-state-v2`.
+- Typed rows persist layout state, required-field visibility, code state, and
+  expiry state. Their `proposedValue` is always null; VLM text never becomes an
+  exact candidate value.
+- OCR remains authoritative for an exact code or expiry. `NO_CODE_NEEDED` and
+  `NOT_VISIBLE` require a compatible VLM visual state on the same crop.
+- Redeem-code persistence preserves the owned OCR token's character identity
+  and case. Case folding is permitted only through a separate comparison key
+  used for validation or deduplication; it must never replace the saved or
+  displayed value. Ambiguous OCR characters such as `1`/`I` are not repaired
+  without stronger candidate-scoped evidence.
+- Relative expiry uses the session's immutable intake timestamp evidence.
+  `EXIF_HIGH` is reserved for EXIF original/digitized capture tags; generic
+  EXIF modification time is low-confidence and PNG/no-EXIF imports fall back
+  to the persisted session intake time as `IMPORT_TIME_LOW`. Worker retries
+  preserve the first persisted timestamp, source, and confidence.
+- When visual state is required, disabled, missing, timed-out, failed,
+  low-confidence, incomplete, or malformed VLM results persist rejected
+  visual-state evidence and fail the candidate without a Coupon write after
+  bounded retry policy is exhausted.
+- OCR/VLM contradictions use the stable field-state reasons and make bundle
+  validation ineligible. Release gates remain independent of model success and
+  open only after their screenshot acceptance suites pass.
+
+## Bounded Layout Adjudication
+
+Real-device corpus runs showed that open-ended Gemma coordinate generation was
+both slow and geometrically unreliable. Completed calls often emitted duplicate
+near-full-screen boxes. Parser compatibility could explain those responses but
+could not turn them into coupon boundaries.
+
+- Gemma receives a disposable annotated image and at most 12 measured proposal
+  IDs. IDs are deterministic short labels (`R1` through `R12`) so they remain
+  legible after runtime image downscaling. Global OCR is not appended.
+- The response contains ID classifications only, preventing model-produced
+  coordinates from acquiring authority.
+- Gemma runs at most once for an unresolved layout stage, and only when at least
+  one non-sentinel measured surface exists. With no measured surface, the
+  session routes directly to safe recovery.
+- The vision context budget is 1536 tokens. Runtime stage logs include the
+  configured budget and whether a complete top-level JSON object was present.
+- Incomplete, malformed, extra-field, or low-confidence output is rejected.
+  The parser never repairs a response, changes a boundary, or upgrades a
+  partial surface.
+- `COUPON` means an enclosing whole coupon surface or complete single-coupon
+  detail bundle. A nested text band, code/expiry row, image, or button is
+  `NON_COUPON`; coupon-related text inside a control does not grant ownership.
+- The legacy coordinate prompt/parser remains available only for comparison
+  during rollout and is statically forbidden from authoritative routing.
+
+## Durable Worker Execution
+
+WorkManager unique names reduce duplicate delivery but are not the persistence
+boundary. Candidate pipeline stages atomically claim their existing typed Room
+state before source, layout, or crop extraction work begins.
+
+- Session stages use `status`, `lastCompletedStage`, and `updatedAt` as a
+  bounded lease; candidate extraction uses the equivalent candidate status and
+  timestamp. No execution-only table or schema migration is required.
+- A live claim makes a concurrent delivery retry without doing OCR, Gemma, or
+  commit work. Normal transient failures release the candidate claim before
+  retry.
+- A claim becomes recoverable after ten minutes if a process dies. This exceeds
+  the bounded model request plus normal runtime-lock wait. Terminal
+  session/candidate state remains a no-op, and transactional commit idempotency
+  remains the final write guard.
+- Layout restart also promotes persisted `READY` candidates with durable crops
+  to `SELECTED` before re-enqueueing verification, covering process death
+  between candidate insertion and selection.
