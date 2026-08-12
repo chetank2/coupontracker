@@ -13,9 +13,14 @@ import com.example.coupontracker.data.util.CouponDedupUtils
         Coupon::class,
         LearnedPattern::class,          // V2: Pattern storage
         ExtractionFeedback::class,      // V2: Feedback & telemetry
-        ValidatorFeedbackRecord::class  // Validator override & correction dataset
+        ValidatorFeedbackRecord::class, // Validator override & correction dataset
+        CouponProcessingSession::class,
+        CouponProcessingCandidate::class,
+        CouponCandidateFieldEvidence::class,
+        CouponProcessingGlobalOcrSpan::class,
+        CouponCandidateOcrSpan::class
     ],
-    version = 17,
+    version = 20,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -24,6 +29,11 @@ abstract class CouponDatabase : RoomDatabase() {
     abstract fun learnedPatternDao(): LearnedPatternDao              // V2: Pattern management
     abstract fun extractionFeedbackDao(): ExtractionFeedbackDao      // V2: Feedback management
     abstract fun validatorFeedbackDao(): ValidatorFeedbackDao        // Validator dataset management
+    abstract fun couponProcessingSessionDao(): CouponProcessingSessionDao
+    abstract fun couponProcessingCandidateDao(): CouponProcessingCandidateDao
+    abstract fun couponCandidateFieldEvidenceDao(): CouponCandidateFieldEvidenceDao
+    abstract fun couponProcessingGlobalOcrSpanDao(): CouponProcessingGlobalOcrSpanDao
+    abstract fun couponCandidateOcrSpanDao(): CouponCandidateOcrSpanDao
 
     companion object {
         const val DATABASE_NAME = "coupon_database"
@@ -105,7 +115,6 @@ abstract class CouponDatabase : RoomDatabase() {
                     )
                     """.trimIndent()
                 )
-
                 database.execSQL(
                     """
                     INSERT INTO `coupons_new` (
@@ -763,6 +772,174 @@ abstract class CouponDatabase : RoomDatabase() {
         val MIGRATION_16_17 = object : Migration(16, 17) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE coupons ADD COLUMN fieldTrustJson TEXT NOT NULL DEFAULT '{}'")
+            }
+        }
+
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `coupon_processing_sessions` (
+                        `sessionId` TEXT NOT NULL,
+                        `sourceUri` TEXT,
+                        `sourceType` TEXT NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `totalItems` INTEGER NOT NULL,
+                        `processedItems` INTEGER NOT NULL,
+                        `persistedCouponCount` INTEGER NOT NULL,
+                        `failureReason` TEXT,
+                        `metadataJson` TEXT NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        `completedAt` INTEGER,
+                        PRIMARY KEY(`sessionId`)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_coupon_processing_sessions_status` " +
+                        "ON `coupon_processing_sessions` (`status`)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_coupon_processing_sessions_updatedAt` " +
+                        "ON `coupon_processing_sessions` (`updatedAt` DESC)"
+                )
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_coupon_processing_sessions_sourceUri` " +
+                        "ON `coupon_processing_sessions` (`sourceUri`)"
+                )
+            }
+        }
+
+        val MIGRATION_18_19 = object : Migration(18, 19) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("CREATE TABLE IF NOT EXISTS `coupon_processing_candidates` (`sessionId` TEXT NOT NULL, `candidateId` TEXT NOT NULL, `status` TEXT NOT NULL, `normalizedBoundsJson` TEXT NOT NULL, `ownershipProofJson` TEXT NOT NULL, `cropOcrText` TEXT, `selectedCouponId` INTEGER, `createdAt` INTEGER NOT NULL, `updatedAt` INTEGER NOT NULL, PRIMARY KEY(`sessionId`, `candidateId`))")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_candidates_sessionId` ON `coupon_processing_candidates` (`sessionId`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_candidates_status` ON `coupon_processing_candidates` (`status`)")
+            }
+        }
+
+        val MIGRATION_19_20 = object : Migration(19, 20) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN pipelineVersion TEXT NOT NULL DEFAULT 'candidate-v1'")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN configuredMode TEXT NOT NULL DEFAULT 'OFF'")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN effectiveMode TEXT NOT NULL DEFAULT 'OFF'")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN modeDowngradeReason TEXT")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN rolloutMode TEXT NOT NULL DEFAULT 'OFF'")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN sourceWidth INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN sourceHeight INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN sourceOrientation INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN sourceContentHash TEXT")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN captureTimestamp INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN timestampSource TEXT NOT NULL DEFAULT 'IMPORT_TIME_LOW'")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN timestampConfidence REAL NOT NULL DEFAULT 0.0")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN detectedCandidateCount INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN readyCandidateCount INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN reviewCandidateCount INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN partialCandidateCount INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN rejectedCandidateCount INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN lastCompletedStage TEXT NOT NULL DEFAULT 'ACCEPTED'")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN failureCode TEXT")
+
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN regionType TEXT NOT NULL DEFAULT 'FULL_IMAGE_SENTINEL'")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN completeness TEXT NOT NULL DEFAULT 'OCCLUDED'")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN normalizedLeft REAL")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN normalizedTop REAL")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN normalizedRight REAL")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN normalizedBottom REAL")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN pixelLeft INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN pixelTop INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN pixelRight INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN pixelBottom INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN foregroundRank INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN boundaryConfidence REAL NOT NULL DEFAULT 0.0")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN ownershipSource TEXT NOT NULL DEFAULT 'NONE'")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN ownershipConfidence REAL NOT NULL DEFAULT 0.0")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN ownershipAmbiguous INTEGER NOT NULL DEFAULT 1")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN boundaryValidated INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN cropArtifactUri TEXT")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN cropPixelLeft INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN cropPixelTop INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN cropPixelRight INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN cropPixelBottom INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN autoSaveEligible INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN rejectionReason TEXT")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN bundleValidationDecision TEXT NOT NULL DEFAULT 'PENDING'")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN bundleValidationReason TEXT")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN bundleValidationVersion TEXT")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN repeatedSectionCount INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN idempotencyKey TEXT")
+
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS coupon_candidate_field_evidence (
+                        evidenceId TEXT NOT NULL,
+                        sessionId TEXT NOT NULL,
+                        candidateId TEXT NOT NULL,
+                        fieldType TEXT NOT NULL,
+                        proposedValue TEXT,
+                        absenceState TEXT,
+                        source TEXT NOT NULL,
+                        ocrSpanIdsJson TEXT NOT NULL,
+                        cropRelativeBoundsJson TEXT,
+                        confidence REAL NOT NULL,
+                        extractionStrategy TEXT NOT NULL,
+                        status TEXT NOT NULL,
+                        reason TEXT,
+                        timestampSource TEXT,
+                        timestampConfidence REAL,
+                        createdAt INTEGER NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        PRIMARY KEY(evidenceId)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS coupon_candidate_ocr_spans (
+                        spanId TEXT NOT NULL,
+                        sessionId TEXT NOT NULL,
+                        candidateId TEXT NOT NULL,
+                        text TEXT NOT NULL,
+                        cropLeft INTEGER NOT NULL,
+                        cropTop INTEGER NOT NULL,
+                        cropRight INTEGER NOT NULL,
+                        cropBottom INTEGER NOT NULL,
+                        sourceLeft INTEGER NOT NULL,
+                        sourceTop INTEGER NOT NULL,
+                        sourceRight INTEGER NOT NULL,
+                        sourceBottom INTEGER NOT NULL,
+                        confidence REAL NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        PRIMARY KEY(spanId)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS coupon_processing_global_ocr_spans (
+                        spanId TEXT NOT NULL,
+                        sessionId TEXT NOT NULL,
+                        text TEXT NOT NULL,
+                        pixelLeft INTEGER NOT NULL,
+                        pixelTop INTEGER NOT NULL,
+                        pixelRight INTEGER NOT NULL,
+                        pixelBottom INTEGER NOT NULL,
+                        confidence REAL NOT NULL,
+                        engine TEXT NOT NULL,
+                        createdAt INTEGER NOT NULL,
+                        PRIMARY KEY(spanId)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_coupon_processing_candidates_selectedCouponId ON coupon_processing_candidates(selectedCouponId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_coupon_processing_candidates_sessionId_status ON coupon_processing_candidates(sessionId, status)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_coupon_processing_candidates_idempotencyKey ON coupon_processing_candidates(idempotencyKey)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_coupon_candidate_field_evidence_sessionId_candidateId ON coupon_candidate_field_evidence(sessionId, candidateId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_coupon_candidate_field_evidence_fieldType ON coupon_candidate_field_evidence(fieldType)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_coupon_candidate_field_evidence_status ON coupon_candidate_field_evidence(status)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_coupon_processing_global_ocr_spans_sessionId ON coupon_processing_global_ocr_spans(sessionId)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS index_coupon_candidate_ocr_spans_sessionId_candidateId ON coupon_candidate_ocr_spans(sessionId, candidateId)")
             }
         }
     }

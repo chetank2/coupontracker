@@ -40,6 +40,40 @@ object CouponFieldKey {
 object FieldTrustSnapshot {
     fun emptyJson(): String = "{}"
 
+    fun ownedCropOcr(
+        storePresent: Boolean,
+        descriptionPresent: Boolean,
+        codePresent: Boolean,
+        expiryPresent: Boolean
+    ): String {
+        val root = JSONObject()
+        putIfStronger(
+            root,
+            CouponFieldKey.STORE_NAME,
+            if (storePresent) FieldTrust.OCR_VERIFIED else FieldTrust.UNKNOWN,
+            FieldProvenance.OCR_CROP
+        )
+        putIfStronger(
+            root,
+            CouponFieldKey.DESCRIPTION,
+            if (descriptionPresent) FieldTrust.OCR_VERIFIED else FieldTrust.UNKNOWN,
+            FieldProvenance.OCR_CROP
+        )
+        putIfStronger(
+            root,
+            CouponFieldKey.REDEEM_CODE,
+            if (codePresent) FieldTrust.OCR_VERIFIED else FieldTrust.UNKNOWN,
+            FieldProvenance.OCR_CROP
+        )
+        putIfStronger(
+            root,
+            CouponFieldKey.EXPIRY_DATE,
+            if (expiryPresent) FieldTrust.OCR_VERIFIED else FieldTrust.UNKNOWN,
+            FieldProvenance.OCR_CROP
+        )
+        return root.toString()
+    }
+
     fun initializeOcrGuess(coupon: Coupon): String {
         val root = parse(coupon.fieldTrustJson)
         putIfStronger(

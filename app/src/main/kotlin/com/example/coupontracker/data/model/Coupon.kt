@@ -1,12 +1,15 @@
 package com.example.coupontracker.data.model
 
+import android.os.Parcelable
 import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.example.coupontracker.data.util.CouponDedupUtils
 import com.example.coupontracker.data.util.CurrencyUtils
 import com.example.coupontracker.data.util.DescriptionUtils
 import java.util.Date
+import kotlinx.parcelize.Parcelize
 
+@Parcelize
 @Entity(tableName = "coupons")
 data class Coupon(
     @PrimaryKey(autoGenerate = true)
@@ -76,7 +79,7 @@ data class Coupon(
     // Field-level trust/provenance. This keeps weak OCR values representable as
     // guesses instead of forcing every non-null value to mean "verified".
     val fieldTrustJson: String = FieldTrustSnapshot.emptyJson()
-) {
+) : Parcelable {
     fun withAdditionalDetails(vararg details: String?): Coupon {
         val mergedDescription = DescriptionUtils.appendDetails(description, *details)
         return copy(
