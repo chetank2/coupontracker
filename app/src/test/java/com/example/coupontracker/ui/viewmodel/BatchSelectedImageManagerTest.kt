@@ -3,6 +3,7 @@ package com.example.coupontracker.ui.viewmodel
 import android.content.Context
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
+import com.example.coupontracker.domain.processing.SourceType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertSame
 import org.junit.Test
@@ -46,5 +47,20 @@ class BatchSelectedImageManagerTest {
         assertEquals("application/pdf", images.single().mimeType)
         assertEquals(1, images.single().selectionOrder)
         assertSame(images, duplicateResult)
+    }
+
+    @Test
+    fun `batch item preserves its typed intake source`() {
+        val shared = manager.addImages(
+            currentImages = emptyList(),
+            uris = listOf(Uri.parse("content://share/image")),
+            sourceType = SourceType.SHARE_INTENT
+        )
+
+        assertEquals(SourceType.SHARE_INTENT, shared.single().sourceType)
+        assertEquals(SourceType.BATCH, manager.addPdf(
+            emptyList(),
+            Uri.parse("content://batch/pdf")
+        ).single().sourceType)
     }
 }

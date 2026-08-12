@@ -65,6 +65,34 @@ class RedeemCodeOwnershipGateTest {
     }
 
     @Test
+    fun `clears mixed OCR code when evidence contains only a detector crop region`() {
+        val unsafe = coupon(
+            redeemCode = "CAFE50",
+            rawOcrText = """
+                code: CREDBASS
+                Zepto Cafe
+                code: CAFE50
+            """.trimIndent(),
+            debugVisionEvidence = """
+                {
+                  "stage": "detected_crop_region",
+                  "detectedRegion": {
+                    "source": "DETECTOR_REGION",
+                    "groupType": "CARD",
+                    "confidence": 0.91,
+                    "detectionStatus": "COMPLETE"
+                  }
+                }
+            """.trimIndent()
+        )
+
+        val sanitized = gate.sanitizeForPersistence(unsafe)
+
+        assertNull(sanitized.redeemCode)
+        assertEquals(Coupon.CodeState.UNKNOWN, sanitized.codeState)
+    }
+
+    @Test
     fun `review-only multi coupon incoming clears existing code during merge`() {
         val review = coupon(
             redeemCode = null,
@@ -80,7 +108,8 @@ class RedeemCodeOwnershipGateTest {
         rawOcrText: String? = null,
         extractionRunPath: String? = null,
         extractionStage: String? = null,
-        extractionSource: String? = null
+        extractionSource: String? = null,
+        debugVisionEvidence: String? = null
     ): Coupon {
         return Coupon(
             storeName = "Zepto",
@@ -91,6 +120,7 @@ class RedeemCodeOwnershipGateTest {
             extractionRunPath = extractionRunPath,
             extractionStage = extractionStage,
             extractionSource = extractionSource,
+            debugVisionEvidence = debugVisionEvidence,
             codeState = if (redeemCode == null) Coupon.CodeState.UNKNOWN else Coupon.CodeState.PRESENT
         )
     }

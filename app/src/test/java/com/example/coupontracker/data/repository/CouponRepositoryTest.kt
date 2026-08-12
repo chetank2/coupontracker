@@ -16,6 +16,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Before
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import java.util.Date
 
 class CouponRepositoryTest {
@@ -77,6 +78,25 @@ class CouponRepositoryTest {
         coVerify { couponDao.insertCoupon(coupon) }
         assert(result == 1L)
         verify(exactly = 0) { reminderScheduler.schedule(any(), any()) }
+    }
+
+    @Test
+    fun `insertCoupon preserves exact redeem code characters`() = runBlocking {
+        val coupon = Coupon(
+            storeName = "Kapiva",
+            description = "Upto 40% Off",
+            redeemCode = "KAPW1M3LAfAhSe",
+            imageUri = null,
+            rawOcrText = "Code: KAPW1M3LAfAhSe",
+            codeState = Coupon.CodeState.PRESENT
+        )
+        coEvery { couponDao.insertCoupon(any()) } returns 2L
+
+        repository.insertCoupon(coupon)
+
+        coVerify {
+            couponDao.insertCoupon(match { it.redeemCode == "KAPW1M3LAfAhSe" })
+        }
     }
 
     @Test
@@ -289,7 +309,7 @@ class CouponRepositoryTest {
     }
 
     @Test
-    fun `saveOrMergeCoupon clears stale code when incoming coupon is multi coupon review`() = runBlocking {
+    fun `saveOrMergeCoupon rejects multi coupon processing artifact`() = runBlocking {
         val normalized = CouponDedupUtils.normalizeDescription("you won flat 50 off on your next")
         val existing = Coupon(
             id = 29,
@@ -329,19 +349,11 @@ class CouponRepositoryTest {
         } returns existing
         coEvery { couponDao.updateCoupon(any()) } returns Unit
 
-        repositoryImpl.saveOrMergeCoupon(incoming, normalized, null, null)
+        val result = repositoryImpl.saveOrMergeCoupon(incoming, normalized, null, null)
 
-        coVerify {
-            couponDao.updateCoupon(
-                match {
-                    it.id == existing.id &&
-                        it.redeemCode == null &&
-                        it.primaryRedeemCode == null &&
-                        it.redeemCodes == null &&
-                        it.needsAttention
-                }
-            )
-        }
+        assertEquals(0L, result)
+        coVerify(exactly = 0) { couponDao.updateCoupon(any()) }
+        coVerify(exactly = 0) { couponDao.insertCoupon(any()) }
     }
 
     @Test
@@ -479,6 +491,29 @@ class CouponRepositoryTest {
                 }
             )
         }
+    }
+
+    @Test
+    fun `updateCoupon rejects unowned processing artifact`() = runBlocking {
+        val coupon = Coupon(
+            id = 30,
+            storeName = "Zepto",
+            description = "you won flat 50 off on your next",
+            redeemCode = "CREDBASS",
+            imageUri = null,
+            rawOcrText = """
+                code: CREDBASS
+                Zepto Cafe
+                code: CAFE50
+            """.trimIndent(),
+            extractionSource = Coupon.ExtractionSource.OCR_VERIFIED,
+            extractionStage = "MULTI_COUPON_IMPORT_REVIEW",
+            codeState = Coupon.CodeState.PRESENT
+        )
+
+        repository.updateCoupon(coupon)
+
+        coVerify(exactly = 0) { couponDao.updateCoupon(any()) }
     }
 
     @Test

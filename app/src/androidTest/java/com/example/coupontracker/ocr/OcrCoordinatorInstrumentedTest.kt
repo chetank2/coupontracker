@@ -23,11 +23,12 @@ class OcrCoordinatorInstrumentedTest {
     lateinit var engine: OcrEngine
 
     @Test
-    fun recognizesTextFromGoldenSetFixture() = runBlocking {
+    fun recognizesTextFromRealCanaryFixture() = runBlocking {
         hiltRule.inject()
         val ctx = InstrumentationRegistry.getInstrumentation().context
-        val stream = ctx.assets.open("multi_coupon_fixture.png")
-        val bitmap = BitmapFactory.decodeStream(stream)
+        val bitmap = ctx.assets.open("canary/swiggy_scratchwin_timesprime_550off.png").use { input ->
+            requireNotNull(BitmapFactory.decodeStream(input))
+        }
         val text = engine.recognize(bitmap)
         assertTrue("expected non-empty text from coordinator", text.isNotBlank())
     }

@@ -10,6 +10,7 @@ import com.example.coupontracker.extraction.ProgressiveExtractionService
 import com.example.coupontracker.universal.ExtractionCandidate
 import io.mockk.coEvery
 import io.mockk.coJustRun
+import io.mockk.coVerify
 import io.mockk.mockk
 import java.time.LocalDate
 import java.time.ZoneId
@@ -19,6 +20,7 @@ import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.CancellationException
 import org.junit.Before
 import org.junit.Test
 
@@ -51,6 +53,20 @@ class UniversalExtractionServiceTest {
         coEvery {
             progressiveExtractionService.extractCoupon(any(), any(), any(), any(), any(), any())
         } returns emptyProgressiveResult()
+    }
+
+    @Test
+    fun `authoritative extraction rejects missing candidate context`() = runBlocking {
+        val error = runCatching {
+            service.extractCoupon(
+                image = bitmap,
+                ocrText = "STORE\nCODE: SAFE20\n31/12/2027",
+                context = ExtractionContext(authoritativeCandidateMode = true)
+            )
+        }.exceptionOrNull()
+
+        assertTrue(error is IllegalArgumentException)
+        assertTrue(error?.message.orEmpty().contains("processing session"))
     }
 
     @Test
@@ -98,12 +114,65 @@ class UniversalExtractionServiceTest {
         val result = service.extractCoupon(
             image = bitmap,
             ocrText = ocrText,
-            context = ExtractionContext(captureTimestamp = screenshotDate)
+            context = ExtractionContext(
+                sourceImageUri = "content://coupons/source/42",
+                captureTimestamp = screenshotDate
+            )
         )
+
+        coVerify {
+            progressiveExtractionService.extractCoupon(
+                any(),
+                bitmap,
+                any(),
+                any(),
+                "content://coupons/source/42",
+                match { it.time == screenshotDate.time }
+            )
+        }
 
         val couponDate = requireNotNull(result.coupon.expiryDate)
         val actualDate = couponDate.toInstant().atZone(ZoneId.of("Asia/Kolkata")).toLocalDate()
         assertEquals(LocalDate.of(2025, 5, 12), actualDate)
+    }
+
+    @Test
+    fun `missing source URI remains absent instead of using Bitmap identity`() = runBlocking {
+        val timestamp = Date(1_750_000_000_000L)
+
+        service.extractCoupon(
+            image = bitmap,
+            ocrText = "STORE\nEXPIRES IN 2 DAYS",
+            context = ExtractionContext(captureTimestamp = timestamp)
+        )
+
+        coVerify {
+            progressiveExtractionService.extractCoupon(
+                any(), bitmap, any(), any(), "", match { it.time == timestamp.time }
+            )
+        }
+    }
+
+    @Test
+    fun `one extraction pass cannot mutate another pass capture time`() = runBlocking {
+        val timestamp = Date(1_750_000_000_000L)
+        coEvery { fieldDetector.detectFields(any(), any(), any()) } answers {
+            thirdArg<ExtractionContext>().captureTimestamp?.time = 0L
+            emptyMap()
+        }
+
+        service.extractCoupon(
+            image = bitmap,
+            ocrText = "STORE\nEXPIRES IN 2 DAYS",
+            context = ExtractionContext(captureTimestamp = timestamp)
+        )
+
+        coVerify {
+            progressiveExtractionService.extractCoupon(
+                any(), bitmap, any(), any(), "", match { it.time == timestamp.time }
+            )
+        }
+        assertEquals(1_750_000_000_000L, timestamp.time)
     }
 
     @Test
@@ -206,6 +275,20 @@ class UniversalExtractionServiceTest {
         assertNull(diagnosticResult.extractedFields[FieldType.COUPON_CODE])
         assertNull(cashbackResult.coupon.redeemCode)
         assertNull(diagnosticResult.coupon.redeemCode)
+    }
+
+    @Test
+    fun `progressive extraction cancellation is rethrown`() = runBlocking {
+        coEvery {
+            progressiveExtractionService.extractCoupon(any(), any(), any(), any(), any(), any())
+        } throws CancellationException("scan cancelled")
+
+        try {
+            service.extractCoupon(bitmap, "Zepto code: CAFE50")
+            org.junit.Assert.fail("Expected extraction cancellation to propagate")
+        } catch (error: CancellationException) {
+            assertEquals("scan cancelled", error.message)
+        }
     }
 
     private fun emptyProgressiveResult(): ProgressiveExtractionResult =

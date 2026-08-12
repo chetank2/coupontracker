@@ -55,7 +55,10 @@ class CouponDatabaseMigrationTest {
                 CouponDatabase.MIGRATION_13_14,
                 CouponDatabase.MIGRATION_14_15,
                 CouponDatabase.MIGRATION_15_16,
-                CouponDatabase.MIGRATION_16_17
+                CouponDatabase.MIGRATION_16_17,
+                CouponDatabase.MIGRATION_17_18,
+                CouponDatabase.MIGRATION_18_19,
+                CouponDatabase.MIGRATION_19_20
             )
             .allowMainThreadQueries()
             .build()
@@ -80,7 +83,10 @@ class CouponDatabaseMigrationTest {
                 CouponDatabase.MIGRATION_13_14,
                 CouponDatabase.MIGRATION_14_15,
                 CouponDatabase.MIGRATION_15_16,
-                CouponDatabase.MIGRATION_16_17
+                CouponDatabase.MIGRATION_16_17,
+                CouponDatabase.MIGRATION_17_18,
+                CouponDatabase.MIGRATION_18_19,
+                CouponDatabase.MIGRATION_19_20
             )
             .allowMainThreadQueries()
             .build()
@@ -100,6 +106,105 @@ class CouponDatabaseMigrationTest {
 
         database.close()
     }
+
+    @Test
+    fun migration17To18_createsCouponProcessingSessionsTable() {
+        createVersion17Database()
+
+        val database = Room.databaseBuilder(context, CouponDatabase::class.java, dbName)
+            .addMigrations(
+                CouponDatabase.MIGRATION_17_18,
+                CouponDatabase.MIGRATION_18_19,
+                CouponDatabase.MIGRATION_19_20
+            )
+            .allowMainThreadQueries()
+            .build()
+
+        database.openHelper.writableDatabase.use { migratedDb ->
+            migratedDb.query("PRAGMA table_info(`coupon_processing_sessions`)").use { cursor ->
+                val columnNames = buildList {
+                    val nameIndex = cursor.getColumnIndex("name")
+                    while (cursor.moveToNext()) {
+                        add(cursor.getString(nameIndex))
+                    }
+                }
+                assertTrue("Expected coupon_processing_sessions table", columnNames.isNotEmpty())
+                assertTrue("Expected sessionId column", "sessionId" in columnNames)
+                assertTrue("Expected status column", "status" in columnNames)
+                assertTrue("Expected metadataJson column", "metadataJson" in columnNames)
+                assertTrue("Expected completedAt column", "completedAt" in columnNames)
+                assertTrue("Expected sourceContentHash column", "sourceContentHash" in columnNames)
+                assertTrue("Expected lastCompletedStage column", "lastCompletedStage" in columnNames)
+            }
+        }
+
+        database.close()
+    }
+
+    @Test
+    fun migration18To20_preservesSessionsAndAddsTypedCandidatesAndEvidence() {
+        createVersionDatabase(18)
+        migrateCandidateSchema(
+            CouponDatabase.MIGRATION_18_19,
+            CouponDatabase.MIGRATION_19_20
+        )
+    }
+
+    @Test
+    fun migration19To20_preservesLegacyCouponsAndAddsCandidateEvidence() {
+        createVersionDatabase(19)
+        migrateCandidateSchema(CouponDatabase.MIGRATION_19_20)
+    }
+
+    private fun migrateCandidateSchema(vararg migrations: androidx.room.migration.Migration) {
+        val database = Room.databaseBuilder(context, CouponDatabase::class.java, dbName)
+            .addMigrations(*migrations)
+            .allowMainThreadQueries()
+            .build()
+
+        database.openHelper.writableDatabase.use { migratedDb ->
+            val sessionColumns = tableColumns(migratedDb, "coupon_processing_sessions")
+            assertTrue("sourceContentHash" in sessionColumns)
+            assertTrue("timestampConfidence" in sessionColumns)
+            assertTrue("reviewCandidateCount" in sessionColumns)
+            assertTrue("lastCompletedStage" in sessionColumns)
+            assertTrue("configuredMode" in sessionColumns)
+            assertTrue("effectiveMode" in sessionColumns)
+            assertTrue("modeDowngradeReason" in sessionColumns)
+
+            val candidateColumns = tableColumns(migratedDb, "coupon_processing_candidates")
+            assertTrue("regionType" in candidateColumns)
+            assertTrue("boundaryValidated" in candidateColumns)
+            assertTrue("cropArtifactUri" in candidateColumns)
+            assertTrue("cropPixelLeft" in candidateColumns)
+            assertTrue("idempotencyKey" in candidateColumns)
+            assertTrue("bundleValidationDecision" in candidateColumns)
+            assertTrue("bundleValidationReason" in candidateColumns)
+            assertTrue("bundleValidationVersion" in candidateColumns)
+
+            assertTrue(
+                tableColumns(migratedDb, "coupon_candidate_field_evidence")
+                    .containsAll(listOf("evidenceId", "candidateId", "fieldType", "status"))
+            )
+            assertTrue(
+                tableColumns(migratedDb, "coupon_processing_global_ocr_spans")
+                    .containsAll(listOf("spanId", "sessionId", "pixelLeft", "confidence"))
+            )
+            assertTrue(
+                tableColumns(migratedDb, "coupon_candidate_ocr_spans")
+                    .containsAll(listOf("spanId", "candidateId", "cropLeft", "sourceLeft"))
+            )
+        }
+        database.close()
+    }
+
+    private fun tableColumns(db: SupportSQLiteDatabase, table: String): Set<String> =
+        db.query("PRAGMA table_info(`$table`)").use { cursor ->
+            buildSet {
+                val nameIndex = cursor.getColumnIndex("name")
+                while (cursor.moveToNext()) add(cursor.getString(nameIndex))
+            }
+        }
 
     private fun createVersion8DatabaseWithSampleRow() {
         context.deleteDatabase(dbName)
@@ -136,6 +241,33 @@ class CouponDatabaseMigrationTest {
                 override fun onCreate(db: SupportSQLiteDatabase) {
                     applySchema(schema, db)
                     seedTypedCashbackRow(db)
+                }
+
+                override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {
+                    // Not needed for tests
+                }
+            })
+            .build()
+
+        val helper = openHelperFactory.create(configuration)
+        helper.writableDatabase.close()
+        helper.close()
+    }
+
+    private fun createVersion17Database() {
+        createVersionDatabase(17)
+    }
+
+    private fun createVersionDatabase(version: Int) {
+        context.deleteDatabase(dbName)
+
+        val schema = loadSchemaJson(version)
+        val openHelperFactory = FrameworkSQLiteOpenHelperFactory()
+        val configuration = SupportSQLiteOpenHelper.Configuration.builder(context)
+            .name(dbName)
+            .callback(object : SupportSQLiteOpenHelper.Callback(version) {
+                override fun onCreate(db: SupportSQLiteDatabase) {
+                    applySchema(schema, db)
                 }
 
                 override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) {

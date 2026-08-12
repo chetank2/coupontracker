@@ -44,6 +44,14 @@ class CouponCodeExtractorTest {
     }
 
     @Test
+    fun `labeled code preserves OCR case and digit identity`() {
+        assertEquals(
+            "KAPW1M3LAfAhSe",
+            CouponCodeExtractor.extract("Coupon code: KAPW1M3LAfAhSe")
+        )
+    }
+
+    @Test
     fun `does not treat generic word after coupon indicator as code`() {
         val text = """
             Coupon offer

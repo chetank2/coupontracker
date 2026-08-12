@@ -7,6 +7,21 @@ import java.sql.Date
 class FieldTrustSnapshotTest {
 
     @Test
+    fun `accepted owned crop OCR marks supported exact fields verified`() {
+        val trustJson = FieldTrustSnapshot.ownedCropOcr(
+            storePresent = true,
+            descriptionPresent = true,
+            codePresent = true,
+            expiryPresent = true
+        )
+
+        assertEquals(FieldTrust.OCR_VERIFIED, FieldTrustSnapshot.trustFor(trustJson, CouponFieldKey.STORE_NAME))
+        assertEquals(FieldTrust.OCR_VERIFIED, FieldTrustSnapshot.trustFor(trustJson, CouponFieldKey.DESCRIPTION))
+        assertEquals(FieldTrust.OCR_VERIFIED, FieldTrustSnapshot.trustFor(trustJson, CouponFieldKey.REDEEM_CODE))
+        assertEquals(FieldTrust.OCR_VERIFIED, FieldTrustSnapshot.trustFor(trustJson, CouponFieldKey.EXPIRY_DATE))
+    }
+
+    @Test
     fun `ocr initialization marks populated fields as guesses and missing expiry as unknown`() {
         val coupon = Coupon(
             storeName = "PUI",

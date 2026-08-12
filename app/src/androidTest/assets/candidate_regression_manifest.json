@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "fixtures": [
+    {
+      "id": "single_detail_kapiva",
+      "image": "canary/cred_kapiva_strength_stamina_40off.png",
+      "sha256": "0d119d81e6fb79f4fc6d0a950759a5fea0b0c56e13a8e43797d6daa17438ac77",
+      "width": 1080,
+      "height": 2400,
+      "topology": "SINGLE_DETAIL",
+      "minimumCandidateCount": 1,
+      "expectedSurfaces": [
+        {
+          "regionType": "CARD",
+          "completeness": "COMPLETE",
+          "bounds": { "left": 0.01, "top": 0.32, "right": 0.99, "bottom": 0.63 },
+          "minimumIoU": 0.20
+        }
+      ],
+      "requireCrop": true,
+      "requireCandidateEvidence": true,
+      "expectedOutcome": "COMPLETED",
+      "allowCouponCommit": false
+    },
+    {
+      "id": "single_detail_lenskart",
+      "image": "canary/cred_lenskart_goldmax_1year_free.png",
+      "sha256": "fd0521c44bc3ee3de47ab5c3ebca70b3d3dbcf46376c17eecee5df2aba6f6fcb",
+      "width": 1080,
+      "height": 2400,
+      "topology": "SINGLE_DETAIL",
+      "minimumCandidateCount": 1,
+      "expectedSurfaces": [
+        {
+          "regionType": "CARD",
+          "completeness": "COMPLETE",
+          "bounds": { "left": 0.01, "top": 0.32, "right": 0.99, "bottom": 0.65 },
+          "minimumIoU": 0.20
+        }
+      ],
+      "requireCrop": true,
+      "requireCandidateEvidence": true,
+      "expectedOutcome": "COMPLETED",
+      "allowCouponCommit": false
+    },
+    {
+      "id": "multi_card_grid_swiggy",
+      "image": "canary/swiggy_scratchwin_timesprime_550off.png",
+      "sha256": "ae37ca30bd00940e7d5217820bfca25c8d906bea5cb40ba90301be979139d27d",
+      "width": 1080,
+      "height": 2400,
+      "topology": "MULTI_CARD_GRID_WITH_PARTIALS",
+      "minimumCandidateCount": 4,
+      "expectedSurfaces": [
+        {
+          "regionType": "CARD",
+          "completeness": "PARTIAL_TOP",
+          "bounds": { "left": 0.04, "top": 0.10, "right": 0.48, "bottom": 0.16 },
+          "minimumIoU": 0.10
+        },
+        {
+          "regionType": "CARD",
+          "completeness": "PARTIAL_TOP",
+          "bounds": { "left": 0.52, "top": 0.10, "right": 0.96, "bottom": 0.16 },
+          "minimumIoU": 0.10
+        },
+        {
+          "regionType": "CARD",
+          "completeness": "COMPLETE",
+          "bounds": { "left": 0.04, "top": 0.17, "right": 0.48, "bottom": 0.39 },
+          "minimumIoU": 0.20
+        },
+        {
+          "regionType": "CARD",
+          "completeness": "COMPLETE",
+          "bounds": { "left": 0.52, "top": 0.17, "right": 0.96, "bottom": 0.39 },
+          "minimumIoU": 0.20
+        },
+        {
+          "regionType": "CARD",
+          "completeness": "COMPLETE",
+          "bounds": { "left": 0.04, "top": 0.40, "right": 0.48, "bottom": 0.62 },
+          "minimumIoU": 0.20
+        },
+        {
+          "regionType": "CARD",
+          "completeness": "COMPLETE",
+          "bounds": { "left": 0.52, "top": 0.40, "right": 0.96, "bottom": 0.62 },
+          "minimumIoU": 0.20
+        },
+        {
+          "regionType": "CARD",
+          "completeness": "PARTIAL_BOTTOM",
+          "bounds": { "left": 0.04, "top": 0.86, "right": 0.48, "bottom": 1.00 },
+          "minimumIoU": 0.15
+        },
+        {
+          "regionType": "CARD",
+          "completeness": "PARTIAL_BOTTOM",
+          "bounds": { "left": 0.52, "top": 0.86, "right": 0.96, "bottom": 1.00 },
+          "minimumIoU": 0.15
+        }
+      ],
+      "requireCrop": true,
+      "requireCandidateEvidence": true,
+      "expectedOutcome": "COMPLETED",
+      "allowCouponCommit": false
+    }
+  ]
+}

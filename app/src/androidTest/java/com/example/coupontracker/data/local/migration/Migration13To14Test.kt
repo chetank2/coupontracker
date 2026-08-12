@@ -27,8 +27,9 @@ class Migration13To14Test {
         helper.createDatabase(TEST_DB, 13).apply {
             execSQL(
                 "INSERT INTO coupons (storeName, description, createdAt, updatedAt, " +
-                    "needsAttention, isPriority, usageCount) " +
-                    "VALUES ('AJIO', 'Flat 50% off', 0, 0, 0, 0, 0)"
+                    "needsAttention, isPriority, usageCount, extractionConfidenceBreakdown, " +
+                    "storeNameEvidence) " +
+                    "VALUES ('AJIO', 'Flat 50% off', 0, 0, 0, 0, 0, '{}', '[]')"
             )
             close()
         }

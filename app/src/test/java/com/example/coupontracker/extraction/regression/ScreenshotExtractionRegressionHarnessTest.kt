@@ -28,7 +28,7 @@ class ScreenshotExtractionRegressionHarnessTest {
     private val cropPolicy = CropIsolationPolicy()
 
     @Test
-    fun `fixture MakeMyTrip crop code wins over hallucinated no-code state`() {
+    fun `fixture MakeMyTrip crop preserves OCR code but reviews hallucinated no-code state`() {
         val fixture = RegressionFixture(
             base = coupon(
                 storeName = "MakeMyTrip",
@@ -81,9 +81,9 @@ class ScreenshotExtractionRegressionHarnessTest {
                 codeState = Coupon.CodeState.PRESENT,
                 expiryState = Coupon.ExpiryState.PRESENT,
                 layoutState = Coupon.LayoutState.MODAL_FOREGROUND,
-                cleanupStatus = Coupon.CleanupStatus.CLEANED,
-                needsAttention = false,
-                trustedVision = true
+                cleanupStatus = Coupon.CleanupStatus.FAILED,
+                needsAttention = true,
+                trustedVision = false
             )
         )
 
@@ -92,6 +92,10 @@ class ScreenshotExtractionRegressionHarnessTest {
         assertExpected(fixture.expected, merged)
         assertEquals(LocalDate.of(2026, 6, 30), merged.expiryDate!!.toLocalDate())
         assertFalse(merged.debugVisionEvidence.orEmpty().contains("BACKGROUND123"))
+        assertTrue(
+            merged.debugVisionEvidence.orEmpty()
+                .contains("OCR_CODE_CONTRADICTS_VLM_NO_CODE_STATE")
+        )
     }
 
     @Test

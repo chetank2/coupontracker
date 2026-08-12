@@ -53,22 +53,22 @@ class CouponSaveEligibilityPolicyTest {
     }
 
     @Test
-    fun `accepts detected crop ownership proof evidence`() {
+    fun `rejects detected crop region evidence without ownership proof`() {
         val coupon = coupon(
             evidence = """
                 {
-                  "stage": "detected_crop_ownership",
-                  "ownershipProof": {
+                  "stage": "detected_crop_region",
+                  "detectedRegion": {
                     "source": "DETECTOR_REGION",
                     "groupType": "CARD",
                     "confidence": 0.91,
-                    "ambiguous": false
+                    "detectionStatus": "COMPLETE"
                   }
                 }
             """.trimIndent()
         )
 
-        assertTrue(policy.hasCaptureOwnershipProof(coupon))
+        assertFalse(policy.hasCaptureOwnershipProof(coupon))
     }
 
     @Test

@@ -6,6 +6,7 @@ import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -42,6 +43,7 @@ class OcrCoordinatorTest {
         coEvery { mlkit.recognizeWithBoxes(bitmap) } returns listOf(span("hi"))
 
         val tesseract = mockk<TesseractOcrEngine>()
+        every { tesseract.isReady() } returns true
         coEvery { tesseract.recognize(bitmap) } returns "Flipkart SAVE50 01 Jun 2026"
         coEvery { tesseract.recognizeWithBoxes(bitmap) } returns listOf(span("Flipkart"))
 
@@ -49,6 +51,30 @@ class OcrCoordinatorTest {
 
         coordinator.recognizeWithBoxes(bitmap)
         coVerify(exactly = 1) { tesseract.recognizeWithBoxes(any()) }
+    }
+
+    @Test
+    fun `unavailable Tesseract is circuit broken across repeated fallbacks`() = runBlocking {
+        val mlkit = mockk<MlKitOcrEngine>()
+        coEvery { mlkit.recognize(bitmap) } returns "hi"
+        coEvery { mlkit.recognizeWithBoxes(bitmap) } returns listOf(span("hi"))
+
+        val tesseract = mockk<TesseractOcrEngine>()
+        every { tesseract.isReady() } returns false
+        val telemetry = mockk<com.example.coupontracker.util.ExtractionTelemetryService>(relaxed = true)
+        val coordinator = OcrCoordinator(
+            mlkit,
+            tesseract,
+            OcrFallbackPredicates.DEFAULT_CHAIN,
+            telemetry
+        )
+
+        repeat(2) { coordinator.recognizeWithBoxes(bitmap) }
+
+        coVerify(exactly = 0) { tesseract.recognizeWithBoxes(any()) }
+        verify(exactly = 1) {
+            telemetry.recordOcrFallbackFailure(any(), "EngineUnavailable")
+        }
     }
 
     @Test

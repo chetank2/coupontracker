@@ -18,6 +18,8 @@ import com.example.coupontracker.ml.ScreenshotClassifier
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
@@ -202,6 +204,174 @@ class CouponLayoutDetectionPipelineTest {
 
         assertEquals(LayoutDetectionSource.VLM, result.source)
         assertEquals(listOf(Rect(100, 400, 900, 1100)), result.cards.map { it.bounds })
+        assertTrue(result.cards.single().foreground)
+        assertFalse(result.cards.single().modal)
+    }
+
+    @Test
+    fun `vlm detector preserves active modal structure without field authority`() = runBlocking {
+        val model = RawLayoutModel(
+            rawJson = """
+                {
+                  "layoutState": "MODAL_FOREGROUND",
+                  "confidence": 0.93,
+                  "cards": [
+                    {
+                      "active": true,
+                      "modal": true,
+                      "layoutState": "MODAL_FOREGROUND",
+                      "confidence": 0.93,
+                      "bounds": { "x": 0.15, "y": 0.25, "w": 0.70, "h": 0.50 }
+                    }
+                  ]
+                }
+            """.trimIndent()
+        )
+        val config = mockk<ModelStrategyConfig>()
+        every { config.modeFor(ModelRole.LOW_CONFIDENCE_RETRY) } returns ModelMode.VLM_GEMMA
+        val detector = VlmCouponLayoutDetector(
+            modelSelector = ModelSelector(setOf(model), config)
+        )
+
+        val card = detector.detectLayout(
+            bitmap = bitmap(width = 1000, height = 2000),
+            context = LayoutDetectionContext(
+                screenshotType = ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP,
+                ocrText = "coupon anchors"
+            )
+        ).cards.single()
+
+        assertEquals(Rect(150, 500, 850, 1500), card.bounds)
+        assertTrue(card.foreground)
+        assertTrue(card.modal)
+        assertTrue(card.visibleFields.isEmpty())
+    }
+
+    @Test
+    fun `vlm layout intent without bounds creates no ownership region`() = runBlocking {
+        val model = RawLayoutModel(
+            rawJson = """
+                {
+                  "layoutState": "MODAL_FOREGROUND",
+                  "confidence": 0.99,
+                  "cards": [
+                    {"active": true, "modal": true, "confidence": 0.99}
+                  ]
+                }
+            """.trimIndent()
+        )
+        val config = mockk<ModelStrategyConfig>()
+        every { config.modeFor(ModelRole.LOW_CONFIDENCE_RETRY) } returns ModelMode.VLM_GEMMA
+        val detector = VlmCouponLayoutDetector(
+            modelSelector = ModelSelector(setOf(model), config)
+        )
+
+        val result = detector.detectLayout(
+            bitmap = bitmap(width = 1000, height = 2000),
+            context = LayoutDetectionContext(
+                screenshotType = ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP,
+                ocrText = "coupon anchors"
+            )
+        )
+
+        assertTrue(result.cards.isEmpty())
+        assertEquals("layout-v2", result.diagnostics.contractVersion)
+        assertTrue(
+            result.diagnostics.rejectedReasons.any {
+                it.startsWith("normalized_schema_rejected:")
+            }
+        )
+    }
+
+    @Test
+    fun `empty complete layout response preserves parser rejection diagnostics`() = runBlocking {
+        val model = RawLayoutModel(
+            rawJson = """{"layoutState":"LOW_CONFIDENCE","confidence":0.0,"cards":[]}"""
+        )
+        val config = mockk<ModelStrategyConfig>()
+        every { config.modeFor(ModelRole.LOW_CONFIDENCE_RETRY) } returns ModelMode.VLM_GEMMA
+        val detector = VlmCouponLayoutDetector(
+            modelSelector = ModelSelector(setOf(model), config)
+        )
+
+        val result = detector.detectLayout(
+            bitmap = bitmap(),
+            context = LayoutDetectionContext(
+                screenshotType = ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP,
+                ocrText = ""
+            )
+        )
+
+        assertTrue(result.cards.isEmpty())
+        assertEquals("legacy_pixel_bounds", result.diagnostics.parserPath)
+        assertTrue(
+            result.diagnostics.rejectedReasons.any {
+                it.contains("Vision layout response contains no cards")
+            }
+        )
+    }
+
+    @Test
+    fun `layout response diagnostic is bounded and keeps schema head and tail`() {
+        val raw = "{\"layoutState\":\"MULTI_CARD\",\"cards\":[" +
+            "x".repeat(2_000) + "]}"
+
+        val diagnostic = VlmCouponLayoutDetector.boundedLayoutDiagnostic(raw)
+
+        assertTrue(diagnostic.length <= 1_601)
+        assertTrue(diagnostic.startsWith("{\"layoutState\""))
+        assertTrue(diagnostic.endsWith("]}"))
+    }
+
+    @Test
+    fun `duplicate compact Gemma regions collapse to one geometry`() = runBlocking {
+        val repeated = """{"bounds":[0.1,0.1,0.7,0.4],"layoutState":"COMPLETE","active":true,"modal":false,"confidence":0.98}"""
+        val model = RawLayoutModel(
+            rawJson = """{"layoutState":"COMPLETE","confidence":0.95,"cards":[$repeated,$repeated]}"""
+        )
+        val config = mockk<ModelStrategyConfig>()
+        every { config.modeFor(ModelRole.LOW_CONFIDENCE_RETRY) } returns ModelMode.VLM_GEMMA
+        val detector = VlmCouponLayoutDetector(ModelSelector(setOf(model), config))
+
+        val result = detector.detectLayout(
+            bitmap = bitmap(width = 1000, height = 2000),
+            context = LayoutDetectionContext(
+                screenshotType = ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP,
+                ocrText = ""
+            )
+        )
+
+        assertEquals(1, result.cards.size)
+        assertEquals(Rect(100, 200, 800, 1000), result.cards.single().bounds)
+        assertEquals(2, result.diagnostics.rawCardCount)
+        assertTrue(result.diagnostics.rejectedReasons.contains("duplicate_layout_region"))
+    }
+
+    @Test
+    fun `observed duplicate near full arrays create no ownership geometry`() = runBlocking {
+        val repeated = """{"bounds":[0.0,0.0,0.99,0.99],"layoutState":"COMPLETE","active":true,"modal":false,"confidence":0.98}"""
+        val model = RawLayoutModel(
+            rawJson = """{"layoutState":"COMPLETE","confidence":0.95,"cards":[$repeated,$repeated]}"""
+        )
+        val config = mockk<ModelStrategyConfig>()
+        every { config.modeFor(ModelRole.LOW_CONFIDENCE_RETRY) } returns ModelMode.VLM_GEMMA
+        val detector = VlmCouponLayoutDetector(ModelSelector(setOf(model), config))
+
+        val result = detector.detectLayout(
+            bitmap = bitmap(width = 1000, height = 2000),
+            context = LayoutDetectionContext(
+                screenshotType = ScreenshotClassifier.ScreenshotType.MULTI_COUPON_APP,
+                ocrText = ""
+            )
+        )
+
+        assertTrue(result.cards.isEmpty())
+        assertTrue(
+            result.diagnostics.rejectedReasons.any {
+                it.contains("unusable normalized bounds") ||
+                    it.contains("missing_or_invalid_bounds")
+            }
+        )
     }
 
     @Test

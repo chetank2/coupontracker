@@ -136,6 +136,32 @@ class GemmaVisionCouponModelTest {
         assertEquals(VisionVerificationConfig.LAYOUT_RESPONSE_TIMEOUT_MS, capturedOptions?.responseTimeoutMs)
     }
 
+    @Test
+    fun `layout extraction excludes global OCR from visual topology prompt`() = runTest {
+        val runtime = mockk<GemmaVisionRuntime>()
+        val bitmap = mockk<Bitmap>()
+        var capturedPrompt = ""
+        coEvery {
+            runtime.runVisionInferenceOrThrow(
+                bitmap,
+                any(),
+                any<GemmaVisionRuntime.VisionRequestOptions>()
+            )
+        } coAnswers {
+            capturedPrompt = arg(1)
+            """{"cards":[],"confidence":0}"""
+        }
+
+        GemmaVisionCouponModel(runtime).extractLayoutFromImage(
+            image = bitmap,
+            prompt = "layout geometry",
+            ocrText = "code: NEIGHBOR123 expires tomorrow"
+        )
+
+        assertEquals("layout geometry", capturedPrompt)
+        assertEquals(1536, GemmaVisionRuntime.DEFAULT_MAX_TOKENS)
+    }
+
     private fun fieldLabelPrompt(): String {
         return "Field labels. Return tiny JSON with keys ls,s,d,cs,c,es,e,conf. " +
             "cs one of PRESENT, NO_CODE_NEEDED, NOT_VISIBLE, UNKNOWN. " +

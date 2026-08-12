@@ -420,6 +420,52 @@ class VerifyCouponWorkerTest {
     }
 
     @Test
+    fun `owned layout crop remains valid when padding expands it beyond width threshold`() = runTest {
+        val ocrEngine = mockk<OcrEngine>()
+        val gemma = mockk<GemmaVisionCouponModel>()
+        val preparer = VisionCropPreparer(
+            ocrEngine = ocrEngine,
+            gemmaVisionCouponModel = gemma,
+            visionFieldJsonParser = VisionFieldJsonParser(),
+            visionEvidenceMergePolicy = VisionEvidenceMergePolicy(),
+            textExtractor = TextExtractor()
+        )
+        val bitmap = Bitmap.createBitmap(1080, 2400, Bitmap.Config.ARGB_8888)
+        val coupon = coupon(
+            storeName = Coupon.Defaults.UNKNOWN_STORE,
+            description = "Ownership review pending",
+            redeemCode = null,
+            rawOcrText = "code: CREDBASS\nZepto Cafe\ncode: CAFE50"
+        )
+        coEvery { gemma.prepareVisionRuntime("layout") } returns Unit
+        coEvery { gemma.extractLayoutFromImage(bitmap, any()) } returns ModelExtractionResult(
+            canonicalJson = """
+                {
+                  "layoutState":"MODAL_FOREGROUND",
+                  "confidence":0.95,
+                  "cards":[{
+                    "active":true,
+                    "confidence":0.95,
+                    "layoutState":"MODAL_FOREGROUND",
+                    "bounds":{"x":0.0667,"y":0.565,"w":0.9,"h":0.2475}
+                  }]
+                }
+            """.trimIndent(),
+            latencyMs = 10L,
+            usedFallback = false
+        )
+
+        val input = preparer.prepareTwoPassVisionInput(bitmap, coupon, coupon.rawOcrText.orEmpty())
+
+        assertEquals("layout", input?.source)
+        assertTrue((input?.pixelCrop?.width() ?: 0) > bitmap.width * 0.92f)
+        assertTrue(input?.ownershipProof?.proven == true)
+        assertEquals(CouponOwnershipSignal.VLM_LAYOUT, input?.ownershipProof?.source)
+        input?.bitmap?.recycle()
+        bitmap.recycle()
+    }
+
+    @Test
     fun `ocr targeted fallback proves foreground modal boundary from store offer code and action cluster`() = runTest {
         val ocrEngine = mockk<OcrEngine>()
         val gemma = mockk<GemmaVisionCouponModel>()

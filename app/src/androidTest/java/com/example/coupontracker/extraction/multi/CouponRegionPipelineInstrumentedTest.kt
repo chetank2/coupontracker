@@ -23,10 +23,12 @@ class CouponRegionPipelineInstrumentedTest {
     lateinit var pipeline: CouponRegionPipeline
 
     @Test
-    fun extractsAtLeastOneCouponFromFixture() = runBlocking {
+    fun extractsAtLeastOneCouponFromRealMultiCardFixture() = runBlocking {
         hiltRule.inject()
         val ctx = InstrumentationRegistry.getInstrumentation().context
-        val bitmap = BitmapFactory.decodeStream(ctx.assets.open("multi_coupon_fixture.png"))
+        val bitmap = ctx.assets.open("canary/swiggy_scratchwin_timesprime_550off.png").use { input ->
+            requireNotNull(BitmapFactory.decodeStream(input))
+        }
         // Whole-image path bypasses HybridCouponDetector — it exercises just
         // OCR + DEFAULT extraction adapter, which is what we can wire into
         // Hilt today without dragging in MultiEngineOCR.

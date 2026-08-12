@@ -58,9 +58,9 @@ class DetectedCropCouponBuilderTest {
         assertTrue(coupon.needsAttention)
         assertTrue(coupon.debugVisionEvidence.orEmpty().contains("source=single_detected_crop_ocr_only"))
         val evidence = JSONObject(coupon.debugVisionEvidence.orEmpty())
-        assertEquals("detected_crop_ownership", evidence.getString("stage"))
-        assertEquals("DETECTOR_REGION", evidence.getJSONObject("ownershipProof").getString("source"))
-        assertEquals("CARD", evidence.getJSONObject("ownershipProof").getString("groupType"))
+        assertEquals("detected_crop_region", evidence.getString("stage"))
+        assertEquals("DETECTOR_REGION", evidence.getJSONObject("detectedRegion").getString("source"))
+        assertEquals("CARD", evidence.getJSONObject("detectedRegion").getString("groupType"))
         assertTrue(evidence.getJSONObject("pendingVerification").getString("legacySource").contains("single_detected_crop"))
         assertTrue(coupon.extractionRunPath.orEmpty().contains("detected_coupon_instance"))
     }

@@ -6,8 +6,6 @@ import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.repository.CouponRepository
-import com.example.coupontracker.domain.usecase.GuardedFullImageFallbackResult
-import com.example.coupontracker.domain.usecase.GuardedFullImageFallbackUseCase
 import com.example.coupontracker.domain.usecase.SaveScannedCouponResult
 import com.example.coupontracker.domain.usecase.SaveScannedCouponUseCase
 import com.example.coupontracker.domain.usecase.SingleScanExtractionOutcome
@@ -43,7 +41,6 @@ class ScannerPostExtractionOrchestratorTest {
     private val context: Context = ApplicationProvider.getApplicationContext()
     private val couponRepository = mockk<CouponRepository>()
     private val saveScannedCouponUseCase = mockk<SaveScannedCouponUseCase>()
-    private val guardedFullImageFallbackUseCase = mockk<GuardedFullImageFallbackUseCase>()
     private val sink = RecordingSink()
     private val orchestrator = ScannerPostExtractionOrchestrator(
         context = context,
@@ -52,7 +49,6 @@ class ScannerPostExtractionOrchestratorTest {
         analyticsTracker = mockk<AnalyticsTracker>(relaxed = true),
         uriPersistenceManager = UriPersistenceManager(context),
         saveScannedCouponUseCase = saveScannedCouponUseCase,
-        guardedFullImageFallbackUseCase = guardedFullImageFallbackUseCase,
         detectedCropFieldExtractor = mockk<DetectedCropFieldExtractor>(),
         detectedCropCouponBuilder = DetectedCropCouponBuilder(),
         finalizeCoupon = { coupon, _, _ -> coupon },
@@ -84,14 +80,13 @@ class ScannerPostExtractionOrchestratorTest {
         assertFalse(handedBitmap)
         assertEquals(captureTimestamp, sink.pendingPreview?.coupon?.createdAt)
         assertEquals(LlmProgress.SUCCESS, sink.pendingPreview?.llmStatus)
-        assertEquals(emptyList<CouponProcessingSummary>(), sink.pendingMultiCouponPreview)
         val state = sink.lastUiState
         assertTrue(state is ScannerUiState.Success)
         assertEquals("Single layout offer", (state as ScannerUiState.Success).coupon.description)
     }
 
     @Test
-    fun `multiple layout coupons in review mode become multi preview without single pending preview`() = runTest {
+    fun `multiple layout coupons in preview mode remain internal and do not expose review UI`() = runTest {
         val coupons = listOf(
             couponWithConfidence(coupon = coupon(description = "First")),
             couponWithConfidence(coupon = coupon(description = "Second"), warnings = listOf("check details"))
@@ -111,10 +106,7 @@ class ScannerPostExtractionOrchestratorTest {
 
         assertFalse(handedBitmap)
         assertNull(sink.pendingPreview)
-        assertEquals(2, sink.pendingMultiCouponPreview.size)
-        assertEquals(LlmProgress.SUCCESS, sink.pendingMultiCouponPreview[0].llmStatus)
-        assertEquals(LlmProgress.NEEDS_REVIEW, sink.pendingMultiCouponPreview[1].llmStatus)
-        assertTrue(sink.lastUiState is ScannerUiState.MultiCouponPreview)
+        assertTrue(sink.lastUiState is ScannerUiState.Initial)
     }
 
     @Test
@@ -157,7 +149,7 @@ class ScannerPostExtractionOrchestratorTest {
     }
 
     @Test
-    fun `failed full image OCR persists review-only fallback instead of OCR fields`() = runTest {
+    fun `failed full image OCR writes no coupon`() = runTest {
         val imageUri = Uri.parse("content://coupon/source")
         val weakCoupon = Coupon(
             storeName = "IKEA",
@@ -168,27 +160,6 @@ class ScannerPostExtractionOrchestratorTest {
             rawOcrText = "IKEA\nUber\nExpires in 29 days\n563X9XFYDUR604GD",
             extractionSource = Coupon.ExtractionSource.OCR_FAST
         )
-        val reviewCoupon = Coupon(
-            id = 21L,
-            storeName = Coupon.Defaults.UNKNOWN_STORE,
-            description = "Multiple coupons could not be isolated",
-            redeemCode = null,
-            imageUri = imageUri.toString(),
-            needsAttention = true
-        )
-        coEvery {
-            guardedFullImageFallbackUseCase(
-                imageUri = imageUri,
-                rawOcrText = "IKEA\nUber\nExpires in 29 days\n563X9XFYDUR604GD",
-                reason = "Scanned text incomplete",
-                persistImmediately = true
-            )
-        } returns GuardedFullImageFallbackResult.Persisted(
-            saveResult = saveResult(21L, reviewCoupon),
-            coupon = reviewCoupon,
-            normalizedDescription = "multiple coupons could not be isolated"
-        )
-
         orchestrator.handleOutcome(
             outcome = SingleScanExtractionOutcome.FullImageOcr(
                 extraction = OcrFirstExtractionResult(
@@ -222,20 +193,11 @@ class ScannerPostExtractionOrchestratorTest {
                 any()
             )
         }
-        coVerify(exactly = 1) {
-            guardedFullImageFallbackUseCase(
-                imageUri = imageUri,
-                rawOcrText = weakCoupon.rawOcrText.orEmpty(),
-                reason = "Scanned text incomplete",
-                persistImmediately = true
-            )
-        }
-        assertTrue(sink.lastUiState is ScannerUiState.Saved)
-        assertEquals(Coupon.Defaults.UNKNOWN_STORE, (sink.lastUiState as ScannerUiState.Saved).coupon.storeName)
+        assertTrue(sink.lastUiState is ScannerUiState.Initial)
     }
 
     @Test
-    fun `review-required full image OCR does not direct save even when parser reports success`() = runTest {
+    fun `untrusted full image OCR writes no coupon even when parser reports success`() = runTest {
         val imageUri = Uri.parse("content://coupon/source")
         val weakCoupon = Coupon(
             storeName = "AIRTEL",
@@ -246,27 +208,6 @@ class ScannerPostExtractionOrchestratorTest {
             rawOcrText = "AIRTEL\nPOSTPAID\nKJK1440601533631\nbackground offers",
             extractionSource = Coupon.ExtractionSource.OCR_FAST
         )
-        val reviewCoupon = Coupon(
-            id = 22L,
-            storeName = Coupon.Defaults.UNKNOWN_STORE,
-            description = "Scanned text incomplete",
-            redeemCode = null,
-            imageUri = imageUri.toString(),
-            needsAttention = true
-        )
-        coEvery {
-            guardedFullImageFallbackUseCase(
-                imageUri = imageUri,
-                rawOcrText = weakCoupon.rawOcrText.orEmpty(),
-                reason = "Scanned text incomplete",
-                persistImmediately = true
-            )
-        } returns GuardedFullImageFallbackResult.Persisted(
-            saveResult = saveResult(22L, reviewCoupon),
-            coupon = reviewCoupon,
-            normalizedDescription = "scanned text incomplete"
-        )
-
         orchestrator.handleOutcome(
             outcome = SingleScanExtractionOutcome.FullImageOcr(
                 extraction = OcrFirstExtractionResult(
@@ -300,18 +241,10 @@ class ScannerPostExtractionOrchestratorTest {
                 any()
             )
         }
-        coVerify(exactly = 1) {
-            guardedFullImageFallbackUseCase(
-                imageUri = imageUri,
-                rawOcrText = weakCoupon.rawOcrText.orEmpty(),
-                reason = "Scanned text incomplete",
-                persistImmediately = true
-            )
-        }
     }
 
     @Test
-    fun `successful provisional full image OCR without ownership proof is review only`() = runTest {
+    fun `successful provisional full image OCR without ownership proof writes nothing`() = runTest {
         val imageUri = Uri.parse("content://coupon/source")
         val backgroundCoupon = Coupon(
             storeName = "MAKEMYTRIP",
@@ -322,27 +255,6 @@ class ScannerPostExtractionOrchestratorTest {
             rawOcrText = "BE 10X\nFree AI Webinar\nNO CODE NEEDED\nMAKEMYTRIP FLIGHTS\nFlat 15% off",
             extractionSource = Coupon.ExtractionSource.OCR_FAST
         )
-        val reviewCoupon = Coupon(
-            id = 25L,
-            storeName = Coupon.Defaults.UNKNOWN_STORE,
-            description = "Multiple coupons could not be isolated",
-            redeemCode = null,
-            imageUri = imageUri.toString(),
-            needsAttention = true
-        )
-        coEvery {
-            guardedFullImageFallbackUseCase(
-                imageUri = imageUri,
-                rawOcrText = backgroundCoupon.rawOcrText.orEmpty(),
-                reason = "likely_single_coupon_ownership_not_proven",
-                persistImmediately = true
-            )
-        } returns GuardedFullImageFallbackResult.Persisted(
-            saveResult = saveResult(25L, reviewCoupon),
-            coupon = reviewCoupon,
-            normalizedDescription = "multiple coupons could not be isolated"
-        )
-
         orchestrator.handleOutcome(
             outcome = SingleScanExtractionOutcome.FullImageOcr(
                 extraction = OcrFirstExtractionResult(
@@ -374,14 +286,6 @@ class ScannerPostExtractionOrchestratorTest {
                 any(),
                 any(),
                 any()
-            )
-        }
-        coVerify(exactly = 1) {
-            guardedFullImageFallbackUseCase(
-                imageUri = imageUri,
-                rawOcrText = backgroundCoupon.rawOcrText.orEmpty(),
-                reason = "likely_single_coupon_ownership_not_proven",
-                persistImmediately = true
             )
         }
     }
@@ -430,7 +334,6 @@ class ScannerPostExtractionOrchestratorTest {
 
     private class RecordingSink : ScannerPostExtractionOrchestrator.Sink {
         override var pendingPreview: PendingPreview? = null
-        override var pendingMultiCouponPreview: List<CouponProcessingSummary> = emptyList()
         override var lastExtractionResult: Pair<UniversalExtractionResult, String>? = null
         var lastUiState: ScannerUiState = ScannerUiState.Initial
 

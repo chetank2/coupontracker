@@ -317,7 +317,7 @@ class VisionEvidenceMergePolicyTest {
     }
 
     @Test
-    fun `Gemma wrong exact text does not replace OCR supported code`() {
+    fun `Gemma wrong exact text preserves OCR code and routes bundle to review`() {
         val base = coupon(
             storeName = "Fresh Mart",
             description = "Flat 50 off groceries",
@@ -354,10 +354,105 @@ class VisionEvidenceMergePolicyTest {
 
         assertEquals("REAL50", merged.redeemCode)
         assertEquals(Coupon.CodeState.PRESENT, merged.codeState)
-        assertEquals(Coupon.CleanupStatus.CLEANED, merged.cleanupStatus)
-        assertFalse(merged.needsAttention)
+        assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
+        assertTrue(merged.needsAttention)
         val runPath = JSONObject(merged.extractionRunPath.orEmpty())
         assertEquals("OCR_RULE", runPath.getString("redeemCode"))
+        val evidence = JSONObject(merged.debugVisionEvidence.orEmpty())
+        assertTrue(
+            evidence.getJSONArray("contradictionReasons")
+                .toString()
+                .contains("VLM_EXACT_CODE_NOT_SUPPORTED_BY_CROP_OCR")
+        )
+    }
+
+    @Test
+    fun `crop OCR exact code contradicting VLM no-code state requires review`() {
+        val rawOcr = """
+            Fresh Mart
+            Flat 50 off groceries
+            Code REAL50
+            Terms apply
+        """.trimIndent()
+        val base = coupon(
+            storeName = "Fresh Mart",
+            description = "Flat 50 off groceries",
+            redeemCode = "REAL50",
+            rawOcrText = rawOcr
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "Fresh Mart",
+                description = "Flat 50 off groceries",
+                codeState = Coupon.CodeState.NO_CODE_NEEDED,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = "codeState: NO_CODE_NEEDED"
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = rawOcr,
+            visionInput = cropInput(),
+            captureTimestamp = localDate(2026, 8, 6)
+        )
+
+        assertEquals("REAL50", merged.redeemCode)
+        assertEquals(Coupon.CodeState.PRESENT, merged.codeState)
+        assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
+        assertTrue(merged.needsAttention)
+        assertTrue(
+            JSONObject(merged.debugVisionEvidence.orEmpty())
+                .getJSONArray("contradictionReasons")
+                .toString()
+                .contains("OCR_CODE_CONTRADICTS_VLM_NO_CODE_STATE")
+        )
+    }
+
+    @Test
+    fun `crop OCR expiry signal contradicting VLM not-visible state requires review`() {
+        val rawOcr = """
+            Fresh Mart
+            Flat 50 off groceries
+            Code REAL50
+            Expires on 20 August 2026
+        """.trimIndent()
+        val base = coupon(
+            storeName = "Fresh Mart",
+            description = "Flat 50 off groceries",
+            redeemCode = "REAL50",
+            rawOcrText = rawOcr
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "Fresh Mart",
+                description = "Flat 50 off groceries",
+                redeemCode = "REAL50",
+                codeState = Coupon.CodeState.PRESENT,
+                expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+                evidence = "expiryState: NOT_VISIBLE"
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = rawOcr,
+            visionInput = cropInput(),
+            captureTimestamp = localDate(2026, 8, 6)
+        )
+
+        assertEquals(localDate(2026, 8, 20).toLocalDate(), merged.expiryDate?.toLocalDate())
+        assertEquals(Coupon.ExpiryState.PRESENT, merged.expiryState)
+        assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
+        assertTrue(merged.needsAttention)
+        assertTrue(
+            JSONObject(merged.debugVisionEvidence.orEmpty())
+                .getJSONArray("contradictionReasons")
+                .toString()
+                .contains("OCR_EXPIRY_CONTRADICTS_VLM_NOT_VISIBLE_STATE")
+        )
     }
 
     @Test
@@ -586,6 +681,53 @@ class VisionEvidenceMergePolicyTest {
     }
 
     @Test
+    fun `ambiguous mixed-card fallback cannot create a cross-card Zepto bundle`() {
+        val base = coupon(
+            storeName = Coupon.Defaults.UNKNOWN_STORE,
+            description = "Multiple coupons found - choose a coupon to review",
+            redeemCode = null,
+            rawOcrText = """
+                code: CREDBASS
+                Zepto
+                Zepto Cafe
+                code: CAFE50
+                you won flat 50 off on your next Zepto Cafe order
+                EXPIRES IN 13 DAYS
+            """.trimIndent()
+        )
+        val vision = extraction(
+            card = card(
+                storeName = "Zepto",
+                description = "you won flat 50 off on your next",
+                redeemCode = "CREDBASS",
+                expiryText = "EXPIRES IN 13 DAYS",
+                codeState = Coupon.CodeState.PRESENT,
+                expiryState = Coupon.ExpiryState.PRESENT,
+                evidence = "code: CREDBASS\nEXPIRES IN 13 DAYS"
+            )
+        )
+
+        val merged = policy.mergeFieldLabels(
+            current = base,
+            vision = vision,
+            rawOcr = vision.activeCard?.evidence,
+            visionInput = ambiguousOcrFallbackInput(),
+            captureTimestamp = localDate(2025, 9, 24)
+        )
+
+        assertEquals(base.storeName, merged.storeName)
+        assertEquals(base.description, merged.description)
+        assertNull(merged.redeemCode)
+        assertNull(merged.expiryDate)
+        assertEquals(Coupon.CodeState.UNKNOWN, merged.codeState)
+        assertEquals(Coupon.ExpiryState.UNKNOWN, merged.expiryState)
+        assertEquals(Coupon.LayoutState.MULTI_CARD, merged.layoutState)
+        assertEquals(base.extractionSource, merged.extractionSource)
+        assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
+        assertTrue(merged.debugVisionEvidence.orEmpty().contains("\"fieldMutationAllowed\":false"))
+    }
+
+    @Test
     fun `ocr targeted fallback crop without boundary proof stays review only even when not ambiguous`() {
         val base = coupon(
             storeName = "Fresh Mart",
@@ -623,8 +765,8 @@ class VisionEvidenceMergePolicyTest {
         )
 
         assertEquals("ACTIVE50", merged.redeemCode)
-        assertEquals(Coupon.CodeState.PRESENT, merged.codeState)
-        assertEquals(Coupon.ExpiryState.NOT_VISIBLE, merged.expiryState)
+        assertEquals(Coupon.CodeState.UNKNOWN, merged.codeState)
+        assertEquals(Coupon.ExpiryState.UNKNOWN, merged.expiryState)
         assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
         assertTrue(merged.needsAttention)
         assertNotEquals(Coupon.ExtractionSource.VISION_VERIFIED, merged.extractionSource)

@@ -68,6 +68,61 @@ class VisionFieldJsonParserSchemaTest {
     }
 
     @Test
+    fun `parseLayout accepts compact bounds array as x y width height`() {
+        val result = parser.parseLayout(
+            """{"layoutState":"COMPLETE","confidence":0.9,"cards":[{"bounds":[0.1,0.2,0.7,0.4],"layoutState":"COMPLETE","active":true,"modal":false,"confidence":0.9}]}"""
+        )
+
+        assertEquals(0.1f, result.cards.single().bounds.x, 0.0001f)
+        assertEquals(0.2f, result.cards.single().bounds.y, 0.0001f)
+        assertEquals(0.7f, result.cards.single().bounds.w, 0.0001f)
+        assertEquals(0.4f, result.cards.single().bounds.h, 0.0001f)
+    }
+
+    @Test
+    fun `parseLayout rejects malformed compact bounds array`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            parser.parseLayout(
+                """{"layoutState":"COMPLETE","confidence":0.9,"cards":[{"bounds":[0.1,0.2,0.7],"confidence":0.9}]}"""
+            )
+        }
+    }
+
+    @Test
+    fun `parseLayout normalizes consistent zero to thousand coordinates`() {
+        val result = parser.parseLayout(
+            """{"layoutState":"COMPLETE","confidence":0.9,"cards":[{"bounds":{"x":100,"y":200,"w":700,"h":400},"layoutState":"COMPLETE","confidence":0.9}]}"""
+        )
+
+        assertEquals(0.1f, result.cards.single().bounds.x, 0.0001f)
+        assertEquals(0.2f, result.cards.single().bounds.y, 0.0001f)
+        assertEquals(0.7f, result.cards.single().bounds.w, 0.0001f)
+        assertEquals(0.4f, result.cards.single().bounds.h, 0.0001f)
+    }
+
+    @Test
+    fun `parseLayout rejects full screenshot zero to thousand coordinates`() {
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            parser.parseLayout(
+                """{"layoutState":"COMPLETE","confidence":0.95,"cards":[{"bounds":{"x":0,"y":0,"w":1000,"h":1000},"layoutState":"COMPLETE","active":true,"confidence":0.98}]}"""
+            )
+        }
+
+        assertTrue(error.message.orEmpty().contains("unusable normalized bounds"))
+    }
+
+    @Test
+    fun `parseLayout does not reinterpret legacy pixel box as thousand scale`() {
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            parser.parseLayout(
+                """{"layoutState":"COMPLETE","confidence":0.9,"cards":[{"box":{"x":12,"y":20,"width":120,"height":90},"layoutState":"COMPLETE","confidence":0.9}]}"""
+            )
+        }
+
+        assertTrue(error.message.orEmpty().contains("unusable normalized bounds"))
+    }
+
+    @Test
     fun `parseLayout still rejects aliases that include final coupon fields`() {
         assertThrows(IllegalArgumentException::class.java) {
             parser.parseLayout(
@@ -336,6 +391,18 @@ class VisionFieldJsonParserSchemaTest {
         assertEquals(null, result.fields.description.text)
         assertEquals(null, result.fields.code.text)
         assertEquals(null, result.fields.expiry.text)
+    }
+
+    @Test
+    fun `parseFieldLabels normalizes percentage confidence`() {
+        val result = parser.parseFieldLabels(
+            """
+            {"ls":"COMPLETE","sv":true,"dv":true,"cs":"PRESENT","cv":true,
+             "es":"PRESENT","ev":true,"conf":100}
+            """.trimIndent()
+        )
+
+        assertEquals(1f, result.confidence)
     }
 
     @Test

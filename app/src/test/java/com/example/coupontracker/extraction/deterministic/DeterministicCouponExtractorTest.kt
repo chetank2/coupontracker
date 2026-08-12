@@ -77,4 +77,14 @@ class DeterministicCouponExtractorTest {
         assertEquals(LocalDate.of(2026, 7, 16), result.expiryDate)
     }
 
+    @Test
+    fun `redeem code preserves OCR case and digit identity`() {
+        val result = extractor.extract(
+            rawText = "Kapiva\nUpto 40% Off\nCode: KAPW1M3LAfAhSe",
+            mode = CouponRegionizer.RegionMode.DEFAULT
+        )
+
+        assertEquals("KAPW1M3LAfAhSe", result.code)
+    }
+
 }

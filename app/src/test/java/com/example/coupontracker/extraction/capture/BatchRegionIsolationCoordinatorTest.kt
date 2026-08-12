@@ -10,7 +10,6 @@ import io.mockk.every
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -19,7 +18,7 @@ class BatchRegionIsolationCoordinatorTest {
     private val coordinator = BatchRegionIsolationCoordinator()
 
     @Test
-    fun `ocr failure returns review-safe crop isolation coupon`() = runTest {
+    fun `ocr failure returns no user coupon`() = runTest {
         val result = coordinator.extract(
             uri = uri(),
             bitmap = bitmap(),
@@ -28,11 +27,7 @@ class BatchRegionIsolationCoordinatorTest {
             extractIsolatedRegions = { error("extractor should not run") }
         )
 
-        val coupon = result.single()
-        assertTrue(coupon.needsAttention)
-        assertNull(coupon.redeemCode)
-        assertEquals("BATCH_CROP_ISOLATION_FAILED", coupon.extractionSource)
-        assertTrue(coupon.cleanupError.orEmpty().contains("ocr_failed_before_region_detection"))
+        assertTrue(result.isEmpty())
     }
 
     @Test
@@ -57,7 +52,7 @@ class BatchRegionIsolationCoordinatorTest {
     }
 
     @Test
-    fun `only fallback regions return review coupon instead of full image extraction`() = runTest {
+    fun `only fallback regions return no coupon instead of full image extraction`() = runTest {
         var extractorCalled = false
 
         val result = coordinator.extract(
@@ -73,14 +68,12 @@ class BatchRegionIsolationCoordinatorTest {
             }
         )
 
-        assertEquals(1, result.size)
-        assertTrue(result.single().needsAttention)
-        assertTrue(result.single().cleanupError.orEmpty().contains("no_isolated_coupon_regions"))
+        assertTrue(result.isEmpty())
         assertTrue(!extractorCalled)
     }
 
     @Test
-    fun `empty isolated extraction returns review coupon`() = runTest {
+    fun `empty isolated extraction returns no coupon`() = runTest {
         val result = coordinator.extract(
             uri = uri(),
             bitmap = bitmap(),
@@ -91,12 +84,11 @@ class BatchRegionIsolationCoordinatorTest {
             extractIsolatedRegions = { emptyList() }
         )
 
-        assertTrue(result.single().needsAttention)
-        assertTrue(result.single().cleanupError.orEmpty().contains("isolated_region_extraction_failed"))
+        assertTrue(result.isEmpty())
     }
 
     @Test
-    fun `detector exception returns review coupon`() = runTest {
+    fun `detector exception returns no coupon`() = runTest {
         val result = coordinator.extract(
             uri = uri(),
             bitmap = bitmap(),
@@ -105,8 +97,7 @@ class BatchRegionIsolationCoordinatorTest {
             extractIsolatedRegions = { error("extractor should not run") }
         )
 
-        assertTrue(result.single().needsAttention)
-        assertTrue(result.single().cleanupError.orEmpty().contains("region_detection_exception"))
+        assertTrue(result.isEmpty())
     }
 
     private fun bitmap(): Bitmap {

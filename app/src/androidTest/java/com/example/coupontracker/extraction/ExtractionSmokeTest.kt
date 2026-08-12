@@ -2,16 +2,38 @@ package com.example.coupontracker.extraction
 
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Color
+import android.net.Uri
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import androidx.hilt.work.HiltWorkerFactory
+import androidx.work.Configuration
+import androidx.work.WorkManager
+import androidx.work.testing.WorkManagerTestInitHelper
 import com.example.coupontracker.BuildConfig
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.local.CouponCandidateFieldEvidenceDao
+import com.example.coupontracker.data.local.CouponDao
+import com.example.coupontracker.data.local.CouponProcessingCandidate
+import com.example.coupontracker.data.local.CouponProcessingCandidateDao
+import com.example.coupontracker.data.local.CouponProcessingSession
+import com.example.coupontracker.data.local.CouponProcessingSessionDao
+import com.example.coupontracker.data.processing.RoomCouponProcessingCoordinator
+import com.example.coupontracker.data.processing.WorkManagerCandidateProcessingScheduler
+import com.example.coupontracker.domain.processing.CandidatePipelineMode
+import com.example.coupontracker.domain.processing.CandidatePipelineModeProvider
+import com.example.coupontracker.domain.processing.CouponProcessingRequest
+import com.example.coupontracker.domain.processing.SourceType
 import dagger.hilt.android.testing.HiltAndroidRule
 import dagger.hilt.android.testing.HiltAndroidTest
 import java.io.File
+import java.security.MessageDigest
 import javax.inject.Inject
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.withTimeout
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertTrue
@@ -29,6 +51,24 @@ class ExtractionSmokeTest {
     @Inject
     lateinit var extractionService: MultiCouponExtractionService
 
+    @Inject
+    lateinit var modeProvider: CandidatePipelineModeProvider
+
+    @Inject
+    lateinit var sessionDao: CouponProcessingSessionDao
+
+    @Inject
+    lateinit var candidateDao: CouponProcessingCandidateDao
+
+    @Inject
+    lateinit var evidenceDao: CouponCandidateFieldEvidenceDao
+
+    @Inject
+    lateinit var couponDao: CouponDao
+
+    @Inject
+    lateinit var hiltWorkerFactory: HiltWorkerFactory
+
     @Test
     fun canary_samples_write_extraction_report() = runBlocking {
         hiltRule.inject()
@@ -45,7 +85,6 @@ class ExtractionSmokeTest {
         appendResults(results, expected.optJSONArray("samples"), "canary")
         appendResults(results, expected.optJSONArray("failures"), "failure")
         appendResults(results, expected.optJSONArray("changed"), "changed")
-        appendPendingRegressionTargets(results)
 
         val report = JSONObject()
             .put("llmBackend", BuildConfig.LLM_BACKEND)
@@ -58,6 +97,222 @@ class ExtractionSmokeTest {
 
         assertTrue("Report was not written", reportFile.exists())
         assertTrue("Expected at least one smoke sample", results.length() > 0)
+    }
+
+    @Test
+    fun registered_regression_assets_are_present_and_decodable() {
+        val testContext = InstrumentationRegistry.getInstrumentation().context
+        val manifest = testContext.assets.open("regression_expected.json")
+            .bufferedReader()
+            .use { JSONObject(it.readText()) }
+        val required = manifest.optJSONArray("pending") ?: JSONArray()
+        val missing = mutableListOf<String>()
+        for (index in 0 until required.length()) {
+            val sample = required.getJSONObject(index)
+            val imagePath = sample.getString("image")
+            val bitmap = runCatching {
+                testContext.assets.open(imagePath).use { input -> BitmapFactory.decodeStream(input) }
+            }.getOrNull()
+            if (bitmap == null) {
+                missing += "${sample.getString("id")}:$imagePath"
+            } else {
+                bitmap.recycle()
+            }
+        }
+        assertTrue(
+            "Required external regression assets are missing: ${missing.joinToString()}",
+            missing.isEmpty()
+        )
+    }
+
+    @Test
+    fun candidate_first_fixtures_persist_shadow_evidence_without_coupon_writes() {
+        runBlocking {
+            hiltRule.inject()
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val testContext = instrumentation.context
+        val targetContext = instrumentation.targetContext
+        val manifest = testContext.assets.open("candidate_regression_manifest.json")
+            .bufferedReader()
+            .use { JSONObject(it.readText()) }
+        val allFixtures = manifest.getJSONArray("fixtures")
+        val requestedId = InstrumentationRegistry.getArguments().getString("candidateFixtureId")
+        val reports = JSONArray()
+        val previousMode = modeProvider.current()
+        CandidatePipelineInstrumentationSupport.ensureWorkManagerInitialized(
+            targetContext,
+            hiltWorkerFactory
+        )
+        val processingCoordinator = RoomCouponProcessingCoordinator(
+            sessionDao = sessionDao,
+            candidateDao = candidateDao,
+            evidenceDao = evidenceDao,
+            modeProvider = modeProvider,
+            scheduler = WorkManagerCandidateProcessingScheduler(
+                WorkManager.getInstance(targetContext)
+            )
+        )
+        modeProvider.set(CandidatePipelineMode.SHADOW)
+        try {
+            for (index in 0 until allFixtures.length()) {
+                val fixture = allFixtures.getJSONObject(index)
+                if (requestedId != null && fixture.getString("id") != requestedId) continue
+                reports.put(runCandidateFixture(fixture, processingCoordinator))
+            }
+        } finally {
+            modeProvider.set(previousMode)
+        }
+        assertTrue("No candidate fixture matched candidateFixtureId=$requestedId", reports.length() > 0)
+        val report = JSONObject().put("fixtures", reports)
+        File(targetContext.getExternalFilesDir(null), "candidate_processing_report.json")
+            .writeText(report.toString(2))
+            Log.i(TAG, "CANDIDATE_PROCESSING_REPORT:${report}")
+        }
+    }
+
+    private suspend fun runCandidateFixture(
+        fixture: JSONObject,
+        processingCoordinator: RoomCouponProcessingCoordinator
+    ): JSONObject {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val testContext = instrumentation.context
+        val targetContext = instrumentation.targetContext
+        val id = fixture.getString("id")
+        val assetPath = fixture.getString("image")
+        val bytes = testContext.assets.open(assetPath).use { it.readBytes() }
+        val actualHash = MessageDigest.getInstance("SHA-256")
+            .digest(bytes)
+            .joinToString("") { "%02x".format(it) }
+        assertTrue("Fixture hash drift for $id", actualHash == fixture.getString("sha256"))
+        val bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            ?: error("Registered candidate fixture is not decodable: $id:$assetPath")
+        try {
+            assertTrue("Fixture width drift for $id", bitmap.width == fixture.getInt("width"))
+            assertTrue("Fixture height drift for $id", bitmap.height == fixture.getInt("height"))
+            assertNonBlankFixture(id, bitmap)
+        } finally {
+            bitmap.recycle()
+        }
+
+        val sourceDir = File(targetContext.cacheDir, "candidate_regression_sources").apply { mkdirs() }
+        val sourceFile = File(sourceDir, "$id.png").apply { writeBytes(bytes) }
+        val couponsBefore = couponDao.getAllCoupons().first().map { it.id }.toSet()
+        val result = processingCoordinator.start(
+            CouponProcessingRequest(
+                sourceUri = Uri.fromFile(sourceFile),
+                sourceType = SourceType.GALLERY,
+                requestedMode = CandidatePipelineMode.SHADOW
+            )
+        )
+        val settled = CandidatePipelineInstrumentationSupport.awaitSettledSession(
+            result.sessionId,
+            sessionDao,
+            candidateDao
+        )
+        val session = settled.first
+        val candidates = settled.second
+        assertTrue("Source was not made durable for $id", session.sourceContentHash == actualHash)
+        assertTrue("Source dimensions were not persisted for $id", session.sourceWidth == fixture.getInt("width"))
+        assertTrue("Candidate count below manifest minimum for $id", candidates.size >= fixture.getInt("minimumCandidateCount"))
+        assertExpectedSurfaces(id, fixture.getJSONArray("expectedSurfaces"), candidates)
+
+        val cropped = candidates.filter { !it.cropArtifactUri.isNullOrBlank() }
+        if (fixture.optBoolean("requireCrop")) {
+            assertTrue("No durable candidate crop was persisted for $id", cropped.isNotEmpty())
+            cropped.forEach { candidate ->
+                assertTrue("Candidate crop reused the full source for $id", candidate.cropArtifactUri != session.sourceUri)
+                val cropFile = requireNotNull(candidate.cropArtifactUri).removePrefix("file://")
+                assertTrue("Candidate crop file is missing for $id", File(cropFile).isFile)
+            }
+        }
+        val evidence = candidates.flatMap { candidate ->
+            evidenceDao.getForCandidate(result.sessionId, candidate.candidateId)
+        }
+        if (fixture.optBoolean("requireCandidateEvidence")) {
+            assertTrue("No crop-scoped field evidence was persisted for $id", evidence.isNotEmpty())
+            assertTrue("Evidence escaped candidate scope for $id", evidence.all { it.sessionId == result.sessionId })
+        }
+
+        val couponsAfter = couponDao.getAllCoupons().first().map { it.id }.toSet()
+        assertTrue("Shadow fixture wrote a Coupon for $id", couponsAfter == couponsBefore)
+        assertTrue("Shadow fixture linked a Coupon for $id", candidates.none { it.selectedCouponId != null })
+        assertTrue("Session persisted Coupon count for shadow fixture $id", session.persistedCouponCount == 0)
+        assertTrue(
+            "Fixture did not settle in shadow for $id: ${session.status}",
+            session.status == "COMPLETED" && candidates.all {
+                it.status in setOf("VALIDATED", "PARTIAL_ONLY", "REJECTED", "FAILED")
+            }
+        )
+
+        return JSONObject()
+            .put("id", id)
+            .put("sessionId", result.sessionId)
+            .put("status", session.status)
+            .put("candidateCount", candidates.size)
+            .put("cropCount", cropped.size)
+            .put("evidenceCount", evidence.size)
+            .put("couponWrites", couponsAfter.minus(couponsBefore).size)
+    }
+
+    private fun assertExpectedSurfaces(
+        fixtureId: String,
+        expected: JSONArray,
+        candidates: List<CouponProcessingCandidate>
+    ) {
+        for (index in 0 until expected.length()) {
+            val surface = expected.getJSONObject(index)
+            val bounds = surface.getJSONObject("bounds")
+            val best = candidates
+                .filter { candidate ->
+                    candidate.regionType == surface.getString("regionType") &&
+                        candidate.completeness == surface.getString("completeness")
+                }
+                .maxOfOrNull { candidate -> normalizedIoU(bounds, candidate) }
+                ?: 0.0
+            val candidateSummary = candidates.joinToString { candidate ->
+                "${candidate.regionType}/${candidate.completeness}:" +
+                    "${candidate.normalizedBoundsJson}:" +
+                    "validated=${candidate.boundaryValidated}:" +
+                    "ambiguous=${candidate.ownershipAmbiguous}"
+            }
+            assertTrue(
+                "No structural match for $fixtureId surface[$index], bestIoU=$best, " +
+                    "candidates=$candidateSummary",
+                best >= surface.getDouble("minimumIoU")
+            )
+        }
+    }
+
+    private fun normalizedIoU(expected: JSONObject, candidate: CouponProcessingCandidate): Double {
+        val left = maxOf(expected.getDouble("left"), candidate.normalizedLeft ?: return 0.0)
+        val top = maxOf(expected.getDouble("top"), candidate.normalizedTop ?: return 0.0)
+        val right = minOf(expected.getDouble("right"), candidate.normalizedRight ?: return 0.0)
+        val bottom = minOf(expected.getDouble("bottom"), candidate.normalizedBottom ?: return 0.0)
+        val intersection = maxOf(0.0, right - left) * maxOf(0.0, bottom - top)
+        val expectedArea = (expected.getDouble("right") - expected.getDouble("left")) *
+            (expected.getDouble("bottom") - expected.getDouble("top"))
+        val candidateArea = ((candidate.normalizedRight ?: return 0.0) - (candidate.normalizedLeft ?: return 0.0)) *
+            ((candidate.normalizedBottom ?: return 0.0) - (candidate.normalizedTop ?: return 0.0))
+        return intersection / (expectedArea + candidateArea - intersection).coerceAtLeast(0.000001)
+    }
+
+    private fun assertNonBlankFixture(id: String, bitmap: Bitmap) {
+        var minLuminance = 255
+        var maxLuminance = 0
+        val stepX = maxOf(1, bitmap.width / 32)
+        val stepY = maxOf(1, bitmap.height / 32)
+        for (y in 0 until bitmap.height step stepY) {
+            for (x in 0 until bitmap.width step stepX) {
+                val color = bitmap.getPixel(x, y)
+                val luminance = (Color.red(color) * 299 + Color.green(color) * 587 + Color.blue(color) * 114) / 1000
+                minLuminance = minOf(minLuminance, luminance)
+                maxLuminance = maxOf(maxLuminance, luminance)
+            }
+        }
+        assertTrue(
+            "Fixture is blank or low-variance placeholder: $id (range=${maxLuminance - minLuminance})",
+            maxLuminance - minLuminance >= MIN_FIXTURE_LUMINANCE_RANGE
+        )
     }
 
     private fun emitReportToLogcat(report: JSONObject) {
@@ -120,34 +375,6 @@ class ExtractionSmokeTest {
             ?: error("Could not decode $assetPath")
     }
 
-    private fun appendPendingRegressionTargets(results: JSONArray) {
-        val testContext = InstrumentationRegistry.getInstrumentation().context
-        val manifest = runCatching {
-            testContext.assets.open("regression_expected.json")
-                .bufferedReader()
-                .use { JSONObject(it.readText()) }
-        }.getOrNull() ?: return
-        val pending = manifest.optJSONArray("pending") ?: return
-        for (index in 0 until pending.length()) {
-            val sample = pending.getJSONObject(index)
-            val imagePath = sample.getString("image")
-            val assetExists = runCatching {
-                testContext.assets.open(imagePath).close()
-                true
-            }.getOrDefault(false)
-            if (!assetExists) {
-                results.put(
-                    JSONObject()
-                        .put("id", sample.getString("id"))
-                        .put("source", "regression_pending")
-                        .put("status", "missing_asset")
-                        .put("image", imagePath)
-                        .put("expected", sample.optJSONObject("expected") ?: JSONObject())
-                )
-            }
-        }
-    }
-
     private fun firstCouponJson(result: MultiCouponExtractionService.MultiCouponResult): JSONObject {
         val first = result.coupons.firstOrNull()?.coupon ?: return JSONObject()
         return couponJson(first)
@@ -178,5 +405,6 @@ class ExtractionSmokeTest {
         private const val TAG = "ExtractionSmokeTest"
         private const val REPORT_CHUNK_PREFIX = "EXTRACTION_SMOKE_REPORT_CHUNK"
         private const val LOGCAT_CHUNK_SIZE = 3000
+        private const val MIN_FIXTURE_LUMINANCE_RANGE = 24
     }
 }

@@ -177,7 +177,7 @@ class TextExtractorTest {
 
         assertEquals("The Man Company", result.storeName)
         assertEquals("Buy any 4 products at ₹699*", result.description)
-        assertEquals("TMCPE6990425SQTJ", result.redeemCode)
+        assertEquals("TMCPe6990425SQTJ", result.redeemCode)
     }
 
     @Test
@@ -507,7 +507,7 @@ class TextExtractorTest {
 
         val result = extractor.extractRedeemCode(text)
 
-        assertEquals("KAPSUMUIWNPEPQV", result)
+        assertEquals("KAPSUMUIWNPepQv", result)
     }
 
     @Test

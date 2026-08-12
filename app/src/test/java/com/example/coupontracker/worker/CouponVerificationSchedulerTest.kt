@@ -1,17 +1,15 @@
 package com.example.coupontracker.worker
 
-import androidx.lifecycle.LiveData
-import androidx.lifecycle.MutableLiveData
-import androidx.work.Operation
+import androidx.work.ExistingWorkPolicy
+import androidx.work.OneTimeWorkRequest
 import androidx.work.WorkInfo
-import com.google.common.util.concurrent.ListenableFuture
-import com.google.common.util.concurrent.SettableFuture
-import kotlinx.coroutines.launch
+import androidx.work.WorkManager
+import io.mockk.mockk
+import io.mockk.verify
 import kotlinx.coroutines.test.runTest
-import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class CouponVerificationSchedulerTest {
@@ -55,34 +53,70 @@ class CouponVerificationSchedulerTest {
     }
 
     @Test
-    fun `await work manager operation blocks until cancellation completes`() = runTest {
-        val operation = FakeOperation()
-        var completed = false
+    fun `automatic requests atomically converge on coupon and version identity`() = runTest {
+        val workManager = mockk<WorkManager>(relaxed = true)
+        val scheduler = CouponVerificationScheduler(workManager)
 
-        val job = launch {
-            awaitWorkManagerOperation(operation)
-            completed = true
+        scheduler.enqueueAutomatic(42L)
+        scheduler.enqueueAutomatic(42L)
+
+        verify(exactly = 2) {
+            workManager.enqueueUniqueWork(
+                CouponVerificationScheduler.uniqueWorkName(42L),
+                ExistingWorkPolicy.KEEP,
+                any<OneTimeWorkRequest>()
+            )
         }
-
-        yield()
-        assertFalse(completed)
-
-        operation.complete()
-        job.join()
-
-        assertTrue(completed)
     }
 
-    private class FakeOperation : Operation {
-        private val stateLiveData = MutableLiveData<Operation.State>()
-        private val future = SettableFuture.create<Operation.State.SUCCESS>()
+    @Test
+    fun `user request joins the same live identity without cancelling it`() = runTest {
+        val workManager = mockk<WorkManager>(relaxed = true)
+        val scheduler = CouponVerificationScheduler(workManager)
 
-        override fun getState(): LiveData<Operation.State> = stateLiveData
+        scheduler.enqueueUserRequested(42L)
 
-        override fun getResult(): ListenableFuture<Operation.State.SUCCESS> = future
+        verify(exactly = 1) {
+            workManager.enqueueUniqueWork(
+                CouponVerificationScheduler.uniqueWorkName(42L),
+                ExistingWorkPolicy.KEEP,
+                any<OneTimeWorkRequest>()
+            )
+        }
+    }
 
-        fun complete() {
-            future.set(Operation.SUCCESS)
+    @Test
+    fun `pipeline version changes every processing work identity`() {
+        assertNotEquals(
+            ProcessingWorkIdentity.couponVerification(42L, "verify-v1"),
+            ProcessingWorkIdentity.couponVerification(42L, "verify-v2")
+        )
+        assertNotEquals(
+            ProcessingWorkIdentity.candidatePipeline("session-1", "candidate-v1"),
+            ProcessingWorkIdentity.candidatePipeline("session-1", "candidate-v2")
+        )
+        assertNotEquals(
+            ProcessingWorkIdentity.candidateDeadline("session-1", "candidate-v1"),
+            ProcessingWorkIdentity.candidateDeadline("session-1", "candidate-v2")
+        )
+        assertNotEquals(
+            ProcessingWorkIdentity.candidateLayout("session-1", "candidate-v1"),
+            ProcessingWorkIdentity.candidateLayout("session-1", "candidate-v2")
+        )
+        assertNotEquals(
+            ProcessingWorkIdentity.candidateVerification("session-1", "candidate-1", "candidate-v1"),
+            ProcessingWorkIdentity.candidateVerification("session-1", "candidate-1", "candidate-v2")
+        )
+        assertNotEquals(
+            ProcessingWorkIdentity.candidateVerificationLane("session-1", "candidate-v1"),
+            ProcessingWorkIdentity.candidateVerificationLane("session-1", "candidate-v2")
+        )
+    }
+
+    @Test
+    fun `work identities reject unsafe unbounded components`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            ProcessingWorkIdentity.candidateLayout("session/../../other", "candidate-v2")
         }
     }
 }

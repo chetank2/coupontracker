@@ -20,6 +20,16 @@ class ExpiryDateExtractorTest {
     }
 
     @Test
+    fun `candidate absolute expiry grammar accepts month comma`() {
+        val text = "Expires on 31 May, 2025, 11:59 PM"
+
+        val result = ExpiryDateExtractor.parse(text)
+
+        assertNotNull(result)
+        assertEquals("2025-05-31", dateOnly.format(result!!))
+    }
+
+    @Test
     fun `parse uses supplied base date for relative days`() {
         val baseDate = dateTime.parse("2026-06-16 10:30")
 
