@@ -38,9 +38,8 @@ sealed interface CouponCardState {
  * @param brandColor Extracted brand color for the chip background; falls back to
  *        [com.example.coupontracker.ui.theme.BrandColors.Stroke] when null
  *        (e.g. no screenshot available for color extraction).
- * @param valueLabel Full display description for the offer. The card renders it
- *        verbatim and applies only visual line limiting; the mapper must not replace
- *        persisted content with a synthesized percentage or amount summary.
+ * @param valueLabel Pre-formatted value string ("$50", "20% OFF", "Free"). The card
+ *        renders it verbatim as the hero numeral with [com.example.coupontracker.ui.theme.BrandTypography.DisplayHero].
  * @param code The redeem code; rendered masked until the user taps to reveal.
  * @param expiresAt Pre-formatted expiry date ("Aug 14, 2026").
  */

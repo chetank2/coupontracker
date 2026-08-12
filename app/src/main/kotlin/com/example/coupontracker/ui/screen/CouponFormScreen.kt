@@ -71,6 +71,8 @@ fun CouponFormScreen(
     editCouponId: Long? = null,
     isBatchMode: Boolean = false,
     sourceType: SourceType = SourceType.GALLERY,
+    processingSessionId: String? = null,
+    processingCandidateId: String? = null,
     viewModel: CouponFormViewModel = hiltViewModel(),
     previewCoupon: Coupon? = null
 ) {
@@ -108,9 +110,23 @@ fun CouponFormScreen(
     LaunchedEffect(imageUri, editCouponId, previewCoupon) {
         if ((editCouponId ?: 0L) > 0L) return@LaunchedEffect
         if (previewCoupon != null) return@LaunchedEffect
+        if (processingSessionId != null) return@LaunchedEffect
         val uriString = imageUri?.takeIf { it.isNotEmpty() } ?: return@LaunchedEffect
 
         viewModel.processImageUri(Uri.parse(uriString), sourceType)
+    }
+
+    LaunchedEffect(processingSessionId, processingCandidateId, editCouponId) {
+        if ((editCouponId ?: 0L) > 0L) return@LaunchedEffect
+        processingSessionId?.let { viewModel.observeCandidateSession(it, processingCandidateId) }
+    }
+
+    LaunchedEffect(uiState.multiPreviewSessionId) {
+        uiState.multiPreviewSessionId?.let { sessionId ->
+            navController.navigate(Screen.MultiCandidatePreview.createRoute(sessionId)) {
+                launchSingleTop = true
+            }
+        }
     }
 
     // Update form fields when coupon info changes

@@ -191,8 +191,14 @@ class ScannerFragment : Fragment() {
                         
                         findNavController().navigateUp()
                     }
-                    ScannerUiState.ProcessingAccepted -> {
-                        findNavController().navigateUp()
+                    is ScannerUiState.ProcessingAccepted -> {
+                        binding.progressBar.visibility = View.GONE
+                        binding.captureButton.isEnabled = true
+                        Snackbar.make(
+                            binding.root,
+                            "Coupon accepted for review",
+                            Snackbar.LENGTH_LONG
+                        ).show()
                     }
                     }
                 }

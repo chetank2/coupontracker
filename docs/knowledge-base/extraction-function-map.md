@@ -35,6 +35,22 @@ surface can reach Gemma adjudication; contained panels and clipped fragments
 remain non-owning diagnostic candidates. `LayoutResolutionWorker` never writes a Coupon, and only
 `CommitProcessingCandidateUseCase` may automatically commit a candidate.
 
+## Durable Candidate Presentation
+
+```text
+CouponProcessingCoordinator.observe(sessionId)
+-> IntakePresentationAdapter
+   -> Processing | SinglePreview | MultiPreview | ReviewRequired | Failed
+-> CouponForm / persisted multi-candidate preview
+-> ResolveCandidateReviewUseCase.accept or reject
+```
+
+The adapter is the only candidate-to-product presentation mapper. It reads
+typed candidate rows and accepted candidate-scoped evidence; it neither runs
+OCR/Gemma nor writes a Coupon. Scanner, gallery, Smart Capture, PDF/share, and
+batch navigation retain the original session ID. Partial surfaces and the
+full-image sentinel are diagnostic only.
+
 ## Single URI Upload
 
 ```text

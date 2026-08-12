@@ -31,6 +31,7 @@ import com.example.coupontracker.ui.screen.UnifiedCameraScreen
 import com.example.coupontracker.ui.screen.UnifiedUploadScreen
 import com.example.coupontracker.ui.viewmodel.ScannerViewModel
 import com.example.coupontracker.ui.intake.PendingSharedImageStore
+import com.example.coupontracker.ui.review.MultiCouponPreviewScreen
 import com.example.coupontracker.domain.processing.SourceType
 
 sealed class Screen(val route: String) {
@@ -58,13 +59,19 @@ sealed class Screen(val route: String) {
     object ManualEntryWithCode : Screen("manual_entry/{code}") {
         fun createRoute(code: String) = "manual_entry/$code"
     }
-    object CandidateRecovery : Screen(
-        "candidate_recovery/{sessionId}/{candidateId}?imageUri={imageUri}"
+    object CandidateForm : Screen(
+        "candidate_form/{sessionId}/{candidateId}"
     ) {
-        fun createRoute(sessionId: String, candidateId: String, imageUri: String?): String =
-            "candidate_recovery/${android.net.Uri.encode(sessionId)}/" +
-                "${android.net.Uri.encode(candidateId)}?imageUri=" +
-                android.net.Uri.encode(imageUri.orEmpty())
+        fun createRoute(sessionId: String, candidateId: String): String =
+            "candidate_form/${android.net.Uri.encode(sessionId)}/${android.net.Uri.encode(candidateId)}"
+    }
+    object CandidateSession : Screen("candidate_session/{sessionId}") {
+        fun createRoute(sessionId: String): String =
+            "candidate_session/${android.net.Uri.encode(sessionId)}"
+    }
+    object MultiCandidatePreview : Screen("candidate_preview/{sessionId}") {
+        fun createRoute(sessionId: String): String =
+            "candidate_preview/${android.net.Uri.encode(sessionId)}"
     }
     object Settings : Screen("settings")
     object PrivacyPolicy : Screen("privacy_policy")
@@ -249,21 +256,41 @@ fun AppNavigation(
         }
 
         composable(
-            route = Screen.CandidateRecovery.route,
+            route = Screen.CandidateForm.route,
             arguments = listOf(
                 navArgument("sessionId") { type = NavType.StringType },
-                navArgument("candidateId") { type = NavType.StringType },
-                navArgument("imageUri") {
-                    type = NavType.StringType
-                    defaultValue = ""
-                }
+                navArgument("candidateId") { type = NavType.StringType }
             )
         ) { backStackEntry ->
-            ManualEntryScreen(
+            CouponFormScreen(
                 navController = navController,
-                reviewSessionId = backStackEntry.arguments?.getString("sessionId"),
-                reviewCandidateId = backStackEntry.arguments?.getString("candidateId"),
-                reviewImageUri = backStackEntry.arguments?.getString("imageUri")
+                imageUri = null,
+                processingSessionId = backStackEntry.arguments?.getString("sessionId"),
+                processingCandidateId = backStackEntry.arguments?.getString("candidateId")
+            )
+        }
+
+        composable(
+            route = Screen.CandidateSession.route,
+            arguments = listOf(navArgument("sessionId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            CouponFormScreen(
+                navController = navController,
+                imageUri = null,
+                processingSessionId = backStackEntry.arguments?.getString("sessionId")
+            )
+        }
+
+        composable(
+            route = Screen.MultiCandidatePreview.route,
+            arguments = listOf(navArgument("sessionId") { type = NavType.StringType })
+        ) { backStackEntry ->
+            MultiCouponPreviewScreen(
+                sessionId = requireNotNull(backStackEntry.arguments?.getString("sessionId")),
+                onReviewCandidate = { sessionId, candidateId ->
+                    navController.navigate(Screen.CandidateForm.createRoute(sessionId, candidateId))
+                },
+                onCancel = { navController.popBackStack() }
             )
         }
 

@@ -268,7 +268,7 @@ class ScannerViewModel @Inject constructor(
                 candidateSession != null &&
                 couponInputManager.isCandidatePipelineAuthoritative()
             ) {
-                _uiState.value = ScannerUiState.ProcessingAccepted
+                _uiState.value = ScannerUiState.ProcessingAccepted(candidateSession.sessionId)
                 return@launch
             }
             scanCoordinator.scanImage(imageUri, persistImmediately)
@@ -424,7 +424,7 @@ sealed class ScannerUiState {
     data class Saved(val coupon: Coupon) : ScannerUiState()
     data class AlreadySaved(val existingCoupon: Coupon, val llmStatus: LlmProgress) : ScannerUiState()
     data class Error(val message: String) : ScannerUiState()
-    object ProcessingAccepted : ScannerUiState()
+    data class ProcessingAccepted(val sessionId: String) : ScannerUiState()
     
     data class AllCouponsSaved(val processedCoupons: List<CouponProcessingSummary>) : ScannerUiState()
 }

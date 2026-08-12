@@ -198,10 +198,7 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            // Keep local release candidates installable over the existing debug-signed
-            // device build. Distribution builds still use the configured release key.
             signingConfig = signingConfigs.findByName("release")
-                ?: signingConfigs.getByName("debug")
             // Candidate auto-save is not release-ready. Gradle properties may open
             // the gates for explicit debug/device experiments, never for release.
             buildConfigField("boolean", "CANDIDATE_SINGLE_AUTO_SAVE_ENABLED", "false")

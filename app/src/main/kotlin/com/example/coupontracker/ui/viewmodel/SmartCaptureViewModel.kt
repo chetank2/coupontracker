@@ -11,11 +11,6 @@ import androidx.camera.core.ImageProxy
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 
-import com.example.coupontracker.extraction.rules.CouponInfo
-import com.example.coupontracker.data.model.Coupon
-import com.example.coupontracker.util.CouponInputManager
-import com.example.coupontracker.util.CouponImageIntakeResult
-import com.example.coupontracker.domain.processing.SourceType
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
@@ -27,7 +22,6 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -43,9 +37,7 @@ data class SmartCaptureUiState(
     val capturedImageUri: Uri? = null,
     val detectedBarcode: Barcode? = null,
     val detectedMultipleCoupons: Boolean = false,
-    val couponInfo: CouponInfo? = null,
-    val errorMessage: String? = null,
-    val processingAccepted: Boolean = false
+    val errorMessage: String? = null
 )
 
 /**
@@ -64,8 +56,7 @@ enum class CaptureMode {
 @HiltViewModel
 class SmartCaptureViewModel @Inject constructor(
     application: Application,
-    @ApplicationContext private val context: Context,
-    private val couponInputManager: CouponInputManager
+    @ApplicationContext private val context: Context
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(SmartCaptureUiState())
@@ -251,71 +242,6 @@ class SmartCaptureViewModel @Inject constructor(
     }
 
     /**
-     * Process an image URI
-     */
-    fun processImageUri(uri: Uri) {
-        viewModelScope.launch {
-            try {
-                _uiState.value = _uiState.value.copy(isProcessing = true)
-
-                // All image-derived fields use the ownership-gated intake lane.
-                // This prevents Smart Capture from bypassing pre-save crop proof.
-                val processingStartTime = System.currentTimeMillis()
-                val intake = couponInputManager.processImageIntake(
-                    imageUri = uri,
-                    sourceType = SourceType.SMART_CAPTURE,
-                    persistLegacyImage = true
-                )
-                if (intake is CouponImageIntakeResult.CandidateSession) {
-                    _uiState.value = _uiState.value.copy(
-                        isProcessing = false,
-                        processingAccepted = true
-                    )
-                    return@launch
-                }
-                if (intake is CouponImageIntakeResult.NoCoupon) {
-                    _uiState.value = _uiState.value.copy(
-                        isProcessing = false,
-                        processingAccepted = false,
-                        errorMessage = "No trusted coupon could be extracted from this image"
-                    )
-                    return@launch
-                }
-                val coupon = (intake as CouponImageIntakeResult.LegacyCoupon).coupon
-                val couponInfo = coupon.toCouponInfo()
-                val processingTime = System.currentTimeMillis() - processingStartTime
-
-                _uiState.value = _uiState.value.copy(
-                    isProcessing = false,
-                    couponInfo = couponInfo
-                )
-
-                // Track successful processing
-                try {
-                    // Analytics tracking removed for simplicity
-                    Log.d(TAG, "Capture completed: " +
-                            "has_store_name=${couponInfo.storeName.isNotBlank()}, " +
-                            "has_description=${couponInfo.description.isNotBlank()}, " +
-                            "has_code=${couponInfo.redeemCode != null}")
-
-                    // Track processing time
-                    Log.d(TAG, "Image processing took $processingTime ms")
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error logging processing", e)
-                }
-
-                Log.d(TAG, "Processed image URI: $uri, extracted info: $couponInfo")
-            } catch (e: Exception) {
-                Log.e(TAG, "Failed to process image URI", e)
-                _uiState.value = _uiState.value.copy(
-                    isProcessing = false,
-                    errorMessage = "Failed to process image: ${e.message}"
-                )
-            }
-        }
-    }
-
-    /**
      * Set the detected mode manually
      */
     fun setDetectedMode(mode: CaptureMode) {
@@ -338,24 +264,6 @@ class SmartCaptureViewModel @Inject constructor(
     fun clearError() {
         _uiState.value = _uiState.value.copy(errorMessage = null)
     }
-
-    private fun Coupon.toCouponInfo() = CouponInfo(
-        storeName = storeName,
-        description = description,
-        expiryDate = expiryDate,
-        redeemCode = redeemCode,
-        category = category,
-        rating = rating,
-        status = status,
-        needsAttention = needsAttention,
-        storeNameSource = storeNameSource,
-        storeNameEvidence = storeNameEvidence,
-        minimumPurchase = minimumPurchase,
-        maximumDiscount = maximumDiscount,
-        paymentMethod = paymentMethod,
-        platformType = platformType,
-        usageLimit = usageLimit
-    )
 
     override fun onCleared() {
         super.onCleared()

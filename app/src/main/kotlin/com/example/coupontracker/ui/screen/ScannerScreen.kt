@@ -120,10 +120,9 @@ fun ScannerScreen(
     val uiState by viewModel.uiState.collectAsState()
 
     LaunchedEffect(uiState) {
-        if (uiState is ScannerUiState.ProcessingAccepted) {
-            navController.navigate(Screen.Home.route) {
-                popUpTo(Screen.Home.route) { inclusive = true }
-            }
+        val accepted = uiState as? ScannerUiState.ProcessingAccepted
+        if (accepted != null) {
+            navController.navigate(Screen.CandidateSession.createRoute(accepted.sessionId))
         }
     }
     var showCamera by remember { mutableStateOf(false) }

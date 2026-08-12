@@ -20,10 +20,14 @@ import com.example.coupontracker.domain.processing.CandidateRegionType
 import com.example.coupontracker.domain.processing.CouponProcessingOutcome
 import com.example.coupontracker.domain.processing.CouponProcessingSnapshot
 import com.example.coupontracker.domain.processing.durableOutcome
+import com.example.coupontracker.domain.processing.CouponProcessingCoordinator
 import com.example.coupontracker.domain.usecase.FailCandidateSessionDeadlineUseCase
 import com.example.coupontracker.domain.usecase.ResolveCandidateReviewUseCase
 import com.example.coupontracker.util.ExtractionRecommendation
 import com.example.coupontracker.worker.CouponVerificationScheduler
+import com.example.coupontracker.ui.intake.IntakePresentation
+import com.example.coupontracker.ui.intake.IntakePresentationAdapter
+import com.example.coupontracker.ui.intake.PersistedCandidatePresentation
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -44,7 +48,9 @@ class CouponFormViewModel @Inject constructor(
     private val couponInputManager: CouponInputManager,
     private val verificationScheduler: CouponVerificationScheduler,
     private val resolveCandidateReview: ResolveCandidateReviewUseCase,
-    private val failCandidateSessionDeadline: FailCandidateSessionDeadlineUseCase
+    private val failCandidateSessionDeadline: FailCandidateSessionDeadlineUseCase,
+    private val processingCoordinator: CouponProcessingCoordinator,
+    private val presentationAdapter: IntakePresentationAdapter
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(CouponFormUiState())
@@ -92,43 +98,7 @@ class CouponFormViewModel @Inject constructor(
                     updateState { state ->
                         state.copy(candidateSessionId = sessionId)
                     }
-                    val processingFlow = couponInputManager.observeCandidateProcessing(sessionId)
-                    val foregroundSnapshot = withTimeoutOrNull(
-                        CandidateForegroundPresentationPolicy.BLOCKING_THRESHOLD_MS
-                    ) {
-                        processingFlow.first {
-                            it.durableOutcome() != CouponProcessingOutcome.PROCESSING
-                        }
-                    }
-                    val snapshot = foregroundSnapshot ?: run {
-                        updateState { state ->
-                            state.copy(
-                                isProcessing = false,
-                                candidateStage = CandidateFormStage.PROCESSING_CONTINUES,
-                                error = null
-                            )
-                        }
-                        withTimeoutOrNull(
-                            CandidateForegroundPresentationPolicy.FINAL_DEADLINE_MS -
-                                CandidateForegroundPresentationPolicy.BLOCKING_THRESHOLD_MS
-                        ) {
-                            processingFlow.first {
-                                it.durableOutcome() != CouponProcessingOutcome.PROCESSING
-                            }
-                        }
-                    }
-                    if (snapshot == null) {
-                        failCandidateSessionDeadline(sessionId)
-                        updateState { state ->
-                            state.copy(
-                                isProcessing = false,
-                                candidateStage = CandidateFormStage.FAILED,
-                                error = "Coupon extraction timed out. Please try another image."
-                            )
-                        }
-                    } else {
-                        applyCandidateSnapshot(snapshot)
-                    }
+                    applyDeadlineResult(observeSessionWithDeadline(sessionId))
                     return@launch
                 }
                 if (intake is CouponImageIntakeResult.NoCoupon) {
@@ -416,33 +386,40 @@ class CouponFormViewModel @Inject constructor(
 
     private fun applyCandidateSnapshot(snapshot: CouponProcessingSnapshot) {
         latestCandidateSnapshot = snapshot
-        when (val presentation = mapCandidateSnapshot(snapshot)) {
-            is CandidateSnapshotPresentation.Editable -> updateState {
-                it.copy(
-                    isProcessing = false,
-                    candidateStage = presentation.stage,
-                    candidateSessionId = snapshot.session.sessionId,
-                    candidateId = presentation.candidateId,
-                    couponInfo = mapCouponToCouponInfo(presentation.coupon),
-                    persistedImageUri = presentation.coupon.imageUri,
-                    candidateReviewModels = emptyList(),
-                    extractedCoupon = presentation.coupon,
-                    error = presentation.reason
-                )
+        when (val presentation = presentationAdapter.map(snapshot)) {
+            is IntakePresentation.Processing -> updateState {
+                it.copy(isProcessing = true, candidateStage = CandidateFormStage.PROCESSING)
             }
-            is CandidateSnapshotPresentation.ReviewRequired -> updateState {
+            is IntakePresentation.SinglePreview -> applyCandidate(presentation.candidate, snapshot.session.sessionId)
+            is IntakePresentation.MultiPreview -> updateState {
                 it.copy(
                     isProcessing = false,
                     candidateStage = CandidateFormStage.REVIEW_REQUIRED,
+                    candidateSessionId = snapshot.session.sessionId,
                     candidateId = null,
                     couponInfo = null,
-                    persistedImageUri = presentation.candidates.firstOrNull()?.imageUri,
-                    candidateReviewModels = presentation.candidates,
+                    candidateReviewModels = (presentation.candidates + presentation.diagnostics)
+                        .map(PersistedCandidatePresentation::toLegacyReviewModel),
+                    multiPreviewSessionId = presentation.sessionId,
+                    extractedCoupon = null,
+                    error = null
+                )
+            }
+            is IntakePresentation.ReviewRequired -> updateState {
+                it.copy(
+                    isProcessing = false,
+                    candidateStage = CandidateFormStage.REVIEW_REQUIRED,
+                    candidateSessionId = snapshot.session.sessionId,
+                    candidateId = null,
+                    couponInfo = null,
+                    persistedImageUri = presentation.candidates.firstOrNull()?.cropUri,
+                    candidateReviewModels = presentation.candidates
+                        .map(PersistedCandidatePresentation::toLegacyReviewModel),
                     extractedCoupon = null,
                     error = presentation.reason
                 )
             }
-            is CandidateSnapshotPresentation.Failed -> updateState {
+            is IntakePresentation.Failed -> updateState {
                 it.copy(
                     isProcessing = false,
                     candidateStage = CandidateFormStage.FAILED,
@@ -458,22 +435,93 @@ class CouponFormViewModel @Inject constructor(
 
     fun reviewCandidate(candidateId: String) {
         val snapshot = latestCandidateSnapshot
-        val presentation = snapshot?.let { mapCandidateForEditing(it, candidateId) }
-        if (snapshot == null || presentation == null) {
+        val presentation = snapshot?.let { presentationAdapter.candidate(it, candidateId) }
+        if (snapshot == null || presentation?.coupon == null) {
             updateState { it.copy(error = "This candidate does not have saveable crop evidence.") }
             return
         }
+        applyCandidate(presentation, snapshot.session.sessionId)
+    }
+
+    fun observeCandidateSession(sessionId: String, candidateId: String? = null) {
+        updateState { it.copy(isProcessing = true, candidateSessionId = sessionId) }
+        viewModelScope.launch {
+            try {
+                when (val result = observeSessionWithDeadline(sessionId)) {
+                    is CandidateSessionDeadlineResult.Terminal -> {
+                        val snapshot = result.snapshot
+                        latestCandidateSnapshot = snapshot
+                        if (candidateId == null) {
+                            applyCandidateSnapshot(snapshot)
+                        } else {
+                            val selected = presentationAdapter.candidate(snapshot, candidateId)
+                            if (selected?.coupon != null) applyCandidate(selected, sessionId)
+                            else updateState {
+                                it.copy(
+                                    isProcessing = false,
+                                    candidateStage = CandidateFormStage.REVIEW_REQUIRED,
+                                    error = "This candidate does not have supported crop-owned store and offer evidence."
+                                )
+                            }
+                        }
+                    }
+                    CandidateSessionDeadlineResult.DeadlineUnconfirmed -> showCandidateDeadlineFailure()
+                }
+            } catch (error: Exception) {
+                handleError(error, "Error loading coupon extraction")
+            }
+        }
+    }
+
+    private suspend fun observeSessionWithDeadline(sessionId: String): CandidateSessionDeadlineResult =
+        awaitCandidateSessionWithDeadline(
+            snapshots = processingCoordinator.observe(sessionId),
+            onForegroundDeadline = {
+                updateState { state ->
+                    state.copy(
+                        isProcessing = false,
+                        candidateStage = CandidateFormStage.PROCESSING_CONTINUES,
+                        error = null
+                    )
+                }
+            },
+            failAndReadPersisted = {
+                failCandidateSessionDeadline(sessionId)
+                processingCoordinator.observe(sessionId).first()
+            }
+        )
+
+    private fun applyDeadlineResult(result: CandidateSessionDeadlineResult) {
+        when (result) {
+            is CandidateSessionDeadlineResult.Terminal -> applyCandidateSnapshot(result.snapshot)
+            CandidateSessionDeadlineResult.DeadlineUnconfirmed -> showCandidateDeadlineFailure()
+        }
+    }
+
+    private fun showCandidateDeadlineFailure() {
+        updateState { state ->
+            state.copy(
+                isProcessing = false,
+                candidateStage = CandidateFormStage.FAILED,
+                error = "Coupon extraction timed out. Please try another image."
+            )
+        }
+    }
+
+    private fun applyCandidate(candidate: PersistedCandidatePresentation, sessionId: String) {
+        val coupon = candidate.coupon ?: return
         updateState {
             it.copy(
                 isProcessing = false,
-                candidateStage = presentation.stage,
-                candidateSessionId = snapshot.session.sessionId,
-                candidateId = presentation.candidateId,
-                couponInfo = mapCouponToCouponInfo(presentation.coupon),
-                persistedImageUri = presentation.coupon.imageUri,
+                candidateStage = CandidateFormStage.REVIEW,
+                candidateSessionId = sessionId,
+                candidateId = candidate.candidateId,
+                couponInfo = mapCouponToCouponInfo(coupon),
+                persistedImageUri = coupon.imageUri,
                 candidateReviewModels = emptyList(),
-                extractedCoupon = presentation.coupon,
-                error = presentation.reason
+                multiPreviewSessionId = null,
+                extractedCoupon = coupon,
+                error = candidate.reason
             )
         }
     }
@@ -530,6 +578,7 @@ data class CouponFormUiState(
     val candidateSessionId: String? = null,
     val candidateId: String? = null,
     val candidateReviewModels: List<CandidateReviewModel> = emptyList(),
+    val multiPreviewSessionId: String? = null,
     val candidateStage: CandidateFormStage = CandidateFormStage.IDLE
 )
 
@@ -548,21 +597,44 @@ internal object CandidateForegroundPresentationPolicy {
     const val FINAL_DEADLINE_MS = FailCandidateSessionDeadlineUseCase.DEADLINE_MS
 }
 
-internal sealed interface CandidateSnapshotPresentation {
-    data class Editable(
-        val candidateId: String,
-        val coupon: Coupon,
-        val stage: CandidateFormStage,
-        val reason: String?
-    ) : CandidateSnapshotPresentation
-
-    data class ReviewRequired(
-        val candidates: List<CandidateReviewModel>,
-        val reason: String
-    ) : CandidateSnapshotPresentation
-
-    data class Failed(val reason: String) : CandidateSnapshotPresentation
+internal sealed interface CandidateSessionDeadlineResult {
+    data class Terminal(val snapshot: CouponProcessingSnapshot) : CandidateSessionDeadlineResult
+    data object DeadlineUnconfirmed : CandidateSessionDeadlineResult
 }
+
+internal suspend fun awaitCandidateSessionWithDeadline(
+    snapshots: kotlinx.coroutines.flow.Flow<CouponProcessingSnapshot>,
+    blockingThresholdMs: Long = CandidateForegroundPresentationPolicy.BLOCKING_THRESHOLD_MS,
+    finalDeadlineMs: Long = CandidateForegroundPresentationPolicy.FINAL_DEADLINE_MS,
+    onForegroundDeadline: () -> Unit,
+    failAndReadPersisted: suspend () -> CouponProcessingSnapshot
+): CandidateSessionDeadlineResult {
+    require(blockingThresholdMs in 1 until finalDeadlineMs)
+    val foreground = withTimeoutOrNull(blockingThresholdMs) {
+        snapshots.first(CouponProcessingSnapshot::isTerminalForPresentation)
+    }
+    if (foreground != null) return CandidateSessionDeadlineResult.Terminal(foreground)
+
+    onForegroundDeadline()
+    val terminal = withTimeoutOrNull(finalDeadlineMs - blockingThresholdMs) {
+        snapshots.first(CouponProcessingSnapshot::isTerminalForPresentation)
+    }
+    if (terminal != null) return CandidateSessionDeadlineResult.Terminal(terminal)
+
+    val persisted = failAndReadPersisted()
+    return if (persisted.isTerminalForPresentation()) {
+        CandidateSessionDeadlineResult.Terminal(persisted)
+    } else {
+        CandidateSessionDeadlineResult.DeadlineUnconfirmed
+    }
+}
+
+private fun CouponProcessingSnapshot.isTerminalForPresentation(): Boolean =
+    session.status in setOf(
+        com.example.coupontracker.domain.processing.SessionStatus.REVIEW_REQUIRED.name,
+        com.example.coupontracker.domain.processing.SessionStatus.COMPLETED.name,
+        com.example.coupontracker.domain.processing.SessionStatus.FAILED.name
+    ) || durableOutcome() != CouponProcessingOutcome.PROCESSING
 
 data class CandidateReviewModel(
     val candidateId: String,
@@ -574,166 +646,15 @@ data class CandidateReviewModel(
     val canReview: Boolean
 )
 
-internal fun mapCandidateSnapshot(
-    snapshot: CouponProcessingSnapshot
-): CandidateSnapshotPresentation {
-    val outcome = snapshot.durableOutcome()
-    if (outcome == CouponProcessingOutcome.COMPLETED) {
-        return CandidateSnapshotPresentation.Failed(
-            snapshot.session.failureReason ?: "No reviewable coupon was found in this image"
-        )
-    }
-    val diagnosticSurfaces = snapshot.candidates.filter { candidate ->
-        candidate.regionType != CandidateRegionType.FULL_IMAGE_SENTINEL.name
-    }
-    if (outcome == CouponProcessingOutcome.FAILED && diagnosticSurfaces.isEmpty()) {
-        return CandidateSnapshotPresentation.Failed(
-            snapshot.session.failureReason ?: "No reviewable coupon was found in this image"
-        )
-    }
-    val ownershipCandidates = diagnosticSurfaces.filter(CouponProcessingCandidate::isReviewOwnershipCandidate)
-    if (ownershipCandidates.size != 1) {
-        return CandidateSnapshotPresentation.ReviewRequired(
-            candidates = diagnosticSurfaces.map { candidate -> candidate.toReviewModel(snapshot) },
-            reason = if (ownershipCandidates.isEmpty()) {
-                "No single coupon surface has sufficient ownership evidence."
-            } else {
-                "Multiple complete coupons were detected. Review one coupon at a time."
-            }
-        )
-    }
-    val candidate = ownershipCandidates.single()
-    mapCandidateForEditing(snapshot, candidate.candidateId)?.let { return it }
-    val missing = candidate.missingRequiredFields(snapshot).joinToString(" and ")
-        .ifBlank { "required" }
-    return CandidateSnapshotPresentation.ReviewRequired(
-        candidates = diagnosticSurfaces.map { surface -> surface.toReviewModel(snapshot) },
-        reason = "Candidate-scoped $missing evidence is missing. No extracted coupon can be saved."
-    )
-}
-
-internal fun mapCandidateForEditing(
-    snapshot: CouponProcessingSnapshot,
-    candidateId: String
-): CandidateSnapshotPresentation.Editable? {
-    val candidate = snapshot.candidates.singleOrNull { it.candidateId == candidateId }
-        ?.takeIf(CouponProcessingCandidate::isReviewOwnershipCandidate)
-        ?: return null
-    val evidence = snapshot.fieldEvidence.filter {
-        it.candidateId == candidate.candidateId && it.status == "ACCEPTED"
-    }
-    fun value(fieldType: String): String? = evidence
-        .lastOrNull {
-            it.fieldType == fieldType &&
-                it.source == "OCR" &&
-                !it.proposedValue.isNullOrBlank()
-        }
-        ?.proposedValue
-    val store = value("STORE")
-    val offer = value("OFFER")
-    if (store == null || offer == null) return null
-    val code = value("CODE")
-    val codeAbsence = evidence.lastOrNull {
-        it.fieldType == "CODE" && it.absenceState in setOf(
-            Coupon.CodeState.NO_CODE_NEEDED,
-            Coupon.CodeState.NOT_VISIBLE
-        ) && (
-            it.source == "VLM_VISUAL_STATE" ||
-                it.absenceState == Coupon.CodeState.NO_CODE_NEEDED && it.source == "OCR"
-            )
-    }?.absenceState
-    val expiry = value("EXPIRY")?.toLongOrNull()?.let(::Date)
-    val expiryAbsence = evidence.lastOrNull {
-        it.fieldType == "EXPIRY" &&
-            it.source == "VLM_VISUAL_STATE" &&
-            it.absenceState == Coupon.ExpiryState.NOT_VISIBLE
-    }?.absenceState
-    val cropUri = candidate.cropArtifactUri ?: snapshot.session.sourceUri
-    val coupon = Coupon(
-        storeName = store,
-        description = offer,
-        redeemCode = code,
-        expiryDate = expiry,
-        imageUri = cropUri,
-        rawOcrText = candidate.cropOcrText,
-        extractionSource = Coupon.ExtractionSource.OCR_FAST,
-        extractionStage = "candidate_review",
-        codeState = when {
-            code != null -> Coupon.CodeState.PRESENT
-            codeAbsence != null -> codeAbsence
-            else -> Coupon.CodeState.UNKNOWN
-        },
-        expiryState = when {
-            expiry != null -> Coupon.ExpiryState.PRESENT
-            expiryAbsence != null -> expiryAbsence
-            else -> Coupon.ExpiryState.UNKNOWN
-        }
-    )
-    return CandidateSnapshotPresentation.Editable(
-        candidateId = candidate.candidateId,
-        coupon = coupon,
-        stage = if (snapshot.durableOutcome() == CouponProcessingOutcome.PREVIEW) {
-            CandidateFormStage.PREVIEW
-        } else {
-            CandidateFormStage.REVIEW
-        },
-        reason = candidate.rejectionReason
-            ?.takeUnless { it == "AWAITING_USER_CONFIRMATION" }
-    )
-}
-
-private fun CouponProcessingCandidate.isReviewOwnershipCandidate(): Boolean =
-    regionType in setOf(CandidateRegionType.CARD.name, CandidateRegionType.MODAL.name) &&
-        completeness == "COMPLETE" &&
-        boundaryValidated &&
-        !ownershipAmbiguous &&
-        status in setOf(CandidateStatus.VALIDATED.name, CandidateStatus.REVIEW_REQUIRED.name)
-
-private fun CouponProcessingCandidate.acceptedDisplayFields(
-    snapshot: CouponProcessingSnapshot
-): Map<String, String> = snapshot.fieldEvidence
-    .filter { evidence ->
-        evidence.candidateId == candidateId &&
-            evidence.status == "ACCEPTED" &&
-            evidence.fieldType in DISPLAY_FIELD_TYPES
-    }
-    .mapNotNull { evidence ->
-        val value = evidence.proposedValue ?: evidence.absenceState
-        value?.takeIf(String::isNotBlank)?.let { evidence.fieldType to it }
-    }
-    .toMap()
-
-private fun CouponProcessingCandidate.missingRequiredFields(
-    snapshot: CouponProcessingSnapshot
-): List<String> {
-    val fields = snapshot.fieldEvidence
-        .filter { evidence ->
-            evidence.candidateId == candidateId &&
-                evidence.status == "ACCEPTED" &&
-                evidence.source == "OCR" &&
-                evidence.fieldType in setOf("STORE", "OFFER") &&
-                !evidence.proposedValue.isNullOrBlank()
-        }
-        .associate { it.fieldType to requireNotNull(it.proposedValue) }
-    return buildList {
-        if (fields["STORE"].isNullOrBlank()) add("store")
-        if (fields["OFFER"].isNullOrBlank()) add("offer")
-    }
-}
-
-private fun CouponProcessingCandidate.toReviewModel(
-    snapshot: CouponProcessingSnapshot
-): CandidateReviewModel = CandidateReviewModel(
+private fun PersistedCandidatePresentation.toLegacyReviewModel() = CandidateReviewModel(
     candidateId = candidateId,
-    imageUri = cropArtifactUri ?: snapshot.session.sourceUri,
+    imageUri = cropUri,
     completeness = completeness,
     status = status,
-    acceptedFields = acceptedDisplayFields(snapshot),
-    reason = rejectionReason,
-    canReview = isReviewOwnershipCandidate() && missingRequiredFields(snapshot).isEmpty()
+    acceptedFields = acceptedFields,
+    reason = reason,
+    canReview = selectable
 )
-
-private val DISPLAY_FIELD_TYPES = setOf("STORE", "OFFER", "CODE", "EXPIRY")
 
 internal fun buildCouponForFormSave(
     baseline: Coupon?,

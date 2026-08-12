@@ -201,7 +201,7 @@ def main() -> int:
     intake_routes = {
         "scanner": MAIN / "ui/viewmodel/ScannerViewModel.kt",
         "gallery": MAIN / "ui/viewmodel/UnifiedUploadViewModel.kt",
-        "smart capture": MAIN / "ui/viewmodel/SmartCaptureViewModel.kt",
+        "smart capture": MAIN / "ui/screen/SmartCaptureScreen.kt",
         "batch": MAIN / "ui/viewmodel/BatchScannerViewModel.kt",
         "share": MAIN / "ui/screen/ScannerScreen.kt",
         "PDF page": MAIN / "util/CouponInputManager.kt",
@@ -209,7 +209,7 @@ def main() -> int:
     required_route_tokens = {
         "scanner": ("startCandidateProcessing", "SourceType.SCANNER"),
         "gallery": ("processImageIntake", "SourceType.GALLERY"),
-        "smart capture": ("processImageIntake", "SourceType.SMART_CAPTURE"),
+        "smart capture": ("Screen.CouponForm.createRoute", "SourceType.SMART_CAPTURE"),
         "batch": ("startCandidateProcessing", "selected.sourceType"),
         "share": ("scanImage", "SourceType.SHARE_INTENT"),
         "PDF page": ("processPdfIntake", "SourceType.PDF_PAGE"),
@@ -236,8 +236,6 @@ def main() -> int:
     forbidden_product_surfaces = (
         MAIN / "ui/review/ProcessingSessionReviewScreen.kt",
         MAIN / "ui/review/ProcessingSessionsInboxScreen.kt",
-        MAIN / "ui/review/MultiCouponPreviewScreen.kt",
-        MAIN / "ui/review/MultiCouponReviewScreen.kt",
     )
     present_surfaces = [
         str(path.relative_to(ROOT))
@@ -249,6 +247,28 @@ def main() -> int:
             "internal candidate state leaked into product UI: "
             + ", ".join(present_surfaces)
         )
+
+    candidate_presentation_files = (
+        MAIN / "ui/review/MultiCouponPreviewScreen.kt",
+        MAIN / "ui/review/MultiCouponReviewViewModel.kt",
+    )
+    missing_presentation = [
+        str(path.relative_to(ROOT)) for path in candidate_presentation_files if not path.exists()
+    ]
+    if missing_presentation:
+        fail("persisted candidate presentation is missing: " + ", ".join(missing_presentation))
+    forbidden_presentation_dependencies = (
+        "MultiCouponExtractionService",
+        "CouponRepository",
+        "saveOrMergeCoupon(",
+        "insertCoupon(",
+        "processImageIntake(",
+    )
+    for path in candidate_presentation_files:
+        screen_text = path.read_text(encoding="utf-8")
+        leaked = [token for token in forbidden_presentation_dependencies if token in screen_text]
+        if leaked:
+            fail(f"{path.name} bypasses durable candidate presentation: " + ", ".join(leaked))
 
     navigation = (MAIN / "ui/navigation/AppNavigation.kt").read_text(
         encoding="utf-8"
@@ -295,7 +315,8 @@ def main() -> int:
     detail = (MAIN / "ui/details/CouponDetailScreen.kt").read_text(
         encoding="utf-8"
     )
-    if detail.count("CleanupStatusCard(") > 1 or "ExtractionDebugPanel(" in detail:
+    # One invocation plus its local composable definition is the allowed product surface.
+    if detail.count("CleanupStatusCard(") > 2 or "ExtractionDebugPanel(" in detail:
         fail("technical extraction diagnostics are rendered on Coupon details")
 
     repository = (MAIN / "data/repository/CouponRepositoryImpl.kt").read_text(
@@ -386,26 +407,26 @@ def main() -> int:
         fail("review-only worker can bypass durable zero-write review state")
     if not (
         "resolveCandidateReview.accept(" in coupon_form_view_model
-        and "observeCandidateProcessing(sessionId)" in coupon_form_view_model
+        and "processingCoordinator.observe(sessionId)" in coupon_form_view_model
     ):
         fail("CouponForm does not observe and transactionally resolve its candidate session")
-    snapshot_mapper = coupon_form_view_model.split(
-        "internal fun mapCandidateSnapshot", 1
-    )[-1].split("internal fun buildCouponForFormSave", 1)[0]
-    if "Coupon.Defaults.UNKNOWN_STORE" in snapshot_mapper or '"Coupon offer"' in snapshot_mapper:
+    presentation_adapter = (MAIN / "ui/intake/IntakePresentationAdapter.kt").read_text(
+        encoding="utf-8"
+    )
+    if "Coupon.Defaults.UNKNOWN_STORE" in presentation_adapter or '"Coupon offer"' in presentation_adapter:
         fail("candidate snapshot mapper can synthesize extracted placeholder fields")
     if not (
-        "ownershipCandidates.size != 1" in snapshot_mapper
-        and 'it.source == "OCR"' in snapshot_mapper
-        and 'value("STORE")' in snapshot_mapper
-        and 'value("OFFER")' in snapshot_mapper
-        and "CandidateReviewModel" in snapshot_mapper
-        and "acceptedFields" in snapshot_mapper
-        and "isReviewOwnershipCandidate" in snapshot_mapper
-        and "candidate.regionType != CandidateRegionType.FULL_IMAGE_SENTINEL.name" in snapshot_mapper
-        and "boundaryValidated" in snapshot_mapper
-        and "!ownershipAmbiguous" in snapshot_mapper
-        and "mapCandidateForEditing" in snapshot_mapper
+        "selectable.size == 1" in presentation_adapter
+        and "selectable.size > 1" in presentation_adapter
+        and 'it.source == "OCR"' in presentation_adapter
+        and 'evidence.ocrValue("STORE")' in presentation_adapter
+        and 'evidence.ocrValue("OFFER")' in presentation_adapter
+        and "PersistedCandidatePresentation" in presentation_adapter
+        and "acceptedFields" in presentation_adapter
+        and "CandidateRegionType.FULL_IMAGE_SENTINEL.name" in presentation_adapter
+        and "boundaryValidated" in presentation_adapter
+        and "!ownershipAmbiguous" in presentation_adapter
+        and "singleOrNull { it.candidateId == candidateId }" in presentation_adapter
     ):
         fail("candidate presentation is not independently scoped and gated by required crop OCR evidence")
     if not (

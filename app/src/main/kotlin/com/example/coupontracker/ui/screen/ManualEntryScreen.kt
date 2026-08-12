@@ -3,7 +3,6 @@ package com.example.coupontracker.ui.screen
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
-import android.net.Uri
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -46,10 +45,7 @@ import java.util.Locale
 fun ManualEntryScreen(
     navController: NavController,
     viewModel: ManualEntryViewModel = hiltViewModel(),
-    initialCode: String? = null,
-    reviewSessionId: String? = null,
-    reviewCandidateId: String? = null,
-    reviewImageUri: String? = null
+    initialCode: String? = null
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
@@ -77,23 +73,6 @@ fun ManualEntryScreen(
         }
     }
 
-    LaunchedEffect(reviewSessionId, reviewCandidateId) {
-        if (reviewSessionId != null && reviewCandidateId != null) {
-            viewModel.loadCandidateReview(reviewSessionId, reviewCandidateId)
-        }
-    }
-
-    LaunchedEffect(uiState.reviewData) {
-        uiState.reviewData?.let { data ->
-            storeName = data.storeName
-            description = data.description
-            code = data.code
-            expiryDateString = data.expiryDate?.let {
-                SimpleDateFormat("MM/dd/yyyy", Locale.getDefault()).format(it)
-            }.orEmpty()
-        }
-    }
-
     // Handle save result
     LaunchedEffect(uiState.isSaved) {
         if (uiState.isSaved) {
@@ -105,7 +84,7 @@ fun ManualEntryScreen(
     Scaffold(
         topBar = {
             BrandTopBar(
-                title = if (reviewSessionId != null) "Check coupon" else "Manual entry",
+                title = "Manual entry",
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -130,9 +109,7 @@ fun ManualEntryScreen(
                 onExpiryDateStringChange = { expiryDateString = it },
                 category = category,
                 onCategoryChange = { category = it },
-                imageUri = reviewImageUri
-                    ?.takeIf { it.isNotBlank() }
-                    ?.let(Uri::parse),
+                imageUri = null,
                 onSave = {
                     val expiryDate = try {
                         if (expiryDateString.isNotBlank()) {
@@ -150,10 +127,7 @@ fun ManualEntryScreen(
                         description = description,
                         code = code,
                         expiryDate = expiryDate,
-                        category = category.takeIf { it.isNotBlank() },
-                        reviewSessionId = reviewSessionId,
-                        reviewCandidateId = reviewCandidateId,
-                        reviewImageUri = reviewImageUri
+                        category = category.takeIf { it.isNotBlank() }
                     )
                 },
                 onCopyLogs = {
@@ -168,32 +142,30 @@ fun ManualEntryScreen(
                 modifier = Modifier
                     .padding(16.dp),
                 extraContentBeforeActions = {
-                    if (reviewSessionId == null) {
-                        if (!uiState.isProcessingUrl) {
-                            BrandTextField(
-                                value = uiState.url ?: "",
-                                onValueChange = { viewModel.setUrl(it) },
-                                label = "URL (optional)",
-                                modifier = Modifier.fillMaxWidth(),
-                                placeholder = "https://example.com/coupon"
+                    if (!uiState.isProcessingUrl) {
+                        BrandTextField(
+                            value = uiState.url ?: "",
+                            onValueChange = { viewModel.setUrl(it) },
+                            label = "URL (optional)",
+                            modifier = Modifier.fillMaxWidth(),
+                            placeholder = "https://example.com/coupon"
+                        )
+                        BrandButton(
+                            text = "Read URL",
+                            onClick = { viewModel.processUrl() },
+                            enabled = !uiState.url.isNullOrBlank(),
+                            modifier = Modifier.fillMaxWidth(),
+                            tier = BrandButtonTier.Secondary,
+                        )
+                    } else {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                            Text(
+                                text = "Processing URL...",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 8.dp)
                             )
-                            BrandButton(
-                                text = "Read URL",
-                                onClick = { viewModel.processUrl() },
-                                enabled = !uiState.url.isNullOrBlank(),
-                                modifier = Modifier.fillMaxWidth(),
-                                tier = BrandButtonTier.Secondary,
-                            )
-                        } else {
-                            Column(modifier = Modifier.fillMaxWidth()) {
-                                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                                Text(
-                                    text = "Processing URL...",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.padding(top = 8.dp)
-                                )
-                            }
                         }
                     }
                 }

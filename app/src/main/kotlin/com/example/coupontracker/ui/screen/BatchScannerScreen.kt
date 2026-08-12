@@ -57,14 +57,6 @@ fun BatchScannerScreen(
 
     val uiState by viewModel.uiState.collectAsState()
 
-    LaunchedEffect(uiState.processingAccepted) {
-        if (uiState.processingAccepted) {
-            navController.navigate(Screen.Home.route) {
-                popUpTo(Screen.Home.route) { inclusive = true }
-            }
-        }
-    }
-
     // Camera permission state
     val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
 
@@ -226,6 +218,34 @@ fun BatchScannerScreen(
                                 style = MaterialTheme.typography.bodyLarge,
                                 textAlign = TextAlign.Center
                             )
+                        }
+                    }
+                }
+                uiState.processingSessionIds.isNotEmpty() -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .padding(24.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text(
+                            text = "Batch accepted",
+                            style = MaterialTheme.typography.headlineSmall
+                        )
+                        Text(
+                            text = "Each image is processed independently. Open a result to review its persisted candidates.",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        uiState.processingSessionIds.forEachIndexed { index, sessionId ->
+                            OutlinedButton(
+                                onClick = {
+                                    navController.navigate(Screen.CandidateSession.createRoute(sessionId))
+                                },
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text("Review image ${index + 1}")
+                            }
                         }
                     }
                 }

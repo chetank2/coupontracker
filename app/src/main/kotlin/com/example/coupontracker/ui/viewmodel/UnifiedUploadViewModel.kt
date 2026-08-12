@@ -112,7 +112,7 @@ class UnifiedUploadViewModel @Inject constructor(
                     is CouponImageIntakeResult.CandidateSession -> {
                         _uiState.value = _uiState.value.copy(
                             isProcessing = false,
-                            processingAccepted = true
+                            processingSessionId = intake.processing.sessionId
                         )
                     }
                     is CouponImageIntakeResult.LegacyCoupon -> {
@@ -124,7 +124,7 @@ class UnifiedUploadViewModel @Inject constructor(
                     CouponImageIntakeResult.NoCoupon -> {
                         _uiState.value = _uiState.value.copy(
                             isProcessing = false,
-                            processingAccepted = false,
+                            processingSessionId = null,
                             error = "No trusted coupon could be extracted from this image"
                         )
                     }
@@ -170,6 +170,6 @@ data class UnifiedUploadUiState(
     val navigateToBatchScanner: Boolean = false,
     val error: String? = null,
     val pendingBatchCount: Int = 0,
-    val processingAccepted: Boolean = false,
+    val processingSessionId: String? = null,
     val selectedSingleImageUri: Uri? = null
 )

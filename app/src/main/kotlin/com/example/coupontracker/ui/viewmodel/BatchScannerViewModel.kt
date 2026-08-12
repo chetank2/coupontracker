@@ -196,6 +196,7 @@ class BatchScannerViewModel @Inject constructor(
                         it.copy(
                             isProcessing = false,
                             processingAccepted = true,
+                            processingSessionIds = candidateSessions.map { result -> result.sessionId },
                             notice = null,
                             error = null
                         )
@@ -394,7 +395,8 @@ data class BatchScannerUiState(
     val imageProcessingStatuses: List<ImageProcessingStatus> = emptyList(),
     val currentlyProcessingImage: SelectedImage? = null,
     val notice: String? = null,
-    val processingAccepted: Boolean = false
+    val processingAccepted: Boolean = false,
+    val processingSessionIds: List<String> = emptyList()
 )
 
 data class SelectedImage(

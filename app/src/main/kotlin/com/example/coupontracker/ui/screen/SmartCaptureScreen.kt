@@ -178,24 +178,6 @@ fun SmartCaptureScreen(
         }
     }
 
-    LaunchedEffect(uiState.couponInfo) {
-        uiState.couponInfo?.let { couponInfo ->
-            if (couponInfo.storeName.isNotBlank() || couponInfo.description.isNotBlank()) {
-                // Navigate to CouponForm with the image URI
-                Log.d("SmartCaptureScreen", "Navigating to CouponForm with image URI")
-                uiState.capturedImageUri?.let { uri ->
-                    navController.navigate(
-                        Screen.CouponForm.createRoute(
-                            imageUri = uri.toString(),
-                            isBatchMode = false,
-                            sourceType = com.example.coupontracker.domain.processing.SourceType.SMART_CAPTURE
-                        )
-                    )
-                }
-            }
-        }
-    }
-
     // Handle errors
     LaunchedEffect(uiState.errorMessage) {
         uiState.errorMessage?.let { error ->
@@ -253,11 +235,6 @@ fun SmartCaptureScreen(
                 CameraPreview(
                     imageCapture = imageCapture,
                     cameraExecutor = cameraExecutor,
-                    onImageCaptured = { uri ->
-                        // Image captured, let the ViewModel handle it
-                        // The ViewModel will determine if it's a QR code, multiple coupons, or a single coupon
-                        viewModel.processImageUri(uri)
-                    },
                     onError = { error ->
                         Log.e("SmartCaptureScreen", "Camera error: $error")
                         scope.launch {
@@ -449,7 +426,6 @@ fun SmartCaptureScreen(
 private fun CameraPreview(
     imageCapture: ImageCapture,
     cameraExecutor: ExecutorService,
-    onImageCaptured: (Uri) -> Unit,
     onError: (String) -> Unit,
     viewModel: SmartCaptureViewModel
 ) {

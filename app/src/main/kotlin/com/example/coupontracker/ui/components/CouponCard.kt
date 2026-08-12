@@ -97,14 +97,7 @@ fun CouponCard(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(
-                min = when (variant) {
-                    CouponCardVariant.WalletStack,
-                    CouponCardVariant.List -> 190.dp
-                    CouponCardVariant.Carousel,
-                    CouponCardVariant.Preview -> 150.dp
-                }
-            )
+            .heightIn(min = 150.dp)
             .scale(scale),
     ) {
         if (isHero) {

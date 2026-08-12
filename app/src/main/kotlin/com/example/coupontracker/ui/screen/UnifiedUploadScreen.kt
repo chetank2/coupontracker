@@ -117,11 +117,10 @@ fun UnifiedUploadScreen(
         }
     }
 
-    LaunchedEffect(uiState.processingAccepted) {
-        if (uiState.processingAccepted) {
-            navController.navigate(Screen.Home.route) {
-                popUpTo(Screen.Home.route) { inclusive = true }
-            }
+    LaunchedEffect(uiState.processingSessionId) {
+        uiState.processingSessionId?.let { sessionId ->
+            navController.navigate(Screen.CandidateSession.createRoute(sessionId))
+            viewModel.resetState()
         }
     }
 

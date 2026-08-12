@@ -5482,3 +5482,45 @@ brand-independent and keeps automatic single/multi writes closed. Full unit,
 assembly, Android-test compilation, invariant, and device proof remain release
 gates; detector quality may still increase review volume, but cannot authorize
 a fragment, nested panel, or cross-candidate field write.
+
+## 2026-08-12 - Baseline UX Restoration over Durable Candidate Sessions
+
+### Why
+
+Removing the established preview/review surfaces made authoritative processing
+look like a no-op and encouraged entry points to navigate Home before a result
+was inspectable. Reintroducing the old in-memory extraction screens would have
+restored the appearance while reopening duplicate extraction and direct-write
+paths.
+
+### What Changed
+
+- Restored the established Home, detail, manual entry, cards, Settings, and
+  multi-coupon presentation while keeping candidate processing as the control
+  plane.
+- Added one presentation adapter over `CouponProcessingCoordinator.observe`.
+  It maps typed session/candidate/evidence rows to processing, single preview,
+  multi preview, review-required, or failed state.
+- Candidate preview and selection retain `sessionId` plus persisted
+  `candidateId`; they never rerun OCR/Gemma and never write through a
+  repository. Accept/reject uses the existing transactional review use case.
+- Both new-intake and reopened-session observation use the same 15-second
+  foreground bound and 180-second durable deadline. At the final deadline the
+  DAO transition runs first, then the form reads and maps the persisted state;
+  it does not wait indefinitely on an in-flight predicate.
+- Scanner, gallery, Smart Capture, PDF/share, and batch flows keep the created
+  session identity. Smart Capture's obsolete direct-extraction method was
+  removed, and batch retains one durable session per source image.
+- Settings exposes one Gemma model section with installed/runtime health and an
+  explicit health check. The debug enable switch is no longer product UI.
+- Detail keeps user-facing verification status but no longer renders technical
+  extraction diagnostics.
+- Unrouted activity/XML and scanner coordinator compatibility artifacts were
+  removed; the routed Compose multi-preview and its durable ViewModel remain.
+
+### Quality and Remaining Risk
+
+Main and unit-test Kotlin compilation, focused adapter tests, and the candidate
+invariant pass with Java 17. Automatic candidate writes remain release-gated.
+Full unit tests, debug assembly, and device navigation/extraction proof remain
+the independent release gates for this work item.
