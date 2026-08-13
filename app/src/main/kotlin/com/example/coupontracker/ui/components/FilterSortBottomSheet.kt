@@ -55,6 +55,8 @@ fun FilterSortBottomSheet(
     currentFilterState: FilterState,
     availableStores: List<String>,
     availableCategories: List<String>,
+    allowedStatusFilters: List<CouponStatusFilter> = CouponStatusFilter.values().toList(),
+    allowFutureExpiryFilters: Boolean = true,
     onApply: (SortOrder, FilterState) -> Unit,
     onReset: () -> Unit
 ) {
@@ -64,7 +66,12 @@ fun FilterSortBottomSheet(
     fun numericToText(value: Double?): String = value?.let { valueToString(it) } ?: ""
 
     var selectedSortOrder by remember { mutableStateOf(currentSortOrder) }
-    var selectedFilterState by remember { mutableStateOf(currentFilterState) }
+    var selectedFilterState by remember {
+        mutableStateOf(
+            if (allowFutureExpiryFilters) currentFilterState
+            else currentFilterState.copy(expiryRange = ExpiryRange.ALL)
+        )
+    }
     var minValueText by remember { mutableStateOf(numericToText(currentFilterState.minValue)) }
     var maxValueText by remember { mutableStateOf(numericToText(currentFilterState.maxValue)) }
 
@@ -128,14 +135,17 @@ fun FilterSortBottomSheet(
                 Spacer(modifier = Modifier.height(12.dp))
             }
 
-            StatusSection(
-                selectedStatus = selectedFilterState.status,
-                onStatusSelected = { status ->
-                    selectedFilterState = selectedFilterState.copy(status = status)
-                }
-            )
+            if (allowedStatusFilters.size > 1) {
+                StatusSection(
+                    selectedStatus = selectedFilterState.status,
+                    statuses = allowedStatusFilters,
+                    onStatusSelected = { status ->
+                        selectedFilterState = selectedFilterState.copy(status = status)
+                    }
+                )
 
-            Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(12.dp))
+            }
 
             ValueRangeSection(
                 minValueText = minValueText,
@@ -158,14 +168,16 @@ fun FilterSortBottomSheet(
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            ExpiryRangeSection(
-                selectedRange = selectedFilterState.expiryRange,
-                onRangeSelected = { range ->
-                    selectedFilterState = selectedFilterState.copy(expiryRange = range)
-                }
-            )
+            if (allowFutureExpiryFilters) {
+                ExpiryRangeSection(
+                    selectedRange = selectedFilterState.expiryRange,
+                    onRangeSelected = { range ->
+                        selectedFilterState = selectedFilterState.copy(expiryRange = range)
+                    }
+                )
 
-            Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(20.dp))
+            }
 
             ApplyRow(
                 onDismiss = {
@@ -335,6 +347,7 @@ private fun CategorySection(
 @Composable
 private fun StatusSection(
     selectedStatus: CouponStatusFilter,
+    statuses: List<CouponStatusFilter>,
     onStatusSelected: (CouponStatusFilter) -> Unit
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
@@ -344,7 +357,7 @@ private fun StatusSection(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            CouponStatusFilter.values().forEach { status ->
+            statuses.forEach { status ->
                 val selected = status == selectedStatus
                 FilterChip(
                     selected = selected,

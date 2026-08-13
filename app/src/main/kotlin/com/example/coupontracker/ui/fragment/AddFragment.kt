@@ -38,6 +38,7 @@ import com.example.coupontracker.extraction.rules.CouponInfo
 import com.example.coupontracker.util.CouponInputManager
 import com.example.coupontracker.util.ExtractionLogBuffer
 import com.example.coupontracker.util.SecurePreferencesManager
+import com.example.coupontracker.data.preferences.SecureWriteResult
 import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.util.ApiType
 import com.example.coupontracker.llm.ModelDownloadManager
@@ -69,7 +70,7 @@ class AddFragment : Fragment() {
     @Inject lateinit var imageProcessor: com.example.coupontracker.util.ImageProcessor
     @Inject lateinit var couponInputManager: CouponInputManager
     private lateinit var sharedPreferences: SharedPreferences
-    private lateinit var securePreferencesManager: SecurePreferencesManager
+    @Inject lateinit var securePreferencesManager: SecurePreferencesManager
     @Inject lateinit var modelDownloadManager: ModelDownloadManager
     private var modelStatusJob: Job? = null
     private val args: AddFragmentArgs by navArgs()
@@ -79,8 +80,6 @@ class AddFragment : Fragment() {
     companion object {
         private const val TAG = "AddFragment"
         private const val PREFS_NAME = "CouponTrackerPrefs"
-        private const val KEY_USE_MISTRAL_API = "use_mistral_api"
-        private const val KEY_MISTRAL_API_KEY = "mistral_api_key"
         private const val DEFAULT_REMINDER_INDEX = 2
     }
 
@@ -119,7 +118,6 @@ class AddFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         sharedPreferences = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        securePreferencesManager = SecurePreferencesManager(requireContext())
         // modelDownloadManager = ModelDownloadManager(requireContext()) // This line is removed as it's now injected
         val couponIdArg = args.couponId
         isEditMode = couponIdArg > 0
@@ -155,10 +153,12 @@ class AddFragment : Fragment() {
     }
 
     private fun initializeImageProcessor() {
-        val useMistralApi = sharedPreferences.getBoolean(KEY_USE_MISTRAL_API, false)
+        val useMistralApi = securePreferencesManager.getBoolean(
+            SecurePreferencesManager.KEY_USE_MISTRAL_API,
+            false
+        )
         if (useMistralApi) {
-            val key = sharedPreferences.getString(KEY_MISTRAL_API_KEY, null)
-            Log.d(TAG, "Using Mistral API with key: ${key?.take(5) ?: "null"}...")
+            Log.d(TAG, "Mistral API enabled")
         } else {
             Log.d(TAG, "Mistral API disabled")
         }
@@ -169,23 +169,36 @@ class AddFragment : Fragment() {
 
     private fun setupMistralApiSwitch() {
         // Set initial state
-        val useMistralApi = sharedPreferences.getBoolean(KEY_USE_MISTRAL_API, false)
+        val useMistralApi = securePreferencesManager.getBoolean(
+            SecurePreferencesManager.KEY_USE_MISTRAL_API,
+            false
+        )
         binding.mistralApiSwitch.isChecked = useMistralApi
 
         // Update visibility of API key input
         binding.mistralApiKeyLayout.visibility = if (useMistralApi) View.VISIBLE else View.GONE
 
         // Set initial API key value
-        val apiKey = sharedPreferences.getString(KEY_MISTRAL_API_KEY, "")
+        val apiKey = securePreferencesManager.getString(
+            SecurePreferencesManager.KEY_MISTRAL_API_KEY,
+            ""
+        )
         binding.mistralApiKeyInput.setText(apiKey)
-        Log.d(TAG, "Initial API key loaded: ${apiKey?.take(5) ?: "null"}...")
 
         // Handle switch changes
         binding.mistralApiSwitch.setOnCheckedChangeListener { _, isChecked ->
             binding.mistralApiKeyLayout.visibility = if (isChecked) View.VISIBLE else View.GONE
 
             // Save preference
-            sharedPreferences.edit().putBoolean(KEY_USE_MISTRAL_API, isChecked).apply()
+            val write = securePreferencesManager.saveBoolean(
+                SecurePreferencesManager.KEY_USE_MISTRAL_API,
+                isChecked
+            )
+            if (write != SecureWriteResult.SUCCESS) {
+                binding.mistralApiSwitch.isChecked = false
+                Snackbar.make(binding.root, "Secure settings are unavailable", Snackbar.LENGTH_LONG).show()
+                return@setOnCheckedChangeListener
+            }
             Log.d(TAG, "Mistral API switch set to: $isChecked")
 
             // If turning off, reinitialize without API key
@@ -197,9 +210,11 @@ class AddFragment : Fragment() {
                 Snackbar.make(binding.root, "Advanced reader disabled. Using the standard scanner.", Snackbar.LENGTH_SHORT).show()
             } else {
                 // If turning on and we have a saved key, reinitialize with it
-                val savedKey = sharedPreferences.getString(KEY_MISTRAL_API_KEY, null)
+                val savedKey = securePreferencesManager.getString(
+                    SecurePreferencesManager.KEY_MISTRAL_API_KEY
+                )
                 if (!savedKey.isNullOrBlank()) {
-                    Log.d(TAG, "Using Hilt injected ImageProcessor with API key: ${savedKey.take(5)}...")
+                    Log.d(TAG, "Using Hilt injected ImageProcessor with configured API key")
                     // No need to reinstantiate - using injected instance
 
                     // Show a message to the user
@@ -219,10 +234,14 @@ class AddFragment : Fragment() {
                 return@setOnClickListener
             }
 
-            Log.d(TAG, "Saving new API key: ${newApiKey.take(5)}...")
-
-            // Save to SharedPreferences
-            sharedPreferences.edit().putString(KEY_MISTRAL_API_KEY, newApiKey).apply()
+            val write = securePreferencesManager.saveString(
+                SecurePreferencesManager.KEY_MISTRAL_API_KEY,
+                newApiKey
+            )
+            if (write != SecureWriteResult.SUCCESS) {
+                Snackbar.make(binding.root, "Secure settings are unavailable", Snackbar.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
 
             // ImageProcessor will use the new key automatically (Hilt injected)
             // No need to reinstantiate
@@ -615,22 +634,16 @@ class AddFragment : Fragment() {
                 "it again to use offline scanning."
             )
             .setPositiveButton("Delete") { _, _ ->
-                val success = modelDownloadManager.deleteModel()
-                if (success) {
-                    updateLlmUiState()
-                    ExtractionLogBuffer.appendInfo(TAG, "LLM model deleted successfully")
-                    Snackbar.make(
-                        binding.root,
-                        "Offline reader deleted",
-                        Snackbar.LENGTH_SHORT
-                    ).show()
-                } else {
-                    ExtractionLogBuffer.appendWarning(TAG, "Failed to delete LLM model")
-                    Snackbar.make(
-                        binding.root,
-                        "Failed to delete offline reader",
-                        Snackbar.LENGTH_SHORT
-                    ).show()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val success = modelDownloadManager.deleteModel()
+                    if (success) {
+                        updateLlmUiState()
+                        ExtractionLogBuffer.appendInfo(TAG, "LLM model deleted successfully")
+                        Snackbar.make(binding.root, "Offline reader deleted", Snackbar.LENGTH_SHORT).show()
+                    } else {
+                        ExtractionLogBuffer.appendWarning(TAG, "Failed to delete LLM model")
+                        Snackbar.make(binding.root, "Failed to delete offline reader", Snackbar.LENGTH_SHORT).show()
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -775,8 +788,13 @@ class AddFragment : Fragment() {
                 ExtractionLogBuffer.appendInfo(TAG, "Processing image for coupon info: $uri")
                 Log.d(TAG, "Processing image for coupon info: $uri")
                 // Check if Mistral API is enabled and we have a key
-                val useMistralApi = sharedPreferences.getBoolean(KEY_USE_MISTRAL_API, false)
-                val apiKey = sharedPreferences.getString(KEY_MISTRAL_API_KEY, null)
+                val useMistralApi = securePreferencesManager.getBoolean(
+                    SecurePreferencesManager.KEY_USE_MISTRAL_API,
+                    false
+                )
+                val apiKey = securePreferencesManager.getString(
+                    SecurePreferencesManager.KEY_MISTRAL_API_KEY
+                )
 
                 if (useMistralApi && apiKey.isNullOrBlank()) {
                     Log.w(TAG, "Mistral API is enabled but no API key is set")
@@ -790,7 +808,7 @@ class AddFragment : Fragment() {
 
                 // Ensure ImageProcessor has the latest API key
                 if (useMistralApi && !apiKey.isNullOrBlank()) {
-                    Log.d(TAG, "Using Mistral API with key: ${apiKey.take(5)}...")
+                    Log.d(TAG, "Using Mistral API with configured key")
                 } else {
                     Log.d(TAG, "Using default text extraction (no Mistral API)")
                 }

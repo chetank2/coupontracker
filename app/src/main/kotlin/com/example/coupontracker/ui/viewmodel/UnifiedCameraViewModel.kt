@@ -29,7 +29,8 @@ import javax.inject.Inject
 @HiltViewModel
 class UnifiedCameraViewModel @Inject constructor(
     application: Application,
-    @ApplicationContext private val context: Context
+    @ApplicationContext private val context: Context,
+    private val mediaIntake: com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator
 ) : AndroidViewModel(application) {
     
     private val _uiState = MutableStateFlow(UnifiedCameraUiState())
@@ -114,12 +115,12 @@ class UnifiedCameraViewModel @Inject constructor(
         viewModelScope.launch {
             val images = _uiState.value.capturedBatchImages
             if (images.isNotEmpty()) {
-                // Store the URIs for batch processing
-                val sharedPrefs = context.getSharedPreferences("coupon_tracker_prefs", Context.MODE_PRIVATE)
-                val gson = Gson()
-                val uriStrings = images.map { it.toString() }
-                val uriJson = gson.toJson(uriStrings)
-                sharedPrefs.edit().putString("shared_image_uris", uriJson).apply()
+                val submission = mediaIntake.prepare(images.map {
+                    com.example.coupontracker.data.processing.CouponMediaInput(
+                        it, com.example.coupontracker.domain.processing.SourceType.BATCH
+                    )
+                })
+                _uiState.value = _uiState.value.copy(intakeBatchId = submission.batchId)
             }
         }
     }
@@ -153,5 +154,6 @@ class UnifiedCameraViewModel @Inject constructor(
 data class UnifiedCameraUiState(
     val isBatchMode: Boolean = false,
     val capturedImageUri: Uri? = null,
-    val capturedBatchImages: List<Uri> = emptyList()
+    val capturedBatchImages: List<Uri> = emptyList(),
+    val intakeBatchId: String? = null
 )

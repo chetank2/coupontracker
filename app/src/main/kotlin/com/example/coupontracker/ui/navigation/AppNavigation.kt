@@ -30,8 +30,8 @@ import com.example.coupontracker.ui.screen.SmartCameraScreen
 import com.example.coupontracker.ui.screen.UnifiedCameraScreen
 import com.example.coupontracker.ui.screen.UnifiedUploadScreen
 import com.example.coupontracker.ui.viewmodel.ScannerViewModel
-import com.example.coupontracker.ui.intake.PendingSharedImageStore
 import com.example.coupontracker.ui.review.MultiCouponPreviewScreen
+import com.example.coupontracker.ui.review.UserCropScreen
 import com.example.coupontracker.domain.processing.SourceType
 
 sealed class Screen(val route: String) {
@@ -53,7 +53,11 @@ sealed class Screen(val route: String) {
     }
     object SmartCapture : Screen("smart_capture")
     object SmartCamera : Screen("smart_camera")
-    object BatchScanner : Screen("batch_scanner")
+    object BatchScanner : Screen("batch_scanner?intakeBatchId={intakeBatchId}") {
+        fun createRoute(intakeBatchId: String? = null) = intakeBatchId?.let {
+            "batch_scanner?intakeBatchId=${android.net.Uri.encode(it)}"
+        } ?: "batch_scanner"
+    }
     object QRScanner : Screen("qr_scanner")
     object ManualEntry : Screen("manual_entry")
     object ManualEntryWithCode : Screen("manual_entry/{code}") {
@@ -68,6 +72,10 @@ sealed class Screen(val route: String) {
     object CandidateSession : Screen("candidate_session/{sessionId}") {
         fun createRoute(sessionId: String): String =
             "candidate_session/${android.net.Uri.encode(sessionId)}"
+    }
+    object UserCrop : Screen("candidate_crop/{sessionId}") {
+        fun createRoute(sessionId: String): String =
+            "candidate_crop/${android.net.Uri.encode(sessionId)}"
     }
     object MultiCandidatePreview : Screen("candidate_preview/{sessionId}") {
         fun createRoute(sessionId: String): String =
@@ -113,31 +121,6 @@ fun AppNavigation(
 
     val startDestination = remember {
         if (onboardingCompleted) Screen.Home.route else Screen.Onboarding.route
-    }
-
-    LaunchedEffect(navController, onboardingCompleted) {
-        if (!onboardingCompleted) return@LaunchedEffect
-
-        val pendingRoute = when {
-            sharedPreferences.getLong("pending_coupon_id", 0L) > 0L -> {
-                val couponId = sharedPreferences.getLong("pending_coupon_id", 0L)
-                sharedPreferences.edit().remove("pending_coupon_id").apply()
-                Screen.CouponDetail.createRoute(couponId)
-            }
-            sharedPreferences.getString("shared_image_uris", null) != null -> Screen.BatchScanner.route
-            sharedPreferences.getString("shared_image_uri", null) != null -> {
-                val request = PendingSharedImageStore(sharedPreferences).peek()
-                Screen.Scanner.createRoute(request?.id)
-            }
-            sharedPreferences.getString("shared_url", null) != null -> Screen.ManualEntry.route
-            else -> null
-        }
-
-        pendingRoute?.let { route ->
-            navController.navigate(route) {
-                launchSingleTop = true
-            }
-        }
     }
 
     NavHost(
@@ -233,8 +216,14 @@ fun AppNavigation(
             AnalyticsScreen(navController = navController)
         }
 
-        composable(Screen.BatchScanner.route) {
-            BatchScannerScreen(navController = navController)
+        composable(
+            Screen.BatchScanner.route,
+            arguments = listOf(navArgument("intakeBatchId") { nullable = true; defaultValue = null })
+        ) { entry ->
+            BatchScannerScreen(
+                navController = navController,
+                intakeBatchId = entry.arguments?.getString("intakeBatchId")
+            )
         }
 
         composable(Screen.QRScanner.route) {
@@ -291,6 +280,17 @@ fun AppNavigation(
                     navController.navigate(Screen.CandidateForm.createRoute(sessionId, candidateId))
                 },
                 onCancel = { navController.popBackStack() }
+            )
+        }
+
+        composable(
+            route = Screen.UserCrop.route,
+            arguments = listOf(navArgument("sessionId") { type = NavType.StringType })
+        ) {
+            UserCropScreen(
+                onSubmitted = {
+                    navController.popBackStack()
+                }
             )
         }
 

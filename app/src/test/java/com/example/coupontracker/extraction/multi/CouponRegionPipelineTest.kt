@@ -7,6 +7,7 @@ import com.example.coupontracker.extraction.model.ModelMode
 import com.example.coupontracker.extraction.model.ModelRole
 import com.example.coupontracker.extraction.model.ModelSelector
 import com.example.coupontracker.ocr.OcrEngine
+import com.example.coupontracker.ocr.BoxedOcrResult
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.every
@@ -18,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CouponRegionPipelineTest {
+    private fun boxed(text: String) = BoxedOcrResult(text, emptyList(), "TEST")
 
     private val canonical =
         """{"storeName":"AJIO","description":"","redeemCode":"SAVE50","expiryDate":"2026-06-01","storeNameSource":"ocr","storeNameEvidence":[],"needsAttention":false}"""
@@ -60,8 +62,7 @@ class CouponRegionPipelineTest {
     @Test
     fun `whole image path produces one coupon`() = runBlocking {
         val ocr = mockk<OcrEngine>()
-        coEvery { ocr.recognize(any()) } returns "AJIO SAVE50 01 Jun 2026"
-        coEvery { ocr.recognizeWithBoxes(any()) } returns emptyList()
+        coEvery { ocr.recognizeBoxed(any()) } returns boxed("AJIO SAVE50 01 Jun 2026")
         val pipeline = CouponRegionPipeline(ocr, mockSelectorReturning(canonical))
 
         val result = pipeline.extractWhole(stubBitmap())
@@ -72,8 +73,7 @@ class CouponRegionPipelineTest {
     @Test
     fun `tiny crops below MIN_REGION_AREA_PX are filtered`() = runBlocking {
         val ocr = mockk<OcrEngine>()
-        coEvery { ocr.recognize(any()) } returns "x"
-        coEvery { ocr.recognizeWithBoxes(any()) } returns emptyList()
+        coEvery { ocr.recognizeBoxed(any()) } returns boxed("x")
         val pipeline = CouponRegionPipeline(ocr, mockSelectorReturning(canonical))
 
         val tinyCrops = listOf(stubBitmap(w = 50, h = 50))   // area = 2500, far below threshold
@@ -84,8 +84,7 @@ class CouponRegionPipelineTest {
     @Test
     fun `crops above threshold produce one coupon each before dedup`() = runBlocking {
         val ocr = mockk<OcrEngine>()
-        coEvery { ocr.recognize(any()) } returns "AJIO SAVE50"
-        coEvery { ocr.recognizeWithBoxes(any()) } returns emptyList()
+        coEvery { ocr.recognizeBoxed(any()) } returns boxed("AJIO SAVE50")
         val pipeline = CouponRegionPipeline(ocr, mockSelectorReturning(canonical))
 
         // 3 large crops; all yield same JSON → dedup collapses to 1.
@@ -97,8 +96,7 @@ class CouponRegionPipelineTest {
     @Test
     fun `MAX_COUPONS_PER_SCREENSHOT cap applies before extraction`() = runBlocking {
         val ocr = mockk<OcrEngine>()
-        coEvery { ocr.recognize(any()) } returns "AJIO"
-        coEvery { ocr.recognizeWithBoxes(any()) } returns emptyList()
+        coEvery { ocr.recognizeBoxed(any()) } returns boxed("AJIO")
         val pipeline = CouponRegionPipeline(ocr, mockSelectorReturning(canonical))
 
         // 15 crops, all distinct identity but same JSON → cap at 10 BEFORE extraction
@@ -111,8 +109,7 @@ class CouponRegionPipelineTest {
     @Test
     fun `crop extraction ignores available VLM and uses OCR text fallback`() = runBlocking {
         val ocr = mockk<OcrEngine>()
-        coEvery { ocr.recognize(any()) } returns "PUMA\nFlat 20% off\nUse code PUMA20"
-        coEvery { ocr.recognizeWithBoxes(any()) } returns emptyList()
+        coEvery { ocr.recognizeBoxed(any()) } returns boxed("PUMA\nFlat 20% off\nUse code PUMA20")
         val (selector, adapters) = mockSelectorWithVlm(
             vlmJson = """{"storeName":"PUMA","description":"Flat 20% off","redeemCode":"PUMA20","expiryDate":"2026-06-01","storeNameSource":"vision","storeNameEvidence":["PUMA"],"needsAttention":false}"""
         )
@@ -129,8 +126,7 @@ class CouponRegionPipelineTest {
     @Test
     fun `VLM cannot inject unsupported final fields`() = runBlocking {
         val ocr = mockk<OcrEngine>()
-        coEvery { ocr.recognize(any()) } returns "AJIO\nFlat 50% off\nUse code SAVE50"
-        coEvery { ocr.recognizeWithBoxes(any()) } returns emptyList()
+        coEvery { ocr.recognizeBoxed(any()) } returns boxed("AJIO\nFlat 50% off\nUse code SAVE50")
         val (selector, adapters) = mockSelectorWithVlm(
             vlmJson = """{"storeName":"Unsupported Store","description":"Invented 99% off","redeemCode":"FAKE999","expiryDate":"2099-01-01","needsAttention":false}""",
             textJson = canonical
@@ -150,8 +146,7 @@ class CouponRegionPipelineTest {
     @Test
     fun `crop extraction does not try next VLM when first VLM returns invalid json`() = runBlocking {
         val ocr = mockk<OcrEngine>()
-        coEvery { ocr.recognize(any()) } returns "AJIO\nFlat 50% off\nUse code SAVE50"
-        coEvery { ocr.recognizeWithBoxes(any()) } returns emptyList()
+        coEvery { ocr.recognizeBoxed(any()) } returns boxed("AJIO\nFlat 50% off\nUse code SAVE50")
         val gemma = mockk<CouponExtractionModel>()
         val qwen = mockk<CouponExtractionModel>()
         val text = mockk<CouponExtractionModel>()

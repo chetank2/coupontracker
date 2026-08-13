@@ -79,12 +79,13 @@ class PreSaveVisualOwnershipUseCase @Inject constructor(
             return null
         }
 
-        val cropText = ocrEngine.recognize(visionInput.bitmap)
+        val boxedOcr = ocrEngine.recognizeBoxed(visionInput.bitmap)
+        val cropText = boxedOcr.text
         if (cropText.isBlank()) {
             Log.i(TAG, "PRE_SAVE_GEMMA_REJECTED reason=blank_owned_crop_ocr")
             return null
         }
-        val cropBlocks = ocrEngine.recognizeWithBoxes(visionInput.bitmap).map { span ->
+        val cropBlocks = boxedOcr.spans.map { span ->
             TextBlock(
                 text = span.text,
                 bounds = RectF(span.boundingBox),

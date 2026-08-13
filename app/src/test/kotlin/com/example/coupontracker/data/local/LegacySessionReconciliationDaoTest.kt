@@ -72,27 +72,72 @@ class LegacySessionReconciliationDaoTest {
     }
 
     @Test
-    fun `review deadline fails only the matching active review session`() = runTest {
+    fun `deadline settles all and only authoritative candidate modes`() = runTest {
         val sessions = database.couponProcessingSessionDao()
-        sessions.insert(
-            session("review", "candidate-v2", "EXTRACTING", updatedAt = 100L).copy(
-                effectiveMode = "AUTHORITATIVE_REVIEW_ONLY"
-            )
+        val authoritative = listOf(
+            "AUTHORITATIVE_REVIEW_ONLY",
+            "AUTHORITATIVE_SINGLE",
+            "AUTHORITATIVE_MULTI"
         )
+        authoritative.forEach { mode ->
+            sessions.insert(
+                session(mode, "candidate-v2", "EXTRACTING", updatedAt = 100L).copy(
+                    effectiveMode = mode
+                )
+            )
+        }
         sessions.insert(
             session("shadow", "candidate-v2", "EXTRACTING", updatedAt = 100L).copy(
                 effectiveMode = "SHADOW"
             )
         )
+        sessions.insert(
+            session("legacy", "legacy-v1", "RUNNING", updatedAt = 100L).copy(
+                effectiveMode = "AUTHORITATIVE_REVIEW_ONLY"
+            )
+        )
 
-        assertEquals(1, sessions.failReviewSessionAtDeadline("review", 1_000L))
-        assertEquals(0, sessions.failReviewSessionAtDeadline("review", 1_001L))
-        assertEquals("FAILED", sessions.getById("review")?.status)
+        authoritative.forEach { mode ->
+            assertEquals(
+                1,
+                sessions.settleTerminalIfNoLiveLease(
+                    mode, 0, "FAILED", "DEADLINE", "deadline", "SESSION_DEADLINE", 1_000L
+                )
+            )
+            assertEquals("FAILED", sessions.getById(mode)?.status)
+        }
         assertEquals(
-            "CANDIDATE_SESSION_DEADLINE_EXCEEDED",
-            sessions.getById("review")?.failureCode
+            0,
+            sessions.settleTerminalIfNoLiveLease(
+                "shadow", 0, "FAILED", "DEADLINE", "deadline", "SESSION_DEADLINE", 1_000L
+            )
+        )
+        assertEquals(
+            0,
+            sessions.settleTerminalIfNoLiveLease(
+                "legacy", 0, "FAILED", "DEADLINE", "deadline", "SESSION_DEADLINE", 1_000L
+            )
         )
         assertEquals("EXTRACTING", sessions.getById("shadow")?.status)
+        assertEquals("RUNNING", sessions.getById("legacy")?.status)
+    }
+
+    @Test
+    fun `candidate retry and dismiss actions are typed no ops for legacy rows`() = runTest {
+        val sessions = database.couponProcessingSessionDao()
+        sessions.insert(
+            session("legacy-review", "legacy-v1", "FAILED", updatedAt = 100L).copy(
+                effectiveMode = "AUTHORITATIVE_REVIEW_ONLY"
+            )
+        )
+
+        assertEquals(0, sessions.retryLayoutCas("legacy-review", 0, 200L))
+        assertEquals(0, sessions.dismissFromHome("legacy-review", 200L))
+        val unchanged = requireNotNull(sessions.getById("legacy-review"))
+        assertEquals("FAILED", unchanged.status)
+        assertEquals(0, unchanged.layoutRevision)
+        assertNull(unchanged.homeDismissedAt)
+        assertEquals(100L, unchanged.updatedAt)
     }
 
     private suspend fun reconcile(

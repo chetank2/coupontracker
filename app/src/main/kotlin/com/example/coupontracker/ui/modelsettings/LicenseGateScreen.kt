@@ -23,6 +23,7 @@ import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
+import com.example.coupontracker.data.preferences.SecureWriteResult
 
 private const val QWEN_MODEL_PAGE_URL = "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF"
 private const val GEMMA_MODEL_PAGE_URL = "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview"
@@ -33,7 +34,7 @@ data class ModelLicenseGateConfig(
     val modelPageUrl: String,
     val checklistItems: List<String>,
     val alreadyAccepted: (SecurePreferencesManager) -> Boolean,
-    val markAccepted: (SecurePreferencesManager) -> Unit
+    val markAccepted: (SecurePreferencesManager) -> SecureWriteResult
 ) {
     companion object {
         val Qwen = ModelLicenseGateConfig(
@@ -73,6 +74,7 @@ fun LicenseGateScreen(
 ) {
     val context = LocalContext.current
     var agreedToTerms by remember { mutableStateOf(false) }
+    var persistenceError by remember { mutableStateOf<String?>(null) }
 
     // Check if already accepted
     LaunchedEffect(Unit) {
@@ -182,8 +184,12 @@ fun LicenseGateScreen(
         BrandButton(
             text = "Accept and continue",
             onClick = {
-                config.markAccepted(securePreferencesManager)
-                onLicenseAccepted()
+                if (config.markAccepted(securePreferencesManager) == SecureWriteResult.SUCCESS) {
+                    persistenceError = null
+                    onLicenseAccepted()
+                } else {
+                    persistenceError = "Could not save license acceptance securely. Please retry."
+                }
             },
             enabled = agreedToTerms,
             tier = BrandButtonTier.Primary,
@@ -192,6 +198,17 @@ fun LicenseGateScreen(
                 .fillMaxWidth()
                 .padding(horizontal = BrandSpacing.ContentEdge)
         )
+
+        persistenceError?.let { message ->
+            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Text(
+                text = message,
+                style = BrandTypography.BodySmall,
+                color = MaterialTheme.colorScheme.error,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.padding(horizontal = BrandSpacing.ContentEdge)
+            )
+        }
 
         Spacer(modifier = Modifier.height(BrandSpacing.Medium))
 

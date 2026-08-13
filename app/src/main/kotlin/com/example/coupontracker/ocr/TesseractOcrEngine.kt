@@ -7,7 +7,6 @@ import android.util.Log
 import com.googlecode.tesseract.android.TessBaseAPI
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.IOException
@@ -31,9 +30,6 @@ class TesseractOcrEngine @Inject constructor(
         private const val SENTINEL_FILE = "eng.traineddata.version"
         private const val TRAINED_DATA_VERSION = "tess-two-9.1.0-eng"
         private const val TRAINED_DATA_CHECKSUM = "8280aed0782fe27257a68ea10fe7ef324ca0f8d85bd2fd145d1c2b560bcb66ba"
-        private const val MAX_INIT_RETRIES = 3
-        private val RETRY_BACKOFF_MS = longArrayOf(200L, 600L, 1200L)
-
         // Shared lock for thread-safe initialization
         private val initLock = Any()
         private val processHealthGate = TesseractHealthGate(maxInitFailures = 1)
@@ -63,15 +59,6 @@ class TesseractOcrEngine @Inject constructor(
     @Volatile
     private var isInitialized = false
 
-    init {
-        // Synchronize initialization across all threads
-        synchronized(initLock) {
-            if (!isInitialized && processHealthGate.shouldAttemptInitialization()) {
-                initializeTesseract()
-            }
-        }
-    }
-    
     @Synchronized
     private fun initializeTesseract(): Boolean {
         if (isInitialized) {
@@ -157,30 +144,16 @@ class TesseractOcrEngine @Inject constructor(
         }
     }
 
-    override suspend fun recognize(bitmap: Bitmap): String = withContext(Dispatchers.Default) {
-        val api = try {
-            requireApiWithRetry()
-        } catch (e: Exception) {
-            Log.e(TAG, "Unable to obtain Tesseract instance after retries", e)
-            throw e
-        }
-
-        return@withContext try {
-            api.setImage(bitmap)
-            val text = api.utF8Text ?: ""
-            Log.d(TAG, "Extracted ${text.length} chars")
-            text
-        } catch (e: Exception) {
-            Log.e(TAG, "OCR extraction failed", e)
-            ""
-        }
-    }
+    override suspend fun recognize(bitmap: Bitmap): String = recognizeBoxed(bitmap).text
     
-    override suspend fun recognizeWithBoxes(bitmap: Bitmap): List<OcrTextSpan> = withContext(Dispatchers.Default) {
+    override suspend fun recognizeWithBoxes(bitmap: Bitmap): List<OcrTextSpan> =
+        recognizeBoxed(bitmap).spans
+
+    override suspend fun recognizeBoxed(bitmap: Bitmap): BoxedOcrResult = withContext(Dispatchers.Default) {
         val api = try {
-            requireApiWithRetry()
+            requireApiOnce()
         } catch (e: Exception) {
-            Log.e(TAG, "Unable to obtain Tesseract instance after retries", e)
+            Log.e(TAG, "Unable to obtain Tesseract instance", e)
             throw e
         }
 
@@ -189,7 +162,7 @@ class TesseractOcrEngine @Inject constructor(
             val iterator = api.resultIterator
             if (iterator == null) {
                 Log.w(TAG, "Tesseract result iterator unavailable")
-                return@withContext emptyList()
+                return@withContext BoxedOcrResult("", emptyList(), "TESSERACT")
             }
 
             val spans = mutableListOf<OcrTextSpan>()
@@ -214,16 +187,27 @@ class TesseractOcrEngine @Inject constructor(
             }
 
             Log.d(TAG, "Extracted ${spans.size} boxed text spans")
-            spans
+            BoxedOcrResult(
+                BoundedOcrTextReconstructor.reconstruct(spans),
+                spans,
+                "TESSERACT"
+            )
         } catch (e: Exception) {
             Log.e(TAG, "OCR bounding box extraction failed", e)
-            emptyList()
+            BoxedOcrResult("", emptyList(), "TESSERACT")
         } finally {
             runCatching { api.clear() }
         }
     }
     
     override fun isReady(): Boolean = isInitialized && tessBaseAPI != null
+
+    suspend fun ensureReady(): Boolean = withContext(Dispatchers.IO) {
+        synchronized(initLock) {
+            tessBaseAPI != null ||
+                processHealthGate.shouldAttemptInitialization() && initializeTesseract()
+        }
+    }
     
     override fun release() {
         tessBaseAPI?.end()
@@ -234,34 +218,21 @@ class TesseractOcrEngine @Inject constructor(
 
     fun lastInitializationStats(): InitStats = lastInitStats
 
-    private suspend fun requireApiWithRetry(): TessBaseAPI {
-        var attempt = 0
-        var lastError: String? = null
-        while (attempt < MAX_INIT_RETRIES && processHealthGate.shouldAttemptInitialization()) {
-            tessBaseAPI?.let { return it }
-            attempt++
-            withContext(Dispatchers.IO) {
-                synchronized(initLock) {
-                    if (!isInitialized) {
-                        val success = initializeTesseract()
-                        if (!success) {
-                            lastError = lastInitStats.errorMessage
-                        }
-                    }
+    private suspend fun requireApiOnce(): TessBaseAPI {
+        tessBaseAPI?.let { return it }
+        withContext(Dispatchers.IO) {
+            synchronized(initLock) {
+                if (!isInitialized && processHealthGate.shouldAttemptInitialization()) {
+                    initializeTesseract()
                 }
             }
-            tessBaseAPI?.let { return it }
-            if (attempt < MAX_INIT_RETRIES) {
-                val backoff = RETRY_BACKOFF_MS.getOrElse(attempt - 1) { RETRY_BACKOFF_MS.last() }
-                Log.w(TAG, "Tesseract unavailable (attempt=$attempt, error=$lastError). Retrying in ${backoff}ms")
-                delay(backoff)
-            }
         }
+        tessBaseAPI?.let { return it }
         val health = processHealthGate.status()
         if (!health.healthy) {
             throw IllegalStateException("Tesseract OCR disabled after initialization failure: ${health.unhealthyReason}")
         }
-        throw IllegalStateException("Tesseract OCR not available after $attempt attempts. Last error: ${lastError ?: "unknown"}")
+        throw IllegalStateException("Tesseract OCR is unavailable")
     }
 
     private fun prepareNativeLogFile() {

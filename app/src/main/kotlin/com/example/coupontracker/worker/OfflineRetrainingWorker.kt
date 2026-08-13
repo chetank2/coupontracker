@@ -16,6 +16,7 @@ import com.example.coupontracker.feedback.FeedbackFeatureToggle
 import com.example.coupontracker.feedback.ValidatorFeedbackEvent
 import com.example.coupontracker.util.ExtractionConfig
 import com.example.coupontracker.util.SecurePreferencesManager
+import com.example.coupontracker.data.preferences.SecureWriteResult
 import com.google.gson.Gson
 import com.google.gson.reflect.TypeToken
 import dagger.assisted.Assisted
@@ -98,7 +99,9 @@ class OfflineRetrainingWorker @AssistedInject constructor(
                 "thresholdAdjustments" to adjustments
             )
 
-            securePreferencesManager.saveString(PREF_KEY_SUMMARY, gson.toJson(summary))
+            if (securePreferencesManager.saveString(PREF_KEY_SUMMARY, gson.toJson(summary)) !=
+                SecureWriteResult.SUCCESS
+            ) return Result.retry()
             Log.i(TAG, "Offline retraining summary generated: $summary")
 
             feedbackDatasetRepository.purgeOlderThan(days = 45)

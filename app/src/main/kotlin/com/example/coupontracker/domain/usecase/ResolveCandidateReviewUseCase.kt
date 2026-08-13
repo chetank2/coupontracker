@@ -3,16 +3,23 @@ package com.example.coupontracker.domain.usecase
 import androidx.room.withTransaction
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidenceDao
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidenceDao
 import com.example.coupontracker.data.local.CouponDatabase
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponProcessingCandidateDao
 import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.data.local.CouponProcessingSessionDao
 import com.example.coupontracker.data.model.Coupon
-import com.example.coupontracker.data.repository.CouponRepository
-import com.example.coupontracker.data.util.CouponDedupUtils
 import java.util.Date
 import javax.inject.Inject
+
+sealed interface CandidateReviewResult {
+    data class Accepted(val couponId: Long, val alreadyCommitted: Boolean) : CandidateReviewResult
+    data object Rejected : CandidateReviewResult
+    data object AlreadyResolved : CandidateReviewResult
+    data object LegacyUnsupported : CandidateReviewResult
+    data class Invalid(val reason: String) : CandidateReviewResult
+}
 
 /** User-confirmed recovery for a persisted ambiguous candidate. */
 class ResolveCandidateReviewUseCase @Inject constructor(
@@ -20,89 +27,118 @@ class ResolveCandidateReviewUseCase @Inject constructor(
     private val sessionDao: CouponProcessingSessionDao,
     private val candidateDao: CouponProcessingCandidateDao,
     private val evidenceDao: CouponCandidateFieldEvidenceDao,
-    private val repository: CouponRepository
+    private val boundaryEvidenceDao: CouponCandidateBoundaryEvidenceDao,
+    private val commitCandidate: CommitProcessingCandidateUseCase
 ) {
     suspend fun accept(
         sessionId: String,
         candidateId: String,
         coupon: Coupon
-    ): Long = database.withTransaction {
-        val session = requireNotNull(sessionDao.getById(sessionId))
-        val candidate = requireRecoverableCandidate(sessionId, candidateId)
-        candidate.selectedCouponId?.let { return@withTransaction it }
-
-        val now = System.currentTimeMillis()
-        evidenceDao.insertAll(userEvidence(sessionId, candidateId, coupon, now))
-        val couponId = repository.saveOrMergeCoupon(
-            coupon = coupon,
-            normalizedDescription = CouponDedupUtils.normalizeDescription(coupon.description),
-            imagePhash = null,
-            imageSignature = null
-        )
-        candidateDao.update(
-            candidate.copy(
-                status = "COMMITTED",
-                autoSaveEligible = false,
-                selectedCouponId = couponId,
-                rejectionReason = null,
-                bundleValidationDecision = "REVIEW",
-                bundleValidationReason = "USER_CONFIRMED",
-                updatedAt = now
+    ): CandidateReviewResult {
+        val session = sessionDao.getById(sessionId)
+            ?: return CandidateReviewResult.Invalid("Session was not found")
+        val candidate = candidateDao.get(sessionId, candidateId)
+            ?: return CandidateReviewResult.Invalid("Candidate was not found")
+        candidate.selectedCouponId?.let {
+            return CandidateReviewResult.Accepted(it, alreadyCommitted = true)
+        }
+        reviewContractIssue(session, candidate)?.let { return it }
+        val persistedEvidence = evidenceDao.getForCandidate(sessionId, candidateId)
+        val saveDecision = CandidateReviewSaveEligibilityPolicy.evaluate(
+            CandidateReviewSaveEligibilityInput(
+                activeRevision = session.layoutRevision,
+                candidate = candidate,
+                acceptedBoundaryEvidenceCount = boundaryEvidenceDao.acceptedCount(
+                    sessionId,
+                    candidateId
+                ),
+                hasRawCropEvidence = persistedEvidence.any {
+                    it.fieldType == "RAW_CROP_OCR" && it.source == "OCR"
+                },
+                coupon = coupon
             )
         )
-        settleSession(session, now)
-        couponId
+        if (!saveDecision.eligible) {
+            return CandidateReviewResult.Invalid("Candidate cannot be saved: ${saveDecision.reason}")
+        }
+
+        val now = System.currentTimeMillis()
+        return runCatching {
+            commitCandidate.commitReviewed(
+                sessionId,
+                candidateId,
+                coupon,
+                userEvidence(sessionId, candidateId, coupon, now)
+            )
+        }.fold(
+            onSuccess = { CandidateReviewResult.Accepted(it.couponId, it.alreadyCommitted) },
+            onFailure = {
+                val current = candidateDao.get(sessionId, candidateId)
+                when {
+                    current?.selectedCouponId != null -> CandidateReviewResult.Accepted(
+                        current.selectedCouponId,
+                        alreadyCommitted = true
+                    )
+                    current?.status == "REJECTED" -> CandidateReviewResult.AlreadyResolved
+                    else -> CandidateReviewResult.Invalid(it.message ?: "Candidate commit failed")
+                }
+            }
+        )
     }
 
-    suspend fun reject(sessionId: String, candidateId: String) = database.withTransaction {
-        val session = sessionDao.getById(sessionId) ?: return@withTransaction
-        val candidate = candidateDao.get(sessionId, candidateId) ?: return@withTransaction
+    suspend fun reject(sessionId: String, candidateId: String): CandidateReviewResult =
+        database.withTransaction {
+        val session = sessionDao.getById(sessionId)
+            ?: return@withTransaction CandidateReviewResult.Invalid("Session was not found")
+        val candidate = candidateDao.get(sessionId, candidateId)
+            ?: return@withTransaction CandidateReviewResult.Invalid("Candidate was not found")
         if (candidate.selectedCouponId != null || candidate.status !in RECOVERABLE_STATUSES) {
-            return@withTransaction
+            return@withTransaction CandidateReviewResult.AlreadyResolved
         }
+        reviewContractIssue(session, candidate)?.let { return@withTransaction it }
         val now = System.currentTimeMillis()
-        candidateDao.update(
-            candidate.copy(
-                status = "REJECTED",
-                autoSaveEligible = false,
-                rejectionReason = "USER_REJECTED",
-                bundleValidationDecision = "REJECT",
-                bundleValidationReason = "USER_REJECTED",
-                updatedAt = now
-            )
-        )
-        settleSession(session, now)
-    }
-
-    private suspend fun requireRecoverableCandidate(
-        sessionId: String,
-        candidateId: String
-    ): CouponProcessingCandidate {
-        val candidate = requireNotNull(candidateDao.get(sessionId, candidateId))
-        require(candidate.status in RECOVERABLE_STATUSES || candidate.selectedCouponId != null) {
-            "Candidate is not awaiting user review"
+        if (candidateDao.rejectReviewCas(sessionId, candidateId, session.layoutRevision, now) != 1) {
+            return@withTransaction CandidateReviewResult.AlreadyResolved
         }
-        return candidate
+        settleSession(session.sessionId, session.layoutRevision, now)
+        CandidateReviewResult.Rejected
     }
 
-    private suspend fun settleSession(session: CouponProcessingSession, now: Long) {
-        val candidates = candidateDao.getForSession(session.sessionId)
-        val remainingReview = candidates.count { it.status in RECOVERABLE_STATUSES }
-        val committedCount = candidates.mapNotNull { it.selectedCouponId }.distinct().size
-        sessionDao.update(
-            session.copy(
-                status = if (remainingReview == 0) "COMPLETED" else "REVIEW_REQUIRED",
-                persistedCouponCount = committedCount,
-                reviewCandidateCount = remainingReview,
-                rejectedCandidateCount = candidates.count { it.status == "REJECTED" },
-                lastCompletedStage = "USER_REVIEW",
-                failureCode = if (remainingReview == 0) null else session.failureCode,
-                failureReason = if (remainingReview == 0) null else session.failureReason,
-                processedItems = if (remainingReview == 0) session.totalItems else session.processedItems,
-                updatedAt = now,
-                completedAt = if (remainingReview == 0) now else null
-            )
-        )
+    private fun reviewContractIssue(
+        session: CouponProcessingSession,
+        candidate: CouponProcessingCandidate
+    ): CandidateReviewResult? = when {
+        !session.pipelineVersion.startsWith("candidate-") ->
+            CandidateReviewResult.LegacyUnsupported
+        session.effectiveMode !in AUTHORITATIVE_MODES ->
+            CandidateReviewResult.Invalid("Session is not authoritative")
+        session.status != "REVIEW_REQUIRED" || session.completedAt != null ->
+            CandidateReviewResult.Invalid("Session is not awaiting candidate review")
+        candidate.layoutRevision != session.layoutRevision ->
+            CandidateReviewResult.Invalid("Stale candidate revision")
+        candidate.supersededByCandidateId != null ->
+            CandidateReviewResult.Invalid("Candidate was superseded")
+        candidate.status !in RECOVERABLE_STATUSES ->
+            CandidateReviewResult.Invalid("Candidate is not awaiting user review")
+        else -> null
+    }
+
+    private suspend fun settleSession(sessionId: String, revision: Int, now: Long) {
+        val session = requireNotNull(sessionDao.getById(sessionId))
+        val candidates = candidateDao.getForRevision(sessionId, revision)
+        val activeCandidates = candidates.filter { it.supersededByCandidateId == null }
+        val remainingReview = activeCandidates.count { it.status in RECOVERABLE_STATUSES }
+        val committedCount = activeCandidates.mapNotNull { it.selectedCouponId }.distinct().size
+        check(sessionDao.settleReviewSessionCas(
+            sessionId, revision,
+            if (remainingReview == 0) "COMPLETED" else "REVIEW_REQUIRED",
+            committedCount, remainingReview,
+            activeCandidates.count { it.status == "REJECTED" },
+            if (remainingReview == 0) session.totalItems else session.processedItems,
+            if (remainingReview == 0) null else session.failureCode,
+            if (remainingReview == 0) null else session.failureReason,
+            now, if (remainingReview == 0) now else null
+        ) == 1) { "Review session changed before rejection settlement" }
     }
 
     private fun userEvidence(
@@ -155,6 +191,11 @@ class ResolveCandidateReviewUseCase @Inject constructor(
     )
 
     private companion object {
-        val RECOVERABLE_STATUSES = setOf("VALIDATED", "REVIEW_REQUIRED", "FAILED")
+        val RECOVERABLE_STATUSES = setOf("VALIDATED", "REVIEW_REQUIRED")
+        val AUTHORITATIVE_MODES = setOf(
+            "AUTHORITATIVE_REVIEW_ONLY",
+            "AUTHORITATIVE_SINGLE",
+            "AUTHORITATIVE_MULTI"
+        )
     }
 }

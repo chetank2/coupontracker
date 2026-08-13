@@ -2,12 +2,22 @@ package com.example.coupontracker.ocr
 
 import android.graphics.Bitmap
 import android.graphics.Rect
+import kotlinx.coroutines.CancellationException
 
 /**
  * Generic OCR engine interface
  * Allows switching between different OCR implementations
  */
 interface OcrEngine {
+    /** One engine execution yielding both exact text and its bounded evidence. */
+    suspend fun recognizeBoxed(bitmap: Bitmap): BoxedOcrResult {
+        val spans = recognizeWithBoxes(bitmap)
+        return BoxedOcrResult(
+            text = BoundedOcrTextReconstructor.reconstruct(spans),
+            spans = spans,
+            engineIdentity = javaClass.simpleName
+        )
+    }
     /**
      * Recognize text from bitmap
      * @return Recognized text string
@@ -31,6 +41,54 @@ interface OcrEngine {
     fun release()
 }
 
+data class BoxedOcrResult(
+    val text: String,
+    val spans: List<OcrTextSpan>,
+    val engineIdentity: String,
+    val attempt: OcrAttempt = OcrAttempt.success(engineIdentity, spans.isNotEmpty())
+)
+
+enum class OcrAttemptOutcome { SUCCESS_EMPTY, SUCCESS_WITH_RESULT, TIMEOUT, CANCELLED, FAILED }
+
+data class OcrEngineAttempt(
+    val engineIdentity: String,
+    val outcome: OcrAttemptOutcome,
+    val startedAt: Long,
+    val completedAt: Long,
+    val failureCode: String? = null
+) {
+    val latencyMs: Long get() = (completedAt - startedAt).coerceAtLeast(0L)
+}
+
+data class OcrAttempt(
+    val engines: List<OcrEngineAttempt>,
+    private val acceptedOutcome: OcrAttemptOutcome? = null
+) {
+    val startedAt: Long get() = engines.minOfOrNull(OcrEngineAttempt::startedAt) ?: 0L
+    val completedAt: Long get() = engines.maxOfOrNull(OcrEngineAttempt::completedAt) ?: startedAt
+    val latencyMs: Long get() = (completedAt - startedAt).coerceAtLeast(0L)
+    val outcome: OcrAttemptOutcome get() = acceptedOutcome ?: engines.lastOrNull()?.outcome ?: OcrAttemptOutcome.FAILED
+    val engineIdentity: String get() = engines.joinToString("+") { it.engineIdentity }
+    val failureCode: String? get() = engines.lastOrNull()?.failureCode
+
+    companion object {
+        fun success(engine: String, hasSpans: Boolean, now: Long = System.currentTimeMillis()) =
+            OcrAttempt(listOf(OcrEngineAttempt(engine, if (hasSpans) OcrAttemptOutcome.SUCCESS_WITH_RESULT else OcrAttemptOutcome.SUCCESS_EMPTY, now, now)), if (hasSpans) OcrAttemptOutcome.SUCCESS_WITH_RESULT else OcrAttemptOutcome.SUCCESS_EMPTY)
+    }
+}
+
+open class OcrAttemptException(
+    val attempt: OcrAttempt,
+    cause: Throwable
+) : RuntimeException(cause)
+
+class OcrAttemptCancellationException(
+    val ocrAttempt: OcrAttempt,
+    cause: CancellationException
+) : CancellationException(cause.message) {
+    init { initCause(cause) }
+}
+
 /**
  * Text span with bounding box information
  */
@@ -39,4 +97,3 @@ data class OcrTextSpan(
     val boundingBox: Rect,
     val confidence: Float
 )
-

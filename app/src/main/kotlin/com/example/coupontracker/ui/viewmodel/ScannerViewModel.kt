@@ -66,8 +66,23 @@ class ScannerViewModel @Inject constructor(
     private val extractCouponUseCase: ExtractCouponUseCase,
     private val saveScannedCouponUseCase: SaveScannedCouponUseCase,
     private val detectedCropFieldExtractor: DetectedCropFieldExtractor,
-    private val couponInputManager: com.example.coupontracker.util.CouponInputManager
+    private val couponInputManager: com.example.coupontracker.util.CouponInputManager,
+    private val mediaIntake: com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator
 ) : AndroidViewModel(application) {
+
+    fun consumeSharedIntake(batchId: String) {
+        viewModelScope.launch {
+            val prepared = mediaIntake.getPrepared(batchId) ?: return@launch
+            prepared.items.singleOrNull { it.status == "READY" }?.let { item ->
+                val result = mediaIntake.processClaimed(batchId).singleOrNull()
+                if (result != null && couponInputManager.isCandidatePipelineAuthoritative()) {
+                    _uiState.value = ScannerUiState.ProcessingAccepted(result.sessionId)
+                } else {
+                    item.durableUri?.let { scanCoordinator.scanImage(Uri.parse(it), false) }
+                }
+            }
+        }
+    }
 
     private val _uiState = MutableStateFlow<ScannerUiState>(ScannerUiState.Initial)
     val uiState: StateFlow<ScannerUiState> = _uiState.asStateFlow()

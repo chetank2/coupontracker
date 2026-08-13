@@ -26,7 +26,8 @@ import javax.inject.Inject
 class UnifiedUploadViewModel @Inject constructor(
     application: Application,
     private val couponRepository: CouponRepository,
-    private val couponInputManager: CouponInputManager
+    private val couponInputManager: CouponInputManager,
+    private val mediaIntake: com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(UnifiedUploadUiState())
@@ -59,17 +60,15 @@ class UnifiedUploadViewModel @Inject constructor(
                     error = null
                 )
 
-                val sharedPrefs = getApplication<Application>().getSharedPreferences("coupon_tracker_prefs", Context.MODE_PRIVATE)
-                val gson = Gson()
-                val uriStrings = uris.map { it.toString() }
-                sharedPrefs.edit()
-                    .putString("shared_image_uris", gson.toJson(uriStrings))
-                    .apply()
+                val submission = mediaIntake.prepare(
+                    uris.map { com.example.coupontracker.data.processing.CouponMediaInput(it, SourceType.BATCH) }
+                )
 
                 val pendingCount = uris.size
                 _uiState.value = _uiState.value.copy(
                     isProcessing = false,
                     navigateToBatchScanner = true,
+                    intakeBatchId = submission.batchId,
                     pendingBatchCount = pendingCount
                 )
             } catch (e: Exception) {
@@ -83,13 +82,33 @@ class UnifiedUploadViewModel @Inject constructor(
      * @param uri PDF URI to process
      */
     fun addPdf(uri: Uri) {
-        processMedia(uri, "pdf")
+        viewModelScope.launch {
+            try {
+                _uiState.value = _uiState.value.copy(isProcessing = true, error = null)
+                val submission = mediaIntake.prepare(
+                    listOf(
+                        com.example.coupontracker.data.processing.CouponMediaInput(
+                            uri,
+                            SourceType.PDF_PAGE
+                        )
+                    )
+                )
+                _uiState.value = _uiState.value.copy(
+                    isProcessing = false,
+                    navigateToBatchScanner = true,
+                    intakeBatchId = submission.batchId,
+                    pendingBatchCount = submission.readyItemCount
+                )
+            } catch (e: Exception) {
+                handleError(e, "Error staging PDF")
+            }
+        }
     }
 
     /**
-     * Process a media file (image or PDF)
+     * Process one image. PDFs use the durable multi-page intake above.
      * @param uri URI of the media to process
-     * @param mediaType Type of media ("image" or "pdf")
+     * @param mediaType User-facing media label for errors
      */
     private fun processMedia(uri: Uri, mediaType: String) {
         viewModelScope.launch {
@@ -99,15 +118,11 @@ class UnifiedUploadViewModel @Inject constructor(
                     error = null
                 )
 
-                val intake = if (mediaType == "pdf") {
-                    couponInputManager.processPdfIntake(uri)
-                } else {
-                    couponInputManager.processImageIntake(
-                            imageUri = uri,
-                            sourceType = SourceType.GALLERY,
-                            persistLegacyImage = true
-                        )
-                }
+                val intake = couponInputManager.processImageIntake(
+                    imageUri = uri,
+                    sourceType = SourceType.GALLERY,
+                    persistLegacyImage = true
+                )
                 when (intake) {
                     is CouponImageIntakeResult.CandidateSession -> {
                         _uiState.value = _uiState.value.copy(
@@ -171,5 +186,6 @@ data class UnifiedUploadUiState(
     val error: String? = null,
     val pendingBatchCount: Int = 0,
     val processingSessionId: String? = null,
-    val selectedSingleImageUri: Uri? = null
+    val selectedSingleImageUri: Uri? = null,
+    val intakeBatchId: String? = null
 )

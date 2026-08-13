@@ -22,13 +22,17 @@ import kotlinx.coroutines.flow.Flow
     indices = [
         Index(value = ["status"]),
         Index(value = ["updatedAt"], orders = [Index.Order.DESC]),
-        Index(value = ["sourceUri"])
+        Index(value = ["sourceUri"]),
+        Index(value = ["intakeItemKey"], unique = true)
     ]
 )
 data class CouponProcessingSession(
     @androidx.room.PrimaryKey
     val sessionId: String,
     val sourceUri: String? = null,
+    val originalSourceUri: String? = null,
+    val normalizedSourceUri: String? = null,
+    val intakeItemKey: String? = null,
     val sourceType: String,
     val status: String,
     val pipelineVersion: String = "candidate-v1",
@@ -54,6 +58,8 @@ data class CouponProcessingSession(
     val lastCompletedStage: String = "ACCEPTED",
     val failureCode: String? = null,
     val failureReason: String? = null,
+    val homeDismissedAt: Long? = null,
+    val layoutRevision: Int = 0,
     val metadataJson: String = "{}",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
@@ -107,6 +113,37 @@ data class CouponProcessingCandidate(
     val ownershipProofJson: String = "{}",
     val cropOcrText: String? = null,
     val selectedCouponId: Long? = null,
+    val layoutRevision: Int = 0,
+    val parentCandidateId: String? = null,
+    val supersededByCandidateId: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "coupon_candidate_boundary_evidence",
+    indices = [
+        Index(value = ["sessionId", "candidateId"]),
+        Index(value = ["sessionId", "layoutRevision"])
+    ]
+)
+data class CouponCandidateBoundaryEvidence(
+    @androidx.room.PrimaryKey val evidenceId: String,
+    val sessionId: String,
+    val candidateId: String,
+    val layoutRevision: Int,
+    val source: String,
+    val normalizedLeft: Double,
+    val normalizedTop: Double,
+    val normalizedRight: Double,
+    val normalizedBottom: Double,
+    val pixelLeft: Int,
+    val pixelTop: Int,
+    val pixelRight: Int,
+    val pixelBottom: Int,
+    val confidence: Double,
+    val status: String,
+    val reason: String? = null,
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis()
 )
@@ -147,12 +184,13 @@ data class CouponCandidateFieldEvidence(
 
 @Entity(
     tableName = "coupon_processing_global_ocr_spans",
-    indices = [Index(value = ["sessionId"])]
+    indices = [Index(value = ["sessionId", "layoutRevision"])]
 )
 data class CouponProcessingGlobalOcrSpan(
     @androidx.room.PrimaryKey
     val spanId: String,
     val sessionId: String,
+    val layoutRevision: Int = 0,
     val text: String,
     val pixelLeft: Int,
     val pixelTop: Int,
@@ -160,6 +198,22 @@ data class CouponProcessingGlobalOcrSpan(
     val pixelBottom: Int,
     val confidence: Double,
     val engine: String,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "coupon_processing_layout_snapshots",
+    primaryKeys = ["sessionId", "layoutRevision"],
+    indices = [Index(value = ["state"])]
+)
+data class CouponProcessingLayoutSnapshot(
+    val sessionId: String,
+    val layoutRevision: Int,
+    val state: String,
+    val candidateCount: Int,
+    val boundaryEvidenceCount: Int,
+    val cropArtifactCount: Int,
+    val globalOcrSpanCount: Int,
     val createdAt: Long = System.currentTimeMillis()
 )
 
@@ -185,10 +239,175 @@ data class CouponCandidateOcrSpan(
     val createdAt: Long = System.currentTimeMillis()
 )
 
+@Entity(
+    tableName = "coupon_processing_stage_leases",
+    primaryKeys = ["scopeKey", "layoutRevision", "stage"],
+    indices = [
+        Index(value = ["sessionId", "layoutRevision"]),
+        Index(value = ["candidateId", "stage"]),
+        Index(value = ["state"]),
+        Index(value = ["leaseExpiresAt"])
+    ]
+)
+data class CouponProcessingStageLease(
+    val scopeKey: String,
+    val sessionId: String,
+    val candidateId: String? = null,
+    val layoutRevision: Int,
+    val stage: String,
+    val ownerId: String,
+    val state: String,
+    val attemptCount: Int,
+    val leaseStartedAt: Long,
+    val leaseExpiresAt: Long,
+    val lastOutcome: String? = null,
+    val failureCode: String? = null,
+    val updatedAt: Long
+)
+
+@Entity(
+    tableName = "coupon_processing_stage_events",
+    indices = [
+        Index(value = ["sessionId", "layoutRevision", "stage"]),
+        Index(value = ["candidateId", "stage"]),
+        Index(value = ["scopeKey", "layoutRevision", "stage", "attempt"], unique = true),
+        Index(value = ["completedAt"])
+    ]
+)
+data class CouponProcessingStageEvent(
+    @androidx.room.PrimaryKey val eventId: String,
+    val scopeKey: String,
+    val sessionId: String,
+    val candidateId: String? = null,
+    val layoutRevision: Int,
+    val stage: String,
+    val attempt: Int,
+    val engineIdentity: String? = null,
+    val outcome: String,
+    val inputArtifactIdentity: String? = null,
+    val startedAt: Long,
+    val completedAt: Long? = null,
+    val latencyMs: Long? = null,
+    val failureCode: String? = null
+)
+
 @Dao
 interface CouponProcessingSessionDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(session: CouponProcessingSession)
+
+    @Query(
+        """
+        SELECT cropArtifactUri FROM coupon_processing_candidates
+        WHERE sessionId = :sessionId
+          AND layoutRevision = :layoutRevision
+          AND selectedCouponId IS NULL
+          AND cropArtifactUri IS NOT NULL
+        """
+    )
+    suspend fun uncommittedCropUrisForRevision(
+        sessionId: String,
+        layoutRevision: Int
+    ): List<String>
+
+    @Query(
+        """
+        DELETE FROM coupon_candidate_boundary_evidence
+        WHERE sessionId = :sessionId
+          AND layoutRevision = :layoutRevision
+          AND candidateId IN (
+              SELECT candidateId FROM coupon_processing_candidates
+              WHERE sessionId = :sessionId
+                AND layoutRevision = :layoutRevision
+                AND selectedCouponId IS NULL
+          )
+        """
+    )
+    suspend fun deleteUncommittedBoundaryEvidenceForRevision(
+        sessionId: String,
+        layoutRevision: Int
+    ): Int
+
+    @Query(
+        """
+        DELETE FROM coupon_processing_candidates
+        WHERE sessionId = :sessionId
+          AND layoutRevision = :layoutRevision
+          AND selectedCouponId IS NULL
+        """
+    )
+    suspend fun deleteUncommittedCandidatesForRevision(
+        sessionId: String,
+        layoutRevision: Int
+    ): Int
+
+    @Query("DELETE FROM coupon_processing_global_ocr_spans WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision")
+    suspend fun deleteGlobalOcrSpansForRevision(sessionId: String, layoutRevision: Int): Int
+
+    @Query("DELETE FROM coupon_processing_layout_snapshots WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision")
+    suspend fun deleteLayoutSnapshot(sessionId: String, layoutRevision: Int): Int
+
+    @Query(
+        """
+        UPDATE coupon_processing_sessions
+        SET status = 'AWAITING_LAYOUT',
+            detectedCandidateCount = 0,
+            readyCandidateCount = 0,
+            reviewCandidateCount = 0,
+            partialCandidateCount = 0,
+            rejectedCandidateCount = 0,
+            processedItems = 0,
+            lastCompletedStage = 'LAYOUT_RETRY_PENDING',
+            failureCode = NULL,
+            failureReason = NULL,
+            completedAt = NULL,
+            updatedAt = :now
+        WHERE sessionId = :sessionId
+          AND layoutRevision = :layoutRevision
+          AND status NOT IN ('COMPLETED', 'FAILED')
+        """
+    )
+    suspend fun resetIncompleteLayoutSession(
+        sessionId: String,
+        layoutRevision: Int,
+        now: Long
+    ): Int
+
+    @Query(
+        """
+        UPDATE coupon_processing_stage_leases
+        SET state = 'FAILED',
+            lastOutcome = 'RETRYABLE_FAILURE',
+            failureCode = 'LAYOUT_SNAPSHOT_INCOMPLETE',
+            updatedAt = :now
+        WHERE scopeKey = :sessionId
+          AND layoutRevision = :layoutRevision
+          AND stage = 'LAYOUT'
+          AND state = 'SUCCEEDED'
+        """
+    )
+    suspend fun invalidateCompletedLayoutLeaseForRepair(
+        sessionId: String,
+        layoutRevision: Int,
+        now: Long
+    ): Int
+
+    @Transaction
+    suspend fun discardIncompleteLayoutSnapshot(
+        sessionId: String,
+        layoutRevision: Int,
+        discardGlobalSpans: Boolean
+    ): List<String> {
+        val cropUris = uncommittedCropUrisForRevision(sessionId, layoutRevision)
+        deleteUncommittedBoundaryEvidenceForRevision(sessionId, layoutRevision)
+        deleteUncommittedCandidatesForRevision(sessionId, layoutRevision)
+        if (discardGlobalSpans) deleteGlobalOcrSpansForRevision(sessionId, layoutRevision)
+        deleteLayoutSnapshot(sessionId, layoutRevision)
+        val now = System.currentTimeMillis()
+        resetIncompleteLayoutSession(sessionId, layoutRevision, now)
+        invalidateCompletedLayoutLeaseForRepair(sessionId, layoutRevision, now)
+        return cropUris
+    }
 
     @Update
     suspend fun update(session: CouponProcessingSession)
@@ -224,19 +443,81 @@ interface CouponProcessingSessionDao {
     @Query(
         """
         UPDATE coupon_processing_sessions
-        SET status = 'FAILED',
-            failureCode = 'CANDIDATE_SESSION_DEADLINE_EXCEEDED',
-            failureReason = 'Candidate processing exceeded the foreground review deadline',
-            lastCompletedStage = 'SESSION_DEADLINE',
+        SET status = :terminalStatus,
+            failureCode = :failureCode,
+            failureReason = :failureReason,
+            lastCompletedStage = :completedStage,
+            processedItems = totalItems,
             updatedAt = :now,
             completedAt = :now
         WHERE sessionId = :sessionId
-          AND effectiveMode = 'AUTHORITATIVE_REVIEW_ONLY'
-          AND status IN ('ACCEPTED', 'PROPOSING', 'AWAITING_LAYOUT', 'EXTRACTING')
+          AND layoutRevision = :layoutRevision
+          AND pipelineVersion LIKE 'candidate-%'
+          AND effectiveMode IN (
+              'AUTHORITATIVE_REVIEW_ONLY',
+              'AUTHORITATIVE_SINGLE',
+              'AUTHORITATIVE_MULTI'
+          )
           AND completedAt IS NULL
+          AND status NOT IN ('COMPLETED', 'FAILED')
+          AND NOT EXISTS (
+              SELECT 1 FROM coupon_processing_stage_leases
+              WHERE sessionId = :sessionId
+                AND layoutRevision = :layoutRevision
+                AND state = 'ACTIVE'
+                AND leaseExpiresAt > :now
+          )
         """
     )
-    suspend fun failReviewSessionAtDeadline(sessionId: String, now: Long): Int
+    suspend fun settleTerminalIfNoLiveLease(
+        sessionId: String,
+        layoutRevision: Int,
+        terminalStatus: String,
+        failureCode: String?,
+        failureReason: String?,
+        completedStage: String,
+        now: Long
+    ): Int
+
+    @Query(
+        """UPDATE coupon_processing_sessions SET status=:status,
+        persistedCouponCount=:persistedCouponCount, reviewCandidateCount=:reviewCandidateCount,
+        processedItems=:processedItems, lastCompletedStage=:lastCompletedStage,
+        failureCode=:failureCode, failureReason=:failureReason, updatedAt=:now, completedAt=:completedAt
+        WHERE sessionId=:sessionId AND layoutRevision=:layoutRevision
+        AND completedAt IS NULL AND status NOT IN ('COMPLETED','FAILED')"""
+    )
+    suspend fun settleActiveSessionCas(
+        sessionId: String, layoutRevision: Int, status: String,
+        persistedCouponCount: Int, reviewCandidateCount: Int, processedItems: Int,
+        lastCompletedStage: String, failureCode: String?, failureReason: String?,
+        now: Long, completedAt: Long?
+    ): Int
+
+    @Query(
+        """UPDATE coupon_processing_sessions SET status=:status,
+        persistedCouponCount=:persistedCouponCount, reviewCandidateCount=:reviewCandidateCount,
+        rejectedCandidateCount=:rejectedCandidateCount, processedItems=:processedItems,
+        lastCompletedStage='USER_REVIEW', failureCode=:failureCode, failureReason=:failureReason,
+        updatedAt=:now, completedAt=:completedAt
+        WHERE sessionId=:sessionId AND layoutRevision=:layoutRevision
+          AND pipelineVersion LIKE 'candidate-%'
+          AND effectiveMode IN ('AUTHORITATIVE_REVIEW_ONLY','AUTHORITATIVE_SINGLE','AUTHORITATIVE_MULTI')
+          AND status='REVIEW_REQUIRED' AND completedAt IS NULL"""
+    )
+    suspend fun settleReviewSessionCas(
+        sessionId: String,
+        layoutRevision: Int,
+        status: String,
+        persistedCouponCount: Int,
+        reviewCandidateCount: Int,
+        rejectedCandidateCount: Int,
+        processedItems: Int,
+        failureCode: String?,
+        failureReason: String?,
+        now: Long,
+        completedAt: Long?
+    ): Int
 
     /** Atomically owns one durable stage; a crashed owner can be replaced after its lease expires. */
     @Query(
@@ -266,6 +547,51 @@ interface CouponProcessingSessionDao {
     @Query("SELECT * FROM coupon_processing_sessions WHERE sessionId = :sessionId LIMIT 1")
     suspend fun getById(sessionId: String): CouponProcessingSession?
 
+    @Query("SELECT * FROM coupon_processing_sessions WHERE intakeItemKey = :key LIMIT 1")
+    suspend fun getByIntakeItemKey(key: String): CouponProcessingSession?
+
+    @Query(
+        """
+        UPDATE coupon_processing_sessions
+        SET layoutRevision = layoutRevision + 1,
+            homeDismissedAt = NULL,
+            status = 'AWAITING_LAYOUT',
+            lastCompletedStage = 'LAYOUT_RETRY_PENDING',
+            failureCode = NULL,
+            failureReason = NULL,
+            completedAt = NULL,
+            updatedAt = :now
+        WHERE sessionId = :sessionId
+          AND layoutRevision = :expectedRevision
+          AND pipelineVersion LIKE 'candidate-%'
+          AND effectiveMode IN ('AUTHORITATIVE_REVIEW_ONLY','AUTHORITATIVE_SINGLE','AUTHORITATIVE_MULTI')
+          AND status IN ('REVIEW_REQUIRED', 'FAILED')
+        """
+    )
+    suspend fun retryLayoutCas(sessionId: String, expectedRevision: Int, now: Long): Int
+
+    @Query(
+        """
+        UPDATE coupon_processing_sessions
+        SET homeDismissedAt = COALESCE(homeDismissedAt, :now), updatedAt = :now
+        WHERE sessionId = :sessionId
+          AND pipelineVersion LIKE 'candidate-%'
+          AND status IN ('REVIEW_REQUIRED', 'FAILED', 'COMPLETED')
+        """
+    )
+    suspend fun dismissFromHome(sessionId: String, now: Long): Int
+
+    @Query(
+        """
+        SELECT * FROM coupon_processing_sessions
+        WHERE pipelineVersion LIKE 'candidate-%'
+          AND homeDismissedAt IS NULL
+          AND status IN ('ACCEPTED', 'PROPOSING', 'AWAITING_LAYOUT', 'EXTRACTING', 'REVIEW_REQUIRED', 'FAILED')
+        ORDER BY updatedAt DESC
+        """
+    )
+    fun observeVisibleCandidateSessions(): Flow<List<CouponProcessingSession>>
+
     @Query("SELECT * FROM coupon_processing_sessions WHERE sessionId = :sessionId LIMIT 1")
     fun observeById(sessionId: String): Flow<CouponProcessingSession?>
 
@@ -293,11 +619,20 @@ interface CouponProcessingSessionDao {
 
 @Dao
 interface CouponProcessingCandidateDao {
+    @Query("SELECT cropArtifactUri FROM coupon_processing_candidates WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision AND cropArtifactUri IS NOT NULL")
+    suspend fun cropArtifactUrisForRevision(sessionId: String, layoutRevision: Int): List<String>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insertAll(candidates: List<CouponProcessingCandidate>)
 
     @Query("SELECT * FROM coupon_processing_candidates WHERE sessionId = :sessionId ORDER BY candidateId")
     suspend fun getForSession(sessionId: String): List<CouponProcessingCandidate>
+
+    @Query("SELECT * FROM coupon_processing_candidates WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision ORDER BY candidateId")
+    suspend fun getForRevision(sessionId: String, layoutRevision: Int): List<CouponProcessingCandidate>
+
+    @Query("SELECT * FROM coupon_processing_candidates WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision ORDER BY foregroundRank DESC, candidateId")
+    fun observeForRevision(sessionId: String, layoutRevision: Int): Flow<List<CouponProcessingCandidate>>
 
     @Query("SELECT * FROM coupon_processing_candidates WHERE sessionId = :sessionId ORDER BY foregroundRank DESC, candidateId")
     fun observeForSession(sessionId: String): Flow<List<CouponProcessingCandidate>>
@@ -327,6 +662,74 @@ interface CouponProcessingCandidateDao {
         candidateId: String,
         now: Long,
         staleBefore: Long
+    ): Int
+
+    @Query(
+        """
+        UPDATE coupon_processing_candidates
+        SET status = 'COMMITTING', updatedAt = :now
+        WHERE sessionId = :sessionId
+          AND candidateId = :candidateId
+          AND layoutRevision = :layoutRevision
+          AND status = 'VALIDATED'
+          AND supersededByCandidateId IS NULL
+          AND EXISTS (
+              SELECT 1 FROM coupon_processing_sessions
+              WHERE sessionId = :sessionId
+                AND layoutRevision = :layoutRevision
+                AND completedAt IS NULL
+                AND status NOT IN ('COMPLETED', 'FAILED')
+          )
+        """
+    )
+    suspend fun claimCommitCas(
+        sessionId: String,
+        candidateId: String,
+        layoutRevision: Int,
+        now: Long
+    ): Int
+
+    @Query(
+        """
+        UPDATE coupon_processing_candidates
+        SET status='COMMITTING', updatedAt=:now
+        WHERE sessionId=:sessionId AND candidateId=:candidateId
+          AND layoutRevision=:layoutRevision
+          AND status IN ('VALIDATED','REVIEW_REQUIRED')
+          AND selectedCouponId IS NULL AND supersededByCandidateId IS NULL
+          AND EXISTS (
+              SELECT 1 FROM coupon_processing_sessions s
+              WHERE s.sessionId=:sessionId AND s.layoutRevision=:layoutRevision
+                AND s.pipelineVersion LIKE 'candidate-%'
+                AND s.effectiveMode IN ('AUTHORITATIVE_REVIEW_ONLY','AUTHORITATIVE_SINGLE','AUTHORITATIVE_MULTI')
+                AND s.status='REVIEW_REQUIRED' AND s.completedAt IS NULL
+          )
+        """
+    )
+    suspend fun claimReviewCommitCas(
+        sessionId: String,
+        candidateId: String,
+        layoutRevision: Int,
+        now: Long
+    ): Int
+
+    @Query(
+        """
+        UPDATE coupon_processing_candidates
+        SET status='REJECTED', autoSaveEligible=0,
+            rejectionReason='USER_REJECTED', bundleValidationDecision='REJECT',
+            bundleValidationReason='USER_REJECTED', updatedAt=:now
+        WHERE sessionId=:sessionId AND candidateId=:candidateId
+          AND layoutRevision=:layoutRevision
+          AND status IN ('VALIDATED','REVIEW_REQUIRED')
+          AND selectedCouponId IS NULL AND supersededByCandidateId IS NULL
+        """
+    )
+    suspend fun rejectReviewCas(
+        sessionId: String,
+        candidateId: String,
+        layoutRevision: Int,
+        now: Long
     ): Int
 
     @Query(
@@ -381,6 +784,8 @@ interface CouponProcessingCandidateDao {
             ON session.sessionId = candidate.sessionId
         WHERE candidate.status IN ('VALIDATED', 'REVIEW_REQUIRED', 'FAILED')
           AND candidate.selectedCouponId IS NULL
+          AND candidate.layoutRevision = session.layoutRevision
+          AND candidate.supersededByCandidateId IS NULL
           AND session.status IN ('REVIEW_REQUIRED', 'FAILED')
           AND session.effectiveMode IN (
               'AUTHORITATIVE_REVIEW_ONLY',
@@ -404,6 +809,139 @@ interface CouponProcessingCandidateDao {
         newStatus = "SELECTED",
         updatedAt = updatedAt
     )
+}
+
+@Dao
+interface CouponProcessingStageLeaseDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(lease: CouponProcessingStageLease): Long
+
+    @Query("SELECT * FROM coupon_processing_stage_leases WHERE scopeKey = :scopeKey AND layoutRevision = :layoutRevision AND stage = :stage LIMIT 1")
+    suspend fun get(scopeKey: String, layoutRevision: Int, stage: String): CouponProcessingStageLease?
+
+    @Query("SELECT COUNT(*) FROM coupon_processing_stage_leases WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision AND state = 'ACTIVE' AND leaseExpiresAt > :now")
+    suspend fun liveCount(sessionId: String, layoutRevision: Int, now: Long): Int
+
+    @Query("SELECT COUNT(*) FROM coupon_processing_stage_leases WHERE sessionId = :sessionId AND candidateId = :candidateId AND layoutRevision = :layoutRevision AND stage = :stage AND state = 'ACTIVE' AND leaseExpiresAt > :now")
+    suspend fun liveCandidateCount(
+        sessionId: String,
+        candidateId: String,
+        layoutRevision: Int,
+        stage: String,
+        now: Long
+    ): Int
+
+    @Query("SELECT * FROM coupon_processing_stage_leases WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision AND state = 'ACTIVE'")
+    suspend fun activeForRevision(sessionId: String, layoutRevision: Int): List<CouponProcessingStageLease>
+
+    @Query("SELECT COUNT(*) FROM coupon_processing_stage_leases WHERE scopeKey=:scopeKey AND layoutRevision=:layoutRevision AND stage=:stage AND ownerId=:ownerId AND state='ACTIVE' AND leaseExpiresAt>:now")
+    suspend fun ownedActiveCount(scopeKey: String, layoutRevision: Int, stage: String, ownerId: String, now: Long): Int
+
+    @Query(
+        """
+        UPDATE coupon_processing_stage_leases
+        SET ownerId = :ownerId,
+            state = 'ACTIVE',
+            attemptCount = attemptCount + 1,
+            leaseStartedAt = :now,
+            leaseExpiresAt = :leaseExpiresAt,
+            lastOutcome = NULL,
+            failureCode = NULL,
+            updatedAt = :now
+        WHERE scopeKey = :scopeKey
+          AND layoutRevision = :layoutRevision
+          AND stage = :stage
+          AND updatedAt = :expectedUpdatedAt
+          AND attemptCount < :maxAttempts
+          AND (state != 'ACTIVE' OR leaseExpiresAt <= :now)
+        """
+    )
+    suspend fun recoverOrRetryCas(
+        scopeKey: String,
+        layoutRevision: Int,
+        stage: String,
+        ownerId: String,
+        expectedUpdatedAt: Long,
+        maxAttempts: Int,
+        now: Long,
+        leaseExpiresAt: Long
+    ): Int
+
+    @Query(
+        """
+        UPDATE coupon_processing_stage_leases
+        SET state = :state,
+            leaseExpiresAt = :now,
+            lastOutcome = :outcome,
+            failureCode = :failureCode,
+            updatedAt = :now
+        WHERE scopeKey = :scopeKey
+          AND layoutRevision = :layoutRevision
+          AND stage = :stage
+          AND ownerId = :ownerId
+          AND state = 'ACTIVE'
+        """
+    )
+    suspend fun settleOwned(
+        scopeKey: String,
+        layoutRevision: Int,
+        stage: String,
+        ownerId: String,
+        state: String,
+        outcome: String,
+        failureCode: String?,
+        now: Long
+    ): Int
+}
+
+@Dao
+interface CouponProcessingStageEventDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(event: CouponProcessingStageEvent)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertDiagnostic(event: CouponProcessingStageEvent): Long
+
+    @Query(
+        """
+        UPDATE coupon_processing_stage_events
+        SET outcome = :outcome,
+            completedAt = :completedAt,
+            latencyMs = :completedAt - startedAt,
+            failureCode = :failureCode
+        WHERE eventId = :eventId AND completedAt IS NULL
+        """
+    )
+    suspend fun complete(
+        eventId: String,
+        outcome: String,
+        failureCode: String?,
+        completedAt: Long
+    ): Int
+
+    @Query("SELECT * FROM coupon_processing_stage_events WHERE scopeKey = :scopeKey AND layoutRevision = :layoutRevision AND stage = :stage ORDER BY attempt")
+    suspend fun getForStage(scopeKey: String, layoutRevision: Int, stage: String): List<CouponProcessingStageEvent>
+}
+
+@Dao
+interface CouponCandidateBoundaryEvidenceDao {
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insert(evidence: CouponCandidateBoundaryEvidence): Long
+
+    @Query("SELECT * FROM coupon_candidate_boundary_evidence WHERE sessionId = :sessionId AND candidateId = :candidateId ORDER BY createdAt")
+    suspend fun getForCandidate(sessionId: String, candidateId: String): List<CouponCandidateBoundaryEvidence>
+
+    @Query("SELECT * FROM coupon_candidate_boundary_evidence WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision ORDER BY candidateId, createdAt")
+    suspend fun getForRevision(
+        sessionId: String,
+        layoutRevision: Int
+    ): List<CouponCandidateBoundaryEvidence>
+
+    @Query("SELECT COUNT(*) FROM coupon_candidate_boundary_evidence WHERE sessionId = :sessionId AND candidateId = :candidateId AND status = 'ACCEPTED'")
+    suspend fun acceptedCount(sessionId: String, candidateId: String): Int
+
+    @Query("SELECT * FROM coupon_candidate_boundary_evidence WHERE sessionId = :sessionId ORDER BY candidateId, createdAt")
+    fun observeForSession(sessionId: String): Flow<List<CouponCandidateBoundaryEvidence>>
 }
 
 @Dao
@@ -506,11 +1044,26 @@ interface CouponProcessingGlobalOcrSpanDao {
     @Query(
         """
         SELECT * FROM coupon_processing_global_ocr_spans
-        WHERE sessionId = :sessionId
+        WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision
         ORDER BY pixelTop, pixelLeft
         """
     )
-    suspend fun getForSession(sessionId: String): List<CouponProcessingGlobalOcrSpan>
+    suspend fun getForRevision(
+        sessionId: String,
+        layoutRevision: Int
+    ): List<CouponProcessingGlobalOcrSpan>
+}
+
+@Dao
+interface CouponProcessingLayoutSnapshotDao {
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(snapshot: CouponProcessingLayoutSnapshot)
+
+    @Query("SELECT * FROM coupon_processing_layout_snapshots WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision LIMIT 1")
+    suspend fun get(
+        sessionId: String,
+        layoutRevision: Int
+    ): CouponProcessingLayoutSnapshot?
 }
 
 @Dao

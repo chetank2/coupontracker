@@ -175,6 +175,7 @@ fun SmartCaptureScreen(
                     sourceType = com.example.coupontracker.domain.processing.SourceType.SMART_CAPTURE
                 )
             )
+            viewModel.resetState()
         }
     }
 

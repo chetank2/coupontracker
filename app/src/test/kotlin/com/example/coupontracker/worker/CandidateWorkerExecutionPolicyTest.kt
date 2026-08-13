@@ -7,6 +7,21 @@ import org.junit.Test
 
 class CandidateWorkerExecutionPolicyTest {
     @Test
+    fun `deadline retries for live lease then stops at absolute cap`() {
+        val createdAt = 1_000L
+        assertTrue(CandidateDeadlinePolicy.shouldRetry(false, false, createdAt + 1, createdAt))
+        assertEquals(
+            false,
+            CandidateDeadlinePolicy.shouldRetry(
+                false,
+                false,
+                createdAt + CandidateSessionDeadlineWorker.ABSOLUTE_DEADLINE_MS,
+                createdAt
+            )
+        )
+        assertEquals(false, CandidateDeadlinePolicy.shouldRetry(true, false, createdAt + 1, createdAt))
+    }
+    @Test
     fun `terminal session and candidate deliveries are no ops`() {
         assertEquals(
             CandidateVerificationExecutionAction.NO_OP,
@@ -44,19 +59,19 @@ class CandidateWorkerExecutionPolicyTest {
     fun `worker failures retry twice then fail terminally`() {
         assertEquals(
             CandidateWorkerFailureAction.RETRY,
-            CandidateWorkerFailurePolicy.afterFailure(runAttemptCount = 0)
+            CandidateWorkerFailurePolicy.afterFailure(durableAttempt = 1)
         )
         assertEquals(
             CandidateWorkerFailureAction.RETRY,
-            CandidateWorkerFailurePolicy.afterFailure(runAttemptCount = 1)
+            CandidateWorkerFailurePolicy.afterFailure(durableAttempt = 2)
         )
         assertEquals(
             CandidateWorkerFailureAction.FAIL,
-            CandidateWorkerFailurePolicy.afterFailure(runAttemptCount = 2)
+            CandidateWorkerFailurePolicy.afterFailure(durableAttempt = 3)
         )
         assertEquals(
             CandidateWorkerFailureAction.FAIL,
-            CandidateWorkerFailurePolicy.afterFailure(runAttemptCount = 10)
+            CandidateWorkerFailurePolicy.afterFailure(durableAttempt = 10)
         )
     }
 
@@ -81,19 +96,19 @@ class CandidateWorkerExecutionPolicyTest {
             assertEquals(
                 reason,
                 CandidateWorkerFailureAction.RETRY,
-                CandidateWorkerFailurePolicy.afterVisualFailure(reason, runAttemptCount = 0)
+                CandidateWorkerFailurePolicy.afterVisualFailure(reason, durableAttempt = 1)
             )
             assertEquals(
                 reason,
                 CandidateWorkerFailureAction.FAIL,
-                CandidateWorkerFailurePolicy.afterVisualFailure(reason, runAttemptCount = 2)
+                CandidateWorkerFailurePolicy.afterVisualFailure(reason, durableAttempt = 3)
             )
         }
         assertEquals(
             CandidateWorkerFailureAction.FAIL,
             CandidateWorkerFailurePolicy.afterVisualFailure(
                 "VLM_VISUAL_STATE_CONTRADICTION:OCR_CODE_CONTRADICTS_VLM_NO_CODE_STATE",
-                runAttemptCount = 0
+                durableAttempt = 1
             )
         )
     }
@@ -127,6 +142,20 @@ class CandidateWorkerExecutionPolicyTest {
                 candidates = recovered
             ).isEmpty()
         )
+    }
+
+    @Test
+    fun `restart recovery does not enqueue a candidate with a live verification lease`() {
+        val recovered = CandidateWorkerRecoveryPolicy.verificationCandidates(
+            sessionStatus = "EXTRACTING",
+            candidates = listOf(
+                candidate("live", "EXTRACTING", crop = "file://live"),
+                candidate("stale", "EXTRACTING", crop = "file://stale")
+            ),
+            liveLeasedCandidateIds = setOf("live")
+        )
+
+        assertEquals(listOf("stale"), recovered.map { it.candidateId })
     }
 
     @Test

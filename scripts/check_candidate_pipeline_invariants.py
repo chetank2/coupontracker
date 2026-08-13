@@ -78,6 +78,9 @@ def main() -> int:
         "CouponCandidateFieldEvidence",
         "CouponProcessingGlobalOcrSpan",
         "CouponCandidateOcrSpan",
+        "CouponCandidateBoundaryEvidence",
+        "homeDismissedAt",
+        "layoutRevision",
     )
     missing_persistence = [
         item for item in required_persistence if item not in persistence
@@ -89,6 +92,41 @@ def main() -> int:
         )
     if "full_image_sentinel" not in combined:
         fail("full-image sentinel invariant is absent")
+    layout_worker = (MAIN / "worker/LayoutResolutionWorker.kt").read_text(
+        encoding="utf-8"
+    )
+    if "KEY_LAYOUT_REVISION" not in layout_worker or "getForRevision" not in layout_worker:
+        fail("layout work is not scoped to the active revision")
+    review_save = (
+        MAIN / "domain/usecase/CandidateReviewSaveEligibilityPolicy.kt"
+    ).read_text(encoding="utf-8")
+    if "acceptedBoundaryEvidenceCount" not in review_save or "FAILED" in re.search(
+        r"candidate\.status !in setOf\(([^)]*)\)", review_save, re.S
+    ).group(1):
+        fail("review save eligibility is not boundary-evidence gated")
+    required_bundle_guards = (
+        "CouponBundleSeedGenerator.generate",
+        "CouponSurfaceComposition.MIXED",
+        "CandidateCropBoundaryValidator.validate",
+        "MIXED_CANDIDATE_CROP",
+        "CODE_DIFFERENT_COUPON_BUNDLE",
+        "EXPIRY_DIFFERENT_COUPON_BUNDLE",
+    )
+    main_candidate_sources = "\n".join(
+        path.read_text(encoding="utf-8")
+        for path in [
+            MAIN / "extraction/candidate/CandidateLayoutProposalEngine.kt",
+            MAIN / "extraction/candidate/CouponSurfaceCompositionPolicy.kt",
+            MAIN / "extraction/candidate/CandidateCropBoundaryValidator.kt",
+            MAIN / "extraction/candidate/CandidateFieldOwnershipPolicy.kt",
+            MAIN / "worker/CandidateCropExtractionService.kt",
+        ]
+    )
+    missing_bundle_guards = [
+        token for token in required_bundle_guards if token not in main_candidate_sources
+    ]
+    if missing_bundle_guards:
+        fail("bundle isolation guard(s) missing: " + ", ".join(missing_bundle_guards))
     if "Bitmap.toString()" in combined or ".toString() // bitmap" in combined:
         fail("candidate pipeline uses a Bitmap string as source identity")
 
@@ -187,7 +225,13 @@ def main() -> int:
         fail("stale legacy reconciliation is not an atomic typed DAO transition")
     if "staleAfterMs in MIN_STALE_AFTER_MS..MAX_STALE_AFTER_MS" not in stale_legacy_use_case:
         fail("legacy reconciliation deadline is not bounded")
-    if "reconcileStaleLegacySessions()" not in main_activity:
+    startup_subsystems = (
+        MAIN / "runtime/ApplicationStartupSubsystems.kt"
+    ).read_text(encoding="utf-8")
+    if not (
+        "LegacySessionStartupSubsystem" in startup_subsystems
+        and "reconcile()" in startup_subsystems
+    ):
         fail("stale legacy sessions are not reconciled at app startup")
 
     preflight = (
@@ -203,16 +247,16 @@ def main() -> int:
         "gallery": MAIN / "ui/viewmodel/UnifiedUploadViewModel.kt",
         "smart capture": MAIN / "ui/screen/SmartCaptureScreen.kt",
         "batch": MAIN / "ui/viewmodel/BatchScannerViewModel.kt",
-        "share": MAIN / "ui/screen/ScannerScreen.kt",
-        "PDF page": MAIN / "util/CouponInputManager.kt",
+        "share": MAIN / "extraction/capture/CouponExternalIntentOwner.kt",
+        "PDF page": MAIN / "ui/viewmodel/UnifiedUploadViewModel.kt",
     }
     required_route_tokens = {
         "scanner": ("startCandidateProcessing", "SourceType.SCANNER"),
         "gallery": ("processImageIntake", "SourceType.GALLERY"),
         "smart capture": ("Screen.CouponForm.createRoute", "SourceType.SMART_CAPTURE"),
         "batch": ("startCandidateProcessing", "selected.sourceType"),
-        "share": ("scanImage", "SourceType.SHARE_INTENT"),
-        "PDF page": ("processPdfIntake", "SourceType.PDF_PAGE"),
+        "share": ("mediaIntake.prepare", "SourceType.SHARE_INTENT"),
+        "PDF page": ("mediaIntake.prepare", "SourceType.PDF_PAGE"),
     }
     for route, path in intake_routes.items():
         route_text = path.read_text(encoding="utf-8")
@@ -230,7 +274,9 @@ def main() -> int:
         fail("camera save callback starts duplicate scanner intake")
 
     main_activity = (MAIN / "ui/activity/MainActivity.kt").read_text(encoding="utf-8")
-    if "isPdfShare()" not in main_activity or "handleSharedPdf(intent)" not in main_activity:
+    external_intent = (MAIN / "extraction/capture/CouponExternalIntentOwner.kt").read_text(encoding="utf-8")
+    unified_media = (MAIN / "data/processing/CouponMediaIntakeOrchestrator.kt").read_text(encoding="utf-8")
+    if "mediaIntake.prepare" not in external_intent or "renderPdf(batchId" not in unified_media:
         fail("shared PDF intake is not routed to PDF-page processing")
 
     forbidden_product_surfaces = (
@@ -377,6 +423,10 @@ def main() -> int:
     verification_worker = (MAIN / "worker/CandidateVerificationWorker.kt").read_text(
         encoding="utf-8"
     )
+    decision_index = verification_worker.find("val decision = CandidateAutoSavePolicy.evaluate")
+    coupon_draft_index = verification_worker.find("val coupon = Coupon(")
+    if decision_index < 0 or coupon_draft_index < decision_index:
+        fail("candidate worker creates a provisional Coupon before bundle eligibility")
     proposal_engine = (MAIN / "extraction/candidate/CandidateLayoutProposalEngine.kt").read_text(
         encoding="utf-8"
     )
@@ -395,7 +445,10 @@ def main() -> int:
         and ".putInt(SEMANTICS_VERSION_KEY, CURRENT_SEMANTICS_VERSION)" in mode_provider
     ):
         fail("candidate pipeline mode lacks a versioned one-time activation migration")
-    if "candidatePipelineModeProvider.current()" not in main_activity:
+    if not (
+        "CandidateModeStartupSubsystem" in startup_subsystems
+        and "modeProvider.current()" in startup_subsystems
+    ):
         fail("candidate pipeline preference semantics are not activated at app startup")
     if "else -> CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY" not in processing_models:
         fail("closed auto-save release gates do not downgrade to review-only")
@@ -493,6 +546,196 @@ def main() -> int:
         fail("single upload can start processing before CouponForm owns the URI")
     if "processImageUri(savedUri)" in capture_saved:
         fail("Smart Capture starts processing before CouponForm owns the URI")
+    smart_capture_screen = (MAIN / "ui/screen/SmartCaptureScreen.kt").read_text(encoding="utf-8")
+    unified_camera_screen = (MAIN / "ui/screen/UnifiedCameraScreen.kt").read_text(encoding="utf-8")
+    if "viewModel.consumeMultiPreviewNavigation()" not in coupon_form:
+        fail("multi-candidate preview navigation is not consumed once")
+    if "viewModel.resetState()" not in smart_capture_screen:
+        fail("Smart Capture can replay navigation for an already-owned image")
+    if "viewModel.resetState()" not in unified_camera_screen:
+        fail("camera capture can replay navigation for an already-owned image")
+
+    proposal_engine_text = (
+        MAIN / "extraction/candidate/CandidateLayoutProposalEngine.kt"
+    ).read_text(encoding="utf-8")
+    crop_extraction_text = (
+        MAIN / "worker/CandidateCropExtractionService.kt"
+    ).read_text(encoding="utf-8")
+    if "recognizeBoxed(bitmap)" not in proposal_engine_text or "recognizeBoxed(bitmap)" not in crop_extraction_text:
+        fail("candidate extraction does not use the single boxed OCR contract")
+    geometry_text = (
+        MAIN / "extraction/candidate/CandidateGeometry.kt"
+    ).read_text(encoding="utf-8")
+    if "directMeasurement" not in geometry_text or "it.bounds == bounds" not in geometry_text:
+        fail("candidate geometry trust lacks matching direct measurement lineage")
+    if "GEMMA_LAYOUT_DIAGNOSTIC" not in layout_worker or "GEMMA_FIELD_DIAGNOSTIC" not in verification_worker:
+        fail("Gemma layout and field stages lack separate typed diagnostics")
+    paired_consumers = []
+    for path in MAIN.rglob("*.kt"):
+        if path.parent == MAIN / "ocr":
+            continue
+        source = path.read_text(encoding="utf-8")
+        if ".recognize(" in source and ".recognizeWithBoxes(" in source:
+            paired_consumers.append(str(path.relative_to(MAIN)))
+    if paired_consumers:
+        fail("production OCR consumers retain paired text/box calls: " + ", ".join(paired_consumers))
+    intake_orchestrator = (
+        MAIN / "data/processing/CouponMediaIntakeOrchestrator.kt"
+    ).read_text(encoding="utf-8")
+    main_activity = (MAIN / "ui/activity/MainActivity.kt").read_text(encoding="utf-8")
+    if not (
+        "coupon_intake_batches" in (MAIN / "data/local/CouponDatabase.kt").read_text(encoding="utf-8")
+        and "claimCas(batchId" in intake_orchestrator
+        and "resolveMime(input.uri)" in intake_orchestrator
+        and "renderPdf(batchId" in intake_orchestrator
+    ):
+        fail("media intake lacks durable batch, per-URI MIME, PDF rendering, or consumed-once claim")
+    if "CouponExternalIntentOwner" not in main_activity or "ACTION_SEND ->" in main_activity:
+        fail("MainActivity is not a thin single-owner external intent adapter")
+    if "shared_image_uris" in (MAIN / "ui/navigation/AppNavigation.kt").read_text(encoding="utf-8") or "shared_url" in main_activity:
+        fail("migrated external media/text intents retain SharedPreferences replay ownership")
+    intake_state_contract = intake_orchestrator + (MAIN / "data/local/CouponIntake.kt").read_text(encoding="utf-8")
+    if not all(state in intake_state_contract for state in ("STAGING", "READY", "CLAIMED", "COMPLETED", "PARTIAL_FAILURE", "FAILED")):
+        fail("durable intake lacks the typed recoverable batch state machine")
+    if "intakeItemKey" not in (MAIN / "data/processing/RoomCouponProcessingCoordinator.kt").read_text(encoding="utf-8"):
+        fail("intake item to processing session creation is not idempotent")
+    migrated_adapters = {
+        "gallery": MAIN / "ui/viewmodel/UnifiedUploadViewModel.kt",
+        "camera": MAIN / "ui/viewmodel/UnifiedCameraViewModel.kt",
+        "scanner": MAIN / "ui/viewmodel/ScannerViewModel.kt",
+        "batch": MAIN / "ui/viewmodel/BatchScannerViewModel.kt",
+        "share": MAIN / "extraction/capture/CouponExternalIntentOwner.kt",
+        "form and smart capture": MAIN / "util/CouponInputManager.kt",
+    }
+    for adapter, path in migrated_adapters.items():
+        adapter_text = path.read_text(encoding="utf-8")
+        if "CouponMediaIntakeOrchestrator" not in adapter_text and "mediaIntake" not in adapter_text and "mediaIntakeOrchestrator" not in adapter_text:
+            fail(f"{adapter} adapter does not route through unified durable intake")
+    if "mediaIntake.processClaimed(batchId)" not in (MAIN / "ui/viewmodel/BatchScannerViewModel.kt").read_text(encoding="utf-8"):
+        fail("prepared batch consumer restages or bypasses its existing durable batch")
+    input_manager = (MAIN / "util/CouponInputManager.kt").read_text(encoding="utf-8")
+    forbidden_intake_bypasses = (
+        "processPdfIntake",
+        "startPdfCandidateProcessing(",
+        "startPreparedCandidateProcessing",
+        "renderPdfPage",
+    )
+    for bypass in forbidden_intake_bypasses:
+        if bypass in input_manager:
+            fail(f"legacy direct or first-page intake bypass remains: {bypass}")
+    for dead_bypass in (
+        "processCouponsInBatch(",
+        "processCouponsInBatchWithPersistence(",
+        "fun handleIntent(",
+        "fun getMultipleImagesFromIntent(",
+    ):
+        if dead_bypass in input_manager:
+            fail(f"dead media intake bypass remains: {dead_bypass}")
+    if (MAIN / "ui/intake/PendingSharedImageStore.kt").exists():
+        fail("obsolete SharedPreferences media handoff remains")
+    if not (
+        "recoverStagingIfNeeded(batchId)" in intake_orchestrator
+        and "suspend fun processClaimed(batchId" in intake_orchestrator
+        and "itemCount=:itemCount" in (MAIN / "data/local/CouponIntake.kt").read_text(encoding="utf-8")
+    ):
+        fail("persisted intake entry cannot recover STAGING or persist expanded item counts")
+
+    presentation = (MAIN / "ui/intake/IntakePresentationAdapter.kt").read_text(encoding="utf-8")
+    review_use_case = (MAIN / "domain/usecase/ResolveCandidateReviewUseCase.kt").read_text(encoding="utf-8")
+    user_crop_use_case = (MAIN / "domain/usecase/SubmitUserCropUseCase.kt").read_text(encoding="utf-8")
+    deadline_worker = (MAIN / "worker/CandidateSessionDeadlineWorker.kt").read_text(encoding="utf-8")
+    compatibility = (MAIN / "domain/processing/ProcessingSessionCompatibilityBoundary.kt").read_text(encoding="utf-8")
+    home_policy = (MAIN / "ui/home/HomeCouponLifecyclePolicy.kt").read_text(encoding="utf-8")
+    if "cropArtifactUri ?: snapshot.session.sourceUri" in presentation:
+        fail("candidate presentation substitutes diagnostic source for a missing owned crop")
+    if "val sourceUri: String?" not in presentation or "val cropUri: String?" not in presentation:
+        fail("candidate presentation does not type source and owned crop separately")
+    if not all(token in review_use_case for token in (
+        "database.withTransaction",
+        "commitCandidate.commitReviewed",
+        "reviewContractIssue",
+        "supersededByCandidateId == null",
+        "activeCandidates",
+    )):
+        fail("review acceptance or rejection does not settle the guarded active graph transactionally")
+    if not all(token in user_crop_use_case for token in (
+        "SUPERSEDED_BY_USER_CROP",
+        "parent?.let",
+        "active = candidateDao.getForRevision",
+        "UUID.randomUUID()",
+        "deleteCrop(cropUri)",
+        "SubmitUserCropOutcome.SUPERSEDED",
+    )):
+        fail("user crop does not transactionally supersede parent and prior crop children")
+    shared_commit = (MAIN / "domain/usecase/CommitProcessingCandidateUseCase.kt").read_text(encoding="utf-8")
+    if "commitReviewed" not in shared_commit or "claimReviewCommitCas" not in shared_commit:
+        fail("review accept bypasses the shared candidate commit ownership boundary")
+    if not (MAIN / "domain/usecase/RecoverSelectedCandidateVerificationUseCase.kt").exists():
+        fail("durable selected user crops have no process-death verification recovery")
+    if "hasLiveLease" not in deadline_worker or "mode.isAuthoritative" not in (MAIN / "data/processing/RoomCouponProcessingCoordinator.kt").read_text(encoding="utf-8"):
+        fail("candidate deadlines are not lease-aware across all authoritative modes")
+    if "legacy-v1" not in compatibility or "isCandidateHomeQueueEligible" not in compatibility:
+        fail("legacy lifecycle vocabulary can leak into candidate Home state")
+    for tab in ("IN_QUEUE", "ACTIVE", "EXPIRED"):
+        if tab not in home_policy:
+            fail(f"required Home lifecycle tab missing: {tab}")
+
+    secure_preferences = (MAIN / "data/preferences/SecurePreferencesManager.kt").read_text(encoding="utf-8")
+    startup = (MAIN / "runtime/AppStartupCoordinator.kt").read_text(encoding="utf-8")
+    application = (MAIN / "CouponTrackerApplication.kt").read_text(encoding="utf-8")
+    if "Build.FINGERPRINT" in secure_preferences or "falling back to regular" in secure_preferences:
+        fail("secure preferences retain device-inferred or failure-triggered plaintext fallback")
+    if "migrateFromLegacyPreferences" in secure_preferences or "legacyPrefs" in secure_preferences:
+        fail("secure preferences retain plaintext secret migration")
+    if not all(token in secure_preferences for token in (
+        "SecureStoreResult", "RECOVERED_EMPTY", "UNAVAILABLE",
+        "recoveryOperations.quarantine", "deleteMasterKeyAlias",
+        "HEALTH_KEY", "SecureWriteResult", "GATED_BOOLEAN_KEYS",
+        "AEADBadTagException", "RECOVERY_LOCKED",
+        "KEY_CAPTURE_VALIDATION_DATA", "setLlmModelMetadata",
+    )):
+        fail("secure preference corruption recovery is not typed, scoped, and gates-closed")
+    if "catch (_: GeneralSecurityException)" in secure_preferences:
+        fail("generic security-provider failures can trigger destructive secure-store recovery")
+    model_import = (MAIN / "model/ModelImportManager.kt").read_text(encoding="utf-8")
+    model_download = (MAIN / "llm/ModelDownloadManager.kt").read_text(encoding="utf-8")
+    if "setLlmModelMetadata" not in model_import or "clearLlmModelMetadata" not in model_import:
+        fail("model import/delete does not honor secure metadata persistence")
+    if "setLlmModelMetadata" not in model_download or "clearLlmModelMetadata" not in model_download:
+        fail("model download/delete does not honor secure metadata persistence")
+    model_transaction = (MAIN / "model/ModelDirectoryTransaction.kt").read_text(encoding="utf-8")
+    if not all(token in model_transaction for token in (
+        "ModelMutationGuard", ".backup-", "persistMetadata",
+        "transaction.rollback()", "clearMetadata", "cleanupDebt",
+    )):
+        fail("model files and secure metadata do not share a rollback-capable commit boundary")
+    if "lockedBlocking" in model_transaction:
+        fail("model mutation guard retains a blocking Main-thread bridge")
+    if not all(token in secure_preferences for token in (
+        "RECOVERY_MARKER_KEY", "recoveryCommitted", "clearCanonicalPreferences",
+        "prefs?.contains(key)",
+    )):
+        fail("recovered secure preferences are not cache-cleared, atomically gates-closed, and fail-closed")
+    if "DEFAULT_ADMIN_PASSWORD" in secure_preferences:
+        fail("secure preferences retain a known default authentication secret")
+    add_fragment = (MAIN / "ui/fragment/AddFragment.kt").read_text(encoding="utf-8")
+    debug_logger = (MAIN / "util/DebugLoggerUtil.kt").read_text(encoding="utf-8")
+    if any(token in add_fragment + debug_logger for token in (
+        "apiKey.take(", "savedKey.take(", "newApiKey.take(", "key?.take(",
+    )):
+        fail("production diagnostics expose API-key prefixes")
+    if "sharedPreferences.edit().putString(KEY_MISTRAL_API_KEY" in add_fragment:
+        fail("AddFragment persists an API key through plaintext preferences")
+    if not all(token in startup for token in (
+        "Mutex", "mutableEvents.update", "supervisorScope", "CancellationException",
+        "isExpectedOptionalFailure", "FAILED_FATAL", "runFoundational", "runOptional",
+    )):
+        fail("startup is not single-flight with isolated optional subsystems")
+    if not all(token in application for token in (
+        "runBlocking { startupCoordinator.startFoundational() }",
+        "startupScope.launch { startupCoordinator.startOptional() }",
+    )) or "catch (" in application:
+        fail("application startup still broadly swallows failures or bypasses the coordinator")
 
     print("Candidate-pipeline invariants passed")
     return 0

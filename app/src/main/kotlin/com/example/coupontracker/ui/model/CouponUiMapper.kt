@@ -80,6 +80,7 @@ fun Coupon.cardState(now: Date = Date()): CouponCardState {
 private fun Coupon.cleanupStatusLabel(
     verificationQueueState: CouponVerificationQueueState
 ): String? {
+    if (status.equals(Coupon.Status.USED, ignoreCase = true)) return "Used"
     verificationQueueState.queueStatusLabel()?.let { return it }
     val freshInProgress = CleanupStatusFreshness.isFreshInProgress(this)
     return when (cleanupStatus) {

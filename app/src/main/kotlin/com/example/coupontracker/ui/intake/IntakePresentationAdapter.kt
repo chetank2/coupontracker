@@ -11,6 +11,8 @@ import com.example.coupontracker.domain.processing.SessionStatus
 import com.example.coupontracker.domain.processing.durableOutcome
 import java.util.Date
 import javax.inject.Inject
+import com.example.coupontracker.domain.usecase.CandidateReviewSaveEligibilityInput
+import com.example.coupontracker.domain.usecase.CandidateReviewSaveEligibilityPolicy
 
 sealed interface IntakePresentation {
     val sessionId: String
@@ -35,6 +37,7 @@ sealed interface IntakePresentation {
 
 data class PersistedCandidatePresentation(
     val candidateId: String,
+    val sourceUri: String?,
     val cropUri: String?,
     val completeness: String,
     val status: String,
@@ -100,7 +103,7 @@ class IntakePresentationAdapter @Inject constructor() {
             .toMap()
         val store = evidence.ocrValue("STORE")
         val offer = evidence.ocrValue("OFFER")
-        val ownershipEligible = regionType in setOf(
+        val ownershipEligible = cropArtifactUri != null && regionType in setOf(
             CandidateRegionType.CARD.name,
             CandidateRegionType.MODAL.name
         ) && completeness == "COMPLETE" && boundaryValidated && !ownershipAmbiguous &&
@@ -113,7 +116,7 @@ class IntakePresentationAdapter @Inject constructor() {
                 description = offer,
                 redeemCode = code,
                 expiryDate = expiry,
-                imageUri = cropArtifactUri ?: snapshot.session.sourceUri,
+                imageUri = cropArtifactUri,
                 rawOcrText = cropOcrText,
                 extractionSource = Coupon.ExtractionSource.OCR_FAST,
                 extractionStage = "candidate_review",
@@ -131,15 +134,32 @@ class IntakePresentationAdapter @Inject constructor() {
                 }
             )
         } else null
+        val selectable = coupon?.let { candidateCoupon ->
+            CandidateReviewSaveEligibilityPolicy.evaluate(
+                CandidateReviewSaveEligibilityInput(
+                    activeRevision = snapshot.session.layoutRevision,
+                    candidate = this,
+                    acceptedBoundaryEvidenceCount = snapshot.boundaryEvidence.count {
+                        it.candidateId == candidateId && it.status == "ACCEPTED"
+                    },
+                    hasRawCropEvidence = snapshot.fieldEvidence.any {
+                        it.candidateId == candidateId && it.fieldType == "RAW_CROP_OCR" &&
+                            it.source == "OCR"
+                    },
+                    coupon = candidateCoupon
+                )
+            ).eligible
+        } == true
         return PersistedCandidatePresentation(
             candidateId = candidateId,
-            cropUri = cropArtifactUri ?: snapshot.session.sourceUri,
+            sourceUri = snapshot.session.sourceUri,
+            cropUri = cropArtifactUri,
             completeness = completeness,
             status = status,
             acceptedFields = fields,
             reason = rejectionReason ?: bundleValidationReason,
             coupon = coupon,
-            selectable = coupon != null
+            selectable = selectable
         )
     }
 

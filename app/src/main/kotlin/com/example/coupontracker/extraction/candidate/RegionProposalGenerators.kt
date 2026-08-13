@@ -429,7 +429,12 @@ class VisualSurfaceProposalGenerator : RegionProposalGenerator {
                     confidence = measured.confidence,
                     ocrSpanIds = seed.ocrSpanIds,
                     boundaryProvenance = setOf(RegionProposalSource.VISUAL_SURFACE.name),
-                    boundarySupported = true
+                    boundarySupported = true,
+                    directMeasurement = DirectGeometryMeasurement(
+                        RegionProposalSource.VISUAL_SURFACE,
+                        sourceBounds,
+                        "PIXEL_EDGE_SCAN"
+                    )
                 )
             }
         } finally {
@@ -443,6 +448,55 @@ class VisualSurfaceProposalGenerator : RegionProposalGenerator {
         const val MAX_ANALYSIS_EDGE = 720
     }
 
+}
+
+/** Exactly one original-resolution retry over individual bounded seeds. */
+class RefinedVisualSurfaceProposalGenerator : RegionProposalGenerator {
+    override val source = RegionProposalSource.VISUAL_SURFACE
+
+    override fun propose(context: ProposalContext): List<RegionProposal> {
+        val detectorSeeds = context.hybridRegions.filter {
+            it.source != HybridCouponDetector.DetectionSource.FALLBACK
+        }.map { region ->
+            SurfaceSearchSeed(
+                region.boundingBox.toPixelBounds(),
+                region.ocrSpanIndexes.mapTo(linkedSetOf()) { "global-$it" }
+            )
+        }
+        val seeds = (detectorSeeds + context.ocrOwnershipSeeds).distinctBy { it.bounds }
+        if (seeds.isEmpty()) return emptyList()
+        val width = context.bitmap.width
+        val height = context.bitmap.height
+        val pixels = IntArray(width * height)
+        context.bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        return seeds.mapIndexedNotNull { index, seed ->
+            val window = SurfaceSearchWindowPolicy.window(seed, seeds, width, height)
+            val measured = VisualSurfaceBoundaryDetector.detect(
+                pixels = pixels,
+                width = width,
+                height = height,
+                seed = seed.bounds,
+                searchWindow = window
+            ) ?: return@mapIndexedNotNull null
+            if (measured.bounds.isNearFullImage(width, height)) return@mapIndexedNotNull null
+            RegionProposal(
+                proposalId = "refined-visual-surface-$index",
+                source = RegionProposalSource.VISUAL_SURFACE,
+                bounds = measured.bounds,
+                regionType = CandidateRegionType.CARD,
+                completeness = measured.bounds.edgeCompleteness(context.bitmap),
+                confidence = measured.confidence,
+                ocrSpanIds = seed.ocrSpanIds,
+                boundaryProvenance = setOf(RegionProposalSource.VISUAL_SURFACE.name),
+                boundarySupported = true,
+                directMeasurement = DirectGeometryMeasurement(
+                    RegionProposalSource.VISUAL_SURFACE,
+                    measured.bounds,
+                    "PIXEL_EDGE_REFINED"
+                )
+            )
+        }
+    }
 }
 
 data class MeasuredSurfaceBoundary(
@@ -616,7 +670,14 @@ internal fun HybridCouponDetector.CouponRegion.toRegionProposal(bitmap: Bitmap):
         boundarySupported = source in setOf(
             HybridCouponDetector.DetectionSource.CONTOUR_ONLY,
             HybridCouponDetector.DetectionSource.FUSED
-        ) && !fullImage
+        ) && !fullImage,
+        directMeasurement = if (source in setOf(
+                HybridCouponDetector.DetectionSource.CONTOUR_ONLY,
+                HybridCouponDetector.DetectionSource.FUSED
+            ) && !fullImage
+        ) {
+            DirectGeometryMeasurement(RegionProposalSource.CONTOUR, bounds, "CONTOUR_DETECTOR")
+        } else null
     )
 }
 

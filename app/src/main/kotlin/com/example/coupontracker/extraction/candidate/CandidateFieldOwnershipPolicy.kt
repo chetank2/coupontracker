@@ -22,7 +22,12 @@ object CandidateFieldOwnershipPolicy {
             values.any { value -> supports(line, value) }
         }
         if ((code != null || expiryPresent) && anchorIndexes.isEmpty()) {
-            return CandidateFieldOwnershipDecision(false, false, "PRIMARY_FIELD_CLUSTER_MISSING")
+            return CandidateFieldOwnershipDecision(
+                primaryFieldsOwned = false,
+                codeOwned = false,
+                expiryOwned = false,
+                reason = "PRIMARY_FIELD_CLUSTER_MISSING"
+            )
         }
 
         val actionIndexes = lines.indices.filter { ACTION_ROW.containsMatchIn(lines[it].text) }
@@ -40,22 +45,56 @@ object CandidateFieldOwnershipPolicy {
             lines.indices.filter { normalize(lines[it].text).contains(exactCode) }
         }.orEmpty()
         val expiryIndexes = lines.indices.filter { EXPIRY_SIGNAL.containsMatchIn(lines[it].text) }
-        val codeOwned = code == null || owned(codeIndexes)
-        val expiryOwned = !expiryPresent || owned(expiryIndexes)
+        val bundles = if (spans.isEmpty()) emptyList() else CouponBundleSeedGenerator.generate(
+            spans = spans,
+            sourceWidth = spans.maxOf { it.boundingBox.right }.coerceAtLeast(1),
+            sourceHeight = spans.maxOf { it.boundingBox.bottom }.coerceAtLeast(1)
+        )
+        fun bundleIds(lineIndexes: List<Int>): Set<String> {
+            val spanIndexes = lineIndexes.flatMap { lines[it].spanIndexes }.toSet()
+            return bundles.filter { it.spanIndexes.any(spanIndexes::contains) }
+                .map { it.bundleId }.toSet()
+        }
+        val primaryValueBundles = values.map { value ->
+            bundleIds(lines.indices.filter { supports(normalize(lines[it].text), value) })
+        }
+        val primaryFieldsOwned = bundles.size <= 1 ||
+            primaryValueBundles.isNotEmpty() &&
+            primaryValueBundles.all { it.size == 1 } &&
+            primaryValueBundles.flatten().toSet().size == 1
+        fun sameBundle(fieldIndexes: List<Int>): Boolean {
+            if (bundles.size <= 1) return true
+            val anchorBundles = bundleIds(anchorIndexes)
+            val fieldBundles = bundleIds(fieldIndexes)
+            return anchorBundles.size == 1 && fieldBundles == anchorBundles
+        }
+        val codeOwned = primaryFieldsOwned &&
+            (code == null || owned(codeIndexes) && sameBundle(codeIndexes))
+        val expiryOwned = primaryFieldsOwned &&
+            (!expiryPresent || owned(expiryIndexes) && sameBundle(expiryIndexes))
         val reason = when {
+            !primaryFieldsOwned -> "PRIMARY_FIELDS_DIFFERENT_COUPON_BUNDLE"
             !codeOwned && codeIndexes.isEmpty() -> "CODE_SPAN_MISSING"
+            !codeOwned && !sameBundle(codeIndexes) -> "CODE_DIFFERENT_COUPON_BUNDLE"
             !codeOwned -> "CODE_CROSSES_ACTION_BOUNDARY"
             !expiryOwned && expiryIndexes.isEmpty() -> "EXPIRY_SPAN_MISSING"
+            !expiryOwned && !sameBundle(expiryIndexes) -> "EXPIRY_DIFFERENT_COUPON_BUNDLE"
             !expiryOwned -> "EXPIRY_CROSSES_ACTION_BOUNDARY"
             else -> null
         }
-        return CandidateFieldOwnershipDecision(codeOwned, expiryOwned, reason)
+        return CandidateFieldOwnershipDecision(
+            primaryFieldsOwned = primaryFieldsOwned,
+            codeOwned = codeOwned,
+            expiryOwned = expiryOwned,
+            reason = reason
+        )
     }
 
     private fun supports(line: String, value: String): Boolean {
         if (line.contains(value) || value.contains(line)) return true
         val tokens = value.split(' ').filter { it.length >= 4 }.distinct()
-        return tokens.isNotEmpty() && tokens.count(line::contains) * 2 >= tokens.size
+        return tokens.isNotEmpty() &&
+            tokens.count(line::contains).toDouble() / tokens.size >= MIN_ANCHOR_TOKEN_SUPPORT
     }
 
     private fun normalize(value: String): String = value
@@ -65,6 +104,7 @@ object CandidateFieldOwnershipPolicy {
         .trim()
 
     private const val MIN_VALUE_LENGTH = 3
+    private const val MIN_ANCHOR_TOKEN_SUPPORT = 0.7
     private val NON_WORD = Regex("[^a-z0-9]+")
     private val WHITESPACE = Regex("\\s+")
     private val ACTION_ROW = Regex(
@@ -79,6 +119,7 @@ object CandidateFieldOwnershipPolicy {
 }
 
 data class CandidateFieldOwnershipDecision(
+    val primaryFieldsOwned: Boolean,
     val codeOwned: Boolean,
     val expiryOwned: Boolean,
     val reason: String? = null

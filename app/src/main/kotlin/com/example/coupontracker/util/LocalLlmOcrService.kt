@@ -1420,7 +1420,7 @@ class LocalLlmOcrService(
      * Returns true if the response matches known mock patterns
      */
     private suspend fun preparePrompt(bitmap: Bitmap): PreparedPrompt? {
-        val tiles = runCatching { ocrEngine.recognizeWithBoxes(bitmap) }
+        val tiles = runCatching { ocrEngine.recognizeBoxed(bitmap).spans }
             .onFailure { error -> Log.w(TAG, "Failed to capture OCR tiles", error) }
             .getOrElse { emptyList() }
             .map { it.toPromptTile() }
@@ -2367,7 +2367,7 @@ class LocalLlmOcrService(
      */
     private suspend fun performOfflineOcr(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
         return@withContext try {
-            val extractedText = ocrEngine.recognize(bitmap)
+            val extractedText = ocrEngine.recognizeBoxed(bitmap).text
             Log.d(TAG, "Tesseract OCR success: ${extractedText.length} chars")
             extractedText
         } catch (e: Exception) {

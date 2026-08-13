@@ -127,7 +127,7 @@ fun UnifiedUploadScreen(
     // Handle navigation to batch scanner
     LaunchedEffect(uiState.navigateToBatchScanner) {
         if (uiState.navigateToBatchScanner) {
-            navController.navigate(Screen.BatchScanner.route)
+            navController.navigate(Screen.BatchScanner.createRoute(uiState.intakeBatchId))
             viewModel.resetState()
         }
     }

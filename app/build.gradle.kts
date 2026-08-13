@@ -98,6 +98,7 @@ android {
             "CANDIDATE_MULTI_AUTO_SAVE_ENABLED",
             candidateMultiAutoSaveEnabled.toString()
         )
+        buildConfigField("boolean", "ALLOW_PLAINTEXT_SECURE_PREFERENCES", "false")
 
         testInstrumentationRunner = "com.example.coupontracker.HiltTestRunner"
 
@@ -211,6 +212,9 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Must be changed explicitly for a local diagnostic build. Production code never
+            // infers plaintext storage from emulator/device identity.
+            buildConfigField("boolean", "ALLOW_PLAINTEXT_SECURE_PREFERENCES", "false")
         }
     }
 

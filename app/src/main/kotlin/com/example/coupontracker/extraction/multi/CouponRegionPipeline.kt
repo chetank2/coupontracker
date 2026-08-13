@@ -47,9 +47,9 @@ class CouponRegionPipeline @Inject constructor(
     }
 
     private suspend fun extractSingle(crop: Bitmap): JSONObject {
-        val ocrText = ocrEngine.recognize(crop)
-        val ocrBlocks = runCatching { ocrEngine.recognizeWithBoxes(crop) }
-            .getOrDefault(emptyList())
+        val boxedOcr = ocrEngine.recognizeBoxed(crop)
+        val ocrText = boxedOcr.text
+        val ocrBlocks = boxedOcr.spans
             .map { span ->
                 TextBlock(
                     text = span.text,

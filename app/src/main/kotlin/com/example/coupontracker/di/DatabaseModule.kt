@@ -45,7 +45,9 @@ object DatabaseModule {
                 CouponDatabase.MIGRATION_16_17,
                 CouponDatabase.MIGRATION_17_18,
                 CouponDatabase.MIGRATION_18_19,
-                CouponDatabase.MIGRATION_19_20
+                CouponDatabase.MIGRATION_19_20,
+                CouponDatabase.MIGRATION_20_21,
+                CouponDatabase.MIGRATION_21_22
             )
             .build()
     }
@@ -95,6 +97,34 @@ object DatabaseModule {
     @Singleton
     fun provideCouponCandidateOcrSpanDao(database: CouponDatabase): CouponCandidateOcrSpanDao =
         database.couponCandidateOcrSpanDao()
+
+    @Provides
+    @Singleton
+    fun provideCouponCandidateBoundaryEvidenceDao(
+        database: CouponDatabase
+    ): CouponCandidateBoundaryEvidenceDao = database.couponCandidateBoundaryEvidenceDao()
+
+    @Provides
+    @Singleton
+    fun provideCouponProcessingStageLeaseDao(
+        database: CouponDatabase
+    ): CouponProcessingStageLeaseDao = database.couponProcessingStageLeaseDao()
+
+    @Provides
+    @Singleton
+    fun provideCouponProcessingStageEventDao(
+        database: CouponDatabase
+    ): CouponProcessingStageEventDao = database.couponProcessingStageEventDao()
+
+    @Provides
+    @Singleton
+    fun provideCouponIntakeDao(database: CouponDatabase): CouponIntakeDao = database.couponIntakeDao()
+
+    @Provides
+    @Singleton
+    fun provideCouponProcessingLayoutSnapshotDao(
+        database: CouponDatabase
+    ): CouponProcessingLayoutSnapshotDao = database.couponProcessingLayoutSnapshotDao()
 
     @Provides
     @Singleton

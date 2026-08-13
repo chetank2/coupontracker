@@ -31,8 +31,7 @@ internal class CouponBitmapPreflightProcessor(
         captureTimestamp: Date?,
         allowModelAssistance: Boolean = true
     ): CouponBitmapPreflightResult {
-        val quickOcrText = recognizeQuickOcrText(bitmap)
-        val quickOcrBlocks = recognizeQuickOcrBlocks(bitmap)
+        val (quickOcrText, quickOcrBlocks) = recognizeQuickOcr(bitmap)
         val classification = screenshotClassifier.classify(bitmap, quickOcrText)
 
         Log.d(TAG, "Screenshot classification: type=${classification.type}, confidence=${classification.confidence}")
@@ -84,29 +83,20 @@ internal class CouponBitmapPreflightProcessor(
         }
     }
 
-    private suspend fun recognizeQuickOcrText(bitmap: Bitmap): String {
+    private suspend fun recognizeQuickOcr(bitmap: Bitmap): Pair<String, List<TextBlock>> {
         return try {
-            quickOcrEngine.recognize(bitmap)
-        } catch (e: Exception) {
-            Log.w(TAG, "Quick OCR failed for multi-coupon detection: ${e.message}")
-            ExtractionLogBuffer.appendWarning(TAG, "Quick OCR failed for multi-coupon detection: ${e.message}")
-            ""
-        }
-    }
-
-    private suspend fun recognizeQuickOcrBlocks(bitmap: Bitmap): List<TextBlock> {
-        return runCatching {
-            quickOcrEngine.recognizeWithBoxes(bitmap).map { span ->
+            val boxed = quickOcrEngine.recognizeBoxed(bitmap)
+            boxed.text to boxed.spans.map { span ->
                 TextBlock(
                     text = span.text,
                     bounds = RectF(span.boundingBox),
                     confidence = span.confidence
                 )
             }
-        }.getOrElse { error ->
-            Log.w(TAG, "Quick OCR boxes failed for ownership gate: ${error.message}")
-            ExtractionLogBuffer.appendWarning(TAG, "Quick OCR boxes failed for ownership gate: ${error.message}")
-            emptyList()
+        } catch (e: Exception) {
+            Log.w(TAG, "Quick OCR failed for multi-coupon detection: ${e.message}")
+            ExtractionLogBuffer.appendWarning(TAG, "Quick OCR failed for multi-coupon detection: ${e.message}")
+            "" to emptyList()
         }
     }
 

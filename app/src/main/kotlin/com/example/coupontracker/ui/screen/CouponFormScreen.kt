@@ -126,6 +126,7 @@ fun CouponFormScreen(
             navController.navigate(Screen.MultiCandidatePreview.createRoute(sessionId)) {
                 launchSingleTop = true
             }
+            viewModel.consumeMultiPreviewNavigation()
         }
     }
 
@@ -219,6 +220,7 @@ fun CouponFormScreen(
                         popUpTo(Screen.Home.route) { inclusive = true }
                     }
                 },
+                singleBackgroundAction = true,
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
@@ -386,6 +388,7 @@ private fun CandidateStatusPanel(
     imageUri: String?,
     onBack: () -> Unit,
     onHome: () -> Unit,
+    singleBackgroundAction: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -412,16 +415,20 @@ private fun CandidateStatusPanel(
             )
         }
         Spacer(modifier = Modifier.height(24.dp))
-        Row(
-            modifier = Modifier.fillMaxWidth(),
+            if (singleBackgroundAction) {
+                Button(onClick = onHome, modifier = Modifier.fillMaxWidth()) {
+                    Text("Continue in background")
+                }
+            } else Row(
+                modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
                 Text("Back")
             }
-            Button(onClick = onHome, modifier = Modifier.weight(1f)) {
-                Text("Home")
+                Button(onClick = onHome, modifier = Modifier.weight(1f)) {
+                    Text("Home")
+                }
             }
-        }
     }
 }

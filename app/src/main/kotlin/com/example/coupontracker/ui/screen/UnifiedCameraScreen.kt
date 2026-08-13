@@ -104,6 +104,7 @@ fun UnifiedCameraScreen(
                     }
                 )
             )
+            viewModel.resetState()
         }
     }
     
@@ -148,7 +149,7 @@ fun UnifiedCameraScreen(
                     onClick = { 
                         // Process all captured images in batch mode
                         viewModel.processBatchImages()
-                        navController.navigate(Screen.BatchScanner.route)
+                    navController.navigate(Screen.BatchScanner.createRoute(uiState.intakeBatchId))
                     },
                     icon = { Icon(Icons.Default.Done, contentDescription = null) },
                     text = { Text("Process ${uiState.capturedBatchImages.size} Images") },

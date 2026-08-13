@@ -42,12 +42,38 @@ data class CandidateVisualState(
 }
 
 sealed interface CandidateVisualVerification {
-    data class Verified(val state: CandidateVisualState) : CandidateVisualVerification
+    val latencyMs: Long
+
+    data class Verified(
+        val state: CandidateVisualState,
+        override val latencyMs: Long = 0L
+    ) : CandidateVisualVerification
 
     data class ReviewRequired(
         val reason: String,
-        val state: CandidateVisualState? = null
+        val state: CandidateVisualState? = null,
+        override val latencyMs: Long = 0L
     ) : CandidateVisualVerification
+}
+
+fun CandidateVisualVerification.toDiagnostic(): VisualDiagnostic = when (this) {
+    is CandidateVisualVerification.Verified -> VisualDiagnostic(
+        VisualDiagnosticOutcome.SUCCESS_WITH_RESULT,
+        latencyMs = latencyMs
+    )
+    is CandidateVisualVerification.ReviewRequired -> VisualDiagnostic(
+        outcome = when {
+            reason == "VLM_DISABLED" -> VisualDiagnosticOutcome.DISABLED
+            reason == "VLM_MODEL_MISSING" -> VisualDiagnosticOutcome.UNAVAILABLE
+            reason.startsWith("VLM_TIMEOUT") -> VisualDiagnosticOutcome.TIMEOUT
+            reason.startsWith("VLM_MALFORMED_RESPONSE") ||
+                reason.startsWith("VLM_SCHEMA_") -> VisualDiagnosticOutcome.MALFORMED
+            reason.startsWith("VLM_INFERENCE_FAILED") -> VisualDiagnosticOutcome.FAILED
+            else -> VisualDiagnosticOutcome.SUCCESS_WITH_RESULT
+        },
+        latencyMs = latencyMs,
+        failureCode = reason
+    )
 }
 
 internal sealed interface CandidateVlmAvailability {
@@ -100,18 +126,28 @@ class CandidateCropVisualStateVerifier internal constructor(
             CandidateVlmAvailability.Available -> Unit
         }
 
+        val startedAt = System.currentTimeMillis()
         val raw = try {
             withTimeout(runtimePolicy.fieldLabelTimeoutMs) {
                 inference(crop, ocr.rawText)
             }
         } catch (error: TimeoutCancellationException) {
-            return CandidateVisualVerification.ReviewRequired("VLM_TIMEOUT")
+            return CandidateVisualVerification.ReviewRequired(
+                "VLM_TIMEOUT",
+                latencyMs = elapsedSince(startedAt)
+            )
         } catch (error: TimeoutException) {
-            return CandidateVisualVerification.ReviewRequired("VLM_TIMEOUT")
+            return CandidateVisualVerification.ReviewRequired(
+                "VLM_TIMEOUT",
+                latencyMs = elapsedSince(startedAt)
+            )
         } catch (error: CancellationException) {
             throw error
         } catch (error: Throwable) {
-            return CandidateVisualVerification.ReviewRequired("VLM_INFERENCE_FAILED:${error.javaClass.simpleName}")
+            return CandidateVisualVerification.ReviewRequired(
+                "VLM_INFERENCE_FAILED:${error.javaClass.simpleName}",
+                latencyMs = elapsedSince(startedAt)
+            )
         }
 
         val parsed = try {
@@ -122,9 +158,12 @@ class CandidateCropVisualStateVerifier internal constructor(
                 ?.take(MAX_SCHEMA_REASON_CHARS)
                 ?.takeIf(String::isNotBlank)
                 ?: error.javaClass.simpleName
-            return CandidateVisualVerification.ReviewRequired("VLM_MALFORMED_RESPONSE:$schemaReason")
+            return CandidateVisualVerification.ReviewRequired(
+                "VLM_MALFORMED_RESPONSE:$schemaReason",
+                latencyMs = elapsedSince(startedAt)
+            )
         }
-        return evaluate(parsed, ocr)
+        return evaluate(parsed, ocr).withLatency(elapsedSince(startedAt))
     }
 
     private fun evaluate(
@@ -219,6 +258,15 @@ class CandidateCropVisualStateVerifier internal constructor(
         )
     }
 }
+
+private fun elapsedSince(startedAt: Long): Long =
+    (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
+
+private fun CandidateVisualVerification.withLatency(latencyMs: Long): CandidateVisualVerification =
+    when (this) {
+        is CandidateVisualVerification.Verified -> copy(latencyMs = latencyMs)
+        is CandidateVisualVerification.ReviewRequired -> copy(latencyMs = latencyMs)
+    }
 
 object CandidateVisualEvidenceMapper {
     fun toEvidence(

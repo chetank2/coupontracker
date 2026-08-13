@@ -5,6 +5,9 @@ import com.example.coupontracker.util.ExtractionTelemetryService
 import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.withTimeout
 
 /**
  * Primary OcrEngine. Runs MLKit first; if any fallback predicate fires, also
@@ -16,7 +19,9 @@ class OcrCoordinator(
     private val primary: MlKitOcrEngine,
     private val secondary: TesseractOcrEngine,
     private val predicates: List<OcrFallbackPredicate>,
-    private val telemetry: ExtractionTelemetryService? = null
+    private val telemetry: ExtractionTelemetryService? = null,
+    private val primaryTimeoutMs: Long = PRIMARY_TIMEOUT_MS,
+    private val fallbackTimeoutMs: Long = FALLBACK_TIMEOUT_MS
 ) : OcrEngine {
 
     private val secondaryUnavailableReported = AtomicBoolean(false)
@@ -28,14 +33,25 @@ class OcrCoordinator(
         telemetry: ExtractionTelemetryService
     ) : this(primary, secondary, OcrFallbackPredicates.DEFAULT_CHAIN, telemetry)
 
-    override suspend fun recognize(bitmap: Bitmap): String {
-        val spans = recognizeWithBoxes(bitmap)
-        return spans.joinToString("\n") { it.text }
-    }
+    override suspend fun recognize(bitmap: Bitmap): String = recognizeBoxed(bitmap).text
 
-    override suspend fun recognizeWithBoxes(bitmap: Bitmap): List<OcrTextSpan> {
-        val primaryText = primary.recognize(bitmap)
-        val primarySpans = primary.recognizeWithBoxes(bitmap)
+    override suspend fun recognizeWithBoxes(bitmap: Bitmap): List<OcrTextSpan> =
+        recognizeBoxed(bitmap).spans
+
+    override suspend fun recognizeBoxed(bitmap: Bitmap): BoxedOcrResult {
+        val primaryStartedAt = System.currentTimeMillis()
+        val primaryResult = try {
+            withTimeout(primaryTimeoutMs) { primary.recognizeBoxed(bitmap) }
+        } catch (error: CancellationException) {
+            val attempt = failedAttempt("MLKIT", primaryStartedAt, error)
+            if (error is TimeoutCancellationException) throw OcrAttemptException(attempt, error)
+            throw OcrAttemptCancellationException(attempt, error)
+        } catch (error: Throwable) {
+            throw OcrAttemptException(failedAttempt("MLKIT", primaryStartedAt, error), error)
+        }
+        val primarySpans = normalize(primaryResult.spans)
+        val primaryText = BoundedOcrTextReconstructor.reconstruct(primarySpans)
+        val primaryAttempt = completedAttempt("MLKIT", primaryStartedAt, primarySpans)
         val meanConfidence = if (primarySpans.isEmpty()) 0f
             else primarySpans.sumOf { it.confidence.toDouble() }.toFloat() / primarySpans.size
 
@@ -46,24 +62,43 @@ class OcrCoordinator(
 
         if (reason == OcrFallbackReason.NONE) {
             telemetry?.recordOcrFallback(reason.name, triggered = false)
-            return primarySpans
+            return canonical(primarySpans, listOf(primaryAttempt))
         }
 
-        if (!secondary.isReady()) {
+        val fallbackStartedAt = System.currentTimeMillis()
+        val secondaryResult = try {
+            withTimeout(fallbackTimeoutMs) {
+                val ready = secondary.isReady() ||
+                    (!secondaryUnavailableReported.get() && secondary.ensureReady())
+                if (!ready) return@withTimeout null
+                telemetry?.recordOcrFallback(reason.name, triggered = true)
+                secondary.recognizeBoxed(bitmap)
+            }
+        } catch (error: CancellationException) {
+            val fallbackAttempt = failedEngineAttempt("TESSERACT", fallbackStartedAt, error)
+            if (error !is TimeoutCancellationException) {
+                throw OcrAttemptCancellationException(OcrAttempt(listOf(primaryAttempt, fallbackAttempt)), error)
+            }
+            telemetry?.recordOcrFallbackFailure(reason.name, "Timeout")
+            return canonical(primarySpans, listOf(primaryAttempt, fallbackAttempt))
+        } catch (error: Throwable) {
+            telemetry?.recordOcrFallbackFailure(reason.name, error.javaClass.simpleName)
+            return canonical(primarySpans, listOf(primaryAttempt, failedEngineAttempt("TESSERACT", fallbackStartedAt, error)))
+        }
+        if (secondaryResult == null) {
             telemetry?.recordOcrFallback(reason.name, triggered = false)
             if (secondaryUnavailableReported.compareAndSet(false, true)) {
-                telemetry?.recordOcrFallbackFailure(reason.name, SECONDARY_UNAVAILABLE)
+                val cause = runCatching { secondary.lastInitializationStats().errorMessage }
+                    .getOrNull()
+                    ?.take(120)
+                    ?: SECONDARY_UNAVAILABLE
+                telemetry?.recordOcrFallbackFailure(reason.name, cause)
             }
-            return primarySpans
+            return canonical(primarySpans, listOf(primaryAttempt))
         }
-
-        telemetry?.recordOcrFallback(reason.name, triggered = true)
-        val secondarySpans = runCatching { secondary.recognizeWithBoxes(bitmap) }
-            .getOrElse {
-                telemetry?.recordOcrFallbackFailure(reason.name, it.javaClass.simpleName)
-                return primarySpans
-            }
-        return OcrMerger.merge(primarySpans, secondarySpans)
+        val secondarySpans = normalize(secondaryResult.spans)
+        val merged = normalize(OcrMerger.merge(primarySpans, secondarySpans))
+        return canonical(merged, listOf(primaryAttempt, completedAttempt("TESSERACT", fallbackStartedAt, secondarySpans)))
     }
 
     override fun isReady(): Boolean = primary.isReady()
@@ -75,5 +110,39 @@ class OcrCoordinator(
 
     private companion object {
         const val SECONDARY_UNAVAILABLE = "EngineUnavailable"
+        const val PRIMARY_TIMEOUT_MS = 15_000L
+        const val FALLBACK_TIMEOUT_MS = 20_000L
     }
+
+    private fun canonical(spans: List<OcrTextSpan>, engines: List<OcrEngineAttempt>) =
+        BoxedOcrResult(
+            text = BoundedOcrTextReconstructor.reconstruct(spans),
+            spans = spans,
+            engineIdentity = engines.joinToString("+") { it.engineIdentity },
+            attempt = OcrAttempt(
+                engines,
+                if (spans.isEmpty()) OcrAttemptOutcome.SUCCESS_EMPTY else OcrAttemptOutcome.SUCCESS_WITH_RESULT
+            )
+        )
+
+    private fun normalize(spans: List<OcrTextSpan>): List<OcrTextSpan> = spans.mapNotNull { span ->
+        span.text.trim().replace(Regex("\\s+"), " ").takeIf(String::isNotBlank)?.let { normalized ->
+            span.copy(text = normalized, confidence = span.confidence.coerceIn(0f, 1f))
+        }
+    }
+
+    private fun completedAttempt(engine: String, startedAt: Long, spans: List<OcrTextSpan>) =
+        OcrEngineAttempt(engine, if (spans.isEmpty()) OcrAttemptOutcome.SUCCESS_EMPTY else OcrAttemptOutcome.SUCCESS_WITH_RESULT, startedAt, System.currentTimeMillis())
+
+    private fun failedEngineAttempt(engine: String, startedAt: Long, error: Throwable) =
+        OcrEngineAttempt(
+            engine,
+            if (error is TimeoutCancellationException) OcrAttemptOutcome.TIMEOUT else if (error is CancellationException) OcrAttemptOutcome.CANCELLED else OcrAttemptOutcome.FAILED,
+            startedAt,
+            System.currentTimeMillis(),
+            error.javaClass.simpleName
+        )
+
+    private fun failedAttempt(engine: String, startedAt: Long, error: Throwable) =
+        OcrAttempt(listOf(failedEngineAttempt(engine, startedAt, error)))
 }

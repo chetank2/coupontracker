@@ -6,6 +6,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.coupontracker.R
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
+import com.example.coupontracker.data.preferences.SecureWriteResult
 import com.example.coupontracker.model.*
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
@@ -42,6 +43,19 @@ data class ModelImportUiState(
     val gemmaRuntimeCheckRunning: Boolean = false
 )
 
+internal fun ModelImportUiState.afterGemmaDelete(deleted: Boolean): ModelImportUiState =
+    if (deleted) {
+        copy(
+            isGemmaVisionInstalled = false,
+            gemmaVisionInfo = null,
+            gemmaVisionSizeMB = 0,
+            activeSetupTarget = null,
+            importError = null
+        )
+    } else {
+        copy(importError = "Gemma Vision deletion was incomplete. Please retry.")
+    }
+
 @HiltViewModel
 class ModelImportViewModel @Inject constructor(
     application: Application,
@@ -68,10 +82,6 @@ class ModelImportViewModel @Inject constructor(
         val sizeMB = if (installed) modelImportManager.getInstalledModelSizeMB() else 0
         val gemmaSizeMB = if (gemmaInstalled) modelImportManager.getGemmaVisionSizeMB() else 0
         val gemmaHealth = gemmaVisionRuntime.currentHealth()
-        if (installed && sizeMB > 0) {
-            securePreferencesManager.setLlmModelSizeMB(sizeMB.toFloat())
-        }
-
         _uiState.value = _uiState.value.copy(
             isModelInstalled = installed,
             isGemmaVisionInstalled = gemmaInstalled,
@@ -112,9 +122,6 @@ class ModelImportViewModel @Inject constructor(
                         importProgress = 100,
                         importMessage = "Import complete"
                     )
-
-                    securePreferencesManager.setLlmModelVersion(result.manifest.version)
-                    securePreferencesManager.setLlmModelSizeMB(result.sizeMB.toFloat())
 
                     // Auto-run self-test after successful import
                     runSelfTest()
@@ -201,10 +208,12 @@ class ModelImportViewModel @Inject constructor(
 
     fun deleteModel() {
         viewModelScope.launch {
-            modelImportManager.deleteModel()
-            securePreferencesManager.setLlmModelVersion("")
-            securePreferencesManager.setLlmModelSizeMB(0f)
-            securePreferencesManager.setLlmModelDownloaded(false)
+            if (!modelImportManager.deleteModel()) {
+                _uiState.value = _uiState.value.copy(
+                    importError = "Model deletion was incomplete. Please retry."
+                )
+                return@launch
+            }
             _uiState.value = _uiState.value.copy(
                 isModelInstalled = false,
                 isGemmaVisionInstalled = modelImportManager.isGemmaVisionInstalled(),
@@ -219,15 +228,9 @@ class ModelImportViewModel @Inject constructor(
 
     fun deleteGemmaVisionModel() {
         viewModelScope.launch {
-            gemmaVisionRuntime.invalidateHealth()
-            modelImportManager.deleteGemmaVisionModel()
-            _uiState.value = _uiState.value.copy(
-                isGemmaVisionInstalled = false,
-                gemmaVisionInfo = null,
-                gemmaVisionSizeMB = 0,
-                activeSetupTarget = null,
-                importError = null
-            )
+            val deleted = modelImportManager.deleteGemmaVisionModel()
+            if (deleted) gemmaVisionRuntime.invalidateHealth()
+            _uiState.value = _uiState.value.afterGemmaDelete(deleted)
         }
     }
 
@@ -242,7 +245,13 @@ class ModelImportViewModel @Inject constructor(
             }
             val health = gemmaVisionRuntime.runHealthCheck()
             if (health.state != GemmaVisionRuntimeState.READY) {
-                securePreferencesManager.setGemmaVisionVerifierEnabled(false)
+                if (securePreferencesManager.setGemmaVisionVerifierEnabled(false) != SecureWriteResult.SUCCESS) {
+                    withContext(Dispatchers.Main) {
+                        _uiState.value = _uiState.value.copy(
+                            importError = "Could not disable Gemma verification because secure settings are unavailable."
+                        )
+                    }
+                }
             }
             withContext(Dispatchers.Main) {
                 _uiState.value = _uiState.value.copy(
@@ -352,8 +361,6 @@ class ModelImportViewModel @Inject constructor(
                 when (result) {
                     is com.example.coupontracker.llm.DownloadResult.Success -> {
                         withContext(Dispatchers.Main) {
-                            securePreferencesManager.setLlmModelVersion(result.version)
-                            securePreferencesManager.setLlmModelSizeMB(result.modelSizeMB.toFloat())
                             _uiState.value = _uiState.value.copy(
                                 isImporting = false,
                                 activeSetupTarget = ModelSetupTarget.QWEN,

@@ -6,6 +6,8 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.extraction.candidate.CandidateCropFieldResolver
 import com.example.coupontracker.extraction.candidate.CandidateCropOcrAuthority
 import com.example.coupontracker.extraction.candidate.CandidateCropVisualStateVerifier
+import com.example.coupontracker.extraction.candidate.CandidateCropBoundaryDecision
+import com.example.coupontracker.extraction.candidate.CandidateCropBoundaryValidator
 import com.example.coupontracker.extraction.candidate.CandidateFieldProposal
 import com.example.coupontracker.extraction.candidate.CandidateFieldProposalArbitrator
 import com.example.coupontracker.extraction.candidate.CandidateFieldProposalSource
@@ -16,10 +18,24 @@ import com.example.coupontracker.extraction.rules.TextExtractor
 import com.example.coupontracker.ocr.BoundedOcrTextReconstructor
 import com.example.coupontracker.ocr.OcrEngine
 import com.example.coupontracker.ocr.OcrTextSpan
+import com.example.coupontracker.ocr.OcrAttempt
 import com.example.coupontracker.util.RedeemCodeSanitizer
 import java.util.Date
 import java.util.UUID
 import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
+
+class CandidateCropAttemptException(
+    val ocrAttempt: OcrAttempt,
+    cause: Throwable
+) : RuntimeException(cause)
+
+class CandidateCropCancellationException(
+    val ocrAttempt: OcrAttempt,
+    cause: CancellationException
+) : CancellationException(cause.message) {
+    init { initCause(cause) }
+}
 
 /**
  * Performs crop-scoped OCR, deterministic field resolution, visual-state
@@ -36,13 +52,27 @@ class CandidateCropExtractionService @Inject constructor(
         boundaryValidated: Boolean,
         ownershipAmbiguous: Boolean
     ): CandidateCropAnalysis {
-        val spans = runCatching { ocrEngine.recognizeWithBoxes(bitmap) }
-            .getOrDefault(emptyList())
-        val cropOcr = BoundedOcrTextReconstructor.reconstruct(spans).ifBlank {
-            ocrEngine.recognize(bitmap)
-        }
+        val boxedOcr = ocrEngine.recognizeBoxed(bitmap)
+        val spans = boxedOcr.spans
+        val cropOcr = boxedOcr.text
+        try {
         require(cropOcr.isNotBlank()) { "Candidate crop OCR is empty" }
         require(spans.isNotEmpty()) { "Candidate crop OCR bounds are unavailable" }
+        val boundaryDecision = CandidateCropBoundaryValidator.validate(
+            spans = spans,
+            cropWidth = bitmap.width,
+            cropHeight = bitmap.height
+        )
+        if (boundaryDecision is CandidateCropBoundaryDecision.ReviewRequired) {
+            return CandidateCropReviewAnalysis(
+                spans = spans,
+                cropOcr = cropOcr,
+                boundaryDecision = boundaryDecision,
+                ocrEngineIdentity = boxedOcr.engineIdentity,
+                ocrAttempt = boxedOcr.attempt
+            )
+        }
+        val cleanBoundary = boundaryDecision as CandidateCropBoundaryDecision.Clean
         val parsedInfo = TextExtractor().extractCouponInfo(cropOcr, baseDate)
         val roleFields = CandidateCropFieldResolver.resolve(cropOcr)
         val parsedOffer = parsedInfo.description.ifBlank { parsedInfo.cashbackDetail.orEmpty() }
@@ -118,9 +148,10 @@ class CandidateCropExtractionService @Inject constructor(
         } else {
             null
         }
-        return CandidateCropAnalysis(
+        return CandidateCropReadyAnalysis(
             spans = spans,
             cropOcr = cropOcr,
+            boundaryDecision = cleanBoundary,
             info = info,
             noCodeGrounded = noCodeGrounded,
             code = code,
@@ -136,9 +167,46 @@ class CandidateCropExtractionService @Inject constructor(
             fieldConflictReasons = listOfNotNull(
                 storeArbitration.conflictReason,
                 offerArbitration.conflictReason
-            )
+            ),
+            ocrEngineIdentity = boxedOcr.engineIdentity,
+            ocrAttempt = boxedOcr.attempt
         )
+        } catch (error: CancellationException) {
+            throw CandidateCropCancellationException(boxedOcr.attempt, error)
+        } catch (error: Throwable) {
+            throw CandidateCropAttemptException(boxedOcr.attempt, error)
+        }
     }
+
+    fun buildRawCropEvidence(
+        sessionId: String,
+        candidateId: String,
+        cropOcr: String,
+        spans: List<OcrTextSpan>,
+        cropWidth: Int,
+        cropHeight: Int,
+        now: Long,
+        diagnosticReason: String
+    ): CouponCandidateFieldEvidence = buildEvidence(
+        sessionId = sessionId,
+        candidateId = candidateId,
+        cropOcr = cropOcr,
+        store = null,
+        offer = null,
+        code = null,
+        codeState = Coupon.CodeState.UNKNOWN,
+        expiry = null,
+        timestampSource = "",
+        timestampConfidence = 0.0,
+        spans = spans,
+        cropWidth = cropWidth,
+        cropHeight = cropHeight,
+        now = now
+    ).single { it.fieldType == "RAW_CROP_OCR" }.copy(
+        extractionStrategy = "candidate_crop_boundary_validation",
+        status = "OBSERVED",
+        reason = diagnosticReason
+    )
 
     fun buildEvidence(
         sessionId: String,
@@ -292,9 +360,26 @@ class CandidateCropExtractionService @Inject constructor(
     }
 }
 
-data class CandidateCropAnalysis(
-    val spans: List<OcrTextSpan>,
-    val cropOcr: String,
+sealed interface CandidateCropAnalysis {
+    val spans: List<OcrTextSpan>
+    val cropOcr: String
+    val boundaryDecision: CandidateCropBoundaryDecision
+    val ocrEngineIdentity: String
+    val ocrAttempt: OcrAttempt
+}
+
+data class CandidateCropReviewAnalysis(
+    override val spans: List<OcrTextSpan>,
+    override val cropOcr: String,
+    override val boundaryDecision: CandidateCropBoundaryDecision.ReviewRequired,
+    override val ocrEngineIdentity: String = "UNKNOWN",
+    override val ocrAttempt: OcrAttempt = OcrAttempt.success(ocrEngineIdentity, spans.isNotEmpty())
+) : CandidateCropAnalysis
+
+data class CandidateCropReadyAnalysis(
+    override val spans: List<OcrTextSpan>,
+    override val cropOcr: String,
+    override val boundaryDecision: CandidateCropBoundaryDecision.Clean,
     val info: CouponInfo,
     val noCodeGrounded: Boolean,
     val code: String?,
@@ -307,5 +392,7 @@ data class CandidateCropAnalysis(
     val visualStateRequired: Boolean,
     val visualVerification: CandidateVisualVerification?,
     val fieldProposals: List<CandidateFieldProposal> = emptyList(),
-    val fieldConflictReasons: List<String> = emptyList()
-)
+    val fieldConflictReasons: List<String> = emptyList(),
+    override val ocrEngineIdentity: String = "UNKNOWN",
+    override val ocrAttempt: OcrAttempt = OcrAttempt.success(ocrEngineIdentity, spans.isNotEmpty())
+) : CandidateCropAnalysis

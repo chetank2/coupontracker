@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material3.AssistChip
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChipDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -43,6 +44,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
+import androidx.compose.material3.Tab
+import androidx.compose.material3.PrimaryTabRow
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -67,6 +70,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
+import coil.compose.AsyncImage
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.BrandButtonTier
 import com.example.coupontracker.ui.components.BrandTopBar
@@ -128,6 +132,7 @@ fun HomeScreen(
     // Bottom sheet states
     var showCaptureBottomSheet by remember { mutableStateOf(false) }
     var showFilterSortBottomSheet by remember { mutableStateOf(false) }
+    var pendingAction by remember { mutableStateOf<HomeCouponAction?>(null) }
 
     LaunchedEffect(key1 = true) {
         val isFirstLaunchPref = sharedPreferences.getBoolean("is_first_launch", true)
@@ -265,6 +270,12 @@ fun HomeScreen(
                     currentFilterState = filters.filterState,
                     availableStores = viewModel.availableStores.collectAsState().value,
                     availableCategories = viewModel.availableCategories.collectAsState().value,
+                    allowedStatusFilters = if (homeUiState.selectedTab == HomeLifecycleTab.ACTIVE) {
+                        listOf(CouponStatusFilter.ALL, CouponStatusFilter.EXPIRING_SOON)
+                    } else {
+                        listOf(CouponStatusFilter.ALL)
+                    },
+                    allowFutureExpiryFilters = homeUiState.selectedTab == HomeLifecycleTab.ACTIVE,
                     onApply = { sortOrder, filterState ->
                         viewModel.updateSortOrder(sortOrder)
                         viewModel.setFilterState(filterState)
@@ -283,6 +294,39 @@ fun HomeScreen(
             .fillMaxSize()
             .padding(paddingValues)
     ) {
+        homeUiState.startupFatal?.let { fatal ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.errorContainer
+                )
+            ) {
+                Text(
+                    text = fatal,
+                    modifier = Modifier.padding(BrandSpacing.Medium),
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
+        homeUiState.startupNotice?.let { notice ->
+            Card(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
+                colors = CardDefaults.cardColors(
+                    containerColor = MaterialTheme.colorScheme.secondaryContainer
+                )
+            ) {
+                Text(
+                    text = notice,
+                    modifier = Modifier.padding(BrandSpacing.Medium),
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
+        }
         if (showModelCard) {
             ModelDownloadCard(
                 status = homeUiState.modelStatus,
@@ -301,11 +345,40 @@ fun HomeScreen(
             )
         }
 
-        SearchAndFilterBar(
-            onFiltersClick = { showFilterSortBottomSheet = true },
-            sortOrderLabel = filters.sortOrder.displayName,
-            hasActiveFilters = filters.filterState.hasActiveFilters(includeSearchQuery = true, searchQuery = searchQuery)
+        HomeLifecycleTabs(
+            selected = homeUiState.selectedTab,
+            counts = homeUiState.tabCounts,
+            onSelected = viewModel::selectTab
         )
+
+        if (homeUiState.selectedTab == HomeLifecycleTab.IN_QUEUE) {
+            if (homeUiState.candidateSessions.isEmpty()) {
+                LifecycleEmptyState(HomeLifecycleTab.IN_QUEUE)
+            } else {
+                LazyColumn(Modifier.weight(1f)) {
+                    items(homeUiState.candidateSessions, key = { it.sessionId }) { session ->
+                        CandidateSessionCard(
+                            session = session,
+                            onOpen = {
+                                navController.navigate(Screen.CandidateSession.createRoute(session.sessionId))
+                            },
+                            onRetry = {
+                                viewModel.retryCandidateSession(session.sessionId, session.layoutRevision)
+                            },
+                            onCrop = {
+                                navController.navigate(Screen.UserCrop.createRoute(session.sessionId))
+                            },
+                            onDismiss = { viewModel.dismissCandidateSession(session.sessionId) }
+                        )
+                    }
+                }
+            }
+        } else {
+            SearchAndFilterBar(
+                onFiltersClick = { showFilterSortBottomSheet = true },
+                sortOrderLabel = filters.sortOrder.displayName,
+                hasActiveFilters = filters.filterState.hasActiveFilters(includeSearchQuery = true, searchQuery = searchQuery)
+            )
 
         FilterHighlightsBanner(
                 filterState = filters.filterState,
@@ -352,29 +425,9 @@ fun HomeScreen(
                             }
                         )
                     } else {
-                        EmptyState(
-                            title = "Your coupon wallet is empty",
-                            message = "Save codes, expiry dates, and offer details in one private place.",
-                            icon = Icons.Outlined.Info,
-                            modifier = Modifier.fillMaxWidth(0.9f),
-                            action = {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.fillMaxWidth(0.7f)
-                                ) {
-                                    BrandButton(
-                                        text = "Add coupon",
-                                        onClick = {
-                                            showCaptureBottomSheet = true
-                                        },
-                                        leadingIcon = Icons.Default.Add,
-                                        tier = BrandButtonTier.Primary,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(top = BrandSpacing.Medium)
-                                    )
-                                }
-                            }
+                        LifecycleEmptyState(
+                            tab = homeUiState.selectedTab,
+                            onAddCoupon = { showCaptureBottomSheet = true }
                         )
                     }
                 }
@@ -398,9 +451,17 @@ fun HomeScreen(
 
                 WalletStack(
                     coupons = coupons.map { coupon ->
+                        val eligibility = HomeCouponLifecyclePolicy.actionEligibility(
+                            coupon,
+                            System.currentTimeMillis()
+                        )
                         coupon.toCouponCardModel(
                             verificationQueueState = homeUiState.verificationQueueStates[coupon.id]
                                 ?: CouponVerificationQueueState.IDLE
+                        ).copy(
+                            canMarkUsed = eligibility.canMarkUsed,
+                            canRestore = eligibility.canRestore,
+                            canDelete = eligibility.canDelete
                         )
                     },
                     modifier = Modifier
@@ -410,8 +471,155 @@ fun HomeScreen(
                         coupons.getOrNull(index)?.let { coupon ->
                             navController.navigate(Screen.CouponDetail.createRoute(coupon.id))
                         }
+                    },
+                    onMarkUsed = if (homeUiState.selectedTab == HomeLifecycleTab.ACTIVE) {
+                        { index -> coupons.getOrNull(index)?.let { pendingAction = HomeCouponAction.MarkUsed(it) } }
+                    } else null,
+                    onRestore = if (homeUiState.selectedTab == HomeLifecycleTab.EXPIRED) {
+                        { index ->
+                            coupons.getOrNull(index)
+                                ?.takeIf { it.status.equals(Coupon.Status.USED, ignoreCase = true) }
+                                ?.let { viewModel.restoreCoupon(it.id) }
+                        }
+                    } else null,
+                    onDelete = { index ->
+                        coupons.getOrNull(index)?.let { pendingAction = HomeCouponAction.Delete(it) }
                     }
                 )
+            }
+        }
+        }
+    }
+
+    pendingAction?.let { action ->
+        AlertDialog(
+            onDismissRequest = { pendingAction = null },
+            title = { Text(if (action is HomeCouponAction.Delete) "Delete coupon?" else "Mark coupon used?") },
+            text = { Text(if (action is HomeCouponAction.Delete) "This removes the coupon permanently." else "The coupon will move to Expired history.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    when (action) {
+                        is HomeCouponAction.Delete -> viewModel.deleteCoupon(action.coupon)
+                        is HomeCouponAction.MarkUsed -> viewModel.markCouponUsed(action.coupon.id)
+                    }
+                    pendingAction = null
+                }) { Text(if (action is HomeCouponAction.Delete) "Delete" else "Mark used") }
+            },
+            dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Cancel") } }
+        )
+    }
+}
+
+private sealed interface HomeCouponAction {
+    val coupon: Coupon
+    data class MarkUsed(override val coupon: Coupon) : HomeCouponAction
+    data class Delete(override val coupon: Coupon) : HomeCouponAction
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HomeLifecycleTabs(
+    selected: HomeLifecycleTab,
+    counts: HomeTabCounts,
+    onSelected: (HomeLifecycleTab) -> Unit
+) {
+    PrimaryTabRow(selectedTabIndex = HomeLifecycleTab.entries.indexOf(selected)) {
+        HomeLifecycleTab.entries.forEach { tab ->
+            val count = when (tab) {
+                HomeLifecycleTab.IN_QUEUE -> counts.inQueue
+                HomeLifecycleTab.ACTIVE -> counts.active
+                HomeLifecycleTab.EXPIRED -> counts.expired
+            }
+            val label = when (tab) {
+                HomeLifecycleTab.IN_QUEUE -> "In queue"
+                HomeLifecycleTab.ACTIVE -> "Active"
+                HomeLifecycleTab.EXPIRED -> "Expired"
+            }
+            Tab(
+                selected = selected == tab,
+                onClick = { onSelected(tab) },
+                text = { Text("$label ($count)") }
+            )
+        }
+    }
+}
+
+@Composable
+private fun LifecycleEmptyState(
+    tab: HomeLifecycleTab,
+    onAddCoupon: (() -> Unit)? = null
+) {
+    val (title, message) = when (tab) {
+        HomeLifecycleTab.IN_QUEUE -> "Queue is clear" to "Coupon extraction sessions will appear here."
+        HomeLifecycleTab.ACTIVE -> "No active coupons" to "Add a coupon to start your vault."
+        HomeLifecycleTab.EXPIRED -> "No coupon history" to "Used and expired coupons will appear here."
+    }
+    Box(
+        modifier = Modifier.fillMaxWidth().fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        EmptyState(
+            title = title,
+            message = message,
+            icon = Icons.Outlined.Info,
+            modifier = Modifier.fillMaxWidth(0.9f),
+            action = onAddCoupon?.let { add ->
+                {
+                    BrandButton(
+                        text = "Add coupon",
+                        onClick = add,
+                        leadingIcon = Icons.Default.Add,
+                        tier = BrandButtonTier.Primary
+                    )
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun CandidateSessionCard(
+    session: CandidateSessionUiModel,
+    onOpen: () -> Unit,
+    onRetry: () -> Unit,
+    onCrop: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    val label = when (session.status) {
+        "ACCEPTED", "PROPOSING", "EXTRACTING" -> "Extracting coupon"
+        "AWAITING_LAYOUT" -> "Finding coupon region"
+        "REVIEW_REQUIRED" -> if (session.readyCandidateCount == 0) {
+            "Needs crop selection"
+        } else {
+            "Needs review"
+        }
+        else -> "Extraction failed"
+    }
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small)
+    ) {
+        Row(
+            modifier = Modifier.padding(BrandSpacing.Small),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AsyncImage(
+                model = session.sourceUri,
+                contentDescription = null,
+                modifier = Modifier.size(56.dp)
+            )
+            Spacer(Modifier.width(BrandSpacing.Small))
+            Column(Modifier.weight(1f)) {
+                Text(label, style = MaterialTheme.typography.titleSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = onOpen) { Text("Open") }
+                    if (session.status in setOf("REVIEW_REQUIRED", "FAILED")) {
+                        TextButton(onClick = onRetry) { Text("Retry") }
+                        TextButton(onClick = onCrop) { Text("Crop") }
+                        TextButton(onClick = onDismiss) { Text("Dismiss") }
+                    }
+                }
             }
         }
     }

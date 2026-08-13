@@ -22,6 +22,7 @@ class CandidateCropVisualStateVerifierTest {
         )
 
         assertTrue(result is CandidateVisualVerification.Verified)
+        assertEquals(VisualDiagnosticOutcome.SUCCESS_WITH_RESULT, result.toDiagnostic().outcome)
         val rows = CandidateVisualEvidenceMapper.toEvidence("session", "candidate", result, now = 10L)
         assertEquals(6, rows.size)
         assertTrue(rows.all { it.source == CandidateVisualEvidenceMapper.SOURCE })
@@ -119,6 +120,7 @@ class CandidateCropVisualStateVerifierTest {
         val result = verifier.verify(crop, authority(exactCode = "SAVE50"))
 
         assertEquals("VLM_DISABLED", (result as CandidateVisualVerification.ReviewRequired).reason)
+        assertEquals(VisualDiagnosticOutcome.DISABLED, result.toDiagnostic().outcome)
         assertTrue(!called)
     }
 
@@ -132,6 +134,7 @@ class CandidateCropVisualStateVerifierTest {
         val result = verifier.verify(crop, authority(exactCode = "SAVE50"))
 
         assertEquals("VLM_MODEL_MISSING", (result as CandidateVisualVerification.ReviewRequired).reason)
+        assertEquals(VisualDiagnosticOutcome.UNAVAILABLE, result.toDiagnostic().outcome)
     }
 
     @Test
@@ -141,6 +144,7 @@ class CandidateCropVisualStateVerifierTest {
         val reason = (result as CandidateVisualVerification.ReviewRequired).reason
         assertTrue(reason.startsWith("VLM_MALFORMED_RESPONSE"))
         assertTrue(!reason.endsWith("IllegalArgumentException"))
+        assertEquals(VisualDiagnosticOutcome.MALFORMED, result.toDiagnostic().outcome)
     }
 
     @Test
@@ -160,6 +164,7 @@ class CandidateCropVisualStateVerifierTest {
         val result = verifier.verify(crop, authority(exactCode = "SAVE50"))
 
         assertEquals("VLM_TIMEOUT", (result as CandidateVisualVerification.ReviewRequired).reason)
+        assertEquals(VisualDiagnosticOutcome.TIMEOUT, result.toDiagnostic().outcome)
     }
 
     @Test

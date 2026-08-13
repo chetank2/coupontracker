@@ -10,7 +10,12 @@ object CouponSurfaceCompositionPolicy {
         proposals: List<RegionProposal>,
         spans: List<OcrTextSpan>,
         sourceWidth: Int,
-        sourceHeight: Int
+        sourceHeight: Int,
+        bundleSeeds: List<CouponBundleSeed> = CouponBundleSeedGenerator.generate(
+            spans,
+            sourceWidth,
+            sourceHeight
+        )
     ): List<RegionProposal> {
         val viewport = PixelBounds(0, 0, sourceWidth, sourceHeight)
         val classified = proposals.map { proposal ->
@@ -22,13 +27,19 @@ object CouponSurfaceCompositionPolicy {
             val completeness = CouponEnclosureCompletenessPolicy.classify(proposal, viewport)
             val text = spans.inside(proposal.bounds).joinToString("\n") { it.text }
             val coherent = CouponOcrRoleClassifier.hasCoherentCouponBundle(text)
+            val containedBundles = bundleSeeds.count { seed ->
+                proposal.bounds.contains(seed.bounds)
+            }
+            val mixed = containedBundles > 1
             proposal.copy(
                 // Geometry, not OCR quality, determines whether a measured surface is clipped.
                 completeness = completeness,
-                surfaceComposition = if (
+                surfaceComposition = if (mixed) {
+                    CouponSurfaceComposition.MIXED
+                } else if (
                     coherent && completeness == CandidateCompleteness.COMPLETE
                 ) CouponSurfaceComposition.OUTER_SURFACE else CouponSurfaceComposition.FRAGMENT,
-                boundarySupported = proposal.boundarySupported && coherent &&
+                boundarySupported = !mixed && proposal.boundarySupported && coherent &&
                     completeness == CandidateCompleteness.COMPLETE
             )
         }

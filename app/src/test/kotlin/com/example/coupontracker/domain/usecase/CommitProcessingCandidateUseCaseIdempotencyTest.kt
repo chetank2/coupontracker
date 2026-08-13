@@ -64,6 +64,7 @@ class CommitProcessingCandidateUseCaseIdempotencyTest {
                 sessionDao = database.couponProcessingSessionDao(),
                 candidateDao = database.couponProcessingCandidateDao(),
                 evidenceDao = database.couponCandidateFieldEvidenceDao(),
+                boundaryEvidenceDao = database.couponCandidateBoundaryEvidenceDao(),
                 repository = repository
             )
 
@@ -100,6 +101,7 @@ class CommitProcessingCandidateUseCaseIdempotencyTest {
                 sessionDao = database.couponProcessingSessionDao(),
                 candidateDao = database.couponProcessingCandidateDao(),
                 evidenceDao = database.couponCandidateFieldEvidenceDao(),
+                boundaryEvidenceDao = database.couponCandidateBoundaryEvidenceDao(),
                 repository = repository
             )
 
@@ -146,6 +148,7 @@ class CommitProcessingCandidateUseCaseIdempotencyTest {
             sessionDao = database.couponProcessingSessionDao(),
             candidateDao = candidateDao,
             evidenceDao = database.couponCandidateFieldEvidenceDao(),
+            boundaryEvidenceDao = database.couponCandidateBoundaryEvidenceDao(),
             repository = repository
         )
 
@@ -241,6 +244,25 @@ class CommitProcessingCandidateUseCaseIdempotencyTest {
                     updatedAt = now
                 )
             }
+        )
+        database.couponCandidateBoundaryEvidenceDao().insert(
+            com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence(
+                evidenceId = "$sessionId:$candidateId:VISUAL_SURFACE",
+                sessionId = sessionId,
+                candidateId = candidateId,
+                layoutRevision = 0,
+                source = "VISUAL_SURFACE",
+                normalizedLeft = 0.1,
+                normalizedTop = 0.1,
+                normalizedRight = 0.9,
+                normalizedBottom = 0.9,
+                pixelLeft = 10,
+                pixelTop = 10,
+                pixelRight = 90,
+                pixelBottom = 90,
+                confidence = 1.0,
+                status = "ACCEPTED"
+            )
         )
     }
 

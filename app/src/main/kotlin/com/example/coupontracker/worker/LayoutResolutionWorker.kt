@@ -6,26 +6,46 @@ import android.net.Uri
 import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
+import androidx.work.BackoffPolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.example.coupontracker.data.local.CouponProcessingCandidate
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidenceDao
 import com.example.coupontracker.data.local.CouponProcessingCandidateDao
 import com.example.coupontracker.data.local.CouponProcessingGlobalOcrSpan
 import com.example.coupontracker.data.local.CouponProcessingGlobalOcrSpanDao
+import com.example.coupontracker.data.local.CouponProcessingLayoutSnapshot
+import com.example.coupontracker.data.local.CouponProcessingLayoutSnapshotDao
 import com.example.coupontracker.data.local.CouponProcessingSessionDao
+import com.example.coupontracker.data.local.CouponProcessingStageEvent
+import com.example.coupontracker.data.local.CouponProcessingStageEventDao
+import com.example.coupontracker.data.processing.CandidateStageClaimOutcome
+import com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator
+import com.example.coupontracker.data.processing.CandidateStageScope
+import com.example.coupontracker.data.processing.CandidateStageTerminalOutcome
+import com.example.coupontracker.data.processing.OwnedStageMutation
 import com.example.coupontracker.domain.processing.CandidateStatus
 import com.example.coupontracker.extraction.candidate.CandidateLayoutProposalEngine
+import com.example.coupontracker.extraction.candidate.CandidateLayoutCancellationException
 import com.example.coupontracker.extraction.candidate.CandidateSelectionPolicy
 import com.example.coupontracker.extraction.candidate.CropPaddingPolicy
+import com.example.coupontracker.extraction.candidate.VisualDiagnostic
+import com.example.coupontracker.extraction.candidate.VisualDiagnosticOutcome
+import com.example.coupontracker.ocr.OcrAttempt
+import com.example.coupontracker.ocr.OcrAttemptCancellationException
+import com.example.coupontracker.ocr.OcrAttemptException
 import java.io.File
 import java.io.FileOutputStream
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.NonCancellable
+import java.util.concurrent.TimeUnit
 
 /**
  * Layout work is intentionally Coupon-write-free. It persists owned crops for
@@ -38,100 +58,158 @@ class LayoutResolutionWorker @AssistedInject constructor(
     private val sessionDao: CouponProcessingSessionDao,
     private val candidateDao: CouponProcessingCandidateDao,
     private val globalOcrSpanDao: CouponProcessingGlobalOcrSpanDao,
-    private val proposalEngine: CandidateLayoutProposalEngine
+    private val boundaryEvidenceDao: CouponCandidateBoundaryEvidenceDao,
+    private val layoutSnapshotDao: CouponProcessingLayoutSnapshotDao,
+    private val stageEventDao: CouponProcessingStageEventDao,
+    private val proposalEngine: CandidateLayoutProposalEngine,
+    private val stageLeaseCoordinator: CandidateStageLeaseCoordinator
 ) : CoroutineWorker(appContext, workerParams) {
     override suspend fun doWork(): Result {
         val sessionId = inputData.getString(KEY_SESSION_ID) ?: return Result.failure()
+        val requestedRevision = inputData.getInt(KEY_LAYOUT_REVISION, 0)
         var session = sessionDao.getById(sessionId) ?: return Result.success()
+        if (session.layoutRevision != requestedRevision) return Result.success()
         if (session.status in setOf("COMPLETED", "FAILED")) return Result.success()
+        if (session.lastCompletedStage.startsWith("CANDIDATE_")) return Result.success()
 
-        val existing = candidateDao.getForSession(sessionId)
-        if (existing.isNotEmpty()) {
+        val existing = candidateDao.getForRevision(sessionId, requestedRevision)
+        val existingBoundaryEvidence = boundaryEvidenceDao.getForRevision(sessionId, requestedRevision)
+        val existingGlobalSpans = globalOcrSpanDao.getForRevision(sessionId, requestedRevision)
+        val existingManifest = layoutSnapshotDao.get(sessionId, requestedRevision)
+        if (LayoutSnapshotIntegrity.isComplete(
+                session,
+                existing,
+                existingBoundaryEvidence,
+                existingGlobalSpans,
+                existingManifest,
+                applicationContext.filesDir
+            )
+        ) {
             resumePersistedCandidates(session, existing)
             return Result.success()
         }
+        if (existing.any { it.selectedCouponId != null }) return Result.success()
+        if (existing.isNotEmpty() || existingBoundaryEvidence.isNotEmpty() ||
+            existingGlobalSpans.isNotEmpty() || existingManifest != null ||
+            session.lastCompletedStage in LayoutSnapshotIntegrity.COMPLETE_MARKERS
+        ) {
+            val staleCropUris = sessionDao.discardIncompleteLayoutSnapshot(
+                sessionId,
+                requestedRevision,
+                discardGlobalSpans = true
+            )
+            deleteArtifacts(sessionId, requestedRevision, staleCropUris)
+            session = sessionDao.getById(sessionId) ?: return Result.success()
+        }
 
-        val claimTime = System.currentTimeMillis()
-        val claimed = sessionDao.claimStage(
-            sessionId = sessionId,
-            readyStatus = "AWAITING_LAYOUT",
-            readyStages = listOf("SOURCE_NORMALIZED", "LAYOUT_RETRY_PENDING"),
-            runningStatus = "AWAITING_LAYOUT",
-            runningStage = "LAYOUT_RUNNING",
-            now = claimTime,
-            staleBefore = CandidateStageLeasePolicy.staleBefore(claimTime)
-        )
-        if (claimed != 1) {
-            val latestCandidates = candidateDao.getForSession(sessionId)
-            if (latestCandidates.isNotEmpty()) {
+        val scope = CandidateStageScope(sessionId, layoutRevision = requestedRevision, stage = STAGE)
+        val ownerId = id.toString()
+        val claim = stageLeaseCoordinator.claim(scope, ownerId)
+        if (!claim.acquired) {
+            val latestCandidates = candidateDao.getForRevision(sessionId, requestedRevision)
+            val latestBoundaryEvidence = boundaryEvidenceDao.getForRevision(sessionId, requestedRevision)
+            val latestGlobalSpans = globalOcrSpanDao.getForRevision(sessionId, requestedRevision)
+            val latestManifest = layoutSnapshotDao.get(sessionId, requestedRevision)
+            val latestSession = sessionDao.getById(sessionId) ?: return Result.success()
+            if (LayoutSnapshotIntegrity.isComplete(
+                    latestSession,
+                    latestCandidates,
+                    latestBoundaryEvidence,
+                    latestGlobalSpans,
+                    latestManifest,
+                    applicationContext.filesDir
+                )
+            ) {
                 resumePersistedCandidates(session, latestCandidates)
                 return Result.success()
             }
-            return Result.retry()
+            return when (claim.outcome) {
+                CandidateStageClaimOutcome.BUSY_LIVE_LEASE -> Result.retry()
+                CandidateStageClaimOutcome.TERMINAL,
+                CandidateStageClaimOutcome.INVALID_STATE -> Result.success()
+                CandidateStageClaimOutcome.ATTEMPTS_EXHAUSTED -> {
+                    sessionDao.update(session.copy(status = "FAILED", failureCode = "LAYOUT_ATTEMPTS_EXHAUSTED", lastCompletedStage = "LAYOUT_FAILED", completedAt = System.currentTimeMillis(), updatedAt = System.currentTimeMillis()))
+                    Result.success()
+                }
+                else -> Result.success()
+            }
         }
-        session = sessionDao.getById(sessionId) ?: return Result.success()
 
+        val stagedCrops = mutableListOf<PersistedCrop>()
+        var snapshotCommitted = false
         return runCatching {
+            if (!stageLeaseCoordinator.stillOwns(scope, ownerId)) return@runCatching Result.success()
             val resolution = proposalEngine.resolve(
                 sessionId = sessionId,
                 sourceUri = requireNotNull(session.sourceUri)
             )
+            recordDiagnostics(
+                sessionId,
+                requestedRevision,
+                requireNotNull(claim.attempt),
+                session.sourceContentHash,
+                resolution.ocrAttempt,
+                resolution.gemmaDiagnostic
+            )
             try {
-                if (sessionDao.getById(sessionId)?.status in setOf("COMPLETED", "FAILED")) {
-                    return@runCatching Result.success()
-                }
-                if (globalOcrSpanDao.getForSession(sessionId).isEmpty()) {
-                    globalOcrSpanDao.insertAll(
-                        resolution.globalOcrSpans.mapIndexed { index, span ->
-                            CouponProcessingGlobalOcrSpan(
-                                spanId = "$sessionId-global-$index",
-                                sessionId = sessionId,
-                                text = span.text,
-                                pixelLeft = span.boundingBox.left,
-                                pixelTop = span.boundingBox.top,
-                                pixelRight = span.boundingBox.right,
-                                pixelBottom = span.boundingBox.bottom,
-                                confidence = span.confidence.toDouble(),
-                                engine = "GLOBAL_OCR"
-                            )
-                        }
-                    )
-                }
                 val decisions = CandidateSelectionPolicy.decide(resolution.regions)
                     .associateBy { it.candidateId }
                 val exclusionZones = resolution.regions.map { it.bounds }
-                val now = System.currentTimeMillis()
-                val candidates = resolution.regions.map { region ->
-                    val decision = requireNotNull(decisions[region.candidateId])
-                    val ownedSpanIdsJson = region.ocrSpanIds.joinToString(
-                        prefix = "[",
-                        postfix = "]"
-                    ) { spanId -> "\"$sessionId-$spanId\"" }
-                    val cropArtifact = if (decision.selected) {
-                        val exclusions = exclusionZones.filter { it != region.bounds }
+                val preparedCrops = resolution.regions.associate { region ->
+                    val revisedCandidateId = "r$requestedRevision-${region.candidateId}"
+                    val artifact = if (decisions[region.candidateId]?.selected == true) {
                         val padded = CropPaddingPolicy.padded(
                             owned = region.bounds,
                             sourceWidth = resolution.bitmap.width,
                             sourceHeight = resolution.bitmap.height,
-                            exclusionZones = exclusions,
+                            exclusionZones = exclusionZones.filter { it != region.bounds },
                             requestedPaddingPx = DEFAULT_PADDING_PX
                         )
-                        persistCrop(sessionId, region.candidateId, resolution.bitmap, padded)
-                    } else {
-                        null
+                        persistCrop(
+                            sessionId = sessionId,
+                            layoutRevision = requestedRevision,
+                            ownerId = ownerId,
+                            candidateId = revisedCandidateId,
+                            source = resolution.bitmap,
+                            bounds = padded
+                        ).also(stagedCrops::add)
+                    } else null
+                    region.candidateId to artifact
+                }
+                val ready = stageLeaseCoordinator.completeOwned(scope, ownerId) {
+                globalOcrSpanDao.insertAll(
+                    resolution.globalOcrSpans.mapIndexed { index, span ->
+                        CouponProcessingGlobalOcrSpan(
+                            spanId = "$sessionId-r$requestedRevision-global-$index",
+                            sessionId = sessionId,
+                            layoutRevision = requestedRevision,
+                            text = span.text,
+                            pixelLeft = span.boundingBox.left,
+                            pixelTop = span.boundingBox.top,
+                            pixelRight = span.boundingBox.right,
+                            pixelBottom = span.boundingBox.bottom,
+                            confidence = span.confidence.toDouble(),
+                            engine = "GLOBAL_OCR"
+                        )
                     }
+                )
+                val now = System.currentTimeMillis()
+                val candidates = resolution.regions.map { region ->
+                    val decision = requireNotNull(decisions[region.candidateId])
+                    val revisedCandidateId = "r$requestedRevision-${region.candidateId}"
+                    val ownedSpanIdsJson = region.ocrSpanIds.joinToString(
+                        prefix = "[",
+                        postfix = "]"
+                    ) { spanId -> "\"$sessionId-$spanId\"" }
+                    val cropArtifact = preparedCrops[region.candidateId]
                     val normalized = region.bounds.normalized(
                         resolution.bitmap.width,
                         resolution.bitmap.height
                     )
                     CouponProcessingCandidate(
                         sessionId = sessionId,
-                        candidateId = region.candidateId,
-                        status = if (decision.status == CandidateStatus.REVIEW_REQUIRED) {
-                            CandidateStatus.FAILED.name
-                        } else {
-                            decision.status.name
-                        },
+                        candidateId = revisedCandidateId,
+                        status = decision.status.name,
                         regionType = region.regionType.name,
                         completeness = region.completeness.name,
                         normalizedLeft = normalized.left,
@@ -155,8 +233,9 @@ class LayoutResolutionWorker @AssistedInject constructor(
                         cropPixelBottom = cropArtifact?.bounds?.bottom,
                         autoSaveEligible = false,
                         rejectionReason = decision.reason,
+                        layoutRevision = requestedRevision,
                         idempotencyKey =
-                            "${session.sourceContentHash ?: sessionId}:${region.candidateId}:${session.pipelineVersion}",
+                            "${session.sourceContentHash ?: sessionId}:$revisedCandidateId:${session.pipelineVersion}",
                         normalizedBoundsJson =
                             """{"left":${normalized.left},"top":${normalized.top},"right":${normalized.right},"bottom":${normalized.bottom}}""",
                         ownershipProofJson =
@@ -166,6 +245,38 @@ class LayoutResolutionWorker @AssistedInject constructor(
                     )
                 }
                 candidateDao.insertAll(candidates)
+                resolution.regions.zip(candidates).forEach { (region, candidate) ->
+                    val normalized = region.bounds.normalized(
+                        resolution.bitmap.width,
+                        resolution.bitmap.height
+                    )
+                    region.boundaryOrigins.sortedBy { it.name }.forEach { source ->
+                        boundaryEvidenceDao.insert(
+                            CouponCandidateBoundaryEvidence(
+                                evidenceId = "$sessionId:${candidate.candidateId}:${source.name}",
+                                sessionId = sessionId,
+                                candidateId = candidate.candidateId,
+                                layoutRevision = requestedRevision,
+                                source = source.name,
+                                normalizedLeft = normalized.left,
+                                normalizedTop = normalized.top,
+                                normalizedRight = normalized.right,
+                                normalizedBottom = normalized.bottom,
+                                pixelLeft = region.bounds.left,
+                                pixelTop = region.bounds.top,
+                                pixelRight = region.bounds.right,
+                                pixelBottom = region.bounds.bottom,
+                                confidence = region.boundaryConfidence,
+                                status = if (region.boundaryValidated && !region.ownershipAmbiguous) {
+                                    "ACCEPTED"
+                                } else {
+                                    "OBSERVED"
+                                },
+                                reason = if (region.boundaryValidated) null else "UNRESOLVED_BOUNDARY"
+                            )
+                        )
+                    }
+                }
                 candidates.forEach { candidate ->
                     Log.i(
                         TAG,
@@ -177,30 +288,49 @@ class LayoutResolutionWorker @AssistedInject constructor(
                             "status=${candidate.status}"
                     )
                 }
-                val selectedIds = decisions.values.filter { it.selected }.map { it.candidateId }
+                val selectedIds = candidates.filter { candidate ->
+                    val originalId = candidate.candidateId.removePrefix("r$requestedRevision-")
+                    decisions[originalId]?.selected == true
+                }.map { it.candidateId }
                 if (selectedIds.isNotEmpty()) {
                     candidateDao.select(sessionId, selectedIds, System.currentTimeMillis())
                 }
-                val persisted = candidateDao.getForSession(sessionId)
+                val persisted = candidateDao.getForRevision(sessionId, requestedRevision)
+                val persistedBoundary = boundaryEvidenceDao.getForRevision(sessionId, requestedRevision)
+                val persistedGlobalSpans = globalOcrSpanDao.getForRevision(sessionId, requestedRevision)
                 val ready = persisted.filter { it.status == "SELECTED" && it.cropArtifactUri != null }
                 val partialCount = persisted.count { it.status == CandidateStatus.PARTIAL_ONLY.name }
                 val rejectedCount = persisted.count { it.status == CandidateStatus.REJECTED.name }
                 val updatedAt = System.currentTimeMillis()
+                layoutSnapshotDao.insert(
+                    CouponProcessingLayoutSnapshot(
+                        sessionId = sessionId,
+                        layoutRevision = requestedRevision,
+                        state = "COMPLETE",
+                        candidateCount = persisted.size,
+                        boundaryEvidenceCount = persistedBoundary.size,
+                        cropArtifactCount = ready.size,
+                        globalOcrSpanCount = persistedGlobalSpans.size,
+                        createdAt = updatedAt
+                    )
+                )
                 sessionDao.update(
                     session.copy(
-                        status = if (ready.isNotEmpty()) "EXTRACTING" else "FAILED",
+                        status = if (ready.isNotEmpty()) "EXTRACTING" else "REVIEW_REQUIRED",
                         detectedCandidateCount = persisted.size,
                         readyCandidateCount = ready.size,
-                        reviewCandidateCount = 0,
+                        reviewCandidateCount = persisted.count {
+                            it.status == CandidateStatus.REVIEW_REQUIRED.name
+                        },
                         partialCandidateCount = partialCount,
                         rejectedCandidateCount = rejectedCount,
                         lastCompletedStage = if (ready.isNotEmpty()) {
-                            "CROPS_PERSISTED"
+                            "LAYOUT_PERSISTED"
                         } else {
                             "LAYOUT_UNRESOLVED"
                         },
                         processedItems = if (ready.isEmpty()) session.totalItems else 0,
-                        failureCode = if (ready.isEmpty()) "NO_TRUSTED_CANDIDATE" else null,
+                        failureCode = null,
                         failureReason = if (ready.isEmpty()) {
                             "No complete candidate had sufficient boundary and ownership proof"
                         } else {
@@ -209,34 +339,64 @@ class LayoutResolutionWorker @AssistedInject constructor(
                         metadataJson =
                             """{"intake":"candidate_coordinator","globalOcrLength":${resolution.globalOcrText.length},"gemmaAttempted":${resolution.gemmaAttempted},"diagnostics":"${resolution.diagnostics.joinToString(";")}"}""",
                         updatedAt = updatedAt,
-                        completedAt = if (ready.isEmpty()) updatedAt else null
+                        completedAt = null
                     )
                 )
+                OwnedStageMutation(ready, CandidateStageTerminalOutcome.SUCCEEDED)
+                } ?: run {
+                    deleteArtifacts(sessionId, requestedRevision, stagedCrops.map { it.uri })
+                    return@runCatching Result.success()
+                }
+                snapshotCommitted = true
                 enqueueVerification(ready, session.pipelineVersion)
                 Result.success()
             } finally {
                 if (!resolution.bitmap.isRecycled) resolution.bitmap.recycle()
             }
         }.getOrElse { error ->
+            val ocrAttempt = when (error) {
+                is CandidateLayoutCancellationException -> error.ocrAttempt
+                is OcrAttemptCancellationException -> error.ocrAttempt
+                is OcrAttemptException -> error.attempt
+                else -> null
+            }
+            val visualDiagnostic = when (error) {
+                is CandidateLayoutCancellationException -> error.gemmaDiagnostic
+                else -> VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED, failureCode = "GEMMA_NOT_INVOKED")
+            }
+            recordDiagnostics(
+                sessionId,
+                requestedRevision,
+                requireNotNull(claim.attempt),
+                session.sourceContentHash,
+                ocrAttempt,
+                visualDiagnostic
+            )
+            if (error is kotlinx.coroutines.CancellationException) throw error
+            if (!snapshotCommitted) {
+                deleteArtifacts(sessionId, requestedRevision, stagedCrops.map { it.uri })
+            }
             if (sessionDao.getById(sessionId)?.status in setOf("COMPLETED", "FAILED")) {
                 return@getOrElse Result.success()
             }
             val now = System.currentTimeMillis()
-            when (CandidateWorkerFailurePolicy.afterFailure(runAttemptCount)) {
+            when (CandidateWorkerFailurePolicy.afterFailure(requireNotNull(claim.attempt))) {
                 CandidateWorkerFailureAction.RETRY -> {
-                    sessionDao.update(
-                        session.copy(
+                    stageLeaseCoordinator.completeOwned(scope, ownerId, now) {
+                        sessionDao.update(session.copy(
                             failureCode = "LAYOUT_RETRY_PENDING",
                             failureReason = error.message?.take(500),
                             lastCompletedStage = "LAYOUT_RETRY_PENDING",
                             updatedAt = now
-                        )
-                    )
+                        ))
+                        OwnedStageMutation(Unit, CandidateStageTerminalOutcome.RETRYABLE_FAILURE,
+                            "LAYOUT_RETRY_PENDING")
+                    }
                     Result.retry()
                 }
                 CandidateWorkerFailureAction.FAIL -> {
-                    sessionDao.update(
-                        session.copy(
+                    stageLeaseCoordinator.completeOwned(scope, ownerId, now) {
+                        sessionDao.update(session.copy(
                             status = "FAILED",
                             reviewCandidateCount = 0,
                             failureCode = "LAYOUT_RESOLUTION_FAILED",
@@ -245,28 +405,75 @@ class LayoutResolutionWorker @AssistedInject constructor(
                             processedItems = session.totalItems,
                             updatedAt = now,
                             completedAt = now
-                        )
-                    )
+                        ))
+                        OwnedStageMutation(Unit, CandidateStageTerminalOutcome.FAILED_TERMINAL,
+                            "LAYOUT_RESOLUTION_FAILED")
+                    }
                     Result.failure()
                 }
             }
         }
     }
 
+    private suspend fun recordDiagnostics(
+        sessionId: String,
+        revision: Int,
+        stageAttempt: Int,
+        artifactIdentity: String?,
+        ocrAttempt: OcrAttempt?,
+        gemma: VisualDiagnostic
+    ) = withContext(NonCancellable) {
+        val now = System.currentTimeMillis()
+        stageEventDao.insertDiagnostic(
+            CouponProcessingStageEvent(
+                eventId = "$sessionId:$revision:$stageAttempt:GLOBAL_OCR_DIAGNOSTIC",
+                scopeKey = sessionId,
+                sessionId = sessionId,
+                layoutRevision = revision,
+                stage = "GLOBAL_OCR_DIAGNOSTIC",
+                attempt = stageAttempt,
+                engineIdentity = ocrAttempt?.engineIdentity ?: "OCR",
+                outcome = ocrAttempt?.outcome?.name ?: "FAILED",
+                inputArtifactIdentity = artifactIdentity,
+                startedAt = ocrAttempt?.startedAt ?: now,
+                completedAt = ocrAttempt?.completedAt ?: now,
+                latencyMs = ocrAttempt?.latencyMs ?: 0L,
+                failureCode = ocrAttempt?.failureCode ?: if (ocrAttempt == null) "OCR_NOT_INVOKED" else null
+            )
+        )
+        stageEventDao.insertDiagnostic(
+            CouponProcessingStageEvent(
+                eventId = "$sessionId:$revision:$stageAttempt:GEMMA_LAYOUT_DIAGNOSTIC",
+                scopeKey = sessionId,
+                sessionId = sessionId,
+                layoutRevision = revision,
+                stage = "GEMMA_LAYOUT_DIAGNOSTIC",
+                attempt = stageAttempt,
+                engineIdentity = gemma.modelIdentity,
+                outcome = gemma.outcome.name,
+                inputArtifactIdentity = artifactIdentity,
+                startedAt = now - gemma.latencyMs,
+                completedAt = now,
+                latencyMs = gemma.latencyMs,
+                failureCode = gemma.failureCode
+            )
+        )
+        Log.i(TAG, "GEMMA_DIAGNOSTIC stage=LAYOUT sessionId=$sessionId revision=$revision outcome=${gemma.outcome} latencyMs=${gemma.latencyMs}")
+    }
+
     private suspend fun resumePersistedCandidates(
         session: com.example.coupontracker.data.local.CouponProcessingSession,
         persisted: List<CouponProcessingCandidate>
     ) {
-        val readyWithCrop = persisted
-            .filter { it.status == "READY" && it.cropArtifactUri != null }
-            .map { it.candidateId }
-        if (readyWithCrop.isNotEmpty()) {
-            candidateDao.select(session.sessionId, readyWithCrop, System.currentTimeMillis())
-        }
+        val liveLeasedCandidates = stageLeaseCoordinator.liveCandidateIds(
+            session.sessionId,
+            session.layoutRevision
+        )
         enqueueVerification(
             CandidateWorkerRecoveryPolicy.verificationCandidates(
-            session.status,
-            candidateDao.getForSession(session.sessionId)
+                session.status,
+                persisted,
+                liveLeasedCandidates
             ),
             session.pipelineVersion
         )
@@ -274,23 +481,59 @@ class LayoutResolutionWorker @AssistedInject constructor(
 
     private suspend fun persistCrop(
         sessionId: String,
+        layoutRevision: Int,
+        ownerId: String,
         candidateId: String,
         source: Bitmap,
         bounds: com.example.coupontracker.extraction.candidate.PixelBounds
     ): PersistedCrop = withContext(Dispatchers.IO) {
-        val directory = File(applicationContext.filesDir, "candidate_crops/$sessionId").apply { mkdirs() }
-        val target = File(directory, "$candidateId.jpg")
+        require(sessionId.matches(SAFE_ID) && candidateId.matches(SAFE_ID))
+        val directory = CandidateCropArtifactPaths.revisionRoot(
+            applicationContext.filesDir,
+            sessionId,
+            layoutRevision
+        ).apply {
+            check(exists() || mkdirs())
+        }
+        val target = CandidateCropArtifactPaths.ownerFile(
+            applicationContext.filesDir,
+            sessionId,
+            layoutRevision,
+            candidateId,
+            ownerId
+        )
+        val temp = File(directory, ".${target.name}-${java.util.UUID.randomUUID()}.tmp")
         val crop = Bitmap.createBitmap(source, bounds.left, bounds.top, bounds.width, bounds.height)
         try {
-            FileOutputStream(target).use { output ->
+            FileOutputStream(temp).use { output ->
                 check(crop.compress(Bitmap.CompressFormat.JPEG, 96, output)) {
                     "Candidate crop could not be persisted"
                 }
+                output.fd.sync()
+            }
+            if (!target.exists()) {
+                check(temp.renameTo(target)) { "Candidate crop could not be finalized" }
+            } else {
+                check(target.isFile && target.length() > 0L) {
+                    "Existing owned candidate crop is invalid"
+                }
             }
         } finally {
+            temp.delete()
             if (crop !== source && !crop.isRecycled) crop.recycle()
         }
         PersistedCrop(Uri.fromFile(target).toString(), bounds)
+    }
+
+    private fun deleteArtifacts(sessionId: String, layoutRevision: Int, uris: List<String>) {
+        uris.forEach {
+            CandidateCropArtifactPaths.deleteIfContained(
+                applicationContext.filesDir,
+                sessionId,
+                layoutRevision,
+                it
+            )
+        }
     }
 
     private fun enqueueVerification(
@@ -301,8 +544,14 @@ class LayoutResolutionWorker @AssistedInject constructor(
             .filter { it.cropArtifactUri != null }
             .sortedWith(compareBy<CouponProcessingCandidate> { it.pixelTop }.thenBy { it.pixelLeft })
         if (ordered.isEmpty()) return
-        val requests = ordered.map { candidate ->
-            OneTimeWorkRequestBuilder<CandidateVerificationWorker>()
+        ordered.forEach { candidate ->
+            val identity = ProcessingWorkIdentity.candidateVerification(
+                candidate.sessionId,
+                candidate.candidateId,
+                pipelineVersion,
+                candidate.layoutRevision
+            )
+            val request = OneTimeWorkRequestBuilder<CandidateVerificationWorker>()
                 .setInputData(
                     workDataOf(
                         CandidateVerificationWorker.KEY_SESSION_ID to candidate.sessionId,
@@ -310,26 +559,15 @@ class LayoutResolutionWorker @AssistedInject constructor(
                         CandidateVerificationWorker.KEY_CROP_ARTIFACT_URI to candidate.cropArtifactUri
                     )
                 )
-                .addTag(
-                    ProcessingWorkIdentity.candidateVerification(
-                        candidate.sessionId,
-                        candidate.candidateId,
-                        pipelineVersion
-                    )
-                )
+                .addTag(identity)
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
                 .build()
+            WorkManager.getInstance(applicationContext).enqueueUniqueWork(
+                identity,
+                ExistingWorkPolicy.KEEP,
+                request
+            )
         }
-        val workManager = WorkManager.getInstance(applicationContext)
-        var continuation = workManager.beginUniqueWork(
-            ProcessingWorkIdentity.candidateVerificationLane(
-                ordered.first().sessionId,
-                pipelineVersion
-            ),
-            ExistingWorkPolicy.APPEND_OR_REPLACE,
-            requests.first()
-        )
-        requests.drop(1).forEach { request -> continuation = continuation.then(request) }
-        continuation.enqueue()
     }
 
     private data class PersistedCrop(
@@ -340,6 +578,123 @@ class LayoutResolutionWorker @AssistedInject constructor(
     companion object {
         private const val TAG = "LayoutResolutionWorker"
         const val KEY_SESSION_ID = "session_id"
+        const val KEY_LAYOUT_REVISION = "layout_revision"
         private const val DEFAULT_PADDING_PX = 8
+        private const val STAGE = "LAYOUT"
+        private val SAFE_ID = Regex("[A-Za-z0-9._-]+")
     }
+}
+
+internal object CandidateCropArtifactPaths {
+    private val SAFE_ID = Regex("[A-Za-z0-9._-]+")
+    private val OWNER_FILE = Regex("[A-Za-z0-9._-]+-[A-Za-z0-9._-]+\\.jpg")
+
+    fun revisionRoot(filesDir: File, sessionId: String, layoutRevision: Int): File {
+        require(sessionId.matches(SAFE_ID) && layoutRevision >= 0)
+        return File(filesDir, "candidate_crops/$sessionId/r$layoutRevision")
+    }
+
+    fun ownerFile(
+        filesDir: File,
+        sessionId: String,
+        layoutRevision: Int,
+        candidateId: String,
+        ownerId: String
+    ): File {
+        require(candidateId.matches(SAFE_ID))
+        val safeOwner = ownerId.replace(Regex("[^A-Za-z0-9._-]"), "_")
+        require(safeOwner.isNotBlank())
+        return File(
+            revisionRoot(filesDir, sessionId, layoutRevision),
+            "$candidateId-$safeOwner.jpg"
+        )
+    }
+
+    fun resolveOwned(
+        filesDir: File,
+        expectedSessionId: String,
+        expectedRevision: Int,
+        uri: String
+    ): File? = runCatching {
+        if (!expectedSessionId.matches(SAFE_ID) || expectedRevision < 0) return@runCatching null
+        val parsed = Uri.parse(uri)
+        val file: File = (
+            if (parsed.scheme == "file") parsed.path?.let(::File)?.canonicalFile else null
+        ) ?: return@runCatching null
+        val expectedRoot = revisionRoot(
+            filesDir.canonicalFile,
+            expectedSessionId,
+            expectedRevision
+        ).canonicalFile
+        file.takeIf {
+            it.parentFile?.canonicalFile == expectedRoot && it.name.matches(OWNER_FILE)
+        }
+    }.getOrNull()
+
+    fun deleteIfContained(
+        filesDir: File,
+        expectedSessionId: String,
+        expectedRevision: Int,
+        uri: String
+    ): Boolean = resolveOwned(filesDir, expectedSessionId, expectedRevision, uri)?.delete() == true
+}
+
+internal object LayoutSnapshotIntegrity {
+    val COMPLETE_MARKERS = setOf("LAYOUT_PERSISTED", "LAYOUT_UNRESOLVED")
+
+    fun isComplete(
+        session: com.example.coupontracker.data.local.CouponProcessingSession,
+        candidates: List<CouponProcessingCandidate>,
+        boundaryEvidence: List<CouponCandidateBoundaryEvidence>,
+        globalOcrSpans: List<CouponProcessingGlobalOcrSpan>,
+        manifest: CouponProcessingLayoutSnapshot?,
+        filesDir: File
+    ): Boolean {
+        if (manifest?.state != "COMPLETE" || manifest.layoutRevision != session.layoutRevision) return false
+        if (manifest.candidateCount != candidates.size ||
+            manifest.boundaryEvidenceCount != boundaryEvidence.size ||
+            manifest.cropArtifactCount != candidates.count { it.cropArtifactUri != null } ||
+            manifest.globalOcrSpanCount != globalOcrSpans.size ||
+            globalOcrSpans.any { it.layoutRevision != session.layoutRevision }
+        ) return false
+        if (session.lastCompletedStage !in COMPLETE_MARKERS) return false
+        if (candidates.size != session.detectedCandidateCount) return false
+        val cropCandidates = candidates.filter { it.cropArtifactUri != null }
+        if (cropCandidates.size != session.readyCandidateCount) return false
+        if (candidates.count { it.status == CandidateStatus.PARTIAL_ONLY.name } !=
+            session.partialCandidateCount
+        ) return false
+        if (candidates.count { it.status == CandidateStatus.REJECTED.name } !=
+            session.rejectedCandidateCount
+        ) return false
+        if (candidates.count { it.status == CandidateStatus.REVIEW_REQUIRED.name } !=
+            session.reviewCandidateCount
+        ) return false
+        val evidenceByCandidate = boundaryEvidence.groupBy { it.candidateId }
+        if (boundaryEvidence.any { evidence ->
+                candidates.none { it.candidateId == evidence.candidateId }
+            }
+        ) return false
+        if (candidates.any { candidate ->
+                candidate.boundaryValidated && evidenceByCandidate[candidate.candidateId]
+                    .orEmpty().none { it.status == "ACCEPTED" }
+            }
+        ) return false
+        if (cropCandidates.any {
+                CandidateCropArtifactPaths.resolveOwned(
+                    filesDir,
+                    session.sessionId,
+                    session.layoutRevision,
+                    it.cropArtifactUri ?: return@any true
+                )?.let { file -> file.isFile && file.length() > 0L } != true
+            }
+        ) return false
+        return if (cropCandidates.isNotEmpty()) {
+            session.lastCompletedStage == "LAYOUT_PERSISTED" && session.status == "EXTRACTING"
+        } else {
+            session.lastCompletedStage == "LAYOUT_UNRESOLVED" &&
+                session.status == "REVIEW_REQUIRED"
+        }
+    }
+
 }

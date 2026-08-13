@@ -121,6 +121,48 @@ class CandidateFieldOwnershipPolicyTest {
         assertEquals("CODE_CROSSES_ACTION_BOUNDARY", decision.reason)
     }
 
+    @Test
+    fun `exact fields from different spatial coupon bundles are rejected`() {
+        val decision = CandidateFieldOwnershipPolicy.evaluate(
+            spans = listOf(
+                OcrTextSpan("First Store", Rect(10, 20, 280, 40), 0.95f),
+                OcrTextSpan("Save 20% today", Rect(10, 50, 280, 70), 0.95f),
+                OcrTextSpan("No code needed", Rect(10, 80, 280, 100), 0.95f),
+                OcrTextSpan("Second Store", Rect(10, 350, 280, 370), 0.95f),
+                OcrTextSpan("Free delivery offer", Rect(10, 380, 280, 400), 0.95f),
+                OcrTextSpan("Code: SECOND22", Rect(10, 410, 280, 430), 0.95f),
+                OcrTextSpan("Valid until 31-12-2027", Rect(10, 440, 280, 460), 0.95f)
+            ),
+            anchorValues = listOf("First Store", "Save 20% today"),
+            code = "SECOND22",
+            expiryPresent = true
+        )
+
+        assertFalse(decision.codeOwned)
+        assertFalse(decision.expiryOwned)
+        assertEquals("CODE_DIFFERENT_COUPON_BUNDLE", decision.reason)
+    }
+
+    @Test
+    fun `store and offer from different coupon bundles are rejected`() {
+        val decision = CandidateFieldOwnershipPolicy.evaluate(
+            spans = listOf(
+                OcrTextSpan("First Store", Rect(10, 20, 280, 40), 0.95f),
+                OcrTextSpan("Save 20% today", Rect(10, 50, 280, 70), 0.95f),
+                OcrTextSpan("Code: FIRST20", Rect(10, 80, 280, 100), 0.95f),
+                OcrTextSpan("Second Store", Rect(10, 350, 280, 370), 0.95f),
+                OcrTextSpan("Free delivery offer", Rect(10, 380, 280, 400), 0.95f),
+                OcrTextSpan("Code: SECOND22", Rect(10, 410, 280, 430), 0.95f)
+            ),
+            anchorValues = listOf("First Store", "Free delivery offer"),
+            code = null,
+            expiryPresent = false
+        )
+
+        assertFalse(decision.primaryFieldsOwned)
+        assertEquals("PRIMARY_FIELDS_DIFFERENT_COUPON_BUNDLE", decision.reason)
+    }
+
     private fun spans(vararg rows: Pair<String, Int>): List<OcrTextSpan> = rows.map { (text, top) ->
         OcrTextSpan(text, Rect(10, top, 300, top + 12), 0.95f)
     }

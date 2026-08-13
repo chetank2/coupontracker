@@ -427,7 +427,7 @@ class LlmOcrFusionService(
         return withContext(Dispatchers.IO) {
             try {
                 val boxedSpans = runCatching {
-                    ocrEngine.recognizeWithBoxes(bitmap)
+                    ocrEngine.recognizeBoxed(bitmap).spans
                         .filter { it.text.isNotBlank() && it.boundingBox.width() > 0 && it.boundingBox.height() > 0 }
                         .map { span ->
                             TextSpan(
@@ -448,7 +448,7 @@ class LlmOcrFusionService(
                     return@withContext boxedSpans
                 }
 
-                val fullText = ocrEngine.recognize(bitmap)
+                val fullText = ocrEngine.recognizeBoxed(bitmap).text
                 
                 // Split text into lines and create simple TextSpan objects
                 val textSpans = mutableListOf<TextSpan>()

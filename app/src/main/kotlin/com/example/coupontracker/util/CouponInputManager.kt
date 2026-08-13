@@ -2,7 +2,6 @@ package com.example.coupontracker.util
 
 import android.content.ContentResolver
 import android.content.Context
-import android.content.Intent
 import android.database.ContentObserver
 import android.graphics.Bitmap
 import android.net.Uri
@@ -16,7 +15,6 @@ import com.example.coupontracker.data.local.CouponProcessingSessionDao
 import com.example.coupontracker.domain.processing.CandidatePipelineMode
 import com.example.coupontracker.domain.processing.CandidatePipelineModeProvider
 import com.example.coupontracker.domain.processing.CouponProcessingCoordinator
-import com.example.coupontracker.domain.processing.CouponProcessingRequest
 import com.example.coupontracker.domain.processing.CouponProcessingResult
 import com.example.coupontracker.domain.processing.CouponProcessingSnapshot
 import com.example.coupontracker.domain.processing.SourceType
@@ -25,7 +23,6 @@ import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.extraction.capture.CouponBarcodeProcessor
 import com.example.coupontracker.extraction.capture.CouponBitmapPreflightProcessor
 import com.example.coupontracker.extraction.capture.CouponBitmapPreflightResult
-import com.example.coupontracker.extraction.capture.CouponIntentInputReader
 import com.example.coupontracker.extraction.capture.CouponUriInputProcessor
 import com.example.coupontracker.extraction.capture.CouponUrlProcessor
 import com.example.coupontracker.extraction.capture.OcrFirstCouponExtractor
@@ -38,8 +35,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.flow.Flow
 import java.io.File
-import java.io.FileOutputStream
-import java.io.InputStream
 import java.util.Date
 import java.util.Locale
 import java.util.UUID
@@ -173,7 +168,8 @@ class CouponInputManager(
     private val preSaveVisualOwnershipUseCase: PreSaveVisualOwnershipUseCase,
     private val processingSessionDao: CouponProcessingSessionDao,
     private val couponProcessingCoordinator: CouponProcessingCoordinator,
-    private val candidatePipelineModeProvider: CandidatePipelineModeProvider
+    private val candidatePipelineModeProvider: CandidatePipelineModeProvider,
+    private val mediaIntakeOrchestrator: com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator
 ) {
 
     companion object {
@@ -193,7 +189,6 @@ class CouponInputManager(
         }
     }
     private val urlProcessor by lazy { CouponUrlProcessor(context) }
-    private val intentInputReader by lazy { CouponIntentInputReader() }
 
     data class PendingMultiCouponResult(
         val sessionId: String,
@@ -274,7 +269,10 @@ class CouponInputManager(
             effectiveMode = candidatePipelineModeProvider.effectiveCurrent()
         )
         if (route == CandidateIntakeRoute.CANDIDATE_ONLY) {
-            val candidateSession = startCandidateProcessing(imageUri, sourceType, mode)
+            val submission = mediaIntakeOrchestrator.prepare(
+                listOf(com.example.coupontracker.data.processing.CouponMediaInput(imageUri, sourceType))
+            )
+            val candidateSession = mediaIntakeOrchestrator.processClaimed(submission.batchId).single()
             return CouponImageIntakeResult.CandidateSession(
                 candidateSession
             )
@@ -303,22 +301,13 @@ class CouponInputManager(
             // the user-facing legacy writer. Starting shadow after the foreground result
             // preserves comparison coverage without making capture wait behind itself.
             if (route == CandidateIntakeRoute.LEGACY_THEN_SHADOW) {
-                startCandidateProcessing(imageUri, sourceType, mode)
+                val submission = mediaIntakeOrchestrator.prepare(
+                    listOf(com.example.coupontracker.data.processing.CouponMediaInput(imageUri, sourceType))
+                )
+                mediaIntakeOrchestrator.processClaimed(submission.batchId)
             }
         }
     }
-
-    private suspend fun startCandidateProcessing(
-        sourceUri: Uri,
-        sourceType: SourceType,
-        requestedMode: CandidatePipelineMode
-    ): CouponProcessingResult = couponProcessingCoordinator.start(
-        CouponProcessingRequest(
-            sourceUri = sourceUri,
-            sourceType = sourceType,
-            requestedMode = requestedMode
-        )
-    )
 
     private suspend fun processLegacyImage(
         imageUri: Uri,
@@ -404,7 +393,10 @@ class CouponInputManager(
     ): CouponProcessingResult? {
         val mode = candidatePipelineModeProvider.current()
         if (mode == CandidatePipelineMode.OFF) return null
-        return startCandidateProcessing(sourceUri, sourceType, mode)
+        val submission = mediaIntakeOrchestrator.prepare(
+            listOf(com.example.coupontracker.data.processing.CouponMediaInput(sourceUri, sourceType))
+        )
+        return mediaIntakeOrchestrator.processClaimed(submission.batchId).single()
     }
 
     fun isCandidatePipelineAuthoritative(): Boolean =
@@ -473,41 +465,26 @@ class CouponInputManager(
         return uriInputProcessor.processPdfUri(pdfUri)
     }
 
-    suspend fun processPdfIntake(pdfUri: Uri): CouponImageIntakeResult {
-        val renderedPageUri = renderPdfPage(pdfUri)
-        return processImageIntake(
-            imageUri = renderedPageUri,
-            sourceType = SourceType.PDF_PAGE,
-            persistLegacyImage = true
-        )
-    }
-
-    suspend fun startPdfCandidateProcessing(
+    suspend fun startPdfCandidateProcessingAll(
         pdfUri: Uri
-    ): CouponProcessingResult? {
-        return startCandidateProcessing(
-            sourceUri = renderPdfPage(pdfUri),
-            sourceType = SourceType.PDF_PAGE
+    ): List<CouponProcessingResult> {
+        val mode = candidatePipelineModeProvider.current()
+        if (mode == CandidatePipelineMode.OFF) return emptyList()
+        val submission = mediaIntakeOrchestrator.prepare(
+            listOf(com.example.coupontracker.data.processing.CouponMediaInput(pdfUri, SourceType.PDF_PAGE))
         )
+        return mediaIntakeOrchestrator.processClaimed(submission.batchId)
     }
 
-    private suspend fun renderPdfPage(pdfUri: Uri): Uri {
-        val renderedPageUri = withContext(Dispatchers.IO) {
-            val bitmap = uriInputProcessor.renderFirstPdfPage(pdfUri)
-            try {
-                val directory = File(context.filesDir, "candidate_pdf_pages").apply { mkdirs() }
-                val pageFile = File(directory, "${UUID.randomUUID()}-page-1.jpg")
-                FileOutputStream(pageFile).use { output ->
-                    check(bitmap.compress(Bitmap.CompressFormat.JPEG, 98, output)) {
-                        "Rendered PDF page could not be persisted"
-                    }
-                }
-                Uri.fromFile(pageFile)
-            } finally {
-                if (!bitmap.isRecycled) bitmap.recycle()
+    suspend fun startCandidateBatch(
+        inputs: List<Pair<Uri, SourceType>>
+    ): List<CouponProcessingResult> {
+        val submission = mediaIntakeOrchestrator.prepare(
+            inputs.map { (uri, source) ->
+                com.example.coupontracker.data.processing.CouponMediaInput(uri, source)
             }
-        }
-        return renderedPageUri
+        )
+        return mediaIntakeOrchestrator.processClaimed(submission.batchId)
     }
 
     /**
@@ -551,26 +528,6 @@ class CouponInputManager(
                 throw e
             }
         }
-    }
-
-    /**
-     * Process multiple images in batch mode
-     * @param imageUris List of image URIs to process
-     * @return List of extracted coupon information
-     */
-    suspend fun processCouponsInBatch(imageUris: List<Uri>): List<Coupon> {
-        imageUris.forEach { startCandidateProcessing(it, SourceType.BATCH) }
-        return uriInputProcessor.processBatch(imageUris, persist = false)
-    }
-
-    /**
-     * Process multiple images in batch mode with URI persistence
-     * @param imageUris List of image URIs to process
-     * @return List of extracted coupon information with persisted image URIs
-     */
-    suspend fun processCouponsInBatchWithPersistence(imageUris: List<Uri>): List<Coupon> {
-        imageUris.forEach { startCandidateProcessing(it, SourceType.BATCH) }
-        return uriInputProcessor.processBatch(imageUris, persist = true)
     }
 
     /**
@@ -634,33 +591,6 @@ class CouponInputManager(
             screenshotObserver = null
             Log.d(TAG, "Stopped screenshot monitoring")
         }
-    }
-
-    /**
-     * Handle an intent that might contain a coupon
-     * @param intent The intent to handle
-     * @return The URI of the coupon image/PDF, or null if not found
-     */
-    fun handleIntent(intent: Intent): Uri? {
-        return intentInputReader.handleIntent(intent)
-    }
-
-    /**
-     * Get the text from an intent
-     * @param intent The intent to extract text from
-     * @return The text or null if not found
-     */
-    fun getTextFromIntent(intent: Intent): String? {
-        return intentInputReader.getTextFromIntent(intent)
-    }
-
-    /**
-     * Get multiple image URIs from an intent
-     * @param intent The intent to extract URIs from
-     * @return List of URIs or empty list if not found
-     */
-    fun getMultipleImagesFromIntent(intent: Intent): List<Uri> {
-        return intentInputReader.getMultipleImagesFromIntent(intent)
     }
 
     /**

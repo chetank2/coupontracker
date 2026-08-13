@@ -7,28 +7,100 @@ import android.util.Log
 import androidx.security.crypto.EncryptedSharedPreferences
 import androidx.security.crypto.MasterKey
 import com.example.coupontracker.util.ApiType
+import com.example.coupontracker.BuildConfig
 import java.io.IOException
 import java.security.GeneralSecurityException
 import java.security.KeyStore
+import java.util.UUID
 import java.util.Calendar
 import java.util.Date
 import javax.inject.Inject
 import javax.inject.Singleton
+import javax.crypto.AEADBadTagException
+
+enum class SecureWriteResult { SUCCESS, UNAVAILABLE, REJECTED }
+
+interface SecureStoreRecoveryOperations {
+    fun quarantine(preferencesFileName: String, timestampMillis: Long): Boolean
+    fun clearCanonicalPreferences(preferencesFileName: String): Boolean
+    fun deleteMasterKeyAlias(alias: String): Boolean
+}
+
+private class AndroidSecureStoreRecoveryOperations(
+    private val context: Context
+) : SecureStoreRecoveryOperations {
+    override fun quarantine(preferencesFileName: String, timestampMillis: Long): Boolean {
+        val directory = java.io.File(context.applicationInfo.dataDir, "shared_prefs")
+        val source = java.io.File(directory, "$preferencesFileName.xml")
+        if (!source.exists()) return true
+        val target = java.io.File(directory, "$preferencesFileName.xml.corrupt-$timestampMillis")
+        if (source.renameTo(target)) return true
+        return runCatching {
+            source.copyTo(target, overwrite = false)
+            val copied = target.length() == source.length()
+            copied && source.delete()
+        }.getOrDefault(false)
+    }
+
+    override fun deleteMasterKeyAlias(alias: String): Boolean = runCatching {
+        val keyStore = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+        if (keyStore.containsAlias(alias)) keyStore.deleteEntry(alias)
+        true
+    }.getOrDefault(false)
+
+    override fun clearCanonicalPreferences(preferencesFileName: String): Boolean =
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            context.deleteSharedPreferences(preferencesFileName)
+        } else {
+            context.getSharedPreferences(preferencesFileName, Context.MODE_PRIVATE)
+                .edit().clear().commit()
+        }
+}
+
+private inline fun <reified T : Throwable> Throwable.hasCause(): Boolean {
+    var current: Throwable? = this
+    while (current != null) {
+        if (current is T) return true
+        current = current.cause
+    }
+    return false
+}
 
 /**
  * Secure preferences manager for storing sensitive information like API keys
  * Uses EncryptedSharedPreferences for secure storage
  */
 @Singleton
-class SecurePreferencesManager @Inject constructor(
-    private val context: Context
+open class SecurePreferencesManager @Inject constructor(
+    private val context: Context,
+    private val encryptedStoreFactory: () -> SharedPreferences = {
+        createEncryptedStore(context)
+    },
+    private val recoveryOperations: SecureStoreRecoveryOperations =
+        AndroidSecureStoreRecoveryOperations(context)
 ) {
+    enum class SecureStoreRecoveryReason {
+        CRYPTO_CORRUPTION,
+        INVALID_KEY,
+        CORRUPT_XML,
+        TRANSIENT_IO,
+        SECURITY_UNAVAILABLE,
+        RECOVERY_LOCKED
+    }
+    sealed interface SecureStoreResult {
+        data object AVAILABLE : SecureStoreResult
+        data class RECOVERED_EMPTY(val reason: SecureStoreRecoveryReason) : SecureStoreResult
+        data class UNAVAILABLE(val reason: SecureStoreRecoveryReason) : SecureStoreResult
+    }
+
     companion object {
         private const val TAG = "SecurePrefsManager"
 
         // Preference file names
         private const val SECURE_PREFS_FILE = "secure_coupon_tracker_prefs"
-        private const val LEGACY_PREFS_FILE = "coupon_tracker_prefs"
+        private const val HEALTH_KEY = "__secure_store_health__"
+        private const val MASTER_KEY_ALIAS = "_androidx_security_master_key_"
+        private const val RECOVERY_MARKER_KEY = "__secure_store_recovered__"
 
         // Key names
         const val KEY_GOOGLE_CLOUD_VISION_API_KEY = "google_cloud_vision_api_key"
@@ -57,143 +129,199 @@ class SecurePreferencesManager @Inject constructor(
         const val KEY_GEMMA_VISION_LICENSE_ACCEPTED = "gemma_vision_license_accepted"
         const val KEY_QWEN_TEXT_CLEANER_ENABLED = "qwen_text_cleaner_enabled"
         const val KEY_GEMMA_VISION_VERIFIER_ENABLED = "gemma_vision_verifier_enabled"
+        const val KEY_CAPTURE_VALIDATION_DATA = "feature_capture_validation_feedback"
 
         // Key rotation period in days
         private const val KEY_ROTATION_PERIOD_DAYS = 90
 
-        // Default admin password
-        private const val DEFAULT_ADMIN_PASSWORD = "coupontracker123"
+        private fun createEncryptedStore(context: Context): SharedPreferences {
+            if (BuildConfig.DEBUG && BuildConfig.ALLOW_PLAINTEXT_SECURE_PREFERENCES) {
+                return context.getSharedPreferences(
+                    "debug_plaintext_secure_preferences",
+                    Context.MODE_PRIVATE
+                )
+            }
+            val masterKey = MasterKey.Builder(context)
+                .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
+                .build()
+            return EncryptedSharedPreferences.create(
+                context,
+                SECURE_PREFS_FILE,
+                masterKey,
+                EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
+                EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
+            )
+        }
+
+        private val GATED_BOOLEAN_KEYS = setOf(
+            KEY_USE_MISTRAL_API,
+            KEY_LLM_MODEL_DOWNLOADED,
+            KEY_LLM_AUTO_DOWNLOAD_ENABLED,
+            KEY_MINICPM_LICENSE_ACCEPTED,
+            KEY_GEMMA_VISION_LICENSE_ACCEPTED,
+            KEY_QWEN_TEXT_CLEANER_ENABLED,
+            KEY_GEMMA_VISION_VERIFIER_ENABLED,
+            KEY_CAPTURE_VALIDATION_DATA,
+            KEY_PROTECTED_FEATURES_UNLOCKED
+        )
     }
 
-    // Encrypted SharedPreferences instance
-    private val securePrefs: SharedPreferences by lazy {
-        createEncryptedSharedPreferences()
-    }
-
-    // Legacy SharedPreferences for migration
-    private val legacyPrefs: SharedPreferences by lazy {
-        context.getSharedPreferences(LEGACY_PREFS_FILE, Context.MODE_PRIVATE)
-    }
+    @Volatile private var securePrefs: SharedPreferences? = null
+    @Volatile private var initializationResult: SecureStoreResult? = null
 
     /**
      * Create encrypted shared preferences
      */
-    private fun createEncryptedSharedPreferences(): SharedPreferences {
-        return try {
-            // For testing purposes, just use regular SharedPreferences
-            // This avoids crashes in the emulator environment
-            if (Build.FINGERPRINT.contains("generic") || Build.FINGERPRINT.contains("sdk_gphone")) {
-                Log.d(TAG, "Running in emulator, using regular SharedPreferences")
-                return context.getSharedPreferences(SECURE_PREFS_FILE, Context.MODE_PRIVATE)
-            }
-
-            try {
-                // Create or retrieve the Master Key for encryption/decryption
-                val masterKey = MasterKey.Builder(context)
-                    .setKeyScheme(MasterKey.KeyScheme.AES256_GCM)
-                    .build()
-
-                // Create the EncryptedSharedPreferences
-                EncryptedSharedPreferences.create(
-                    context,
-                    SECURE_PREFS_FILE,
-                    masterKey,
-                    EncryptedSharedPreferences.PrefKeyEncryptionScheme.AES256_SIV,
-                    EncryptedSharedPreferences.PrefValueEncryptionScheme.AES256_GCM
-                )
-            } catch (e: Exception) {
-                Log.e(TAG, "Error creating encrypted shared preferences, falling back to regular", e)
-                context.getSharedPreferences(SECURE_PREFS_FILE, Context.MODE_PRIVATE)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Critical error creating preferences", e)
-            // Fallback to regular SharedPreferences in case of error
-            context.getSharedPreferences(SECURE_PREFS_FILE, Context.MODE_PRIVATE)
-        }
-    }
-
     /**
      * Initialize the secure preferences manager
      * Migrates data from legacy preferences if needed
      */
-    fun initialize() {
+    @Synchronized
+    open fun initialize(): SecureStoreResult {
+        initializationResult?.let { return it }
+        when (val first = openSecureStore()) {
+        is StoreOpen.Available -> {
+            securePrefs = first.preferences
+            initializationResult = SecureStoreResult.AVAILABLE
+            initializeNonSecretDefaults(first.preferences)
+            return requireNotNull(initializationResult)
+        }
+        is StoreOpen.Unavailable -> return SecureStoreResult.UNAVAILABLE(first.reason)
+            .also { initializationResult = it }
+        is StoreOpen.Corrupt -> {
+            if (!recoveryOperations.quarantine(SECURE_PREFS_FILE, System.currentTimeMillis())) {
+                return SecureStoreResult.UNAVAILABLE(SecureStoreRecoveryReason.RECOVERY_LOCKED)
+                    .also { initializationResult = it }
+            }
+            if (!recoveryOperations.clearCanonicalPreferences(SECURE_PREFS_FILE)) {
+                return SecureStoreResult.UNAVAILABLE(SecureStoreRecoveryReason.RECOVERY_LOCKED)
+                    .also { initializationResult = it }
+            }
+            if (!recoveryOperations.deleteMasterKeyAlias(MASTER_KEY_ALIAS)) {
+                return SecureStoreResult.UNAVAILABLE(SecureStoreRecoveryReason.RECOVERY_LOCKED)
+                    .also { initializationResult = it }
+            }
+            val recovered = openSecureStore()
+            if (recovered is StoreOpen.Available) {
+                securePrefs = recovered.preferences
+                val recoveryCommitted = recovered.preferences.edit().apply {
+                    GATED_BOOLEAN_KEYS.forEach { putBoolean(it, false) }
+                    putBoolean(RECOVERY_MARKER_KEY, true)
+                }.commit()
+                if (!recoveryCommitted) {
+                    securePrefs = null
+                    return SecureStoreResult.UNAVAILABLE(SecureStoreRecoveryReason.RECOVERY_LOCKED)
+                        .also { initializationResult = it }
+                }
+                initializationResult = SecureStoreResult.RECOVERED_EMPTY(first.reason)
+                initializeNonSecretDefaults(recovered.preferences)
+                return requireNotNull(initializationResult)
+            }
+            val reason = when (recovered) {
+                is StoreOpen.Corrupt -> recovered.reason
+                is StoreOpen.Unavailable -> recovered.reason
+                else -> first.reason
+            }
+            return SecureStoreResult.UNAVAILABLE(reason).also { initializationResult = it }
+        }
+        }
+    }
+
+    fun health(): SecureStoreResult = initializationResult ?: initialize()
+
+    private fun openSecureStore(): StoreOpen = try {
+        val prefs = encryptedStoreFactory().also { it.all }
+        val nonce = UUID.randomUUID().toString()
+        if (!prefs.edit().putString(HEALTH_KEY, nonce).commit() ||
+            prefs.getString(HEALTH_KEY, null) != nonce ||
+            !prefs.edit().remove(HEALTH_KEY).commit()
+        ) StoreOpen.Unavailable(SecureStoreRecoveryReason.TRANSIENT_IO)
+        else StoreOpen.Available(prefs)
+    } catch (_: android.security.keystore.KeyPermanentlyInvalidatedException) {
+        StoreOpen.Corrupt(SecureStoreRecoveryReason.INVALID_KEY)
+    } catch (error: GeneralSecurityException) {
+        if (error.hasCause<AEADBadTagException>()) {
+            StoreOpen.Corrupt(SecureStoreRecoveryReason.CRYPTO_CORRUPTION)
+        } else {
+            StoreOpen.Unavailable(SecureStoreRecoveryReason.SECURITY_UNAVAILABLE)
+        }
+    } catch (_: org.xmlpull.v1.XmlPullParserException) {
+        StoreOpen.Corrupt(SecureStoreRecoveryReason.CORRUPT_XML)
+    } catch (_: ClassCastException) {
+        StoreOpen.Corrupt(SecureStoreRecoveryReason.CORRUPT_XML)
+    } catch (_: IOException) {
+        StoreOpen.Unavailable(SecureStoreRecoveryReason.TRANSIENT_IO)
+    } catch (_: SecurityException) {
+        StoreOpen.Unavailable(SecureStoreRecoveryReason.SECURITY_UNAVAILABLE)
+    }
+
+    private sealed interface StoreOpen {
+        data class Available(val preferences: SharedPreferences) : StoreOpen
+        data class Corrupt(val reason: SecureStoreRecoveryReason) : StoreOpen
+        data class Unavailable(val reason: SecureStoreRecoveryReason) : StoreOpen
+    }
+
+    private fun initializeNonSecretDefaults(prefs: SharedPreferences) {
         try {
-            // Check if we need to migrate from legacy preferences
-            if (!securePrefs.contains(KEY_GOOGLE_CLOUD_VISION_API_KEY) &&
-                legacyPrefs.contains(KEY_GOOGLE_CLOUD_VISION_API_KEY)) {
-                migrateFromLegacyPreferences()
-            }
-
-            // Check if we need to set up key rotation
-            if (!securePrefs.contains(KEY_API_KEY_ROTATION_DATE)) {
+            if (!prefs.contains(KEY_API_KEY_ROTATION_DATE)) {
                 // Set initial rotation date
-                setNextKeyRotationDate()
-            }
-
-            // Set default admin password if not already set
-            if (!securePrefs.contains(KEY_ADMIN_PASSWORD)) {
-                securePrefs.edit().putString(KEY_ADMIN_PASSWORD, DEFAULT_ADMIN_PASSWORD).apply()
+                if (setNextKeyRotationDate() != SecureWriteResult.SUCCESS) {
+                    securePrefs = null
+                    initializationResult = SecureStoreResult.UNAVAILABLE(
+                        SecureStoreRecoveryReason.TRANSIENT_IO
+                    )
+                    return
+                }
             }
 
             // Check if keys need rotation
             checkKeyRotation()
-        } catch (e: Exception) {
-            Log.e(TAG, "Error during initialization, continuing with default values", e)
-            // Continue with default values
+        } catch (_: ClassCastException) {
+            // Typed corruption leaves the store unavailable to callers until a later process.
+            securePrefs = null
+            initializationResult = SecureStoreResult.UNAVAILABLE(SecureStoreRecoveryReason.CORRUPT_XML)
         }
-    }
-
-    /**
-     * Migrate data from legacy preferences to secure preferences
-     */
-    private fun migrateFromLegacyPreferences() {
-        Log.d(TAG, "Migrating from legacy preferences to secure preferences")
-
-        // Get values from legacy preferences
-        val googleApiKey = legacyPrefs.getString(KEY_GOOGLE_CLOUD_VISION_API_KEY, null)
-        val mistralApiKey = legacyPrefs.getString(KEY_MISTRAL_API_KEY, null)
-        val selectedApi = legacyPrefs.getString(KEY_SELECTED_API, null)
-        val useMistralApi = legacyPrefs.getBoolean(KEY_USE_MISTRAL_API, false)
-
-        // Save to secure preferences
-        val editor = securePrefs.edit()
-
-        googleApiKey?.let { editor.putString(KEY_GOOGLE_CLOUD_VISION_API_KEY, it) }
-        mistralApiKey?.let { editor.putString(KEY_MISTRAL_API_KEY, it) }
-        selectedApi?.let { editor.putString(KEY_SELECTED_API, it) }
-        editor.putBoolean(KEY_USE_MISTRAL_API, useMistralApi)
-
-        editor.apply()
-
-        Log.d(TAG, "Migration completed")
     }
 
     /**
      * Get a string value from secure preferences
      */
     fun getString(key: String, defaultValue: String? = null): String? {
-        return securePrefs.getString(key, defaultValue)
+        return prefsOrNull()?.getString(key, defaultValue) ?: defaultValue
     }
 
     /**
      * Get a boolean value from secure preferences
      */
     fun getBoolean(key: String, defaultValue: Boolean = false): Boolean {
-        return securePrefs.getBoolean(key, defaultValue)
+        val prefs = prefsOrNull()
+        if (key in GATED_BOOLEAN_KEYS) {
+            return if (prefs?.contains(key) == true) prefs.getBoolean(key, false) else false
+        }
+        return prefs?.getBoolean(key, defaultValue) ?: defaultValue
     }
 
     /**
      * Save a string value to secure preferences
      */
-    fun saveString(key: String, value: String?) {
-        securePrefs.edit().putString(key, value).apply()
+    fun saveString(key: String, value: String?): SecureWriteResult = write {
+        it.putString(key, value)
     }
 
     /**
      * Save a boolean value to secure preferences
      */
-    fun saveBoolean(key: String, value: Boolean) {
-        securePrefs.edit().putBoolean(key, value).apply()
+    fun saveBoolean(key: String, value: Boolean): SecureWriteResult = write {
+        it.putBoolean(key, value)
+    }
+
+    private fun write(mutation: (SharedPreferences.Editor) -> SharedPreferences.Editor): SecureWriteResult {
+        val prefs = prefsOrNull() ?: return SecureWriteResult.UNAVAILABLE
+        return try {
+            if (mutation(prefs.edit()).commit()) SecureWriteResult.SUCCESS else SecureWriteResult.REJECTED
+        } catch (_: SecurityException) {
+            SecureWriteResult.UNAVAILABLE
+        }
     }
 
     /**
@@ -202,7 +330,7 @@ class SecurePreferencesManager @Inject constructor(
     fun registerOnSharedPreferenceChangeListener(
         listener: SharedPreferences.OnSharedPreferenceChangeListener
     ) {
-        securePrefs.registerOnSharedPreferenceChangeListener(listener)
+        prefsOrNull()?.registerOnSharedPreferenceChangeListener(listener)
     }
 
     /**
@@ -211,27 +339,33 @@ class SecurePreferencesManager @Inject constructor(
     fun unregisterOnSharedPreferenceChangeListener(
         listener: SharedPreferences.OnSharedPreferenceChangeListener
     ) {
-        securePrefs.unregisterOnSharedPreferenceChangeListener(listener)
+        prefsOrNull()?.unregisterOnSharedPreferenceChangeListener(listener)
+    }
+
+    private fun prefsOrNull(): SharedPreferences? {
+        if (initializationResult == null) initialize()
+        return securePrefs
     }
 
     /**
      * Set the next key rotation date
      */
-    private fun setNextKeyRotationDate() {
+    private fun setNextKeyRotationDate(): SecureWriteResult {
         val calendar = Calendar.getInstance()
         calendar.add(Calendar.DAY_OF_YEAR, KEY_ROTATION_PERIOD_DAYS)
         val nextRotationDate = calendar.timeInMillis
 
-        securePrefs.edit().putLong(KEY_API_KEY_ROTATION_DATE, nextRotationDate).apply()
+        val result = write { it.putLong(KEY_API_KEY_ROTATION_DATE, nextRotationDate) }
 
         Log.d(TAG, "Next API key rotation date set to: ${Date(nextRotationDate)}")
+        return result
     }
 
     /**
      * Check if keys need rotation
      */
     private fun checkKeyRotation() {
-        val rotationDate = securePrefs.getLong(KEY_API_KEY_ROTATION_DATE, 0)
+        val rotationDate = prefsOrNull()?.getLong(KEY_API_KEY_ROTATION_DATE, 0) ?: 0
         val currentTime = System.currentTimeMillis()
 
         if (rotationDate > 0 && currentTime >= rotationDate) {
@@ -245,7 +379,7 @@ class SecurePreferencesManager @Inject constructor(
      * Get days until next key rotation
      */
     fun getDaysUntilKeyRotation(): Int {
-        val rotationDate = securePrefs.getLong(KEY_API_KEY_ROTATION_DATE, 0)
+        val rotationDate = prefsOrNull()?.getLong(KEY_API_KEY_ROTATION_DATE, 0) ?: 0
         if (rotationDate == 0L) {
             setNextKeyRotationDate()
             return KEY_ROTATION_PERIOD_DAYS
@@ -330,9 +464,7 @@ class SecurePreferencesManager @Inject constructor(
      * Set the selected API type
      * @param apiType The API type to select
      */
-    fun setSelectedApiType(apiType: ApiType) {
-        saveString(KEY_SELECTED_API_TYPE, apiType.toString())
-    }
+    fun setSelectedApiType(apiType: ApiType) = saveString(KEY_SELECTED_API_TYPE, apiType.toString())
 
     // Removed legacy string-based setSelectedApiType to avoid overload ambiguity
     // Use ApiType enum directly
@@ -358,9 +490,7 @@ class SecurePreferencesManager @Inject constructor(
     /**
      * Set LLM model download status
      */
-    fun setLlmModelDownloaded(downloaded: Boolean) {
-        saveBoolean(KEY_LLM_MODEL_DOWNLOADED, downloaded)
-    }
+    fun setLlmModelDownloaded(downloaded: Boolean) = saveBoolean(KEY_LLM_MODEL_DOWNLOADED, downloaded)
 
     /**
      * Get LLM model version
@@ -372,9 +502,7 @@ class SecurePreferencesManager @Inject constructor(
     /**
      * Set LLM model version
      */
-    fun setLlmModelVersion(version: String) {
-        saveString(KEY_LLM_MODEL_VERSION, version)
-    }
+    fun setLlmModelVersion(version: String) = saveString(KEY_LLM_MODEL_VERSION, version)
 
     /**
      * Get LLM model size in MB
@@ -386,9 +514,7 @@ class SecurePreferencesManager @Inject constructor(
     /**
      * Set LLM model size in MB
      */
-    fun setLlmModelSizeMB(sizeMB: Float) {
-        saveString(KEY_LLM_MODEL_SIZE_MB, sizeMB.toString())
-    }
+    fun setLlmModelSizeMB(sizeMB: Float) = saveString(KEY_LLM_MODEL_SIZE_MB, sizeMB.toString())
 
     /**
      * Get LLM model checksum
@@ -400,9 +526,23 @@ class SecurePreferencesManager @Inject constructor(
     /**
      * Set LLM model checksum
      */
-    fun setLlmModelChecksum(checksum: String) {
-        saveString(KEY_LLM_MODEL_CHECKSUM, checksum)
+    fun setLlmModelChecksum(checksum: String) = saveString(KEY_LLM_MODEL_CHECKSUM, checksum)
+
+    fun setLlmModelMetadata(
+        downloaded: Boolean,
+        version: String,
+        sizeMB: Float,
+        checksum: String
+    ): SecureWriteResult = write { editor ->
+        editor
+            .putBoolean(KEY_LLM_MODEL_DOWNLOADED, downloaded)
+            .putString(KEY_LLM_MODEL_VERSION, version)
+            .putString(KEY_LLM_MODEL_SIZE_MB, sizeMB.toString())
+            .putString(KEY_LLM_MODEL_CHECKSUM, checksum)
     }
+
+    fun clearLlmModelMetadata(): SecureWriteResult =
+        setLlmModelMetadata(downloaded = false, version = "", sizeMB = 0f, checksum = "")
 
     /**
      * Get whether auto-download is enabled for LLM models
@@ -414,9 +554,7 @@ class SecurePreferencesManager @Inject constructor(
     /**
      * Set LLM auto-download preference
      */
-    fun setLlmAutoDownloadEnabled(enabled: Boolean) {
-        saveBoolean(KEY_LLM_AUTO_DOWNLOAD_ENABLED, enabled)
-    }
+    fun setLlmAutoDownloadEnabled(enabled: Boolean) = saveBoolean(KEY_LLM_AUTO_DOWNLOAD_ENABLED, enabled)
 
     /**
      * Get whether LLM downloads should be WiFi-only
@@ -428,62 +566,60 @@ class SecurePreferencesManager @Inject constructor(
     /**
      * Set LLM WiFi-only download preference
      */
-    fun setLlmDownloadWifiOnly(wifiOnly: Boolean) {
-        saveBoolean(KEY_LLM_DOWNLOAD_WIFI_ONLY, wifiOnly)
-    }
+    fun setLlmDownloadWifiOnly(wifiOnly: Boolean) = saveBoolean(KEY_LLM_DOWNLOAD_WIFI_ONLY, wifiOnly)
 
     /**
      * Get any override that should be used instead of the default model base URL.
      */
     fun getLlmModelBaseUrlOverride(): String? {
-        return securePrefs.getString(KEY_LLM_MODEL_BASE_URL_OVERRIDE, null)?.takeIf { it.isNotBlank() }
+        return getString(KEY_LLM_MODEL_BASE_URL_OVERRIDE)?.takeIf { it.isNotBlank() }
     }
 
     /**
      * Persist an override for the model base URL or clear it when null/blank.
      */
-    fun setLlmModelBaseUrlOverride(baseUrl: String?) {
-        securePrefs.edit().apply {
+    fun setLlmModelBaseUrlOverride(baseUrl: String?): SecureWriteResult = write {
+        it.apply {
             if (baseUrl.isNullOrBlank()) {
                 remove(KEY_LLM_MODEL_BASE_URL_OVERRIDE)
             } else {
                 putString(KEY_LLM_MODEL_BASE_URL_OVERRIDE, baseUrl)
             }
-        }.apply()
+        }
     }
 
     /**
      * Get the preferred mirror for the Qwen2.5 model if one has been configured.
      */
     fun getQwen25ModelBaseUrlOverride(): String? {
-        return securePrefs.getString(KEY_QWEN25_MODEL_BASE_URL_OVERRIDE, null)?.takeIf { it.isNotBlank() }
+        return getString(KEY_QWEN25_MODEL_BASE_URL_OVERRIDE)?.takeIf { it.isNotBlank() }
     }
 
     /**
      * Persist or clear the preferred Qwen2.5 model mirror.
      */
-    fun setQwen25ModelBaseUrlOverride(baseUrl: String?) {
-        securePrefs.edit().apply {
+    fun setQwen25ModelBaseUrlOverride(baseUrl: String?): SecureWriteResult = write {
+        it.apply {
             if (baseUrl.isNullOrBlank()) {
                 remove(KEY_QWEN25_MODEL_BASE_URL_OVERRIDE)
             } else {
                 putString(KEY_QWEN25_MODEL_BASE_URL_OVERRIDE, baseUrl)
             }
-        }.apply()
+        }
     }
 
     fun getGemmaVisionModelBaseUrlOverride(): String? {
-        return securePrefs.getString(KEY_GEMMA_VISION_MODEL_BASE_URL_OVERRIDE, null)?.takeIf { it.isNotBlank() }
+        return getString(KEY_GEMMA_VISION_MODEL_BASE_URL_OVERRIDE)?.takeIf { it.isNotBlank() }
     }
 
-    fun setGemmaVisionModelBaseUrlOverride(baseUrl: String?) {
-        securePrefs.edit().apply {
+    fun setGemmaVisionModelBaseUrlOverride(baseUrl: String?): SecureWriteResult = write {
+        it.apply {
             if (baseUrl.isNullOrBlank()) {
                 remove(KEY_GEMMA_VISION_MODEL_BASE_URL_OVERRIDE)
             } else {
                 putString(KEY_GEMMA_VISION_MODEL_BASE_URL_OVERRIDE, baseUrl)
             }
-        }.apply()
+        }
     }
 
     /**
@@ -496,33 +632,25 @@ class SecurePreferencesManager @Inject constructor(
     /**
      * Set MiniCPM license acceptance status
      */
-    fun setMiniCpmLicenseAccepted(accepted: Boolean) {
-        saveBoolean(KEY_MINICPM_LICENSE_ACCEPTED, accepted)
-    }
+    fun setMiniCpmLicenseAccepted(accepted: Boolean) = saveBoolean(KEY_MINICPM_LICENSE_ACCEPTED, accepted)
 
     fun isGemmaVisionLicenseAccepted(): Boolean {
         return getBoolean(KEY_GEMMA_VISION_LICENSE_ACCEPTED, false)
     }
 
-    fun setGemmaVisionLicenseAccepted(accepted: Boolean) {
-        saveBoolean(KEY_GEMMA_VISION_LICENSE_ACCEPTED, accepted)
-    }
+    fun setGemmaVisionLicenseAccepted(accepted: Boolean) = saveBoolean(KEY_GEMMA_VISION_LICENSE_ACCEPTED, accepted)
 
     fun isQwenTextCleanerEnabled(): Boolean {
         return getBoolean(KEY_QWEN_TEXT_CLEANER_ENABLED, true)
     }
 
-    fun setQwenTextCleanerEnabled(enabled: Boolean) {
-        saveBoolean(KEY_QWEN_TEXT_CLEANER_ENABLED, enabled)
-    }
+    fun setQwenTextCleanerEnabled(enabled: Boolean) = saveBoolean(KEY_QWEN_TEXT_CLEANER_ENABLED, enabled)
 
     fun isGemmaVisionVerifierEnabled(): Boolean {
         return getBoolean(KEY_GEMMA_VISION_VERIFIER_ENABLED, true)
     }
 
-    fun setGemmaVisionVerifierEnabled(enabled: Boolean) {
-        saveBoolean(KEY_GEMMA_VISION_VERIFIER_ENABLED, enabled)
-    }
+    fun setGemmaVisionVerifierEnabled(enabled: Boolean) = saveBoolean(KEY_GEMMA_VISION_VERIFIER_ENABLED, enabled)
 
     /**
      * Get comprehensive LLM settings
@@ -543,9 +671,7 @@ class SecurePreferencesManager @Inject constructor(
      * Set the selected Tesseract language
      * @param language The language code to select
      */
-    fun setSelectedTesseractLanguage(language: String) {
-        saveString(KEY_SELECTED_TESSERACT_LANGUAGE, language)
-    }
+    fun setSelectedTesseractLanguage(language: String) = saveString(KEY_SELECTED_TESSERACT_LANGUAGE, language)
 
     /**
      * Check if custom Tesseract model should be used
@@ -559,9 +685,7 @@ class SecurePreferencesManager @Inject constructor(
      * Set whether to use custom Tesseract model
      * @param use True to use custom model, false otherwise
      */
-    fun setUseCustomTesseractModel(use: Boolean) {
-        saveBoolean(KEY_USE_CUSTOM_TESSERACT_MODEL, use)
-    }
+    fun setUseCustomTesseractModel(use: Boolean) = saveBoolean(KEY_USE_CUSTOM_TESSERACT_MODEL, use)
 
     /**
      * Check if the provided password is correct
@@ -569,25 +693,24 @@ class SecurePreferencesManager @Inject constructor(
      * @return True if the password is correct, false otherwise
      */
     fun checkAdminPassword(password: String): Boolean {
-        val storedPassword = getString(KEY_ADMIN_PASSWORD, DEFAULT_ADMIN_PASSWORD)
-        return password == storedPassword
+        if (health() is SecureStoreResult.UNAVAILABLE) return false
+        val storedPassword = getString(KEY_ADMIN_PASSWORD) ?: return false
+        return password.isNotEmpty() && password == storedPassword
     }
 
     /**
      * Set the admin password
      * @param password The new password
      */
-    fun setAdminPassword(password: String) {
-        saveString(KEY_ADMIN_PASSWORD, password)
-    }
+    fun setAdminPassword(password: String): SecureWriteResult =
+        if (password.isBlank()) SecureWriteResult.REJECTED else saveString(KEY_ADMIN_PASSWORD, password)
 
     /**
      * Set the protected features unlock status
      * @param unlocked True if features should be unlocked, false otherwise
      */
-    fun setProtectedFeaturesUnlocked(unlocked: Boolean) {
+    fun setProtectedFeaturesUnlocked(unlocked: Boolean) =
         saveBoolean(KEY_PROTECTED_FEATURES_UNLOCKED, unlocked)
-    }
 
     /**
      * Check if protected features are unlocked

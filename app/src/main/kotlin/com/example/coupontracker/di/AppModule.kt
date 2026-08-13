@@ -65,7 +65,8 @@ object AppModule {
         preSaveVisualOwnershipUseCase: PreSaveVisualOwnershipUseCase,
         processingSessionDao: CouponProcessingSessionDao,
         couponProcessingCoordinator: CouponProcessingCoordinator,
-        candidatePipelineModeProvider: CandidatePipelineModeProvider
+        candidatePipelineModeProvider: CandidatePipelineModeProvider,
+        mediaIntakeOrchestrator: com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator
     ): CouponInputManager {
         return CouponInputManager(
             context = context,
@@ -75,7 +76,8 @@ object AppModule {
             preSaveVisualOwnershipUseCase = preSaveVisualOwnershipUseCase,
             processingSessionDao = processingSessionDao,
             couponProcessingCoordinator = couponProcessingCoordinator,
-            candidatePipelineModeProvider = candidatePipelineModeProvider
+            candidatePipelineModeProvider = candidatePipelineModeProvider,
+            mediaIntakeOrchestrator = mediaIntakeOrchestrator
         )
     }
 

@@ -118,6 +118,7 @@ enum class CandidateStatus {
     SELECTED,
     EXTRACTING,
     VALIDATED,
+    COMMITTING,
     AUTO_SAVED,
     COMMITTED,
     REVIEW_REQUIRED,
@@ -160,7 +161,8 @@ enum class TimestampSource(val confidence: Double) {
 data class CouponProcessingRequest(
     val sourceUri: Uri,
     val sourceType: SourceType,
-    val requestedMode: CandidatePipelineMode
+    val requestedMode: CandidatePipelineMode,
+    val intakeItemKey: String? = null
 )
 
 data class CouponProcessingResult(
@@ -175,7 +177,8 @@ data class CouponProcessingResult(
 data class CouponProcessingSnapshot(
     val session: CouponProcessingSession,
     val candidates: List<CouponProcessingCandidate>,
-    val fieldEvidence: List<com.example.coupontracker.data.local.CouponCandidateFieldEvidence> = emptyList()
+    val fieldEvidence: List<com.example.coupontracker.data.local.CouponCandidateFieldEvidence> = emptyList(),
+    val boundaryEvidence: List<com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence> = emptyList()
 )
 
 enum class CouponProcessingOutcome {

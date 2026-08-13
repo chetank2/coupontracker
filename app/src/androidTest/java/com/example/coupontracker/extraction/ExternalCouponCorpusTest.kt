@@ -6,6 +6,7 @@ import androidx.hilt.work.HiltWorkerFactory
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.work.WorkManager
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidenceDao
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidenceDao
 import com.example.coupontracker.data.local.CouponDao
 import com.example.coupontracker.data.local.CouponProcessingCandidateDao
@@ -39,6 +40,7 @@ class ExternalCouponCorpusTest {
     @Inject lateinit var sessionDao: CouponProcessingSessionDao
     @Inject lateinit var candidateDao: CouponProcessingCandidateDao
     @Inject lateinit var evidenceDao: CouponCandidateFieldEvidenceDao
+    @Inject lateinit var boundaryEvidenceDao: CouponCandidateBoundaryEvidenceDao
     @Inject lateinit var couponDao: CouponDao
     @Inject lateinit var hiltWorkerFactory: HiltWorkerFactory
     @Inject lateinit var securePreferencesManager: SecurePreferencesManager
@@ -77,7 +79,11 @@ class ExternalCouponCorpusTest {
             sessionDao = sessionDao,
             candidateDao = candidateDao,
             evidenceDao = evidenceDao,
+            boundaryEvidenceDao = boundaryEvidenceDao,
             modeProvider = modeProvider,
+            sourceArtifactStore = com.example.coupontracker.data.processing.CandidateSourceArtifactStore(
+                targetContext
+            ),
             scheduler = WorkManagerCandidateProcessingScheduler(WorkManager.getInstance(targetContext))
         )
         val previousMode = modeProvider.current()

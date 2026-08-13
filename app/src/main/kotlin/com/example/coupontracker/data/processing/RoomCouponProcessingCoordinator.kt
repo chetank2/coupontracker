@@ -2,6 +2,7 @@ package com.example.coupontracker.data.processing
 
 import androidx.work.ExistingWorkPolicy
 import androidx.work.Constraints
+import androidx.work.BackoffPolicy
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.workDataOf
@@ -9,6 +10,7 @@ import android.util.Log
 import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.data.local.CouponProcessingCandidateDao
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidenceDao
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidenceDao
 import com.example.coupontracker.data.local.CouponProcessingSessionDao
 import com.example.coupontracker.domain.processing.CANDIDATE_PIPELINE_VERSION
 import com.example.coupontracker.domain.processing.CandidatePipelineMode
@@ -30,6 +32,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.filterNotNull
+import kotlinx.coroutines.flow.flatMapLatest
 
 interface CandidateProcessingScheduler {
     fun enqueue(sessionId: String, mode: CandidatePipelineMode)
@@ -39,7 +42,7 @@ internal fun shouldDeferCandidateWorkUntilIdle(mode: CandidatePipelineMode): Boo
     mode == CandidatePipelineMode.SHADOW
 
 internal fun shouldScheduleCandidateDeadline(mode: CandidatePipelineMode): Boolean =
-    mode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY
+    mode.isAuthoritative
 
 private fun candidateWorkConstraints(mode: CandidatePipelineMode): Constraints =
     if (shouldDeferCandidateWorkUntilIdle(mode)) {
@@ -59,6 +62,7 @@ class WorkManagerCandidateProcessingScheduler @Inject constructor(
         val requestBuilder = OneTimeWorkRequestBuilder<CandidatePipelineWorker>()
             .setInputData(workDataOf(CandidatePipelineWorker.KEY_SESSION_ID to sessionId))
             .setConstraints(candidateWorkConstraints(mode))
+            .setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
         val request = requestBuilder.build()
         workManager.enqueueUniqueWork(
             ProcessingWorkIdentity.candidatePipeline(sessionId, CANDIDATE_PIPELINE_VERSION),
@@ -74,6 +78,7 @@ class WorkManagerCandidateProcessingScheduler @Inject constructor(
                 .setInputData(
                     workDataOf(CandidateSessionDeadlineWorker.KEY_SESSION_ID to sessionId)
                 )
+                .setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
                 .build()
             workManager.enqueueUniqueWork(
                 ProcessingWorkIdentity.candidateDeadline(
@@ -92,10 +97,15 @@ class RoomCouponProcessingCoordinator @Inject constructor(
     private val sessionDao: CouponProcessingSessionDao,
     private val candidateDao: CouponProcessingCandidateDao,
     private val evidenceDao: CouponCandidateFieldEvidenceDao,
+    private val boundaryEvidenceDao: CouponCandidateBoundaryEvidenceDao,
     private val modeProvider: CandidatePipelineModeProvider,
-    private val scheduler: CandidateProcessingScheduler
+    private val scheduler: CandidateProcessingScheduler,
+    private val sourceArtifactStore: CandidateSourceArtifactStore
 ) : CouponProcessingCoordinator {
     override suspend fun start(request: CouponProcessingRequest): CouponProcessingResult {
+        request.intakeItemKey?.let { key ->
+            sessionDao.getByIntakeItemKey(key)?.let { return it.toProcessingResult() }
+        }
         // The installed flag is authoritative; an intake caller cannot escalate
         // itself from SHADOW/OFF into a writing mode.
         val resolution = CandidatePipelineReleasePolicy.resolve(
@@ -105,15 +115,21 @@ class RoomCouponProcessingCoordinator @Inject constructor(
         val effectiveMode = resolution.effectiveMode
         val sessionId = UUID.randomUUID().toString()
         val now = System.currentTimeMillis()
+        // Do not publish ACCEPTED until source bytes are independent from the
+        // caller's temporary URI grant.
+        val sourceArtifact = sourceArtifactStore.stage(sessionId, request.sourceUri, now)
         val status = if (effectiveMode == CandidatePipelineMode.OFF) {
             SessionStatus.COMPLETED
         } else {
             SessionStatus.ACCEPTED
         }
-        sessionDao.insert(
+        val session =
             CouponProcessingSession(
                 sessionId = sessionId,
-                sourceUri = request.sourceUri.toString(),
+                sourceUri = sourceArtifact.normalizedUri,
+                originalSourceUri = sourceArtifact.originalUri,
+                normalizedSourceUri = sourceArtifact.normalizedUri,
+                intakeItemKey = request.intakeItemKey,
                 sourceType = request.sourceType.name,
                 status = status.name,
                 pipelineVersion = CANDIDATE_PIPELINE_VERSION,
@@ -121,6 +137,13 @@ class RoomCouponProcessingCoordinator @Inject constructor(
                 effectiveMode = effectiveMode.name,
                 modeDowngradeReason = resolution.downgradeReason,
                 rolloutMode = effectiveMode.name,
+                sourceWidth = sourceArtifact.width,
+                sourceHeight = sourceArtifact.height,
+                sourceOrientation = sourceArtifact.orientationDegrees,
+                sourceContentHash = sourceArtifact.contentHash,
+                captureTimestamp = sourceArtifact.captureTimestamp,
+                timestampSource = sourceArtifact.timestampSource,
+                timestampConfidence = sourceArtifact.timestampConfidence,
                 totalItems = 1,
                 processedItems = if (effectiveMode == CandidatePipelineMode.OFF) 1 else 0,
                 lastCompletedStage = if (effectiveMode == CandidatePipelineMode.OFF) {
@@ -133,7 +156,15 @@ class RoomCouponProcessingCoordinator @Inject constructor(
                 updatedAt = now,
                 completedAt = if (effectiveMode == CandidatePipelineMode.OFF) now else null
             )
-        )
+        try {
+            sessionDao.insert(session)
+        } catch (error: Throwable) {
+            sourceArtifactStore.release(sessionId)
+            request.intakeItemKey?.let { key ->
+                sessionDao.getByIntakeItemKey(key)?.let { return it.toProcessingResult() }
+            }
+            throw error
+        }
         Log.i(
             TAG,
             "CANDIDATE_ROUTE sessionId=$sessionId sourceType=${request.sourceType.name} " +
@@ -155,17 +186,31 @@ class RoomCouponProcessingCoordinator @Inject constructor(
         )
     }
 
+    private fun CouponProcessingSession.toProcessingResult() = CouponProcessingResult(
+        sessionId = sessionId,
+        status = SessionStatus.valueOf(status),
+        effectiveMode = CandidatePipelineMode.valueOf(effectiveMode),
+        detectedCandidateCount = detectedCandidateCount,
+        committedCouponIds = emptyList(),
+        reviewCandidateCount = reviewCandidateCount
+    )
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     override fun observe(sessionId: String): Flow<CouponProcessingSnapshot> =
-        combine(
-            sessionDao.observeById(sessionId).filterNotNull(),
-            candidateDao.observeForSession(sessionId),
-            evidenceDao.observeForSession(sessionId)
-        ) { session, candidates, evidence ->
-            CouponProcessingSnapshot(
-                session = session,
-                candidates = candidates,
-                fieldEvidence = evidence
-            )
+        sessionDao.observeById(sessionId).filterNotNull().flatMapLatest { session ->
+            combine(
+                candidateDao.observeForRevision(sessionId, session.layoutRevision),
+                evidenceDao.observeForSession(sessionId),
+                boundaryEvidenceDao.observeForSession(sessionId)
+            ) { candidates, evidence, boundaryEvidence ->
+                val activeIds = candidates.mapTo(hashSetOf()) { it.candidateId }
+                CouponProcessingSnapshot(
+                    session = session,
+                    candidates = candidates,
+                    fieldEvidence = evidence.filter { it.candidateId in activeIds },
+                    boundaryEvidence = boundaryEvidence.filter { it.candidateId in activeIds }
+                )
+            }
         }
 
     private companion object {

@@ -23,6 +23,7 @@ import com.example.coupontracker.domain.processing.durableOutcome
 import com.example.coupontracker.domain.processing.CouponProcessingCoordinator
 import com.example.coupontracker.domain.usecase.FailCandidateSessionDeadlineUseCase
 import com.example.coupontracker.domain.usecase.ResolveCandidateReviewUseCase
+import com.example.coupontracker.domain.usecase.CandidateReviewResult
 import com.example.coupontracker.util.ExtractionRecommendation
 import com.example.coupontracker.worker.CouponVerificationScheduler
 import com.example.coupontracker.ui.intake.IntakePresentation
@@ -252,11 +253,16 @@ class CouponFormViewModel @Inject constructor(
                 val reviewSessionId = _uiState.value.candidateSessionId
                 val reviewCandidateId = _uiState.value.candidateId
                 if (reviewSessionId != null && reviewCandidateId != null) {
-                    val savedCouponId = resolveCandidateReview.accept(
+                    val reviewResult = resolveCandidateReview.accept(
                         sessionId = reviewSessionId,
                         candidateId = reviewCandidateId,
                         coupon = coupon
                     )
+                    val savedCouponId = (reviewResult as? CandidateReviewResult.Accepted)?.couponId
+                        ?: error(
+                            (reviewResult as? CandidateReviewResult.Invalid)?.reason
+                                ?: "Candidate review was already resolved"
+                        )
                     val savedCoupon = couponRepository.getCouponById(savedCouponId)
                         ?: coupon.copy(id = savedCouponId)
                     updateState {
@@ -441,6 +447,10 @@ class CouponFormViewModel @Inject constructor(
             return
         }
         applyCandidate(presentation, snapshot.session.sessionId)
+    }
+
+    fun consumeMultiPreviewNavigation() {
+        updateState { it.copy(multiPreviewSessionId = null) }
     }
 
     fun observeCandidateSession(sessionId: String, candidateId: String? = null) {

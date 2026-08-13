@@ -10,6 +10,7 @@ import com.example.coupontracker.BuildConfig
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.domain.usecase.BatchScanReadinessUseCase
 import com.example.coupontracker.domain.usecase.SaveBatchCouponsUseCase
+import com.example.coupontracker.domain.processing.SourceType
 import com.example.coupontracker.extraction.capture.BatchCaptureOrchestrator
 import com.example.coupontracker.extraction.capture.BatchImageExtractionOrchestrator
 import com.example.coupontracker.util.CouponInputManager
@@ -34,7 +35,21 @@ class BatchScannerViewModel @Inject constructor(
     private val batchCaptureOrchestrator: BatchCaptureOrchestrator,
     private val batchImageExtractionOrchestrator: BatchImageExtractionOrchestrator,
     private val saveBatchCouponsUseCase: SaveBatchCouponsUseCase
+    ,private val mediaIntake: com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator
 ) : AndroidViewModel(application) {
+
+    fun consumeIntakeBatch(batchId: String) {
+        viewModelScope.launch {
+            val prepared = mediaIntake.getPrepared(batchId) ?: return@launch
+            prepared.items
+                .filter { it.status == "READY" }
+                .groupBy { SourceType.valueOf(it.sourceType) }
+                .forEach { (sourceType, items) ->
+                    addImages(items.mapNotNull { it.durableUri?.let(Uri::parse) }, sourceType)
+                }
+            updateState { it.copy(intakeBatchId = batchId) }
+        }
+    }
 
     private val _uiState = MutableStateFlow(BatchScannerUiState())
     val uiState: StateFlow<BatchScannerUiState> = _uiState.asStateFlow()
@@ -178,15 +193,11 @@ class BatchScannerViewModel @Inject constructor(
                 val strategy = com.example.coupontracker.util.ExtractionConfig.getStrategy()
                 Log.d(TAG, "Batch: Starting with strategy ${strategy.name}, ${_uiState.value.selectedImages.size} images")
 
-                val candidateSessions = _uiState.value.selectedImages.mapNotNull { selected ->
-                    if (selected.isPdf()) {
-                        couponInputManager.startPdfCandidateProcessing(selected.uri)
-                    } else {
-                        couponInputManager.startCandidateProcessing(
-                            selected.uri,
-                            selected.sourceType
-                        )
-                    }
+                val candidateSessions = _uiState.value.intakeBatchId?.let { batchId ->
+                    mediaIntake.processClaimed(batchId)
+                } ?: _uiState.value.selectedImages.flatMap { selected ->
+                    if (selected.isPdf()) couponInputManager.startPdfCandidateProcessingAll(selected.uri)
+                    else listOfNotNull(couponInputManager.startCandidateProcessing(selected.uri, selected.sourceType))
                 }
                 if (
                     candidateSessions.isNotEmpty() &&
@@ -396,7 +407,8 @@ data class BatchScannerUiState(
     val currentlyProcessingImage: SelectedImage? = null,
     val notice: String? = null,
     val processingAccepted: Boolean = false,
-    val processingSessionIds: List<String> = emptyList()
+    val processingSessionIds: List<String> = emptyList(),
+    val intakeBatchId: String? = null
 )
 
 data class SelectedImage(

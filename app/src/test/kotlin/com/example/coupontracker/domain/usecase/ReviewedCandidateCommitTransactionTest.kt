@@ -1,0 +1,195 @@
+package com.example.coupontracker.domain.usecase
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence
+import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
+import com.example.coupontracker.data.local.CouponDatabase
+import com.example.coupontracker.data.local.CouponProcessingCandidate
+import com.example.coupontracker.data.local.CouponProcessingSession
+import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.repository.CouponReminderScheduler
+import com.example.coupontracker.data.repository.CouponRepositoryImpl
+import io.mockk.mockk
+import java.util.Date
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.runBlocking
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class ReviewedCandidateCommitTransactionTest {
+    private lateinit var database: CouponDatabase
+    private lateinit var commit: CommitProcessingCandidateUseCase
+
+    @Before fun setUp() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        database = Room.inMemoryDatabaseBuilder(context, CouponDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val repository = CouponRepositoryImpl(
+            database.couponDao(),
+            mockk<CouponReminderScheduler>(relaxed = true)
+        )
+        commit = CommitProcessingCandidateUseCase(
+            database,
+            database.couponProcessingSessionDao(),
+            database.couponProcessingCandidateDao(),
+            database.couponCandidateFieldEvidenceDao(),
+            database.couponCandidateBoundaryEvidenceDao(),
+            repository
+        )
+    }
+
+    @After fun tearDown() = database.close()
+
+    @Test fun `review commit failures roll back and replay reconstructs exactly one coupon`() =
+        runBlocking {
+            ReviewCommitFailurePoint.entries.forEachIndexed { index, point ->
+                val sessionId = "review-failure-$index"
+                val candidateId = "candidate-$index"
+                val coupon = coupon(index)
+                insertReviewState(sessionId, candidateId)
+                val beforeCount = database.couponDao().getAllCoupons().first().size
+
+                val failure = runCatching {
+                    commit.commitReviewedForTest(
+                        sessionId,
+                        candidateId,
+                        coupon,
+                        userEvidence(sessionId, candidateId, index),
+                        point
+                    )
+                }.exceptionOrNull()
+
+                assertTrue("$point produced $failure", failure is ReviewCommitInjectedFailure)
+                assertEquals(beforeCount, database.couponDao().getAllCoupons().first().size)
+                assertEquals(
+                    "REVIEW_REQUIRED",
+                    database.couponProcessingCandidateDao().get(sessionId, candidateId)?.status
+                )
+                assertTrue(
+                    database.couponCandidateFieldEvidenceDao()
+                        .getForCandidate(sessionId, candidateId)
+                        .none { it.source == "USER" }
+                )
+
+                val committed = commit.commitReviewed(
+                    sessionId,
+                    candidateId,
+                    coupon,
+                    userEvidence(sessionId, candidateId, index)
+                )
+                val replay = commit.commitReviewed(
+                    sessionId,
+                    candidateId,
+                    coupon,
+                    userEvidence(sessionId, candidateId, index)
+                )
+
+                assertEquals(beforeCount + 1, database.couponDao().getAllCoupons().first().size)
+                assertEquals(false, committed.alreadyCommitted)
+                assertEquals(true, replay.alreadyCommitted)
+                assertEquals(committed.couponId, replay.couponId)
+                assertEquals(
+                    "COMMITTED",
+                    database.couponProcessingCandidateDao().get(sessionId, candidateId)?.status
+                )
+            }
+        }
+
+    private suspend fun insertReviewState(sessionId: String, candidateId: String) {
+        database.couponProcessingSessionDao().insert(
+            CouponProcessingSession(
+                sessionId = sessionId,
+                sourceUri = "file://source",
+                sourceType = "GALLERY",
+                status = "REVIEW_REQUIRED",
+                pipelineVersion = "candidate-v2",
+                configuredMode = "AUTHORITATIVE_SINGLE",
+                effectiveMode = "AUTHORITATIVE_SINGLE",
+                rolloutMode = "AUTHORITATIVE_SINGLE",
+                totalItems = 1,
+                reviewCandidateCount = 1
+            )
+        )
+        database.couponProcessingCandidateDao().insertAll(
+            listOf(
+                CouponProcessingCandidate(
+                    sessionId,
+                    candidateId,
+                    "REVIEW_REQUIRED",
+                    regionType = "CARD",
+                    completeness = "COMPLETE",
+                    cropArtifactUri = "file://crop",
+                    boundaryValidated = true,
+                    ownershipAmbiguous = false
+                )
+            )
+        )
+        database.couponCandidateBoundaryEvidenceDao().insert(
+            CouponCandidateBoundaryEvidence(
+                evidenceId = "$sessionId:$candidateId:boundary",
+                sessionId = sessionId,
+                candidateId = candidateId,
+                layoutRevision = 0,
+                source = "USER_CROP",
+                normalizedLeft = 0.1,
+                normalizedTop = 0.1,
+                normalizedRight = 0.9,
+                normalizedBottom = 0.9,
+                pixelLeft = 1,
+                pixelTop = 1,
+                pixelRight = 9,
+                pixelBottom = 9,
+                confidence = 1.0,
+                status = "ACCEPTED"
+            )
+        )
+        database.couponCandidateFieldEvidenceDao().insertAll(
+            listOf(
+                CouponCandidateFieldEvidence(
+                    evidenceId = "$sessionId:$candidateId:raw",
+                    sessionId = sessionId,
+                    candidateId = candidateId,
+                    fieldType = "RAW_CROP_OCR",
+                    proposedValue = "Store Offer CODE$sessionId",
+                    source = "OCR",
+                    confidence = 1.0,
+                    extractionStrategy = "test",
+                    status = "ACCEPTED"
+                )
+            )
+        )
+    }
+
+    private fun coupon(index: Int) = Coupon(
+        storeName = "Store $index",
+        description = "Offer $index",
+        redeemCode = "CODE$index",
+        expiryDate = Date(1_900_000_000_000L + index),
+        imageUri = "file://crop",
+        extractionSource = Coupon.ExtractionSource.USER_EDITED,
+        codeState = Coupon.CodeState.PRESENT,
+        expiryState = Coupon.ExpiryState.PRESENT
+    )
+
+    private fun userEvidence(sessionId: String, candidateId: String, index: Int) = listOf(
+        CouponCandidateFieldEvidence(
+            evidenceId = "$sessionId:$candidateId:user:$index",
+            sessionId = sessionId,
+            candidateId = candidateId,
+            fieldType = "STORE",
+            proposedValue = "Store $index",
+            source = "USER",
+            confidence = 1.0,
+            extractionStrategy = "USER_REVIEW",
+            status = "ACCEPTED"
+        )
+    )
+}

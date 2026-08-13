@@ -28,6 +28,7 @@ import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavController
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
+import com.example.coupontracker.data.preferences.SecureWriteResult
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.util.ModelMetadataReader
 import kotlinx.coroutines.launch
@@ -521,8 +522,17 @@ private fun ModelManagementCard() {
                         Switch(
                             checked = qwenCleanerEnabled,
                             onCheckedChange = { enabled ->
-                                qwenCleanerEnabled = enabled
-                                securePrefsManager.setQwenTextCleanerEnabled(enabled)
+                                if (securePrefsManager.setQwenTextCleanerEnabled(enabled) ==
+                                    SecureWriteResult.SUCCESS
+                                ) {
+                                    qwenCleanerEnabled = enabled
+                                } else {
+                                    Toast.makeText(
+                                        context,
+                                        "Could not save this setting. Please retry.",
+                                        Toast.LENGTH_SHORT
+                                    ).show()
+                                }
                             },
                             enabled = uiState.isModelInstalled && !uiState.isImporting
                         )
@@ -1033,14 +1043,5 @@ private fun BackupRestoreCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                 )
             }
-    }
-}
-
-// Helper function to save preferences securely
-private fun <T> saveApiPreference(securePreferencesManager: SecurePreferencesManager, key: String, value: T) {
-    when (value) {
-        is String -> securePreferencesManager.saveString(key, value)
-        is Boolean -> securePreferencesManager.saveBoolean(key, value)
-        else -> throw IllegalArgumentException("Unsupported type")
     }
 }

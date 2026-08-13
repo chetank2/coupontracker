@@ -5524,3 +5524,256 @@ Main and unit-test Kotlin compilation, focused adapter tests, and the candidate
 invariant pass with Java 17. Automatic candidate writes remain release-gated.
 Full unit tests, debug assembly, and device navigation/extraction proof remain
 the independent release gates for this work item.
+
+## 2026-08-12 - Spatial Bundle Isolation Before Model Adjudication
+
+Bounded OCR now produces deterministic spatial bundle seeds before candidate
+ownership is decided. The seeds only constrain one existing pixel-boundary
+search pass; they never become authoritative geometry. A measured parent that
+contains more than one bundle is typed `MIXED`, retained as a diagnostic region,
+and cannot be sent to or blessed by Gemma. Refined measured child surfaces can
+still be classified/ranked by Gemma without coordinate mutation.
+
+Crop OCR repeats the same pure boundary check before visual-state inference.
+Multiple bundles route the candidate to durable review with
+`MIXED_CANDIDATE_CROP`, retain the existing repeated-section count, and skip
+crop Gemma. Bounded crop spans and diagnostic `RAW_CROP_OCR` are persisted
+before that review transition; no parsed field proposal is accepted from the
+mixed crop. Exact field ownership additionally requires store/offer anchors and
+code/expiry spans to resolve to the same bundle. OCR output remains typed draft
+evidence; the worker creates a `Coupon` only after automatic eligibility passes,
+while explicit reviewed save remains the existing transactional, idempotent
+commit boundary.
+
+ML Kit remains primary OCR. Tesseract is now initialized only when a fallback
+predicate actually requests it, its process-wide health gate allows one init
+failure, and no per-image native initialization retry loop remains. The single
+unavailable diagnostic includes the captured initialization cause.
+
+When fast fusion has no trusted outer surface, unresolved non-mixed rectangles
+with real pixel-boundary provenance are still sent to Gemma for role and
+completeness classification. Mixed, OCR-only, near-full-image, and sentinel
+regions remain excluded, and the model cannot alter supplied bounds.
+
+No manual crop editor was added: the bounded automatic refinement produces
+measured child candidates when pixel boundaries exist, and unresolved/mixed
+regions remain visible for safe review rather than creating an unproven crop.
+Real-device corpus proof is still required to quantify refinement success and
+review volume.
+
+## 2026-08-12 - Durable Revisioned Recovery and User-Owned Crops
+
+Candidate sessions now keep a typed active layout revision and Home dismissal
+timestamp. Retries advance the revision with one database compare-and-set;
+candidate/work identities include that revision, snapshots show only active
+candidates, and stale workers cannot verify or save. Automatic measured bounds
+and explicit user crops have typed boundary-evidence rows rather than relying
+on ownership JSON.
+
+FAST layout now has one bounded original-resolution pixel retry when no trusted
+owner exists. This REFINED pass reuses individual local seeds, remains subject
+to bundle composition, and does not expand Gemma's authority: Gemma still only
+classifies fixed eligible measured IDs and never supplies coordinates.
+
+Unresolved topology is durable review rather than failure. Home observes
+undismissed candidate sessions and exposes reopen, retry, crop and dismiss.
+User crop creates a deterministic revision-linked child, supersedes the prior
+active user child, records accepted `USER_CROP` boundary evidence, and reruns
+the existing crop OCR and validation worker. It is forced into explicit review
+even if automatic-write modes are later enabled.
+
+Review saving uses one pure eligibility policy and rejects stale, failed,
+partial, mixed, crop-less, boundary-unproven, evidence-less, or generic-field
+candidates. Existing transaction/idempotency guards remain the only writer.
+Focused migration, ownership, persistence, retry-policy and save-policy tests
+pass locally; physical-device corpus proof remains required.
+
+## 2026-08-13 - Home Coupon Lifecycle Buckets
+
+Home now separates durable extraction sessions from committed coupons with
+`IN_QUEUE`, `ACTIVE`, and `EXPIRED` tabs. A pure time-parameterized policy owns
+the partition: `USED` always belongs to history; otherwise an expiry at or
+before now belongs to history, and null/future expiry remains Active. Search,
+store, category, value, expiry and sorting refine only the selected lifecycle
+bucket. Home no longer offers contradictory Active/Expired filters; Expiring
+Soon remains an Active refinement.
+
+Active coupons can be marked used or deleted after confirmation. Used coupons
+can be restored to Active status, but an elapsed date correctly keeps them in
+Expired until its expiry is edited. Queue retry/crop/dismiss remains session
+behavior and never calls Coupon deletion.
+
+## 2026-08-13 - Production Pipeline Execution Audit and Remediation Plan
+
+Static green unit/build checks were insufficient because they verified isolated
+policies and compilation, not the installed, at-least-once execution chain under
+process death, transient URI loss, concurrent workers, duplicate intents, or
+partial Room writes. The read-only audit found first-loss categories at source
+durability before acceptance, non-atomic layout snapshots, ambiguous/unbounded
+stage claims, insufficient terminal commit CAS/revalidation, duplicated intake
+and navigation owners, per-intent rather than per-item MIME handling, and weak
+OCR/Gemma execution observability.
+
+The proposed remediation is recorded at
+`docs/superpowers/plans/2026-08-13-production-pipeline-execution-remediation.md`.
+It keeps field authority unchanged, proposes additive schema-22 lease and stage
+event control-plane tables, makes source/layout/commit boundaries atomic,
+converges all intake adapters, and requires typed OCR/Gemma outcomes plus
+crash/device-corpus proof. Each implementation slice still requires a fresh
+Planner packet and orchestrator acceptance. No production or test code was
+changed while recording this plan.
+
+Remaining risk is high until the phased work and physical-device acceptance are
+complete: current sessions may still strand or repeat expensive work, transient
+sources can fail after acceptance, routing can duplicate or misclassify input,
+and static tests cannot prove zero wrong/duplicate commits. Evidence for this
+entry is the 2026-08-13 read-only startup/intake/control-plane trace covering
+application startup, activity/navigation, all capture/share/PDF/batch adapters,
+coordinator/session persistence, worker chains, migrations, work identities,
+review presentation, and deadline behavior. Auto-save gates must remain closed.
+
+## 2026-08-13 - Atomic Candidate Stage Ownership Phase 1
+
+Candidate source, layout, and verification workers now claim durable schema-22
+stage leases with typed contention, stale-recovery, terminal, invalid-state,
+and attempt-exhausted outcomes. Attempts and outcomes no longer depend on
+WorkManager counters; verification uses per-candidate revision identities with
+`KEEP`.
+
+Candidate commit requires an active-revision `VALIDATED -> COMMITTING`
+compare-and-set and revalidates persisted ownership/evidence inside the Room
+transaction that performs the database-backed merge and settles links/counts.
+Deadline settlement refuses to race a live lease. No extraction heuristics,
+OCR/Gemma behavior, UI, prompts, or release gates changed. Focused lease,
+worker-policy, and commit-idempotency tests passed; full-suite/build/device
+proof remains for independent Tester verification.
+
+## 2026-08-13 - Durable Sources and Atomic Layout Snapshots Phase 2
+
+Candidate intake now copies and normalizes source bytes into an atomic,
+session-private app-owned artifact directory before publishing a processing session. The coordinator
+persists typed original and normalized URIs together with the original-byte hash, dimensions, orientation and
+timestamp evidence; staging failure therefore creates neither an `ACCEPTED`
+session nor work, and insert failure releases only that session directory. The source worker
+only validates the durable artifact and dispatches layout, so later URI-grant
+revocation cannot strand extraction.
+
+Layout computation and owner-token-specific crop staging remain outside Room, while revisioned global OCR spans,
+candidates, boundary evidence, selection, counters, the completion marker and
+lease event settle with a typed snapshot manifest in one owned transaction. Resume accepts only a typed
+`LAYOUT_PERSISTED` or `LAYOUT_UNRESOLVED` marker whose candidate counts,
+boundary evidence and crop files pass integrity checks. Partial uncommitted rows
+are removed transactionally and their canonically contained crop files are deleted best effort before
+recomputation; committed candidates and older revisions are preserved. OCR,
+Gemma, geometry and UI policy were intentionally unchanged. Focused source,
+snapshot-integrity and cleanup tests were added; independent full and device
+verification remains required.
+
+## 2026-08-13 - Boxed OCR and Measurable Visual Adjudication Phase 3
+
+Candidate layout and crop extraction now consume one boxed OCR result per
+attempt, so text and bounded spans share the same engine execution and identity.
+Gemma layout and crop-field calls emit separate typed diagnostic events with
+model identity, input artifact, outcome, latency, and bounded failure code;
+those events remain observational and cannot advance control state or authorize
+a Coupon write. Candidate geometry now requires a matching direct pixel
+measurement object. Detector names or provenance strings alone cannot prove
+ownership, including for foreground modals. Focused OCR, geometry, visual-state,
+adjudication, and verification-worker tests pass. Auto-save release gates remain
+closed; full-suite, build, and physical-device proof remain independent Tester
+responsibilities.
+
+## 2026-08-13 - Unified Durable Media Intake Phase 4
+
+Gallery, camera, share, batch, and PDF media now share one application intake
+contract. The contract resolves MIME per URI, persists image artifacts or
+rendered PDF pages before navigation, and publishes typed ordered batch/items
+in the existing uncommitted schema 22. A batch is claimed through one
+transactional consumed-once transition, and each resulting processing session
+links to its source item. Android intents have one interpreter; activity and
+screen layers carry durable IDs and retain their existing presentation. No
+extraction, Home, preferences security, startup, model, or release-gate policy
+changed.
+
+The Phase 4 durability review then closed three control-plane gaps. Initial
+batch descriptors are inserted atomically with the STAGING parent, and staging
+has a reclaimable token lease. Processing claims only READY work (or a partial
+batch that still contains READY work); every link, failure, and settlement is
+guarded by the same unexpired token, so an expired owner writes zero state.
+Each intake item supplies a stable idempotency key to session creation, allowing
+a crash after session creation but before item linking to recover the same
+session. Unified PDF upload now preserves all rendered pages through the batch
+handoff, and batch presentation retains each persisted item source type.
+Direct prepared-candidate and first-page candidate adapters were removed. The
+invariant checker now rejects their return. Focused intake/lease/migration tests
+and Kotlin compilation passed; independent full and device proof remains.
+
+Persisted batch load and processing now also recover an expired STAGING lease,
+so process death does not require an in-memory caller to remember a separate
+resume API. Recovery restages only nonterminal descriptors, then follows the
+normal claim and stable item-key session submission. PDF expansion updates the
+owned batch item count to the actual page-row count. A generated two-page PDF
+and corrupt-PDF Android integration fixture now exercise the platform renderer;
+the instrumentation APK compiles, while physical execution remains Tester work.
+Obsolete SharedPreferences image handoff and unused direct intent/batch helpers
+were removed to keep the external intent owner and durable orchestrator as the
+only media ingress contract.
+
+## 2026-08-13 - Transactional Review and Lifecycle Settlement Phase 5
+
+Candidate review now accepts or rejects only the active, non-superseded
+candidate in the current authoritative revision. Coupon linking, typed user
+evidence, candidate settlement, and active-graph session counts share one Room
+transaction. User crop replacement transactionally rejects both its source
+parent and prior crop child, recomputes counts from the remaining active graph,
+and never enables auto-save.
+
+Candidate presentation carries diagnostic `sourceUri` separately from nullable
+owned `cropUri`; neither preview nor Coupon construction falls back to the full
+source when crop proof is absent. Deadlines are scheduled for every
+authoritative mode, retry while a live stage lease exists, and only settle after
+lease expiry; restart recovery does not enqueue a candidate already protected by
+a live verification lease. A typed legacy compatibility boundary keeps
+`RUNNING`/`EXTRACTED` readable while excluding all legacy rows from candidate
+Home state. Home remains exactly In Queue, Active, and Expired, with mark-used,
+restore, and delete actions unchanged. Schema, extraction, intake, startup,
+preferences, models, and release gates were not changed.
+
+The Phase 5 race review tightened those boundaries further. User-crop artifacts
+are owner-unique, failed/superseded transactions delete their unreferenced file,
+and concurrent different crop requests produce one typed winner. A durable
+`SELECTED` current-revision recovery use case reconstructs unique verification
+work after process death. Committed parents cannot be superseded.
+
+Review accept now delegates to the shared candidate commit use case, including
+persisted crop/ownership eligibility, a `COMMITTING` CAS, repository sanitation
+checks, and current-revision session settlement. Reject owns the opposing
+recoverable-to-REJECTED CAS, making accept versus reject mutually exclusive.
+Absolute deadlines revoke even continuously live stage leases transactionally;
+late owners therefore no-op. Candidate retry/dismiss and review/crop actions are
+typed no-ops for legacy rows.
+## 2026-08-13 - Phase 5 candidate recovery closure
+
+- Candidate crop cleanup is revision-scoped under the app-owned `candidate_crops/<session>/r<revision>` root. Reconciliation compares files with typed candidate `cropArtifactUri` references and deletes only old unreferenced JPEGs after a grace period; it runs through Home recovery before verification reconstruction.
+- Verification recovery now reconstructs current-revision `SELECTED` candidates and stale `EXTRACTING` candidates only when the crop is readable and no live candidate-verification lease exists. WorkManager's stable unique identity remains the enqueue idempotency boundary.
+- Crop and candidate-review entry points return typed invalid or legacy-unsupported no-op outcomes. Legacy rows are not mutated.
+- Review accept/reject ownership is resolved by candidate CAS inside the Room transaction. Failure injection proves claim, evidence, repository write, and final linkage roll back together with the Room-backed repository; replay commits exactly once.
+## 2026-08-13 - Phase 6 secure startup containment
+
+- Secure preferences no longer select plaintext storage based on emulator identity and never fall back to plaintext after encryption failure. A debug-only build flag exists but defaults to false.
+- Secure-store initialization returns `AVAILABLE`, `RECOVERED_EMPTY`, or `UNAVAILABLE`. Corruption recovery deletes and recreates only the encrypted preference file, retries once, and leaves protected/model gates disabled. Plaintext legacy secrets are neither read nor migrated, and secret values are not logged.
+- `AppStartupCoordinator` is the single-flight startup owner. Foundational subsystem failures propagate; optional notification, telemetry, retraining, device-tier, model-policy, candidate-mode, and URI-migration failures are isolated with narrow catches. Coroutine cancellation always propagates.
+- Typed startup events feed a recoverable Home notice without changing Coupon, Room, extraction, intake, review, model-install, lifecycle, or rollout-gate contracts.
+- Follow-up hardening distinguishes authenticated crypto/key/XML corruption from transient IO/security failures. Only recognized corruption quarantines the encrypted preference XML and recreates the Android Keystore alias; transient failures retain every file and return `UNAVAILABLE`. Every open performs a reserved encrypted write/read/remove health probe.
+- Secure mutations return `SUCCESS`, `UNAVAILABLE`, or `REJECTED`; callers no longer mistake a dropped write for success. Authentication has no known default password and fails closed when unprovisioned or unavailable. API-key UI reads/writes use the secure manager and diagnostics never print credential prefixes.
+- Startup event append is atomic. Required foundational startup completes synchronously before optional work is launched; optional exception containment is declared by each subsystem, while unexpected failures emit `FAILED_FATAL` and propagate.
+
+### Final integration hardening
+
+- Model import and download now persist downloaded/version/size/checksum in one secure-preference commit. A failed metadata commit rolls back the newly installed text-model directory and returns an error; delete reports incomplete instead of clearing caches or announcing success when secure metadata cannot be cleared.
+- License acceptance and the Qwen cleaner setting advance UI state only after `SecureWriteResult.SUCCESS`. Validation-feedback capture is a gated boolean and defaults off whenever the encrypted store is unavailable.
+- Destructive encrypted-store recovery is limited to AEAD authentication failure, permanently invalidated keys, and recognized XML/type corruption. Generic security-provider failures are unavailable, not corrupt. The encrypted preferences file must be successfully quarantined before the Android Keystore alias can be deleted; failed quarantine remains `RECOVERY_LOCKED` and preserves the alias.
+- Offline retraining treats only the typed `RetrainingAvailabilityException` as an expected optional outage. Programming-state failures remain fatal and observable.
+- Model installation now uses a shared mutation guard and owner-unique backup transaction. Downloads are completed in staging, the previous directory is renamed to backup only at commit, secure metadata is committed atomically, and any metadata failure removes the new directory and restores the prior one. Delete uses the same inverse transaction, so failed metadata clearing restores files and leaves runtime verification caches unchanged.
+- Recovered encrypted preferences clear the canonical platform preference entry after quarantine and before key recreation. All gated-false values plus a recovery marker must commit atomically; commit failure becomes `RECOVERY_LOCKED`. Missing gated values ignore permissive caller defaults even in a healthy empty store.
+- Gemma import and download now copy multi-gigabyte content into owner-unique staging outside the shared mutation guard; only the directory swap and metadata/marker commit are serialized. Gemma and text deletes are suspend APIs on `Dispatchers.IO`, with no `runBlocking` bridge. Backup cleanup failure is recorded as cleanup debt and reconciled on the next mutation; it cannot roll back or falsely fail an already authoritative swap-and-metadata commit.

@@ -3,6 +3,7 @@ package com.example.coupontracker.model
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.example.coupontracker.data.preferences.SecureWriteResult
 import com.example.coupontracker.util.SecurePreferencesManager
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
@@ -48,6 +49,11 @@ class ModelImportManager @Inject constructor(
         private const val TAG = "ModelImportManager"
         private const val VERIFIED_MARKER = ".verified"
         private const val STAGING_SUFFIX = ".staging"
+
+        internal fun gemmaImportStagingDirectory(
+            filesDir: File,
+            operationId: String = java.util.UUID.randomUUID().toString()
+        ): File = File(filesDir, "gemma$STAGING_SUFFIX-$operationId")
     }
     
     private val gson = Gson()
@@ -61,7 +67,7 @@ class ModelImportManager @Inject constructor(
     suspend fun importModel(
         uri: Uri,
         onProgress: (ImportResult.Progress) -> Unit
-    ): ImportResult = withContext(Dispatchers.IO) {
+    ): ImportResult = ModelMutationGuard.locked { withContext(Dispatchers.IO) {
         try {
             Log.d(TAG, "Starting model import from: $uri")
             onProgress(ImportResult.Progress(5, "Checking storage space..."))
@@ -199,32 +205,29 @@ class ModelImportManager @Inject constructor(
             
             onProgress(ImportResult.Progress(95, "Finalizing installation..."))
             
-            // Atomic install: delete old, rename staging to final
-            if (modelDir.exists()) {
-                modelDir.deleteRecursively()
-            }
-            
-            if (!stagingDir.renameTo(modelDir)) {
-                cleanupStaging(stagingDir)
-                return@withContext ImportResult.Failed("Failed to finalize model installation")
-            }
-            
             // Write verified marker
-            val verifiedFile = File(modelDir, VERIFIED_MARKER)
+            val verifiedFile = File(stagingDir, VERIFIED_MARKER)
             verifiedFile.writeText("${System.currentTimeMillis()}\n${manifest?.version ?: "unknown"}")
             
             // Calculate total size
-            val totalSizeMB = (calculateDirectorySize(modelDir) / 1_000_000).toInt()
+            val totalSizeMB = (calculateDirectorySize(stagingDir) / 1_000_000).toInt()
             
-            // Update SecurePreferences for compatibility with existing code
-            securePreferences.setLlmModelDownloaded(true)
-            securePreferences.setLlmModelVersion(manifest?.version ?: "2.5.0-q4")
-            securePreferences.setLlmModelSizeMB(totalSizeMB.toFloat())
-            
-            if (manifest != null) {
-                // Store first weight file checksum as representative
-                val weightChecksum = manifest.files.find { it.path.contains("model.bin") }?.sha256 ?: ""
-                securePreferences.setLlmModelChecksum(weightChecksum)
+            val weightChecksum = manifest?.files
+                ?.find { it.path.contains("model.bin") }
+                ?.sha256
+                .orEmpty()
+            val installed = ModelDirectoryTransactions.install(stagingDir, modelDir) {
+                securePreferences.setLlmModelMetadata(
+                    downloaded = true,
+                    version = manifest?.version ?: "2.5.0-q4",
+                    sizeMB = totalSizeMB.toFloat(),
+                    checksum = weightChecksum
+                )
+            }
+            if (!installed) {
+                return@withContext ImportResult.Failed(
+                    "Model installation could not be committed securely. The previous installation was preserved."
+                )
             }
             
             onProgress(ImportResult.Progress(100, "Import complete"))
@@ -241,14 +244,14 @@ class ModelImportManager @Inject constructor(
             Log.e(TAG, "Model import failed", e)
             ImportResult.Failed("Import failed: ${e.message}", e)
         }
-    }
+    } }
 
     suspend fun importGemmaVisionModel(
         uri: Uri,
         onProgress: (ImportResult.Progress) -> Unit
     ): ImportResult = withContext(Dispatchers.IO) {
         val gemmaDir = ModelPaths.gemmaDir(context)
-        val stagingDir = File(context.filesDir, "gemma$STAGING_SUFFIX")
+        val stagingDir = gemmaImportStagingDirectory(context.filesDir)
         try {
             onProgress(ImportResult.Progress(5, "Preparing Gemma Vision import..."))
             if (stagingDir.exists()) stagingDir.deleteRecursively()
@@ -287,12 +290,7 @@ class ModelImportManager @Inject constructor(
             }
 
             onProgress(ImportResult.Progress(90, "Installing Gemma Vision..."))
-            if (gemmaDir.exists()) gemmaDir.deleteRecursively()
-            gemmaDir.mkdirs()
-            normalizedDir.listFiles().orEmpty().forEach { file ->
-                file.copyTo(File(gemmaDir, file.name), overwrite = true)
-            }
-            File(gemmaDir, ".vision_verified").writeText("${System.currentTimeMillis()}")
+            File(normalizedDir, ".vision_verified").writeText("${System.currentTimeMillis()}")
 
             val manifest = ModelManifest(
                 name = ModelCatalog.GEMMA_VISION_READER_NAME,
@@ -300,7 +298,7 @@ class ModelImportManager @Inject constructor(
                 platform = "android-mediapipe",
                 quantization = "task",
                 requiresRuntimeVersion = "mediapipe-tasks-genai-0.10.27",
-                files = gemmaDir.listFiles().orEmpty()
+                files = normalizedDir.listFiles().orEmpty()
                     .filter { it.isFile && !it.name.startsWith(".") }
                     .map { file ->
                         FileEntry(
@@ -311,7 +309,17 @@ class ModelImportManager @Inject constructor(
                         )
                     }
             )
-            val sizeMB = (calculateDirectorySize(gemmaDir) / 1_000_000).toInt()
+            val sizeMB = (calculateDirectorySize(normalizedDir) / 1_000_000).toInt()
+            val installed = ModelMutationGuard.locked {
+                ModelDirectoryTransactions.install(normalizedDir, gemmaDir) {
+                    SecureWriteResult.SUCCESS
+                }
+            }
+            if (!installed) {
+                return@withContext ImportResult.Failed(
+                    "Gemma Vision installation could not be committed; the previous model was preserved."
+                )
+            }
             onProgress(ImportResult.Progress(100, "Gemma Vision import complete"))
             ImportResult.Success(manifest, sizeMB)
         } catch (e: Exception) {
@@ -554,39 +562,33 @@ class ModelImportManager @Inject constructor(
         )
     }
 
-    fun deleteGemmaVisionModel(): Boolean {
-        return try {
+    suspend fun deleteGemmaVisionModel(): Boolean = withContext(Dispatchers.IO) {
+        ModelMutationGuard.locked { try {
             val dir = ModelPaths.gemmaDir(context)
-            if (dir.exists()) dir.deleteRecursively()
-            true
+            ModelDirectoryTransactions.delete(dir) { SecureWriteResult.SUCCESS }
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting Gemma Vision model", e)
             false
-        }
+        } }
     }
     
     /**
      * Delete installed model
      */
-    fun deleteModel(): Boolean {
-        return try {
+    suspend fun deleteModel(): Boolean = withContext(Dispatchers.IO) {
+        ModelMutationGuard.locked { try {
             val modelDir = ModelPaths.modelDir(context)
-            if (modelDir.exists()) {
-                modelDir.deleteRecursively()
+            val deleted = ModelDirectoryTransactions.delete(modelDir) {
+                securePreferences.clearLlmModelMetadata()
             }
-            
-            // Clear preferences
-            securePreferences.setLlmModelDownloaded(false)
-            securePreferences.setLlmModelVersion("")
-            securePreferences.setLlmModelSizeMB(0f)
-            securePreferences.setLlmModelChecksum("")
+            if (!deleted) return@locked false
             
             Log.d(TAG, "Model deleted successfully")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting model", e)
             false
-        }
+        } }
     }
     
     /**

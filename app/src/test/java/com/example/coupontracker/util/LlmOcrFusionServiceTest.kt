@@ -3,6 +3,7 @@ package com.example.coupontracker.util
 import android.content.Context
 import android.graphics.Bitmap
 import com.example.coupontracker.ocr.OcrEngine
+import com.example.coupontracker.ocr.BoxedOcrResult
 import io.mockk.coEvery
 import io.mockk.mockk
 import kotlinx.coroutines.test.runTest
@@ -20,7 +21,8 @@ class LlmOcrFusionServiceTest {
         val ocrEngine = mockk<OcrEngine>()
         val service = LlmOcrFusionService(context, ocrEngine)
 
-        coEvery { ocrEngine.recognize(any()) } returns "Use code PPVIRGIO"
+        coEvery { ocrEngine.recognizeBoxed(any()) } returns
+            BoxedOcrResult("Use code PPVIRGIO", emptyList(), "TEST")
 
         val bitmap = Bitmap.createBitmap(10, 10, Bitmap.Config.ARGB_8888)
         val llmResult = CouponInfo(redeemCode = "VIRGIO")

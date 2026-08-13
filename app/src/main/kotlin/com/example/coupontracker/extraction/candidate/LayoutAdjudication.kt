@@ -16,6 +16,26 @@ enum class VisualRole {
     UNKNOWN
 }
 
+enum class VisualDiagnosticOutcome {
+    DISABLED,
+    UNAVAILABLE,
+    POLICY_SKIPPED,
+    NOT_NEEDED,
+    TIMEOUT,
+    CANCELLED,
+    MALFORMED,
+    FAILED,
+    SUCCESS_EMPTY,
+    SUCCESS_WITH_RESULT
+}
+
+data class VisualDiagnostic(
+    val outcome: VisualDiagnosticOutcome,
+    val latencyMs: Long = 0L,
+    val modelIdentity: String = "GEMMA_VISION",
+    val failureCode: String? = null
+)
+
 data class AdjudicationProposal(
     val proposalId: String,
     val candidateId: String,
@@ -224,6 +244,9 @@ object ProposalAdjudicationPolicy {
             requireNotNull(candidateByProposalId[it.proposalId])
         }
         return suppressNestedOwnership(regions.map { region ->
+            if (region.surfaceComposition == CouponSurfaceComposition.MIXED) {
+                return@map region.copy(boundaryValidated = false, ownershipAmbiguous = true)
+            }
             val result = resultByCandidateId[region.candidateId] ?: return@map region
             when (result.visualRole) {
                 VisualRole.NON_COUPON -> if (region.hasIndependentCouponBundleProof()) {

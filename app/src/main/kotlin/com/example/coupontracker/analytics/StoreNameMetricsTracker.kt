@@ -8,6 +8,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import com.example.coupontracker.extraction.validation.StoreNameValidator
 import com.example.coupontracker.util.SecurePreferencesManager
+import com.example.coupontracker.data.preferences.SecureWriteResult
 import com.example.coupontracker.worker.StoreNameEvidenceWorker
 import java.util.Locale
 import java.util.concurrent.TimeUnit
@@ -203,7 +204,12 @@ object StoreNameMetricsTracker {
             for (i in start until secureArray.length()) {
                 trimmed.put(secureArray.get(i))
             }
-            securePrefs.saveString(SECURE_KEY_PROVENANCE, trimmed.toString())
+            if (securePrefs.saveString(SECURE_KEY_PROVENANCE, trimmed.toString()) !=
+                SecureWriteResult.SUCCESS
+            ) {
+                Log.w(TAG, "Secure metrics persistence unavailable")
+                return
+            }
 
             val remaining = JSONArray()
             var pointer = 0

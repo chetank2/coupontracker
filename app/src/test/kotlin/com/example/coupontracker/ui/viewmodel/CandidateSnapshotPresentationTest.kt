@@ -1,6 +1,7 @@
 package com.example.coupontracker.ui.intake
 
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.data.model.Coupon
@@ -8,6 +9,7 @@ import com.example.coupontracker.domain.processing.CandidateRegionType
 import com.example.coupontracker.domain.processing.CouponProcessingSnapshot
 import com.example.coupontracker.domain.processing.SourceType
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -27,7 +29,23 @@ class IntakePresentationAdapterTest {
         assertTrue(presentation is IntakePresentation.ReviewRequired)
         val review = presentation as IntakePresentation.ReviewRequired
         assertEquals("file://crop", review.candidates.single().cropUri)
+        assertEquals("file://source", review.candidates.single().sourceUri)
         assertTrue(!review.candidates.single().selectable)
+    }
+
+    @Test
+    fun `missing crop remains nullable and never falls back to diagnostic source`() {
+        val presentation = adapter.map(
+            snapshot(
+                candidates = listOf(candidate(cropUri = null)),
+                evidence = requiredEvidence()
+            )
+        ) as IntakePresentation.ReviewRequired
+
+        assertEquals("file://source", presentation.candidates.single().sourceUri)
+        assertNull(presentation.candidates.single().cropUri)
+        assertNull(presentation.candidates.single().coupon)
+        assertFalse(presentation.candidates.single().selectable)
     }
 
     @Test
@@ -57,10 +75,13 @@ class IntakePresentationAdapterTest {
         val presentation = adapter.map(
             snapshot(
                 candidates = listOf(candidate(), candidate(id = "second", cropUri = "file://second")),
-                evidence = requiredEvidence() + listOf(
-                    evidence("STORE", value = "Second Merchant", candidateId = "second"),
-                    evidence("OFFER", value = "Second offer", candidateId = "second")
-                )
+                evidence = requiredEvidence() + requiredEvidence("second").map { row ->
+                    when (row.fieldType) {
+                        "STORE" -> row.copy(proposedValue = "Second Merchant")
+                        "OFFER" -> row.copy(proposedValue = "Second offer")
+                        else -> row
+                    }
+                }
             )
         ) as IntakePresentation.MultiPreview
 
@@ -131,6 +152,22 @@ class IntakePresentationAdapterTest {
         assertTrue((presentation as IntakePresentation.ReviewRequired).candidates.isEmpty())
     }
 
+    @Test
+    fun `mixed review candidate keeps crop and typed reason visible`() {
+        val mixed = candidate(
+            status = "REVIEW_REQUIRED",
+            boundaryValidated = false
+        ).copy(rejectionReason = "MIXED_CANDIDATE_CROP")
+
+        val presentation = adapter.map(
+            snapshot(candidates = listOf(mixed), evidence = requiredEvidence())
+        ) as IntakePresentation.ReviewRequired
+
+        assertEquals("file://crop", presentation.candidates.single().cropUri)
+        assertEquals("MIXED_CANDIDATE_CROP", presentation.candidates.single().reason)
+        assertFalse(presentation.candidates.single().selectable)
+    }
+
     private fun snapshot(
         candidates: List<CouponProcessingCandidate>,
         evidence: List<CouponCandidateFieldEvidence>
@@ -142,7 +179,26 @@ class IntakePresentationAdapterTest {
             status = "REVIEW_REQUIRED"
         ),
         candidates = candidates,
-        fieldEvidence = evidence
+        fieldEvidence = evidence,
+        boundaryEvidence = candidates.map { candidate ->
+            CouponCandidateBoundaryEvidence(
+                evidenceId = "${candidate.candidateId}:boundary",
+                sessionId = SESSION,
+                candidateId = candidate.candidateId,
+                layoutRevision = 0,
+                source = "VISUAL_SURFACE",
+                normalizedLeft = 0.1,
+                normalizedTop = 0.1,
+                normalizedRight = 0.9,
+                normalizedBottom = 0.9,
+                pixelLeft = 10,
+                pixelTop = 10,
+                pixelRight = 90,
+                pixelBottom = 90,
+                confidence = 0.9,
+                status = if (candidate.boundaryValidated) "ACCEPTED" else "OBSERVED"
+            )
+        }
     )
 
     private fun candidate(
@@ -151,7 +207,7 @@ class IntakePresentationAdapterTest {
         regionType: CandidateRegionType = CandidateRegionType.CARD,
         completeness: String = "COMPLETE",
         boundaryValidated: Boolean = true,
-        cropUri: String = "file://crop"
+        cropUri: String? = "file://crop"
     ) = CouponProcessingCandidate(
         sessionId = SESSION,
         candidateId = id,
@@ -165,7 +221,15 @@ class IntakePresentationAdapterTest {
 
     private fun requiredEvidence(candidateId: String = CANDIDATE) = listOf(
         evidence("STORE", value = "Merchant", candidateId = candidateId),
-        evidence("OFFER", value = "25% off", candidateId = candidateId)
+        evidence("OFFER", value = "25% off", candidateId = candidateId),
+        evidence("CODE", absence = Coupon.CodeState.NO_CODE_NEEDED, candidateId = candidateId),
+        evidence(
+            "EXPIRY",
+            absence = Coupon.ExpiryState.NOT_VISIBLE,
+            source = "VLM_VISUAL_STATE",
+            candidateId = candidateId
+        ),
+        evidence("RAW_CROP_OCR", value = "Merchant 25% off", candidateId = candidateId)
     )
 
     private fun evidence(

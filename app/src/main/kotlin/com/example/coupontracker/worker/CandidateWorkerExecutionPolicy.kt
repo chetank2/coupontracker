@@ -10,6 +10,11 @@ internal enum class CandidateVerificationExecutionAction {
 
 internal enum class CandidateWorkerFailureAction { RETRY, FAIL }
 
+internal object CandidateDeadlinePolicy {
+    fun shouldRetry(settled: Boolean, completed: Boolean, now: Long, createdAt: Long): Boolean =
+        !settled && !completed && now < createdAt + CandidateSessionDeadlineWorker.ABSOLUTE_DEADLINE_MS
+}
+
 /**
  * A DB claim prevents concurrent at-least-once deliveries. The expiry is only
  * crash recovery; normal retries explicitly release their claim.
@@ -25,8 +30,8 @@ internal object CandidateStageLeasePolicy {
 internal object CandidateWorkerFailurePolicy {
     const val MAX_ATTEMPTS = 3
 
-    fun afterFailure(runAttemptCount: Int): CandidateWorkerFailureAction =
-        if (runAttemptCount + 1 < MAX_ATTEMPTS) {
+    fun afterFailure(durableAttempt: Int): CandidateWorkerFailureAction =
+        if (durableAttempt < MAX_ATTEMPTS) {
             CandidateWorkerFailureAction.RETRY
         } else {
             CandidateWorkerFailureAction.FAIL
@@ -34,9 +39,9 @@ internal object CandidateWorkerFailurePolicy {
 
     fun afterVisualFailure(
         reason: String,
-        runAttemptCount: Int
+        durableAttempt: Int
     ): CandidateWorkerFailureAction = if (RETRYABLE_VISUAL_PREFIXES.any(reason::startsWith)) {
-        afterFailure(runAttemptCount)
+        afterFailure(durableAttempt)
     } else {
         CandidateWorkerFailureAction.FAIL
     }
@@ -84,13 +89,15 @@ internal object CandidateVerificationExecutionPolicy {
 internal object CandidateWorkerRecoveryPolicy {
     fun verificationCandidates(
         sessionStatus: String,
-        candidates: List<CouponProcessingCandidate>
+        candidates: List<CouponProcessingCandidate>,
+        liveLeasedCandidateIds: Set<String> = emptySet()
     ): List<CouponProcessingCandidate> {
         if (sessionStatus in setOf("COMPLETED", "FAILED")) return emptyList()
         return candidates.filter {
             it.status in setOf("SELECTED", "EXTRACTING", "VALIDATED") &&
                 it.cropArtifactUri != null &&
-                it.selectedCouponId == null
+                it.selectedCouponId == null &&
+                it.candidateId !in liveLeasedCandidateIds
         }
     }
 }

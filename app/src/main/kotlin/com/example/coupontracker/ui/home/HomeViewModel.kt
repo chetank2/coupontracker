@@ -1,11 +1,19 @@
 package com.example.coupontracker.ui.home
 
 import androidx.lifecycle.ViewModel
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.LiveData
 import androidx.lifecycle.Observer
 import androidx.lifecycle.viewModelScope
 import com.example.coupontracker.data.SortOrder
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.local.CouponProcessingSession
+import com.example.coupontracker.data.local.CouponProcessingSessionDao
+import com.example.coupontracker.domain.processing.ProcessingSessionCompatibilityBoundary
+import com.example.coupontracker.domain.usecase.DismissCandidateSessionUseCase
+import com.example.coupontracker.domain.usecase.RetryCandidateLayoutUseCase
+import com.example.coupontracker.domain.usecase.CouponLifecycleActions
+import com.example.coupontracker.domain.usecase.RecoverSelectedCandidateVerificationUseCase
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
 import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.debug.ExtractionDebugRepository
@@ -18,6 +26,7 @@ import com.example.coupontracker.ui.modelsettings.ModelImportUiState
 import com.example.coupontracker.ui.modelsettings.ModelImportViewModel
 import com.example.coupontracker.worker.CouponVerificationQueueState
 import com.example.coupontracker.worker.CouponVerificationScheduler
+import com.example.coupontracker.runtime.StartupEventStore
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -53,6 +62,8 @@ enum class ModelAvailabilityStatus {
 
 data class HomeUiState(
     val coupons: List<Coupon> = emptyList(),
+    val selectedTab: HomeLifecycleTab = HomeLifecycleTab.ACTIVE,
+    val tabCounts: HomeTabCounts = HomeTabCounts(),
     val filters: CouponFilters = CouponFilters(),
     val modelStatus: ModelAvailabilityStatus = ModelAvailabilityStatus.NOT_INSTALLED,
     val modelProgress: Int = 0,
@@ -60,16 +71,47 @@ data class HomeUiState(
     val showModelCard: Boolean = true,
     val modelError: String? = null,
     val extractionDebug: Map<Long, ExtractionDebugSnapshot> = emptyMap(),
-    val verificationQueueStates: Map<Long, CouponVerificationQueueState> = emptyMap()
+    val verificationQueueStates: Map<Long, CouponVerificationQueueState> = emptyMap(),
+    val candidateSessions: List<CandidateSessionUiModel> = emptyList(),
+    val startupNotice: String? = null,
+    val startupFatal: String? = null
 )
+
+data class CandidateSessionUiModel(
+    val sessionId: String,
+    val sourceUri: String?,
+    val status: String,
+    val layoutRevision: Int,
+    val readyCandidateCount: Int
+)
+
+internal fun CouponProcessingSession.toHomeQueueItem(): CandidateSessionUiModel {
+    require(ProcessingSessionCompatibilityBoundary.isCandidateHomeQueueEligible(this)) {
+        "Legacy or terminal sessions cannot enter the candidate Home queue"
+    }
+    return CandidateSessionUiModel(
+        sessionId = sessionId,
+        sourceUri = sourceUri,
+        status = status,
+        layoutRevision = layoutRevision,
+        readyCandidateCount = readyCandidateCount
+    )
+}
 
 @HiltViewModel
 class HomeViewModel @Inject constructor(
+    private val savedStateHandle: SavedStateHandle,
     private val couponRepository: CouponRepository,
     private val modelImportManager: com.example.coupontracker.model.ModelImportManager,
     private val securePreferencesManager: SecurePreferencesManager,
     private val debugRepository: ExtractionDebugRepository,
-    private val verificationScheduler: CouponVerificationScheduler
+    private val verificationScheduler: CouponVerificationScheduler,
+    sessionDao: CouponProcessingSessionDao,
+    private val retryCandidateLayout: RetryCandidateLayoutUseCase,
+    private val dismissCandidateSession: DismissCandidateSessionUseCase,
+    private val lifecycleActions: CouponLifecycleActions,
+    private val recoverSelectedVerification: RecoverSelectedCandidateVerificationUseCase,
+    startupEvents: StartupEventStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(HomeUiState())
@@ -81,6 +123,7 @@ class HomeViewModel @Inject constructor(
             started = SharingStarted.WhileSubscribed(5000),
             initialValue = emptyList()
         )
+    private val visibleCandidateSessions = sessionDao.observeVisibleCandidateSessions()
 
     private val modelStatusFlow = MutableStateFlow(ModelAvailabilityStatus.NOT_INSTALLED)
     private val modelProgressFlow = MutableStateFlow(0)
@@ -95,8 +138,18 @@ class HomeViewModel @Inject constructor(
     // Filter state
     private val _filters = MutableStateFlow(CouponFilters())
     val filters: StateFlow<CouponFilters> = _filters.asStateFlow()
+    private val selectedTab = savedStateHandle.getStateFlow(
+        SELECTED_TAB_KEY,
+        HomeLifecycleTab.ACTIVE
+    )
 
     init {
+        startupEvents.events.onEach {
+            _uiState.value = _uiState.value.copy(
+                startupNotice = startupEvents.recoverableNotice(),
+                startupFatal = startupEvents.fatalNotice()
+            )
+        }.launchIn(viewModelScope)
         observeModelStatus()
         observeCoupons()
     }
@@ -119,14 +172,26 @@ class HomeViewModel @Inject constructor(
             allCouponsFlow,
             modelStatusFlow,
             _filters,
+            selectedTab,
             debugRepository.snapshots,
             verificationQueueStatesFlow
-        ) { coupons, modelStatus, filters, debugSnapshots, verificationQueueStates ->
-            val filteredCoupons = applyCouponFilters(coupons, filters)
+        ) { values ->
+            val coupons = values[0] as List<Coupon>
+            val modelStatus = values[1] as ModelAvailabilityStatus
+            val filters = values[2] as CouponFilters
+            val tab = values[3] as HomeLifecycleTab
+            @Suppress("UNCHECKED_CAST")
+            val debugSnapshots = values[4] as Map<Long, ExtractionDebugSnapshot>
+            @Suppress("UNCHECKED_CAST")
+            val verificationQueueStates = values[5] as Map<Long, CouponVerificationQueueState>
+            val partition = HomeCouponLifecyclePolicy.partition(coupons, System.currentTimeMillis())
+            val lifecycleCoupons = HomeCouponLifecyclePolicy.couponsFor(partition, tab)
+            val filteredCoupons = applyCouponFilters(lifecycleCoupons, filters, tab)
             val visibleCouponIds = filteredCoupons.map { it.id }.toSet()
             syncVerificationQueueObservers(visibleCouponIds)
             _uiState.value.copy(
                 coupons = filteredCoupons,
+                selectedTab = tab,
                 filters = filters,
                 modelStatus = modelStatus,
                 modelProgress = modelProgressFlow.value,
@@ -136,9 +201,44 @@ class HomeViewModel @Inject constructor(
                 extractionDebug = debugSnapshots,
                 verificationQueueStates = verificationQueueStates.filterKeys { it in visibleCouponIds }
             )
+        }.combine(visibleCandidateSessions) { updated, sessions ->
+            val partition = HomeCouponLifecyclePolicy.partition(
+                allCouponsFlow.value,
+                System.currentTimeMillis()
+            )
+            updated.copy(
+                candidateSessions = sessions.map(CouponProcessingSession::toHomeQueueItem),
+                tabCounts = HomeCouponLifecyclePolicy.counts(partition, sessions.size)
+            )
         }.onEach { updated ->
+            updated.candidateSessions.forEach { recoverSelectedVerification(it.sessionId) }
             _uiState.value = updated
         }.launchIn(viewModelScope)
+    }
+
+    fun retryCandidateSession(sessionId: String, expectedRevision: Int) {
+        viewModelScope.launch { retryCandidateLayout(sessionId, expectedRevision) }
+    }
+
+    fun dismissCandidateSession(sessionId: String) {
+        viewModelScope.launch { dismissCandidateSession.invoke(sessionId) }
+    }
+
+    fun selectTab(tab: HomeLifecycleTab) {
+        savedStateHandle[SELECTED_TAB_KEY] = tab
+        updateFilterState { HomeCouponLifecyclePolicy.normalizeFiltersForTab(it, tab) }
+    }
+
+    fun markCouponUsed(couponId: Long) {
+        viewModelScope.launch { lifecycleActions.markUsed(couponId) }
+    }
+
+    fun restoreCoupon(couponId: Long) {
+        viewModelScope.launch { lifecycleActions.restore(couponId) }
+    }
+
+    fun deleteCoupon(coupon: Coupon) {
+        viewModelScope.launch { lifecycleActions.delete(coupon) }
     }
 
     private fun syncVerificationQueueObservers(visibleCouponIds: Set<Long>) {
@@ -237,7 +337,11 @@ class HomeViewModel @Inject constructor(
     /**
      * Apply filters to the coupon list
      */
-    private fun applyCouponFilters(coupons: List<Coupon>, filters: CouponFilters): List<Coupon> {
+    private fun applyCouponFilters(
+        coupons: List<Coupon>,
+        filters: CouponFilters,
+        selectedTab: HomeLifecycleTab
+    ): List<Coupon> {
         val state = filters.filterState
         val now = Date()
 
@@ -276,17 +380,11 @@ class HomeViewModel @Inject constructor(
         // Status filter
         filteredCoupons = when (state.status) {
             CouponStatusFilter.ALL -> filteredCoupons
-            CouponStatusFilter.ACTIVE -> filteredCoupons.filter { coupon ->
-                val expiry = coupon.expiryDate
-                expiry == null || expiry.after(now)
-            }
-            CouponStatusFilter.EXPIRING_SOON -> {
+            CouponStatusFilter.EXPIRING_SOON -> if (selectedTab == HomeLifecycleTab.ACTIVE) {
                 filterByExpiryWindow(filteredCoupons, now, 7)
-            }
-            CouponStatusFilter.EXPIRED -> filteredCoupons.filter { coupon ->
-                val expiry = coupon.expiryDate ?: return@filter false
-                expiry.before(now)
-            }
+            } else filteredCoupons
+            CouponStatusFilter.ACTIVE,
+            CouponStatusFilter.EXPIRED -> filteredCoupons
         }
 
         // Value filter (numeric cashback)
@@ -394,5 +492,9 @@ class HomeViewModel @Inject constructor(
     override fun onCleared() {
         verificationQueueObservers.keys.toList().forEach(::removeVerificationQueueObserver)
         super.onCleared()
+    }
+
+    private companion object {
+        const val SELECTED_TAB_KEY = "home_selected_lifecycle_tab"
     }
 }

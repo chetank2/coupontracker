@@ -6,7 +6,10 @@ import android.net.NetworkCapabilities
 import android.util.Log
 import androidx.annotation.VisibleForTesting
 import com.example.coupontracker.R
+import com.example.coupontracker.data.preferences.SecureWriteResult
 import com.example.coupontracker.model.ModelPaths
+import com.example.coupontracker.model.ModelDirectoryTransaction
+import com.example.coupontracker.model.ModelMutationGuard
 import com.example.coupontracker.util.SecurePreferencesManager
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -267,7 +270,9 @@ class ModelDownloadManager(
     /**
      * Download model with progress tracking
      */
-    suspend fun downloadModel(progressCallback: (DownloadProgress) -> Unit): DownloadResult = withContext(Dispatchers.IO) {
+    suspend fun downloadModel(progressCallback: (DownloadProgress) -> Unit): DownloadResult =
+        ModelMutationGuard.locked { withContext(Dispatchers.IO) {
+        var stagingDir: File? = null
         try {
             Log.d(TAG, "Starting model download...")
             
@@ -304,10 +309,14 @@ class ModelDownloadManager(
                 tempFile.delete()
                 return@withContext DownloadResult.Error("Download verification failed")
             }
+            val installDir = File(requireNotNull(modelDir.parentFile), ".${modelDir.name}.download-staging")
+            stagingDir = installDir
+            if (installDir.exists()) installDir.deleteRecursively()
+            installDir.mkdirs()
             
             // Extract model files
             progressCallback(DownloadProgress(100, "Extracting model..."))
-            val extractSuccess = extractModelFiles(tempFile)
+            val extractSuccess = extractModelFiles(tempFile, installDir)
             
             // Clean up temp file
             tempFile.delete()
@@ -317,21 +326,21 @@ class ModelDownloadManager(
             }
             
             // Verify all required files are present
-            val allFilesPresent = verifyModelFiles()
+            val allFilesPresent = verifyModelFiles(installDir)
             
             if (!allFilesPresent) {
                 return@withContext DownloadResult.Error("Model files incomplete")
             }
             
             // Create .verified marker (required by LlmRuntimeManager)
-            val verifiedMarker = File(modelDir, ".verified")
+            val verifiedMarker = File(installDir, ".verified")
             verifiedMarker.writeText("Model verified: $MODEL_VERSION\nTimestamp: ${System.currentTimeMillis()}")
             Log.d(TAG, "Created .verified marker: ${verifiedMarker.absolutePath}")
 
             runCatching {
                 modelAssetManager.verifyModelAssets(
                     modelId = ModelPaths.MODEL_ID_MINICPM,
-                    directory = modelDir,
+                    directory = installDir,
                     expectedChecksums = REQUIRED_FILES,
                     useLegacyMiniLayout = true
                 )
@@ -342,11 +351,24 @@ class ModelDownloadManager(
             }
 
             // Update preferences
-            val modelSizeMB = getModelSizeMB()
-            securePrefs.setLlmModelDownloaded(true)
-            securePrefs.setLlmModelVersion(MODEL_VERSION)
-            securePrefs.setLlmModelSizeMB(modelSizeMB)
-            securePrefs.setLlmModelChecksum(calculateModelChecksum())
+            val modelSizeMB = getModelSizeMB(installDir)
+            val checksum = calculateModelChecksum(installDir)
+            val installed = com.example.coupontracker.model.ModelDirectoryTransactions.install(
+                installDir,
+                modelDir
+            ) {
+                securePrefs.setLlmModelMetadata(
+                    downloaded = true,
+                    version = MODEL_VERSION,
+                    sizeMB = modelSizeMB,
+                    checksum = checksum
+                )
+            }
+            if (!installed) {
+                return@withContext DownloadResult.Error(
+                    "Model installation could not be committed securely. The previous installation was preserved."
+                )
+            }
 
             verificationCache = VerificationCache(MODEL_VERSION, true)
             Log.d(TAG, "Model download completed successfully")
@@ -357,14 +379,18 @@ class ModelDownloadManager(
         } catch (e: Exception) {
             Log.e(TAG, "Model download failed", e)
             DownloadResult.Error(resolveErrorMessage(e))
+        } finally {
+            stagingDir?.takeIf { it.exists() }?.deleteRecursively()
         }
-    }
+    } }
     
     /**
      * Download GGUF models (main model + mmproj for vision)
      * NEW: Supports downloading both base model and vision projector
      */
-    suspend fun downloadGgufModels(progressCallback: (DownloadProgress) -> Unit): DownloadResult = withContext(Dispatchers.IO) {
+    suspend fun downloadGgufModels(progressCallback: (DownloadProgress) -> Unit): DownloadResult =
+        ModelMutationGuard.locked { withContext(Dispatchers.IO) {
+        var stagingDir: File? = null
         try {
             Log.d(TAG, "Starting GGUF model download (with vision support)...")
             
@@ -377,6 +403,12 @@ class ModelDownloadManager(
                 }
                 return@withContext DownloadResult.Error(message)
             }
+            val targetDir = modelDir
+            val installDir = File(requireNotNull(targetDir.parentFile), ".${targetDir.name}.download-staging")
+            stagingDir = installDir
+            if (installDir.exists()) installDir.deleteRecursively()
+            installDir.mkdirs()
+            val modelDir = installDir
             
             val baseUrl = resolveModelBaseUrl()
             var totalDownloaded = 0L
@@ -465,9 +497,22 @@ class ModelDownloadManager(
 
             // Update preferences
             val totalSizeMB = (totalDownloaded / (1024f * 1024f))
-            securePrefs.setLlmModelDownloaded(true)
-            securePrefs.setLlmModelVersion("$MODEL_VERSION-vision")
-            securePrefs.setLlmModelSizeMB(totalSizeMB)
+            val installed = com.example.coupontracker.model.ModelDirectoryTransactions.install(
+                modelDir,
+                targetDir
+            ) {
+                securePrefs.setLlmModelMetadata(
+                    downloaded = true,
+                    version = "$MODEL_VERSION-vision",
+                    sizeMB = totalSizeMB,
+                    checksum = ""
+                )
+            }
+            if (!installed) {
+                return@withContext DownloadResult.Error(
+                    "Model installation could not be committed securely. The previous installation was preserved."
+                )
+            }
             
             verificationCache = VerificationCache("$MODEL_VERSION-vision", true)
             Log.d(TAG, "✅ GGUF model download completed: ${"%.1f".format(totalSizeMB)} MB (with vision support)")
@@ -479,8 +524,10 @@ class ModelDownloadManager(
         } catch (e: Exception) {
             Log.e(TAG, "GGUF model download failed", e)
             DownloadResult.Error(resolveErrorMessage(e))
+        } finally {
+            stagingDir?.takeIf { it.exists() }?.deleteRecursively()
         }
-    }
+    } }
 
     /**
      * Download Qwen2.5 model (improved JSON output, text-only)
@@ -489,7 +536,8 @@ class ModelDownloadManager(
     suspend fun downloadQwen25Model(
         modelId: String = com.example.coupontracker.model.ModelPaths.MODEL_ID_QWEN25,
         progressCallback: (DownloadProgress) -> Unit
-    ): DownloadResult = withContext(Dispatchers.IO) {
+    ): DownloadResult = ModelMutationGuard.locked { withContext(Dispatchers.IO) {
+        var stagingDir: File? = null
         try {
             Log.d(TAG, "Starting Qwen2.5 model download...")
             
@@ -504,7 +552,10 @@ class ModelDownloadManager(
             }
             
             // Get model directory
-            val modelDir = com.example.coupontracker.model.ModelPaths.modelDir(context, modelId)
+            val targetDir = com.example.coupontracker.model.ModelPaths.modelDir(context, modelId)
+            val modelDir = File(requireNotNull(targetDir.parentFile), ".${targetDir.name}.download-staging")
+            stagingDir = modelDir
+            if (modelDir.exists()) modelDir.deleteRecursively()
             modelDir.mkdirs()
             
             // Download model file
@@ -629,9 +680,23 @@ class ModelDownloadManager(
 
             // Update preferences
             val sizeMB = (modelFile.length() / (1024f * 1024f))
-            securePrefs.setLlmModelDownloaded(true)
-            securePrefs.setLlmModelVersion(QWEN25_VERSION)
-            securePrefs.setLlmModelSizeMB(sizeMB)
+            val checksum = calculateFileChecksum(modelFile)
+            val installed = com.example.coupontracker.model.ModelDirectoryTransactions.install(
+                modelDir,
+                targetDir
+            ) {
+                securePrefs.setLlmModelMetadata(
+                    downloaded = true,
+                    version = QWEN25_VERSION,
+                    sizeMB = sizeMB,
+                    checksum = checksum
+                )
+            }
+            if (!installed) {
+                return@withContext DownloadResult.Error(
+                    "Model installation could not be committed securely. The previous installation was preserved."
+                )
+            }
             
             verificationCache = VerificationCache(QWEN25_VERSION, true)
             Log.d(TAG, "✅ Qwen2.5 model download completed: ${"%.1f".format(sizeMB)} MB")
@@ -643,12 +708,15 @@ class ModelDownloadManager(
         } catch (e: Exception) {
             Log.e(TAG, "Qwen2.5 model download failed", e)
             DownloadResult.Error(resolveErrorMessage(e))
+        } finally {
+            stagingDir?.takeIf { it.exists() }?.deleteRecursively()
         }
-    }
+    } }
 
     suspend fun downloadGemmaVisionModel(
         progressCallback: (DownloadProgress) -> Unit
     ): DownloadResult = withContext(Dispatchers.IO) {
+        var ownerStaging: File? = null
         try {
             Log.d(TAG, "Starting Gemma Vision model download...")
             if (!shouldProceedWithDownload()) {
@@ -661,8 +729,11 @@ class ModelDownloadManager(
             }
 
             val gemmaDir = ModelPaths.gemmaDir(context)
-            val stagingDir = File(context.filesDir, "gemma.download.staging")
-            if (stagingDir.exists()) stagingDir.deleteRecursively()
+            val stagingDir = File(
+                context.filesDir,
+                "gemma.download.staging-${java.util.UUID.randomUUID()}"
+            )
+            ownerStaging = stagingDir
             stagingDir.mkdirs()
 
             val requiredSpace = 4_000_000_000L
@@ -711,24 +782,32 @@ class ModelDownloadManager(
                 )
             }
 
-            if (gemmaDir.exists()) gemmaDir.deleteRecursively()
-            gemmaDir.mkdirs()
-            downloadedFile.copyTo(File(gemmaDir, ModelPaths.GEMMA_VISION_MODEL_FILE), overwrite = true)
-            File(gemmaDir, ".vision_verified").writeText(
+            File(stagingDir, ".vision_verified").writeText(
                 buildString {
                     appendLine("Gemma Vision verified: $GEMMA_VISION_VERSION")
                     appendLine("Timestamp: ${System.currentTimeMillis()}")
                     appendLine("Source: google/gemma-3n-E2B-it-litert-preview/$GEMMA_VISION_REMOTE_FILE")
                 }
             )
-            stagingDir.deleteRecursively()
-
-            val sizeMB = File(gemmaDir, ModelPaths.GEMMA_VISION_MODEL_FILE).length() / (1024f * 1024f)
+            val sizeMB = downloadedFile.length() / (1024f * 1024f)
+            val installed = ModelMutationGuard.locked {
+                com.example.coupontracker.model.ModelDirectoryTransactions.install(
+                    stagingDir,
+                    gemmaDir
+                ) { SecureWriteResult.SUCCESS }
+            }
+            if (!installed) {
+                return@withContext DownloadResult.Error(
+                    "Gemma Vision installation could not be committed; the previous model was preserved."
+                )
+            }
             progressCallback(DownloadProgress(100, "Gemma Vision download complete!"))
             DownloadResult.Success(sizeMB, GEMMA_VISION_VERSION)
         } catch (e: Exception) {
             Log.e(TAG, "Gemma Vision model download failed", e)
             DownloadResult.Error(resolveErrorMessage(e))
+        } finally {
+            ownerStaging?.takeIf { it.exists() }?.deleteRecursively()
         }
     }
 
@@ -927,7 +1006,7 @@ class ModelDownloadManager(
     /**
      * Extract model files from downloaded zip
      */
-    private fun extractModelFiles(zipFile: File): Boolean {
+    private fun extractModelFiles(zipFile: File, destination: File = modelDir): Boolean {
         return try {
             ZipInputStream(zipFile.inputStream()).use { zipStream ->
                 var entry: ZipEntry?
@@ -940,7 +1019,7 @@ class ModelDownloadManager(
                         continue
                     }
                     
-                    val outputFile = File(modelDir, entryName)
+                    val outputFile = File(destination, entryName)
                     outputFile.parentFile?.mkdirs()
                     
                     FileOutputStream(outputFile).use { output ->
@@ -951,7 +1030,7 @@ class ModelDownloadManager(
                 }
             }
 
-            ensureNativeLibraryAlias()
+            ensureNativeLibraryAlias(destination)
 
             true
 
@@ -972,11 +1051,11 @@ class ModelDownloadManager(
     /**
      * Verify all required model files are present and have correct checksums
      */
-    private fun verifyModelFiles(): Boolean {
+    private fun verifyModelFiles(directory: File = modelDir): Boolean {
         return try {
             modelAssetManager.verifyModelAssets(
                 modelId = ModelPaths.MODEL_ID_MINICPM,
-                directory = modelDir,
+                directory = directory,
                 expectedChecksums = REQUIRED_FILES,
                 useLegacyMiniLayout = true
             )
@@ -988,19 +1067,19 @@ class ModelDownloadManager(
         }
     }
 
-    private fun ensureNativeLibraryAlias() {
-        val existingAlias = modelDir.walkTopDown()
+    private fun ensureNativeLibraryAlias(directory: File = modelDir) {
+        val existingAlias = directory.walkTopDown()
             .firstOrNull { it.isFile && it.name == "libmlc_llm_android.so" }
 
         if (existingAlias != null) {
             return
         }
 
-        val primaryLibrary = modelDir.walkTopDown()
+        val primaryLibrary = directory.walkTopDown()
             .firstOrNull { it.isFile && it.name == "minicpm_llm_q4f16_1.so" }
 
         if (primaryLibrary != null) {
-            val aliasFile = File(primaryLibrary.parentFile ?: modelDir, "libmlc_llm_android.so")
+            val aliasFile = File(primaryLibrary.parentFile ?: directory, "libmlc_llm_android.so")
             runCatching {
                 primaryLibrary.copyTo(aliasFile, overwrite = true)
                 Log.d(TAG, "Created native library alias at ${aliasFile.absolutePath}")
@@ -1013,8 +1092,8 @@ class ModelDownloadManager(
     /**
      * Calculate total model size in MB
      */
-    private fun getModelSizeMB(): Float {
-        val totalBytes = modelDir.walkTopDown()
+    private fun getModelSizeMB(directory: File = modelDir): Float {
+        val totalBytes = directory.walkTopDown()
             .filter { it.isFile }
             .sumOf { it.length() }
         
@@ -1024,10 +1103,10 @@ class ModelDownloadManager(
     /**
      * Calculate checksum for all model files
      */
-    private fun calculateModelChecksum(): String {
+    private fun calculateModelChecksum(directory: File = modelDir): String {
         val digest = MessageDigest.getInstance("SHA-256")
         
-        modelDir.walkTopDown()
+        directory.walkTopDown()
             .filter { it.isFile }
             .sortedBy { it.name }
             .forEach { file ->
@@ -1058,27 +1137,23 @@ class ModelDownloadManager(
     /**
      * Delete downloaded model files
      */
-    fun deleteModel(): Boolean {
-        return try {
-            val deleted = modelDir.deleteRecursively()
-            
-            if (deleted) {
-                // Update preferences
-                securePrefs.setLlmModelDownloaded(false)
-                securePrefs.setLlmModelVersion("")
-                securePrefs.setLlmModelSizeMB(0f)
-                securePrefs.setLlmModelChecksum("")
-
-                verificationCache = null
-
-                Log.d(TAG, "Model files deleted successfully")
-            }
-            
-            deleted
-            
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to delete model files", e)
-            false
+    suspend fun deleteModel(): Boolean = withContext(Dispatchers.IO) {
+        ModelMutationGuard.locked {
+                try {
+                    val transaction = ModelDirectoryTransaction(modelDir)
+                    if (!transaction.begin()) return@locked false
+                    if (securePrefs.clearLlmModelMetadata() != SecureWriteResult.SUCCESS) {
+                        transaction.rollback()
+                        return@locked false
+                    }
+                    if (!transaction.commit()) return@locked false
+                    verificationCache = null
+                    Log.d(TAG, "Model files deleted successfully")
+                    true
+                } catch (e: Exception) {
+                    Log.e(TAG, "Failed to delete model files", e)
+                    false
+                }
         }
     }
     

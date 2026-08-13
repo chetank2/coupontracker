@@ -32,19 +32,24 @@ object ProcessingWorkIdentity {
     fun candidateDeadline(sessionId: String, pipelineVersion: String): String =
         "candidate-deadline-${component(pipelineVersion)}-${component(sessionId)}"
 
-    fun candidateLayout(sessionId: String, pipelineVersion: String): String =
-        "candidate-layout-${component(pipelineVersion)}-${component(sessionId)}"
+    fun candidateLayout(sessionId: String, pipelineVersion: String, layoutRevision: Int = 0): String =
+        "candidate-layout-${component(pipelineVersion)}-${component(sessionId)}-r$layoutRevision"
 
     fun candidateVerification(
         sessionId: String,
         candidateId: String,
-        pipelineVersion: String
+        pipelineVersion: String,
+        layoutRevision: Int = 0
     ): String =
         "candidate-verification-${component(pipelineVersion)}-" +
-            "${component(sessionId)}-${component(candidateId)}"
+            "${component(sessionId)}-r$layoutRevision-${component(candidateId)}"
 
-    fun candidateVerificationLane(sessionId: String, pipelineVersion: String): String =
-        "candidate-verification-lane-${component(pipelineVersion)}-${component(sessionId)}"
+    fun candidateVerificationLane(
+        sessionId: String,
+        pipelineVersion: String,
+        layoutRevision: Int = 0
+    ): String = "candidate-verification-lane-${component(pipelineVersion)}-" +
+        "${component(sessionId)}-r$layoutRevision"
 
     private fun component(value: String): String {
         require(value.isNotBlank()) { "Work identity components must not be blank" }

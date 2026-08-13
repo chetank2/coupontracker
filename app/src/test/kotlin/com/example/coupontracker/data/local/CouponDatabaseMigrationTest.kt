@@ -58,7 +58,9 @@ class CouponDatabaseMigrationTest {
                 CouponDatabase.MIGRATION_16_17,
                 CouponDatabase.MIGRATION_17_18,
                 CouponDatabase.MIGRATION_18_19,
-                CouponDatabase.MIGRATION_19_20
+                CouponDatabase.MIGRATION_19_20,
+                CouponDatabase.MIGRATION_20_21,
+                CouponDatabase.MIGRATION_21_22
             )
             .allowMainThreadQueries()
             .build()
@@ -86,7 +88,9 @@ class CouponDatabaseMigrationTest {
                 CouponDatabase.MIGRATION_16_17,
                 CouponDatabase.MIGRATION_17_18,
                 CouponDatabase.MIGRATION_18_19,
-                CouponDatabase.MIGRATION_19_20
+                CouponDatabase.MIGRATION_19_20,
+                CouponDatabase.MIGRATION_20_21,
+                CouponDatabase.MIGRATION_21_22
             )
             .allowMainThreadQueries()
             .build()
@@ -115,7 +119,9 @@ class CouponDatabaseMigrationTest {
             .addMigrations(
                 CouponDatabase.MIGRATION_17_18,
                 CouponDatabase.MIGRATION_18_19,
-                CouponDatabase.MIGRATION_19_20
+                CouponDatabase.MIGRATION_19_20,
+                CouponDatabase.MIGRATION_20_21,
+                CouponDatabase.MIGRATION_21_22
             )
             .allowMainThreadQueries()
             .build()
@@ -146,14 +152,27 @@ class CouponDatabaseMigrationTest {
         createVersionDatabase(18)
         migrateCandidateSchema(
             CouponDatabase.MIGRATION_18_19,
-            CouponDatabase.MIGRATION_19_20
+            CouponDatabase.MIGRATION_19_20,
+            CouponDatabase.MIGRATION_20_21,
+            CouponDatabase.MIGRATION_21_22
         )
     }
 
     @Test
     fun migration19To20_preservesLegacyCouponsAndAddsCandidateEvidence() {
         createVersionDatabase(19)
-        migrateCandidateSchema(CouponDatabase.MIGRATION_19_20)
+        migrateCandidateSchema(
+            CouponDatabase.MIGRATION_19_20,
+            CouponDatabase.MIGRATION_20_21,
+            CouponDatabase.MIGRATION_21_22
+        )
+
+    }
+
+    @Test
+    fun migration20To21_addsRevisionLineageDismissalAndBoundaryEvidence() {
+        createVersionDatabase(20)
+        migrateCandidateSchema(CouponDatabase.MIGRATION_20_21, CouponDatabase.MIGRATION_21_22)
     }
 
     private fun migrateCandidateSchema(vararg migrations: androidx.room.migration.Migration) {
@@ -171,6 +190,10 @@ class CouponDatabaseMigrationTest {
             assertTrue("configuredMode" in sessionColumns)
             assertTrue("effectiveMode" in sessionColumns)
             assertTrue("modeDowngradeReason" in sessionColumns)
+            assertTrue("homeDismissedAt" in sessionColumns)
+            assertTrue("layoutRevision" in sessionColumns)
+            assertTrue("originalSourceUri" in sessionColumns)
+            assertTrue("normalizedSourceUri" in sessionColumns)
 
             val candidateColumns = tableColumns(migratedDb, "coupon_processing_candidates")
             assertTrue("regionType" in candidateColumns)
@@ -181,6 +204,9 @@ class CouponDatabaseMigrationTest {
             assertTrue("bundleValidationDecision" in candidateColumns)
             assertTrue("bundleValidationReason" in candidateColumns)
             assertTrue("bundleValidationVersion" in candidateColumns)
+            assertTrue("layoutRevision" in candidateColumns)
+            assertTrue("parentCandidateId" in candidateColumns)
+            assertTrue("supersededByCandidateId" in candidateColumns)
 
             assertTrue(
                 tableColumns(migratedDb, "coupon_candidate_field_evidence")
@@ -188,7 +214,15 @@ class CouponDatabaseMigrationTest {
             )
             assertTrue(
                 tableColumns(migratedDb, "coupon_processing_global_ocr_spans")
-                    .containsAll(listOf("spanId", "sessionId", "pixelLeft", "confidence"))
+                    .containsAll(listOf("spanId", "sessionId", "layoutRevision", "pixelLeft", "confidence"))
+            )
+            assertTrue(tableColumns(migratedDb, "coupon_processing_layout_snapshots").containsAll(
+                listOf("sessionId", "layoutRevision", "state", "candidateCount")
+            ))
+            assertTrue(
+                tableColumns(migratedDb, "coupon_candidate_boundary_evidence").containsAll(
+                    listOf("evidenceId", "layoutRevision", "source", "status")
+                )
             )
             assertTrue(
                 tableColumns(migratedDb, "coupon_candidate_ocr_spans")

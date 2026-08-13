@@ -97,6 +97,21 @@ class CandidateSceneGraphPolicyTest {
     }
 
     @Test
+    fun `direct provenance label without a matching measurement cannot own geometry`() {
+        val bounds = PixelBounds(100, 300, 900, 1200)
+        val candidates = CandidateSceneGraphFuser().fuse(
+            listOf(
+                proposal("surface", RegionProposalSource.VISUAL_SURFACE, bounds).copy(
+                    directMeasurement = null,
+                    boundaryProvenance = setOf(RegionProposalSource.VISUAL_SURFACE.name)
+                )
+            )
+        )
+
+        assertTrue(candidates.isEmpty())
+    }
+
+    @Test
     fun `OCR band contributes spans but surface owns candidate geometry`() {
         val surfaceBounds = PixelBounds(80, 260, 920, 1260)
         val ocrBand = proposal(
@@ -173,7 +188,7 @@ class CandidateSceneGraphPolicyTest {
     }
 
     @Test
-    fun `measured enclosing surface plus exact isolated bundle validates only the enclosure`() {
+    fun `one measured surface plus isolated OCR bundle remains ambiguous`() {
         val enclosingBounds = PixelBounds(20, 300, 980, 1300)
         val bundle = proposal(
             id = "isolated-bundle",
@@ -198,14 +213,13 @@ class CandidateSceneGraphPolicyTest {
         ).copy(confidence = 0.95)
 
         val candidates = CandidateSceneGraphFuser().fuse(listOf(bundle, enclosing, nested))
-        val validated = candidates.single { it.boundaryValidated }
-
-        assertEquals(enclosingBounds, validated.bounds)
-        assertFalse(validated.ownershipAmbiguous)
+        val enclosure = candidates.single { it.bounds == enclosingBounds }
+        assertFalse(enclosure.boundaryValidated)
+        assertTrue(enclosure.ownershipAmbiguous)
         val nestedCandidate = candidates.single { it.bounds == nested.bounds }
         assertFalse(nestedCandidate.boundaryValidated)
         assertTrue(nestedCandidate.ownershipAmbiguous)
-        assertFalse(CandidateLayoutResolutionPolicy.isUnresolved(candidates))
+        assertTrue(CandidateLayoutResolutionPolicy.isUnresolved(candidates))
     }
 
     @Test
@@ -483,6 +497,17 @@ class CandidateSceneGraphPolicyTest {
         completeness = CandidateCompleteness.COMPLETE,
         confidence = 0.9,
         boundarySupported = type != CandidateRegionType.FULL_IMAGE_SENTINEL,
+        directMeasurement = when (source) {
+            RegionProposalSource.CONTOUR ->
+                DirectGeometryMeasurement(RegionProposalSource.CONTOUR, bounds, "TEST_CONTOUR")
+            RegionProposalSource.VISUAL_SURFACE ->
+                DirectGeometryMeasurement(RegionProposalSource.VISUAL_SURFACE, bounds, "TEST_SURFACE")
+            RegionProposalSource.MODAL_FOREGROUND ->
+                DirectGeometryMeasurement(RegionProposalSource.VISUAL_SURFACE, bounds, "TEST_MODAL_SURFACE")
+            RegionProposalSource.HYBRID_FUSED ->
+                DirectGeometryMeasurement(RegionProposalSource.CONTOUR, bounds, "TEST_CONTOUR_FUSION")
+            else -> null
+        },
         surfaceComposition = if (type == CandidateRegionType.FULL_IMAGE_SENTINEL) {
             CouponSurfaceComposition.FRAGMENT
         } else {

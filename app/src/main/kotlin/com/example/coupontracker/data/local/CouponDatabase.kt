@@ -18,9 +18,15 @@ import com.example.coupontracker.data.util.CouponDedupUtils
         CouponProcessingCandidate::class,
         CouponCandidateFieldEvidence::class,
         CouponProcessingGlobalOcrSpan::class,
-        CouponCandidateOcrSpan::class
+        CouponCandidateOcrSpan::class,
+        CouponCandidateBoundaryEvidence::class,
+        CouponProcessingStageLease::class,
+        CouponProcessingStageEvent::class,
+        CouponProcessingLayoutSnapshot::class
+        ,CouponIntakeBatch::class,
+        CouponIntakeItem::class
     ],
-    version = 20,
+    version = 22,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -34,6 +40,11 @@ abstract class CouponDatabase : RoomDatabase() {
     abstract fun couponCandidateFieldEvidenceDao(): CouponCandidateFieldEvidenceDao
     abstract fun couponProcessingGlobalOcrSpanDao(): CouponProcessingGlobalOcrSpanDao
     abstract fun couponCandidateOcrSpanDao(): CouponCandidateOcrSpanDao
+    abstract fun couponCandidateBoundaryEvidenceDao(): CouponCandidateBoundaryEvidenceDao
+    abstract fun couponProcessingStageLeaseDao(): CouponProcessingStageLeaseDao
+    abstract fun couponProcessingStageEventDao(): CouponProcessingStageEventDao
+    abstract fun couponProcessingLayoutSnapshotDao(): CouponProcessingLayoutSnapshotDao
+    abstract fun couponIntakeDao(): CouponIntakeDao
 
     companion object {
         const val DATABASE_NAME = "coupon_database"
@@ -941,6 +952,132 @@ abstract class CouponDatabase : RoomDatabase() {
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_coupon_processing_global_ocr_spans_sessionId ON coupon_processing_global_ocr_spans(sessionId)")
                 database.execSQL("CREATE INDEX IF NOT EXISTS index_coupon_candidate_ocr_spans_sessionId_candidateId ON coupon_candidate_ocr_spans(sessionId, candidateId)")
             }
+        }
+
+        val MIGRATION_20_21 = object : Migration(20, 21) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN homeDismissedAt INTEGER")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN layoutRevision INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN layoutRevision INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN parentCandidateId TEXT")
+                database.execSQL("ALTER TABLE coupon_processing_candidates ADD COLUMN supersededByCandidateId TEXT")
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `coupon_candidate_boundary_evidence` (
+                        `evidenceId` TEXT NOT NULL,
+                        `sessionId` TEXT NOT NULL,
+                        `candidateId` TEXT NOT NULL,
+                        `layoutRevision` INTEGER NOT NULL,
+                        `source` TEXT NOT NULL,
+                        `normalizedLeft` REAL NOT NULL,
+                        `normalizedTop` REAL NOT NULL,
+                        `normalizedRight` REAL NOT NULL,
+                        `normalizedBottom` REAL NOT NULL,
+                        `pixelLeft` INTEGER NOT NULL,
+                        `pixelTop` INTEGER NOT NULL,
+                        `pixelRight` INTEGER NOT NULL,
+                        `pixelBottom` INTEGER NOT NULL,
+                        `confidence` REAL NOT NULL,
+                        `status` TEXT NOT NULL,
+                        `reason` TEXT,
+                        `createdAt` INTEGER NOT NULL,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`evidenceId`)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_candidate_boundary_evidence_sessionId_candidateId` ON `coupon_candidate_boundary_evidence` (`sessionId`, `candidateId`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_candidate_boundary_evidence_sessionId_layoutRevision` ON `coupon_candidate_boundary_evidence` (`sessionId`, `layoutRevision`)")
+            }
+        }
+
+        val MIGRATION_21_22 = object : Migration(21, 22) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                createIntakeTables(database)
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN originalSourceUri TEXT")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN normalizedSourceUri TEXT")
+                database.execSQL("ALTER TABLE coupon_processing_sessions ADD COLUMN intakeItemKey TEXT")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_coupon_processing_sessions_intakeItemKey` ON `coupon_processing_sessions` (`intakeItemKey`)")
+                database.execSQL("ALTER TABLE coupon_processing_global_ocr_spans ADD COLUMN layoutRevision INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("DROP INDEX IF EXISTS index_coupon_processing_global_ocr_spans_sessionId")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_global_ocr_spans_sessionId_layoutRevision` ON `coupon_processing_global_ocr_spans` (`sessionId`, `layoutRevision`)")
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `coupon_processing_layout_snapshots` (
+                        `sessionId` TEXT NOT NULL,
+                        `layoutRevision` INTEGER NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `candidateCount` INTEGER NOT NULL,
+                        `boundaryEvidenceCount` INTEGER NOT NULL,
+                        `cropArtifactCount` INTEGER NOT NULL,
+                        `globalOcrSpanCount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`sessionId`, `layoutRevision`)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_layout_snapshots_state` ON `coupon_processing_layout_snapshots` (`state`)")
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `coupon_processing_stage_leases` (
+                        `scopeKey` TEXT NOT NULL,
+                        `sessionId` TEXT NOT NULL,
+                        `candidateId` TEXT,
+                        `layoutRevision` INTEGER NOT NULL,
+                        `stage` TEXT NOT NULL,
+                        `ownerId` TEXT NOT NULL,
+                        `state` TEXT NOT NULL,
+                        `attemptCount` INTEGER NOT NULL,
+                        `leaseStartedAt` INTEGER NOT NULL,
+                        `leaseExpiresAt` INTEGER NOT NULL,
+                        `lastOutcome` TEXT,
+                        `failureCode` TEXT,
+                        `updatedAt` INTEGER NOT NULL,
+                        PRIMARY KEY(`scopeKey`, `layoutRevision`, `stage`)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_stage_leases_sessionId_layoutRevision` ON `coupon_processing_stage_leases` (`sessionId`, `layoutRevision`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_stage_leases_candidateId_stage` ON `coupon_processing_stage_leases` (`candidateId`, `stage`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_stage_leases_state` ON `coupon_processing_stage_leases` (`state`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_stage_leases_leaseExpiresAt` ON `coupon_processing_stage_leases` (`leaseExpiresAt`)")
+                database.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `coupon_processing_stage_events` (
+                        `eventId` TEXT NOT NULL,
+                        `scopeKey` TEXT NOT NULL,
+                        `sessionId` TEXT NOT NULL,
+                        `candidateId` TEXT,
+                        `layoutRevision` INTEGER NOT NULL,
+                        `stage` TEXT NOT NULL,
+                        `attempt` INTEGER NOT NULL,
+                        `engineIdentity` TEXT,
+                        `outcome` TEXT NOT NULL,
+                        `inputArtifactIdentity` TEXT,
+                        `startedAt` INTEGER NOT NULL,
+                        `completedAt` INTEGER,
+                        `latencyMs` INTEGER,
+                        `failureCode` TEXT,
+                        PRIMARY KEY(`eventId`)
+                    )
+                    """.trimIndent()
+                )
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_stage_events_sessionId_layoutRevision_stage` ON `coupon_processing_stage_events` (`sessionId`, `layoutRevision`, `stage`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_stage_events_candidateId_stage` ON `coupon_processing_stage_events` (`candidateId`, `stage`)")
+                database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_coupon_processing_stage_events_scopeKey_layoutRevision_stage_attempt` ON `coupon_processing_stage_events` (`scopeKey`, `layoutRevision`, `stage`, `attempt`)")
+                database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_stage_events_completedAt` ON `coupon_processing_stage_events` (`completedAt`)")
+            }
+        }
+
+        private fun createIntakeTables(database: SupportSQLiteDatabase) {
+            database.execSQL("CREATE TABLE IF NOT EXISTS `coupon_intake_batches` (`batchId` TEXT NOT NULL, `sourceType` TEXT NOT NULL, `status` TEXT NOT NULL, `itemCount` INTEGER NOT NULL, `readyItemCount` INTEGER NOT NULL, `failedItemCount` INTEGER NOT NULL, `claimToken` TEXT, `claimedAt` INTEGER, `claimExpiresAt` INTEGER, `attempt` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `completedAt` INTEGER, PRIMARY KEY(`batchId`))")
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_intake_batches_status` ON `coupon_intake_batches` (`status`)")
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_intake_batches_createdAt` ON `coupon_intake_batches` (`createdAt`)")
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_intake_batches_claimExpiresAt` ON `coupon_intake_batches` (`claimExpiresAt`)")
+            database.execSQL("CREATE TABLE IF NOT EXISTS `coupon_intake_items` (`batchId` TEXT NOT NULL, `itemId` TEXT NOT NULL, `ordinal` INTEGER NOT NULL, `originalUri` TEXT NOT NULL, `durableUri` TEXT, `mimeType` TEXT, `mediaKind` TEXT NOT NULL, `sourceType` TEXT NOT NULL, `status` TEXT NOT NULL, `failureCode` TEXT, `sessionId` TEXT, `createdAt` INTEGER NOT NULL, PRIMARY KEY(`batchId`, `itemId`))")
+            database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_coupon_intake_items_batchId_ordinal` ON `coupon_intake_items` (`batchId`, `ordinal`)")
+            database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_coupon_intake_items_sessionId` ON `coupon_intake_items` (`sessionId`)")
+            database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_intake_items_status` ON `coupon_intake_items` (`status`)")
         }
     }
 }

@@ -2,6 +2,8 @@ package com.example.coupontracker.domain.usecase
 
 import androidx.room.withTransaction
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidenceDao
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidenceDao
+import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
 import com.example.coupontracker.data.local.CouponDatabase
 import com.example.coupontracker.data.local.CouponProcessingCandidateDao
 import com.example.coupontracker.data.local.CouponProcessingSessionDao
@@ -20,13 +22,129 @@ data class CandidateCommitResult(
     val alreadyCommitted: Boolean
 )
 
+internal enum class ReviewCommitFailurePoint {
+    AFTER_COMMITTING_CLAIM,
+    AFTER_EVIDENCE,
+    AFTER_REPOSITORY_SAVE
+}
+
+internal class ReviewCommitInjectedFailure(point: ReviewCommitFailurePoint) :
+    IllegalStateException("Injected review commit failure at $point")
+
 class CommitProcessingCandidateUseCase @Inject constructor(
     private val database: CouponDatabase,
     private val sessionDao: CouponProcessingSessionDao,
     private val candidateDao: CouponProcessingCandidateDao,
     private val evidenceDao: CouponCandidateFieldEvidenceDao,
+    private val boundaryEvidenceDao: CouponCandidateBoundaryEvidenceDao,
     private val repository: CouponRepository
 ) {
+    suspend fun commitReviewed(
+        sessionId: String,
+        candidateId: String,
+        coupon: Coupon,
+        userEvidence: List<CouponCandidateFieldEvidence>
+    ): CandidateCommitResult = commitReviewedForTest(
+        sessionId,
+        candidateId,
+        coupon,
+        userEvidence,
+        null
+    )
+
+    internal suspend fun commitReviewedForTest(
+        sessionId: String,
+        candidateId: String,
+        coupon: Coupon,
+        userEvidence: List<CouponCandidateFieldEvidence>,
+        failAt: ReviewCommitFailurePoint?
+    ): CandidateCommitResult = database.withTransaction {
+        val session = requireNotNull(sessionDao.getById(sessionId))
+        val candidate = requireNotNull(candidateDao.get(sessionId, candidateId))
+        candidate.selectedCouponId?.let {
+            return@withTransaction CandidateCommitResult(it, alreadyCommitted = true)
+        }
+        val persistedEvidence = evidenceDao.getForCandidate(sessionId, candidateId)
+        val decision = CandidateReviewSaveEligibilityPolicy.evaluate(
+            CandidateReviewSaveEligibilityInput(
+                session.layoutRevision,
+                candidate,
+                boundaryEvidenceDao.acceptedCount(sessionId, candidateId),
+                persistedEvidence.any { it.fieldType == "RAW_CROP_OCR" && it.source == "OCR" },
+                coupon
+            )
+        )
+        require(decision.eligible) { "Candidate cannot be saved: ${decision.reason}" }
+        require(
+            candidate.ownershipSource == "USER_CROP" ||
+                persistedEvidence.any {
+                    it.source == "OCR" && it.status == "ACCEPTED" &&
+                        it.fieldType == "RAW_CROP_OCR"
+                }
+        ) { "Candidate has no typed review ownership source" }
+        val now = System.currentTimeMillis()
+        require(candidateDao.claimReviewCommitCas(sessionId, candidateId, session.layoutRevision, now) == 1) {
+            "Candidate review decision is already owned"
+        }
+        failIfRequested(failAt, ReviewCommitFailurePoint.AFTER_COMMITTING_CLAIM)
+        evidenceDao.insertAll(userEvidence)
+        failIfRequested(failAt, ReviewCommitFailurePoint.AFTER_EVIDENCE)
+        val couponId = repository.saveOrMergeCoupon(
+            coupon,
+            CouponDedupUtils.normalizeDescription(coupon.description),
+            null,
+            null
+        )
+        failIfRequested(failAt, ReviewCommitFailurePoint.AFTER_REPOSITORY_SAVE)
+        val stored = requireNotNull(repository.getCouponById(couponId))
+        require(repositoryPreservedAcceptedFields(coupon, stored)) {
+            "Repository sanitation downgraded an accepted candidate field"
+        }
+        val owned = requireNotNull(candidateDao.get(sessionId, candidateId))
+        require(owned.status == "COMMITTING" && owned.selectedCouponId == null)
+        candidateDao.update(
+            owned.copy(
+                status = "COMMITTED",
+                autoSaveEligible = false,
+                selectedCouponId = couponId,
+                rejectionReason = null,
+                bundleValidationDecision = "REVIEW",
+                bundleValidationReason = "USER_CONFIRMED",
+                updatedAt = now
+            )
+        )
+        settleReviewedGraph(sessionId, session.layoutRevision, now)
+        CandidateCommitResult(couponId, alreadyCommitted = false)
+    }
+
+    private fun failIfRequested(
+        requested: ReviewCommitFailurePoint?,
+        current: ReviewCommitFailurePoint
+    ) {
+        if (requested == current) throw ReviewCommitInjectedFailure(current)
+    }
+
+    private suspend fun settleReviewedGraph(sessionId: String, revision: Int, now: Long) {
+        val current = requireNotNull(sessionDao.getById(sessionId))
+        val active = candidateDao.getForRevision(sessionId, revision)
+            .filter { it.supersededByCandidateId == null }
+        val remaining = active.count { it.status in setOf("VALIDATED", "REVIEW_REQUIRED") }
+        val committed = active.mapNotNull { it.selectedCouponId }.distinct().size
+        check(sessionDao.settleReviewSessionCas(
+            sessionId,
+            revision,
+            if (remaining == 0) "COMPLETED" else "REVIEW_REQUIRED",
+            committed,
+            remaining,
+            active.count { it.status == "REJECTED" },
+            if (remaining == 0) current.totalItems else current.processedItems,
+            if (remaining == 0) null else current.failureCode,
+            if (remaining == 0) null else current.failureReason,
+            now,
+            if (remaining == 0) now else null
+        ) == 1) { "Review session changed before settlement" }
+    }
+
     suspend operator fun invoke(
         sessionId: String,
         candidateId: String,
@@ -50,6 +168,12 @@ class CommitProcessingCandidateUseCase @Inject constructor(
             }
         }
         require(candidate.idempotencyKey != null) { "Candidate idempotency key is missing" }
+        require(candidate.layoutRevision == session.layoutRevision) {
+            "Candidate is not in the active layout revision"
+        }
+        require(session.completedAt == null && session.status !in setOf("COMPLETED", "FAILED")) {
+            "Processing session is no longer active"
+        }
 
         require(validation.mode.name == session.effectiveMode) {
             "Validation mode does not match the persisted effective session mode"
@@ -75,6 +199,9 @@ class CommitProcessingCandidateUseCase @Inject constructor(
         require(candidate.boundaryValidated && !candidate.ownershipAmbiguous) {
             "Persisted candidate ownership is not valid"
         }
+        require(boundaryEvidenceDao.acceptedCount(sessionId, candidateId) > 0) {
+            "Candidate has no accepted typed boundary evidence"
+        }
         require(candidate.cropArtifactUri != null) { "Candidate crop artifact is missing" }
         require(evidenceDao.acceptedCount(sessionId, candidateId) > 0) {
             "Candidate has no accepted field provenance"
@@ -89,6 +216,15 @@ class CommitProcessingCandidateUseCase @Inject constructor(
                 "Candidate required visual state lacks accepted typed VLM evidence"
             }
         }
+
+        require(
+            candidateDao.claimCommitCas(
+                sessionId = sessionId,
+                candidateId = candidateId,
+                layoutRevision = session.layoutRevision,
+                now = System.currentTimeMillis()
+            ) == 1
+        ) { "Candidate commit is already owned or no longer eligible" }
 
         val existingCouponId = candidateDao.getByIdempotencyKey(candidate.idempotencyKey)
             ?.selectedCouponId
@@ -142,7 +278,7 @@ class CommitProcessingCandidateUseCase @Inject constructor(
                 updatedAt = now
             )
         )
-        val candidates = candidateDao.getForSession(session.sessionId)
+        val candidates = candidateDao.getForRevision(session.sessionId, session.layoutRevision)
         val committedCount = candidates.mapNotNull { it.selectedCouponId }.distinct().size
         val reviewCount = candidates.count {
             it.status == "REVIEW_REQUIRED"

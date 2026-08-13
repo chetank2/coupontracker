@@ -100,9 +100,7 @@ object LlmModule {
     fun provideSecurePreferencesManager(
         @ApplicationContext context: Context
     ): SecurePreferencesManager {
-        return SecurePreferencesManager(context).apply {
-            initialize()
-        }
+        return SecurePreferencesManager(context)
     }
     
     @Provides

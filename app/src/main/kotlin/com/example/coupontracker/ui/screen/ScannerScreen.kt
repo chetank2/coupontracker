@@ -86,7 +86,6 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.ui.navigation.Screen
-import com.example.coupontracker.ui.intake.PendingSharedImageStore
 import com.example.coupontracker.ui.viewmodel.ScannerUiState
 import com.example.coupontracker.ui.viewmodel.ScannerViewModel
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
@@ -123,6 +122,7 @@ fun ScannerScreen(
         val accepted = uiState as? ScannerUiState.ProcessingAccepted
         if (accepted != null) {
             navController.navigate(Screen.CandidateSession.createRoute(accepted.sessionId))
+            viewModel.resetState()
         }
     }
     var showCamera by remember { mutableStateOf(false) }
@@ -153,18 +153,7 @@ fun ScannerScreen(
     // The request ID changes for every warm share, so an already-composed scanner
     // processes the new image. consume() clears the durable request exactly once.
     LaunchedEffect(sharedInputId) {
-        val sharedPrefs = context.getSharedPreferences("coupon_tracker_prefs", Context.MODE_PRIVATE)
-        val request = PendingSharedImageStore(sharedPrefs).consume(sharedInputId)
-
-        if (request != null) {
-            val uri = Uri.parse(request.uri)
-            capturedImageUri = uri
-            viewModel.scanImage(
-                uri,
-                persistImmediately = false,
-                sourceType = com.example.coupontracker.domain.processing.SourceType.SHARE_INTENT
-            )
-        }
+        sharedInputId?.let(viewModel::consumeSharedIntake)
     }
 
     // Handle scan result - show feedback dialog if universal extraction was used

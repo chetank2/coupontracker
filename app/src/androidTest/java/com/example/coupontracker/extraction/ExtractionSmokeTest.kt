@@ -13,6 +13,7 @@ import androidx.work.WorkManager
 import androidx.work.testing.WorkManagerTestInitHelper
 import com.example.coupontracker.BuildConfig
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidenceDao
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidenceDao
 import com.example.coupontracker.data.local.CouponDao
 import com.example.coupontracker.data.local.CouponProcessingCandidate
@@ -62,6 +63,9 @@ class ExtractionSmokeTest {
 
     @Inject
     lateinit var evidenceDao: CouponCandidateFieldEvidenceDao
+
+    @Inject
+    lateinit var boundaryEvidenceDao: CouponCandidateBoundaryEvidenceDao
 
     @Inject
     lateinit var couponDao: CouponDao
@@ -147,7 +151,11 @@ class ExtractionSmokeTest {
             sessionDao = sessionDao,
             candidateDao = candidateDao,
             evidenceDao = evidenceDao,
+            boundaryEvidenceDao = boundaryEvidenceDao,
             modeProvider = modeProvider,
+            sourceArtifactStore = com.example.coupontracker.data.processing.CandidateSourceArtifactStore(
+                targetContext
+            ),
             scheduler = WorkManagerCandidateProcessingScheduler(
                 WorkManager.getInstance(targetContext)
             )

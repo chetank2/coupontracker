@@ -54,4 +54,7 @@ data class CouponCardModel(
     val statusInProgress: Boolean = false,
     val state: CouponCardState = CouponCardState.Default,
     val codeIsActionable: Boolean = true,
+    val canMarkUsed: Boolean = false,
+    val canRestore: Boolean = false,
+    val canDelete: Boolean = false,
 )

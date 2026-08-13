@@ -70,10 +70,17 @@ enum class RegionProposalSource {
 
 enum class CouponSurfaceComposition {
     OUTER_SURFACE,
+    MIXED,
     NESTED_PANEL,
     FRAGMENT,
     UNRESOLVED
 }
+
+data class DirectGeometryMeasurement(
+    val source: RegionProposalSource,
+    val bounds: PixelBounds,
+    val method: String
+)
 
 data class RegionProposal(
     val proposalId: String,
@@ -92,7 +99,8 @@ data class RegionProposal(
     val visualRoleSupported: Boolean = false,
     val visualModalSupported: Boolean = false,
     val visualForegroundSupported: Boolean = false,
-    val surfaceComposition: CouponSurfaceComposition = CouponSurfaceComposition.UNRESOLVED
+    val surfaceComposition: CouponSurfaceComposition = CouponSurfaceComposition.UNRESOLVED,
+    val directMeasurement: DirectGeometryMeasurement? = null
 )
 
 data class FusedCandidateRegion(
@@ -126,10 +134,13 @@ class CandidateSceneGraphFuser(
             val cluster = clusters.firstOrNull { existing ->
                 existing.any { peer ->
                     val eitherSentinel = proposal.isFullImageSentinel() || peer.isFullImageSentinel()
+                    val mixedBoundary = proposal.surfaceComposition == CouponSurfaceComposition.MIXED ||
+                        peer.surfaceComposition == CouponSurfaceComposition.MIXED
+                    val compositionCompatible = !mixedBoundary || proposal.bounds.iou(peer.bounds) >= 0.90
                     val comparableArea =
                         min(proposal.bounds.area, peer.bounds.area).toDouble() /
                             max(proposal.bounds.area, peer.bounds.area).toDouble() >= 0.65
-                    !eitherSentinel && (
+                    !eitherSentinel && compositionCompatible && (
                         proposal.bounds.iou(peer.bounds) >= mergeIouThreshold ||
                             (
                                 comparableArea &&
@@ -151,8 +162,12 @@ class CandidateSceneGraphFuser(
         val fused = clusters.mapNotNull { cluster ->
             val strongest = cluster.maxBy { it.confidence }
             val directBoundaryOrigins = cluster
-                .filter { it.boundarySupported }
-                .flatMapTo(linkedSetOf()) { it.directBoundaryOrigins() }
+                .mapNotNull { proposal ->
+                    proposal.directMeasurement?.takeIf {
+                        proposal.boundarySupported && it.bounds == proposal.bounds
+                    }?.source
+                }
+                .filterTo(linkedSetOf()) { it in SURFACE_BOUNDARY_SOURCES }
             val hasIndependentBoundaryAgreement =
                 directBoundaryOrigins.size >= 2 &&
                     directBoundaryOrigins.any { it in SURFACE_BOUNDARY_SOURCES }
@@ -171,13 +186,9 @@ class CandidateSceneGraphFuser(
             val surfaceGeometry = cluster
                 .filter { it.canOwnCandidateGeometry() }
                 .maxByOrNull { it.confidence }
-            val isolatedBundleCorroborated =
-                surfaceGeometry?.source == RegionProposalSource.VISUAL_SURFACE &&
-                    cluster.any {
-                        it.source == RegionProposalSource.ISOLATED_FIELD_CLUSTER &&
-                            !it.boundarySupported &&
-                            it.completeness == CandidateCompleteness.COMPLETE
-                    }
+            val mixedGeometry = cluster
+                .filter { it.surfaceComposition == CouponSurfaceComposition.MIXED }
+                .maxByOrNull { it.confidence }
             val partialExclusionGeometry = cluster
                 .filter { it.completeness != CandidateCompleteness.COMPLETE }
                 .maxByOrNull { it.confidence }
@@ -185,6 +196,7 @@ class CandidateSceneGraphFuser(
                 isSentinel -> strongest
                 modalProof != null -> modalProof
                 surfaceGeometry != null -> surfaceGeometry
+                mixedGeometry != null -> mixedGeometry
                 else -> partialExclusionGeometry
             } ?: return@mapNotNull null
             val resolvedType = if (isSentinel) {
@@ -204,15 +216,13 @@ class CandidateSceneGraphFuser(
                 ocrSpanIds = cluster.flatMapTo(linkedSetOf()) { it.ocrSpanIds },
                 foregroundRank = cluster.maxOf { it.foregroundRank },
                 boundaryConfidence = ownedGeometry.confidence,
-                boundaryValidated = !isSentinel && (
+                boundaryValidated = mixedGeometry == null && !isSentinel && (
                     hasIndependentBoundaryAgreement ||
-                        modalProof != null ||
-                        isolatedBundleCorroborated
+                        modalProof != null
                     ),
-                ownershipAmbiguous = isSentinel || (
+                ownershipAmbiguous = mixedGeometry != null || isSentinel || (
                     !hasIndependentBoundaryAgreement &&
-                        modalProof == null &&
-                        !isolatedBundleCorroborated
+                        modalProof == null
                     ),
                 surfaceComposition = ownedGeometry.surfaceComposition
             )
@@ -261,9 +271,9 @@ class CandidateSceneGraphFuser(
         RegionProposalSource.VISUAL_SURFACE,
         RegionProposalSource.MODAL_FOREGROUND,
         RegionProposalSource.HYBRID_FUSED ->
-            boundarySupported && surfaceComposition == CouponSurfaceComposition.OUTER_SURFACE
+            hasDirectMeasurement() && surfaceComposition == CouponSurfaceComposition.OUTER_SURFACE
         RegionProposalSource.LIST_GRID ->
-            boundarySupported &&
+            hasDirectMeasurement() &&
                 surfaceComposition == CouponSurfaceComposition.OUTER_SURFACE &&
                 boundaryProvenance.any { it in SURFACE_BOUNDARY_PROVENANCE }
         RegionProposalSource.OCR_ANCHOR,
@@ -272,12 +282,16 @@ class CandidateSceneGraphFuser(
         RegionProposalSource.FULL_IMAGE_FALLBACK -> false
     }
 
+    private fun RegionProposal.hasDirectMeasurement(): Boolean =
+        boundarySupported && directMeasurement?.let {
+            it.source in SURFACE_BOUNDARY_SOURCES && it.bounds == bounds
+        } == true
+
     /** Derived/fused proposals do not count as another independent detector vote. */
     private fun RegionProposal.directBoundaryOrigins(): Set<RegionProposalSource> =
-        boundaryProvenance.mapNotNullTo(linkedSetOf()) { provenance ->
-            runCatching { RegionProposalSource.valueOf(provenance) }.getOrNull()
-                ?.takeIf { it in SURFACE_BOUNDARY_SOURCES }
-        }
+        directMeasurement?.takeIf {
+            boundarySupported && it.bounds == bounds && it.source in SURFACE_BOUNDARY_SOURCES
+        }?.let { setOf(it.source) }.orEmpty()
 
     private companion object {
         val SURFACE_BOUNDARY_SOURCES = setOf(

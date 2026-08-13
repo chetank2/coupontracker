@@ -5,10 +5,22 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.MoreVert
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
@@ -21,21 +33,63 @@ fun WalletStack(
     modifier: Modifier = Modifier,
     activeIndex: Int = 0,
     onCouponTap: (Int) -> Unit,
+    onMarkUsed: ((Int) -> Unit)? = null,
+    onRestore: ((Int) -> Unit)? = null,
+    onDelete: ((Int) -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = modifier,
         verticalArrangement = Arrangement.spacedBy(BrandSpacing.Medium),
     ) {
         itemsIndexed(coupons) { index, model ->
-            CouponCard(
-                model = model,
-                state = model.state,
-                variant = CouponCardVariant.WalletStack,
-                isHero = index == activeIndex,
-                showBorder = index != activeIndex,
-                onTap = { onCouponTap(index) },
-                modifier = Modifier.fillMaxWidth(),
-            )
+            var menuExpanded by remember(index, model) { mutableStateOf(false) }
+            val markUsedAction = onMarkUsed?.takeIf { model.canMarkUsed }
+            val restoreAction = onRestore?.takeIf { model.canRestore }
+            val deleteAction = onDelete?.takeIf { model.canDelete }
+            Box {
+                CouponCard(
+                    model = model,
+                    state = model.state,
+                    variant = CouponCardVariant.WalletStack,
+                    isHero = index == activeIndex,
+                    showBorder = index != activeIndex,
+                    onTap = { onCouponTap(index) },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (markUsedAction != null || restoreAction != null || deleteAction != null) {
+                    Box(Modifier.align(Alignment.TopEnd)) {
+                        IconButton(onClick = { menuExpanded = true }) {
+                            Icon(
+                                Icons.Default.MoreVert,
+                                contentDescription = "Coupon actions for ${model.brandName.ifBlank { "Coupon" }}"
+                            )
+                        }
+                        DropdownMenu(
+                            expanded = menuExpanded,
+                            onDismissRequest = { menuExpanded = false }
+                        ) {
+                            markUsedAction?.let { action ->
+                                DropdownMenuItem(
+                                    text = { androidx.compose.material3.Text("Mark used") },
+                                    onClick = { menuExpanded = false; action(index) }
+                                )
+                            }
+                            restoreAction?.let { action ->
+                                DropdownMenuItem(
+                                    text = { androidx.compose.material3.Text("Restore") },
+                                    onClick = { menuExpanded = false; action(index) }
+                                )
+                            }
+                            deleteAction?.let { action ->
+                                DropdownMenuItem(
+                                    text = { androidx.compose.material3.Text("Delete") },
+                                    onClick = { menuExpanded = false; action(index) }
+                                )
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

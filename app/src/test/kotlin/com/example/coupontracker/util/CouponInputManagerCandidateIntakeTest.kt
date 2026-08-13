@@ -38,6 +38,11 @@ class CouponInputManagerCandidateIntakeTest {
                 reviewCandidateCount = 0
             )
             val legacySessionDao = mockk<CouponProcessingSessionDao>(relaxed = true)
+            val mediaIntake = mockk<com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator>()
+            coEvery { mediaIntake.prepare(any()) } returns com.example.coupontracker.data.processing.CouponIntakeSubmission("batch", 1, 1, 0)
+            coEvery { mediaIntake.processClaimed("batch") } returns listOf(
+                CouponProcessingResult("session-1", SessionStatus.ACCEPTED, CandidatePipelineMode.AUTHORITATIVE_MULTI, 0, emptyList(), 0)
+            )
             val manager = CouponInputManager(
                 context = mockk<Context>(relaxed = true),
                 imageProcessor = mockk(relaxed = true),
@@ -48,7 +53,8 @@ class CouponInputManagerCandidateIntakeTest {
                 ),
                 processingSessionDao = legacySessionDao,
                 couponProcessingCoordinator = coordinator,
-                candidatePipelineModeProvider = modeProvider
+                candidatePipelineModeProvider = modeProvider,
+                mediaIntakeOrchestrator = mediaIntake
             )
 
             val result = manager.processImageIntake(
@@ -70,14 +76,19 @@ class CouponInputManagerCandidateIntakeTest {
         every { modeProvider.current() } returns CandidatePipelineMode.AUTHORITATIVE_MULTI
         every { modeProvider.effectiveCurrent() } returns CandidatePipelineMode.AUTHORITATIVE_MULTI
         val coordinator = mockk<CouponProcessingCoordinator>()
-        val request = slot<com.example.coupontracker.domain.processing.CouponProcessingRequest>()
-        coEvery { coordinator.start(capture(request)) } returns CouponProcessingResult(
+        coEvery { coordinator.start(any()) } returns CouponProcessingResult(
             sessionId = "session",
             status = SessionStatus.ACCEPTED,
             effectiveMode = CandidatePipelineMode.AUTHORITATIVE_MULTI,
             detectedCandidateCount = 0,
             committedCouponIds = emptyList(),
             reviewCandidateCount = 0
+        )
+        val mediaIntake = mockk<com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator>()
+        val mediaInputs = slot<List<com.example.coupontracker.data.processing.CouponMediaInput>>()
+        coEvery { mediaIntake.prepare(capture(mediaInputs)) } returns com.example.coupontracker.data.processing.CouponIntakeSubmission("batch", 1, 1, 0)
+        coEvery { mediaIntake.processClaimed("batch") } returns listOf(
+            CouponProcessingResult("session", SessionStatus.ACCEPTED, CandidatePipelineMode.AUTHORITATIVE_MULTI, 0, emptyList(), 0)
         )
         val manager = CouponInputManager(
             context = mockk<Context>(relaxed = true),
@@ -87,18 +98,18 @@ class CouponInputManagerCandidateIntakeTest {
             preSaveVisualOwnershipUseCase = mockk<PreSaveVisualOwnershipUseCase>(relaxed = true),
             processingSessionDao = mockk(relaxed = true),
             couponProcessingCoordinator = coordinator,
-            candidatePipelineModeProvider = modeProvider
+            candidatePipelineModeProvider = modeProvider,
+            mediaIntakeOrchestrator = mediaIntake
         )
         val uri = mockk<Uri>(relaxed = true)
 
         SourceType.entries.forEach { sourceType ->
             val result = manager.processImageIntake(uri, sourceType)
             assertTrue(result is CouponImageIntakeResult.CandidateSession)
-            assertEquals(sourceType, request.captured.sourceType)
-            assertEquals(CandidatePipelineMode.AUTHORITATIVE_MULTI, request.captured.requestedMode)
+            assertEquals(sourceType, mediaInputs.captured.single().sourceType)
         }
 
-        coVerify(exactly = SourceType.entries.size) { coordinator.start(any()) }
+        coVerify(exactly = SourceType.entries.size) { mediaIntake.processClaimed("batch") }
     }
 
     @Test
