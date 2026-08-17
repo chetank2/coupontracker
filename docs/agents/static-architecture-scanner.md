@@ -19,6 +19,16 @@ Do not use the scanner to decide runtime truth. For coupon failures, logcat,
 screenshots, OCR text, model output, database rows, and UI state remain the
 evidence of record.
 
+## Availability And Failure Contract
+
+Every Planner, Developer, and Tester report must record `MCP status: available
+| unavailable | unconfigured | failed` with the relevant project/index state or
+error. When MCP discovery is unavailable, stale, or insufficient, use targeted
+source search and confirm the source directly. Never invent graph results. If
+the accepted task explicitly requires graph evidence and it cannot be produced,
+downgrade or block the affected conclusion instead of presenting targeted
+source as graph proof.
+
 ## Installation Boundary
 
 - Prefer the local binary at
@@ -115,6 +125,7 @@ A scanner-backed audit must report:
 - Confirmed mixed responsibilities.
 - Root architectural fix, not a local patch.
 - Remaining uncertainty where graph output is noisy.
+- MCP status and any fallback used.
 
 ## Hard Limits
 

@@ -5367,6 +5367,40 @@ Commit automation remains local-only. Broad staging, mixed user changes,
 history rewriting, and pushing are excluded; an inseparable dirty-worktree
 overlap blocks the commit instead of absorbing unrelated work.
 
+### 2026-08-17 - Commit-Safe Evidence Contract Hardened
+
+The three delivery roles now require orchestrator-sourced eight-field Product
+Intake, a full pre-edit dirty identity, exact-commit Tester proof from an
+orchestrator-provided clean worktree when primary dirt can affect checks, honest
+MCP status/fallback reporting, explicit KB and postmortem decisions, and a
+material-conflict blocker across all behavior-dependent work. The extraction
+proof contract is scoped to extraction-derived Coupon mutations; accepted
+product-owned manual create/edit, explicit user import, and migrations remain
+valid unless they consume extraction-derived fields or the accepted packet
+governs them. Existing extracted-field, repository, candidate, legacy, and
+full-image guards remain mandatory.
+
+Quality is durable for the repo workflow because the executable role TOMLs,
+workflow, templates, scanner guide, root contract, and static validator carry
+the same rules. Validation uses real TOML parsing plus semantic contract checks,
+`python3 scripts/check_agent_framework.py`, an installed Python 3.11+ TOML
+parse, and scoped `git diff --check`. Android runtime behavior is unchanged.
+
+Postmortem:
+
+- Incident/failure: the three-agent harness could accept incomplete intake,
+  contaminated worktree evidence, or over-broad extraction rules.
+- First loss: the orchestration-contract boundary omitted required provenance,
+  dirty identity, exact-commit isolation, and scoped exemptions.
+- Root cause: duplicated prose-only contracts had no real TOML parsing or
+  semantic validation for the cross-role safeguards.
+- Why previous process missed it: the validator looked for broad keywords and
+  did not parse role/config TOML or assert the seven end-to-end rules.
+- Prevention added: all role contracts, workflow/templates, scanner guidance,
+  and the validator now carry and enforce the same safeguards.
+- Remaining prevention gap: the orchestrator must still provide the clean
+  exact-commit worktree and enforce honest `PARTIAL`/`BLOCKED` outcomes.
+
 ## 2026-08-11 - Candidate Review Mode Owns Gallery Intake End to End
 
 ### Why

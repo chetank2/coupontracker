@@ -10,6 +10,9 @@ Customer/user impact:
 Release blocker status:
 Product spec:
 Knowledge-base sources read:
+Product Intake provenance and eight-field check:
+Bounded assumptions or material intake blockers:
+MCP status and fallback:
 Entrypoints traced:
 Current behavior observed:
 Failure or gap:
@@ -28,6 +31,10 @@ First-loss/root-cause gate:
   Rejected alternate causes:
   Why fix belongs at this layer:
 Evidence before change:
+Pre-edit branch and HEAD:
+Pre-edit git status --short:
+Pre-edit full unstaged diff identity:
+Pre-edit full staged diff identity:
 Files changed:
 Why each file is in scope:
 Tests or checks added:
@@ -37,9 +44,15 @@ Rollback evidence:
 Post-release monitoring:
 Validation commands:
 Validation results:
+Pre-staging identity comparison and drift:
+Exact task commit and clean-worktree proof:
+Primary worktree preserved without clean/reset/stash:
 Owner signoff:
 Unverified claims:
 Remaining risk:
+Instruction/doc/test/runtime conflicts and disposition:
+KB update required YES/NO, reason, and target:
+Postmortem required YES/NO, reason, and target:
 ```
 
 Rules:
@@ -52,3 +65,7 @@ Rules:
   or package metadata evidence.
 - If the change is documentation-only, evidence can be source inspection plus
   `python3 scripts/check_agent_framework.py` and `git diff --check`.
+- Developer pre-commit tests validate the accepted implementation worktree but
+  do not satisfy Tester's exact-commit proof. When primary dirt can affect a
+  required check, Tester uses an orchestrator-provided clean worktree at the
+  exact task commit or reports `PARTIAL`/`BLOCKED`.

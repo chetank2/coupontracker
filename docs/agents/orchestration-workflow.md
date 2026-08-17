@@ -46,6 +46,13 @@ Release target:
 Rollback or containment plan:
 ```
 
+The orchestrator must provide this Product Intake to Planner with provenance
+(user request, issue/evidence packet, or an explicitly named orchestrator
+decision). Planner must confirm the provenance and all eight fields. A
+non-material gap may be covered by one explicit bounded assumption. Planner
+must block only when missing intake could materially change behavior, scope,
+evidence, commit, rollout, or release; it must not invent product intent.
+
 Acceptance criteria must be observable from code, tests, logs, database rows,
 screenshots, device behavior, or release artifacts. If the task is exploratory,
 the release target is a decision/report rather than code.
@@ -64,7 +71,15 @@ Files/entrypoints inspected:
 Evidence already available:
 Missing evidence:
 Planned validation:
+MCP status: available | unavailable | unconfigured | failed
 ```
+
+All roles must record codebase-memory-mcp status and any error. Use graph tools
+in the configured order when available, then confirm in source. When the MCP is
+unavailable, unconfigured, failed, stale, or insufficient, use targeted source
+search and say so. Never fabricate graph evidence. If the accepted task
+explicitly requires graph proof and it cannot be obtained, downgrade or block
+the affected claim.
 
 The selected agent must be one of the roles in `docs/agentic-build-agents.md`.
 Use one primary agent unless the task crosses a clear boundary.
@@ -110,6 +125,14 @@ full screenshot
 The agent must explicitly say whether the bug or request touches crop routing,
 OCR exact text, VLM layout/state labels, merge policy, validation/scoring,
 persistence, UI state, worker cleanup, or release packaging.
+
+Durable session, candidate, bounds, owned crop, crop OCR, candidate-scoped
+evidence, positive ownership, accepted bundle, rollout, and idempotency proof
+apply to extraction-derived Coupon mutations. Accepted product-owned manual
+create/edit, explicit user import, and migrations are exempt unless they
+consume extraction-derived fields or the accepted packet explicitly governs
+them. This scope exception must never weaken extracted-field, repository,
+candidate, legacy, or full-image guards.
 
 ## 5. First-Loss Root-Cause Gate
 
@@ -177,6 +200,12 @@ If new behavior is needed, prefer this order:
 Hardcoded patches are allowed only when they are explicitly product-owned,
 isolated behind an adapter/config, and covered by regression evidence.
 
+Before behavior-dependent implementation, compare root instructions, the
+accepted Planner packet, role contract, this workflow, product/architecture
+docs, tests, and runtime evidence. Any unresolved conflict that materially
+affects behavior, scope, evidence, commit, rollout, or release blocks the
+implementation. This blocker applies across every layer, not only UI.
+
 ## 8. QA Gate
 
 QA must connect validation to the product acceptance criteria, not only to build
@@ -215,6 +244,19 @@ git diff --check
 
 If a required check is not run, the handoff must say why and what risk remains.
 
+Immediately before its first edit, Developer must preserve the branch, HEAD,
+`git status --short`, full `git diff`, and full `git diff --cached`. Immediately
+before staging it must compare all five against that snapshot and identify
+task-owned changes, unrelated preserved changes, and unexpected drift.
+Developer checks before commit validate the accepted implementation worktree;
+they do not prove the exact committed tree.
+
+When dirt in the primary worktree can affect required tests, Tester must use an
+orchestrator-provided clean worktree at the exact task commit. Neither Tester
+nor the orchestrator may clean, reset, or stash the primary worktree to obtain
+that proof. If a required clean worktree cannot be provided, Tester returns
+`PARTIAL` or `BLOCKED` and identifies the missing exact-commit evidence.
+
 ## 9A. Commit Gate
 
 For a code-changing task, the Planner packet must include:
@@ -224,6 +266,8 @@ Commit subject:
 Commit problem statement:
 Commit scope manifest:
 Commit readiness: READY | BLOCKED
+KB update required: YES | NO — reason and target
+Postmortem required: YES | NO — reason and target
 ```
 
 The commit subject must be imperative, specific, no more than 72 characters,
@@ -241,7 +285,10 @@ user changes, the commit is blocked.
 
 Tester must verify the commit hash, exact subject and problem statement,
 committed file list, and that the tested tree equals the committed tree before
-returning `READY`. A local commit is not permission to amend, rebase, squash,
+returning `READY`. Developer's pre-commit checks are supporting evidence only;
+Tester must independently prove the exact commit, using the clean-worktree rule
+above when primary dirt could contaminate the result. A local commit is not
+permission to amend, rebase, squash,
 push, or force-push; those actions require an explicit user request.
 
 ## 10. Release Decision Gate
@@ -264,9 +311,13 @@ as an unauthorized device, prevents honest completion.
 
 ## 11. Knowledge-Base Gate
 
-After every non-trivial code change, run the Knowledge Base Agent protocol from
-`docs/knowledge-base/knowledge-base-contract.md` and fill
+After every non-trivial code change, Developer must follow the Knowledge Base
+update protocol from `docs/knowledge-base/knowledge-base-contract.md` and fill
 `docs/agents/templates/kb-update-decision.md`.
+
+Planner must output `KB update required: YES | NO` with a reason and target.
+Developer must complete the KB decision template in either case. Tester must
+verify the Planner decision, Developer record, target, and resulting content.
 
 The agent must update `docs/knowledge-base/static-memory.md`,
 `docs/knowledge-base/dynamic-memory.md`, or a detailed topic doc when the change
@@ -290,6 +341,10 @@ Prevention added:
 Remaining prevention gap:
 ```
 
+Planner must output `Postmortem required: YES | NO` with a reason and target.
+When YES, Developer must complete every field shown above and Tester must
+verify each field against the accepted evidence.
+
 The postmortem can live in the final handoff for small fixes. If it creates a
 durable lesson, mirror it into dynamic memory or the relevant detailed
 knowledge-base page.
@@ -308,6 +363,8 @@ First-loss/root-cause gate:
 Shortcut audit result:
 QA evidence:
 Knowledge-base decision:
+KB update required and reason/target:
+Postmortem required and reason/target:
 Evidence before change:
 Evidence after change:
 Validation commands and results:

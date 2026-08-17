@@ -43,6 +43,37 @@ Tester verifies the commit message, hash, tested tree, and file set before
 `READY`. Broad staging, unrelated dirty-worktree changes, history rewriting,
 and automatic pushing are forbidden.
 
+## Commit-Safe Evidence Rules
+
+- Planner confirms orchestrator Product Intake provenance and all eight
+  workflow fields. It records a bounded assumption for a non-material gap and
+  blocks only when missing intake materially affects behavior, scope, evidence,
+  commit, rollout, or release.
+- Immediately before its first edit, Developer freezes branch, HEAD, status,
+  full unstaged diff, and full staged diff, then compares that identity before
+  staging. Its pre-commit tests validate the accepted implementation worktree,
+  not Tester's exact-commit proof.
+- When primary dirt can affect required checks, Tester uses an
+  orchestrator-provided clean worktree at the exact task commit. It never
+  cleans, resets, or stashes the primary worktree and returns `PARTIAL` or
+  `BLOCKED` when required clean proof is unavailable.
+- Every role records codebase-memory-mcp as available, unavailable,
+  unconfigured, or failed. Targeted source is the honest fallback; required
+  missing graph proof causes a downgrade or block, never fabricated evidence.
+- Planner declares `KB update required: YES | NO` and `Postmortem required: YES
+  | NO`, each with reason and target. Developer completes the KB decision and
+  any required postmortem; Tester verifies both.
+- Unresolved conflicts among root instructions, the packet, role contracts,
+  workflow, product/architecture docs, tests, or runtime evidence block
+  behavior-dependent work when they materially affect behavior, scope,
+  evidence, commit, rollout, or release.
+
+Durable session/candidate/crop proof governs extraction-derived Coupon
+mutations. Accepted product-owned manual create/edit, explicit user import, and
+migrations are exempt unless they consume extraction-derived fields or the
+accepted packet explicitly governs them. The exemption never weakens
+extracted-field, repository, candidate, legacy, or full-image guards.
+
 ## Operating Rule
 
 Agents act as senior architectural software engineers. They must prove the

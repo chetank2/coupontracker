@@ -33,6 +33,10 @@ risk.
 - Use `docs/agents/static-architecture-scanner.md` when codebase-memory-mcp is
   used for structural scans, call tracing, hotspot discovery, or modularity
   audits.
+- Record codebase-memory-mcp as available, unavailable, unconfigured, or
+  failed. Use targeted source when it cannot supply a lead, never fabricate
+  graph evidence, and downgrade or block when graph proof is explicitly
+  required and missing.
 - Read `docs/knowledge-base/high-level/README.md` and
   `docs/knowledge-base/static-memory.md` before extraction, model, worker, or UI
   state changes.
@@ -47,14 +51,27 @@ risk.
   without a scoped migration plan and tests.
 - Turn every real extraction failure into a regression test or documented
   playbook entry.
-- After every non-trivial code change, run the Knowledge Base Agent update
-  protocol. Do not leave why/what/quality/risk only in chat.
+- After every non-trivial code change, Developer follows the knowledge-base
+  update protocol. There is no separate Knowledge Agent. Do not leave
+  why/what/quality/risk only in chat.
+- Planner must declare `KB update required: YES | NO` and `Postmortem required:
+  YES | NO` with reason and target. Developer completes the KB decision
+  template and every required postmortem field; Tester verifies them.
 - Keep saved coupons traceable to screenshot, crop, OCR text, model output,
   validator decision, final database row, and review state.
 - For extraction, VLM, OCR, and merge bugs, block downstream patches until the
   first failing stage and direct root cause are proven with evidence.
 - Never duplicate a coupon only because the screenshot URI, filename, or scroll
   position differs.
+- Apply durable session/candidate/crop proof to extraction-derived Coupon
+  mutations. Accepted product-owned manual create/edit, explicit user import,
+  and migrations are exempt unless they consume extraction-derived fields or
+  the accepted packet explicitly governs them; never weaken extracted-field,
+  repository, candidate, legacy, or full-image guards.
+- Unresolved conflicts among root instructions, the accepted packet, role
+  contract, workflow, product/architecture docs, tests, or runtime evidence
+  block behavior-dependent implementation when they materially affect
+  behavior, scope, evidence, commit, rollout, or release.
 - Never invent expiry dates. Parse exact dates directly; calculate relative
   expiry from capture time when available; persist `expiryState=NOT_VISIBLE`
   when expiry is not visible.
@@ -64,6 +81,11 @@ risk.
   before change, evidence after change, QA evidence, validation
   commands/results, KB decision, release decision, postmortem/prevention when
   relevant, and remaining risk.
+- Developer freezes branch, HEAD, status, full unstaged diff, and full staged
+  diff immediately before the first edit and compares them before staging.
+  Tester uses an orchestrator-provided clean worktree at the exact task commit
+  when primary dirt can affect tests, without cleaning/resetting/stashing the
+  primary worktree.
 
 ## Agent Roster
 
@@ -318,11 +340,12 @@ Useful checks:
 - `aapt dump badging`
 - `apksigner verify --verbose --print-certs`
 
-### 10. Knowledge Base Agent
+### 10. Knowledge Base Update Capability
 
-Use after any non-trivial code change, discovery, repeated failure, architecture
-decision, or completed refactor slice. This agent is the automatic documentation
-gate for code-changing work.
+Developer uses this capability after any non-trivial code change, discovery,
+repeated failure, architecture decision, or completed refactor slice. It is the
+automatic documentation gate inside the Developer work item, not a fourth
+delivery agent. Tester independently verifies the resulting decision and entry.
 
 Responsibilities:
 
@@ -555,7 +578,7 @@ Trash bucket:
 
 Next agent:
   Refactor Slice Agent / Extraction Fix Agent / Dataset And Annotation Agent /
-  Extraction Regression Harness Agent / Knowledge Base Agent
+  Extraction Regression Harness Agent / Developer knowledge-base update
 ```
 
 Judgment rules:
@@ -586,7 +609,7 @@ Code Health Audit Agent
 -> Dataset And Annotation Agent, when audit needs real screenshots
 -> Extraction Regression Harness Agent, when claims need proof
 -> Refactor Slice Agent or Extraction Fix Agent
--> Knowledge Base Agent
+-> Developer knowledge-base update
 ```
 
 For extraction bugs:
@@ -599,7 +622,7 @@ Repo Navigator Agent
 -> Extraction Regression Harness Agent
 -> Evidence And Observability Agent, when logs/debug state are unclear
 -> Test And Device Verification Agent
--> Knowledge Base Agent
+-> Developer knowledge-base update
 ```
 
 For UI state bugs:
@@ -609,7 +632,7 @@ Repo Navigator Agent
 -> UI State Agent
 -> Evidence And Observability Agent, when state/provenance is unclear
 -> Test And Device Verification Agent
--> Knowledge Base Agent
+-> Developer knowledge-base update
 ```
 
 For package refactors:
@@ -620,7 +643,7 @@ Repo Navigator Agent
 -> Data And Migration Agent or Worker And Verification Agent, only if touched
 -> Evidence And Observability Agent, if persisted/debug fields change
 -> Test And Device Verification Agent
--> Knowledge Base Agent
+-> Developer knowledge-base update
 ```
 
 For release/store work:
@@ -628,7 +651,7 @@ For release/store work:
 ```text
 Release Agent
 -> Test And Device Verification Agent
--> Knowledge Base Agent, only if a new blocker or process lesson appears
+-> Developer knowledge-base update, only if a new blocker or process lesson appears
 ```
 
 ## Handoff Format

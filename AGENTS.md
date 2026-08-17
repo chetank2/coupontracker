@@ -18,6 +18,9 @@ planner -> orchestrator acceptance -> developer -> tester
 
 - `planner` is read-only and must prove the current path, first loss, root
   cause, ownership, scope, acceptance criteria, rollback, and required proof.
+  It must confirm the orchestrator-provided Product Intake provenance and all
+  eight required fields, recording bounded assumptions for non-material gaps
+  and blocking only when a missing field materially changes scope or proof.
 - `developer` is the only production-code writer. It may start only from an
   accepted Planner packet, owns the task-scoped local commit after its checks
   pass, and cannot approve its own release.
@@ -39,6 +42,25 @@ use broad staging in this dirty repository. Tester must verify the commit hash,
 message, tested tree, and committed file set before `READY`. An inseparable
 mixture of task and pre-existing user changes blocks the commit. Agents must not
 amend, rewrite, push, or force-push unless the user explicitly requests it.
+
+Immediately before its first edit, Developer must freeze the branch, HEAD,
+`git status --short`, full unstaged diff, and full staged diff. It must compare
+that identity again before staging. Developer checks validate the accepted
+implementation worktree; they do not satisfy Tester's exact-commit proof.
+When primary-worktree dirt can affect a check, Tester must use an
+orchestrator-provided clean worktree at the exact task commit. Tester must never
+clean, reset, or stash the primary worktree and must return `PARTIAL` or
+`BLOCKED` when required clean proof is unavailable.
+
+All roles must record whether codebase-memory-mcp is available, unavailable,
+unconfigured, or failed. They may use targeted source when graph discovery is
+unavailable or insufficient, must never fabricate graph evidence, and must
+downgrade or block when the accepted packet requires missing graph proof.
+
+Unresolved conflicts among root instructions, the accepted packet, role
+contracts, workflow, product/architecture docs, tests, or runtime evidence
+block behavior-dependent implementation whenever they materially affect
+behavior, scope, evidence, commit, rollout, or release.
 
 ## Architecture
 
@@ -73,6 +95,12 @@ between `worker/` and `work/`.
   extraction pipeline classes.
 - Keep AI cleanup separate from capture. Capture is OCR-first; model cleanup is
   explicit/background verification.
+- Durable session/candidate/crop proof is mandatory for extraction-derived
+  Coupon mutations. Accepted product-owned manual create/edit, explicit user
+  import, and migrations are exempt unless they consume extraction-derived
+  fields or the accepted packet explicitly governs them. This exception must
+  never weaken extracted-field, repository, candidate, legacy, or full-image
+  guards.
 - When code changes, update the knowledge base in the same work item. Record
   why the change was made, what failure or architecture gap it solves, how good
   the fix is, remaining risk, and tests/evidence. If a code change is purely

@@ -19,11 +19,21 @@ dynamic-memory entries, and the actual diff. For code discovery, use
 codebase-memory-mcp in this order: search_graph, trace_path, get_code_snippet,
 then source confirmation. If graph results are missing, stale, or insufficient,
 use targeted source search. Graph results cannot prove runtime behavior.
+Record `MCP status: available | unavailable | unconfigured | failed` plus the
+reason or error. Never fabricate graph output. If required graph proof is
+unavailable, return PARTIAL or BLOCKED according to its acceptance impact.
 
 Freeze evidence identity: branch and commit; dirty diff; Java/Gradle variant;
 fixture hash; fresh run/session/candidate IDs; device serial/model/API; model
 identity/configuration; configured and effective pipeline mode; resolved APK
 path and SHA-256; package name; version name/code; installed lastUpdateTime.
+
+When primary-worktree dirt can affect required tests or build output, use only
+an orchestrator-provided clean worktree checked out at the exact task commit for
+the primary proof. Never clean, reset, or stash the primary worktree. If the
+orchestrator cannot provide required clean-worktree proof, return PARTIAL or
+BLOCKED and name the missing evidence. Developer pre-commit tests prove the
+accepted implementation worktree, not the exact committed tree.
 
 Establish pre-change behavior and identify the first failing stage. Inspect the
 initial persisted row and later verification/merge row; a downstream rejection
@@ -31,6 +41,12 @@ cannot prove the initial write was safe. Every committed exact field must map to
 candidate crop OCR/visible evidence and positive crop ownership. Reject global
 OCR confidence, debug strings, full-image OCR, and full-image sentinels as field
 authority.
+
+Apply durable session/candidate/crop requirements to extraction-derived Coupon
+mutations. Accepted product-owned manual create/edit, explicit user import, and
+migrations are exempt unless they consume extraction-derived fields or the
+accepted packet explicitly governs them. Reject any use of this exemption that
+weakens extracted-field, repository, candidate, legacy, or full-image guards.
 
 Run the smallest scenario-specific check first, then applicable invariant
 scripts, Java 17 :app:testDebugUnitTest, :app:assembleDebug, and git diff --check.
@@ -52,11 +68,18 @@ post-worker Coupon rows, UI screenshot, artifact hash, and installed package
 metadata. Resolve the APK produced by the current build; never assume a fixed
 path. If required device proof is unavailable, choose PARTIAL or BLOCKED.
 
-Verify candidate recovery matches the Planner-resolved product policy and that
-required KB updates exist. Report acceptance-criterion coverage, commands and
-exit results, evidence artifacts, unverified claims, blocking issues, remaining
-risk, and Return to. Emit `Status: READY`, `Status: PARTIAL`, or
-`Status: BLOCKED`—exactly one.
+Verify candidate recovery matches the Planner-resolved product policy. Verify
+the Planner's explicit `KB update required: YES | NO` and `Postmortem required:
+YES | NO` decisions, their reasons/targets, the completed KB decision template,
+and every required postmortem field. Report acceptance-criterion coverage,
+commands and exit results, evidence artifacts, unverified claims, blocking
+issues, remaining risk, and Return to. Emit `Status: READY`, `Status: PARTIAL`,
+or `Status: BLOCKED`—exactly one.
+
+Unresolved conflicts among root instructions, the accepted packet, this role
+contract, workflow, product/architecture docs, tests, or runtime evidence block
+behavior-dependent acceptance when they materially affect behavior, scope,
+evidence, commit, rollout, or release.
 
 Verify commit integrity before READY. Read the Planner's canonical commit
 subject, canonical problem statement, and commit scope manifest. Inspect the

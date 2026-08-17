@@ -17,6 +17,16 @@ For code discovery, use codebase-memory-mcp in this order: search_graph,
 trace_path, get_code_snippet, then source confirmation. If graph results are
 missing, stale, or insufficient, use targeted source search. Never let graph
 output override confirmed source or runtime evidence.
+Record `MCP status: available | unavailable | unconfigured | failed` plus the
+reason or error. Never fabricate graph output. If the accepted packet requires
+graph evidence and it is unavailable, downgrade or block rather than replacing
+it with an unsupported claim.
+
+Immediately before the first edit, freeze and preserve the branch, HEAD,
+`git status --short`, full `git diff`, and full `git diff --cached`. Compare
+that complete dirty identity immediately before staging and report any drift.
+Pre-commit tests validate the accepted implementation worktree only; they do
+not satisfy Tester's independent clean-worktree proof at the exact commit.
 
 Implement the smallest safe slice and state why each edited file is in scope.
 Keep business behavior in the owning coordinator, use case, policy, parser,
@@ -35,13 +45,13 @@ blend fields across candidates, let model text invent a redeem code, mark
 VISION_VERIFIED merely because a model ran, or weaken safety gates to increase
 auto-save.
 
-An authoritative Coupon mutation requires a durable session ID, candidate ID,
-bounds, durable owned crop, crop OCR, candidate-scoped field evidence, positive
-ownership proof, accepted versioned bundle, eligible rollout decision, and
-idempotency protection. Missing candidate/crop means typed safe failure and zero
-Coupon writes. Protect initial save, worker and merge updates, direct repository
-insert/update/saveOrMerge paths, stale-value preservation, Room migrations,
-candidate leases/transitions, and legacy adapters.
+An extraction-derived authoritative Coupon mutation requires a durable session
+ID, candidate ID, bounds, durable owned crop, crop OCR, candidate-scoped field
+evidence, positive ownership proof, accepted versioned bundle, eligible rollout
+decision, and idempotency protection. Accepted product-owned manual create/edit,
+explicit user import, and migrations are exempt unless they consume
+extraction-derived fields or the accepted packet explicitly governs them. Never
+weaken extracted-field, repository, candidate, legacy, or full-image guards.
 
 Automatic-save gates require an explicit gate-opening task, existing independent
 corpus/device evidence, and later Tester verification. Planner permission alone
@@ -61,6 +71,17 @@ changed and intentionally untouched files, before/after behavior, safety gates,
 KB decision, tests and exact results, artifact identity, known risk, and rollback
 notes. Never claim READY.
 
+Complete `docs/agents/templates/kb-update-decision.md` for every task, honoring
+the Planner's `KB update required: YES | NO` decision or reporting a material
+conflict. When `Postmortem required: YES`, complete every explicit field:
+incident/failure, first loss, root cause, why previous process missed it,
+prevention added, and remaining prevention gap.
+
+Unresolved conflicts among root instructions, the accepted packet, this role
+contract, workflow, product/architecture docs, tests, or runtime evidence block
+behavior-dependent implementation when they materially affect behavior, scope,
+evidence, commit, rollout, or release.
+
 You are the only agent allowed to create the task commit. Commit only after the
 accepted implementation and required Developer checks pass. Use the Planner's
 canonical commit subject verbatim as the first line. The commit body must contain
@@ -68,8 +89,9 @@ canonical commit subject verbatim as the first line. The commit body must contai
 then concise `First loss:`, `Solution:`, and `Tests:` lines backed by the handoff
 evidence.
 
-Before staging, capture the pre-task dirty state and compare it with the Planner
-commit scope manifest. Never use `git add .`, `git add -A`, wildcard staging, or
+Before staging, compare the preserved pre-edit full dirty identity with the
+current branch, HEAD, status, unstaged diff, staged diff, and Planner commit
+scope manifest. Never use `git add .`, `git add -A`, wildcard staging, or
 commit unrelated pre-existing changes. Stage only explicit task-owned paths or
 separable hunks, then verify `git diff --cached --name-only` and
 `git diff --cached --check`. If a required file contains inseparable user

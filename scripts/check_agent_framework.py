@@ -3,10 +3,27 @@
 
 from __future__ import annotations
 
+import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
+
+TOML_PATHS = (
+    Path(".codex/config.toml"),
+    Path(".codex/agents/planner.toml"),
+    Path(".codex/agents/developer.toml"),
+    Path(".codex/agents/tester.toml"),
+)
+
+ROLE_EXPECTATIONS = {
+    Path(".codex/agents/planner.toml"): ("planner", "read-only"),
+    Path(".codex/agents/developer.toml"): ("developer", "workspace-write"),
+    Path(".codex/agents/tester.toml"): ("tester", "workspace-write"),
+}
 
 REQUIRED_SNIPPETS = {
     Path("AGENTS.md"): [
@@ -14,6 +31,11 @@ REQUIRED_SNIPPETS = {
         "canonical commit subject",
         "Tester must verify the commit hash",
         "must not",
+        "orchestrator-provided Product Intake provenance",
+        "full unstaged diff",
+        "extraction-derived",
+        "unavailable, unconfigured, or failed",
+        "Unresolved conflicts",
     ],
     Path(".codex/config.toml"): [
         "[agents]",
@@ -28,6 +50,13 @@ REQUIRED_SNIPPETS = {
         "Commit subject:",
         "Commit problem statement:",
         "Commit scope manifest:",
+        "Product Intake came from the orchestrator",
+        "bounded assumption",
+        "MCP status: available | unavailable | unconfigured | failed",
+        "KB update required: YES | NO",
+        "Postmortem required: YES | NO",
+        "product-owned manual create/edit",
+        "Unresolved conflicts",
     ],
     Path(".codex/agents/developer.toml"): [
         'name = "developer"',
@@ -38,6 +67,12 @@ REQUIRED_SNIPPETS = {
         "git diff --cached --name-only",
         "Problem: ",
         "Do not amend, rebase, squash",
+        "Immediately before the first edit",
+        "full `git diff --cached`",
+        "MCP status: available | unavailable | unconfigured | failed",
+        "extraction-derived authoritative Coupon mutation",
+        "Complete `docs/agents/templates/kb-update-decision.md`",
+        "Unresolved conflicts",
     ],
     Path(".codex/agents/tester.toml"): [
         'name = "tester"',
@@ -49,6 +84,12 @@ REQUIRED_SNIPPETS = {
         "Status: BLOCKED",
         "Verify commit integrity before READY",
         "match the Planner subject",
+        "orchestrator-provided clean worktree",
+        "Never clean, reset, or stash the primary worktree",
+        "MCP status: available | unavailable | unconfigured | failed",
+        "product-owned manual create/edit",
+        "KB update required: YES | NO",
+        "Unresolved conflicts",
     ],
     Path("docs/agentic-build-agents.md"): [
         "docs/agents/orchestration-workflow.md",
@@ -59,6 +100,12 @@ REQUIRED_SNIPPETS = {
         "Proof report",
         "release decision",
         "docs/agents/static-architecture-scanner.md",
+        "orchestrator-provided clean worktree",
+        "extraction-derived Coupon",
+        "Postmortem required:",
+        "Unresolved conflicts",
+        "There is no separate Knowledge Agent",
+        "Developer knowledge-base update",
     ],
     Path("docs/agents/README.md"): [
         "not Android runtime agents",
@@ -73,6 +120,11 @@ REQUIRED_SNIPPETS = {
         "Ownership Matrix",
         "Operating Cadence",
         "static-architecture-scanner.md",
+        "Commit-Safe Evidence Rules",
+        "eight workflow fields",
+        "clean worktree at the exact task commit",
+        "extraction-derived Coupon",
+        "Unresolved conflicts",
     ],
     Path("docs/agents/static-architecture-scanner.md"): [
         "codebase-memory-mcp",
@@ -81,6 +133,9 @@ REQUIRED_SNIPPETS = {
         "Scanner findings are leads, not final conclusions",
         "Confirm the file and line in source",
         "Do not let graph output override source-code reading",
+        "MCP status: available",
+        "Never invent graph results",
+        "downgrade or block",
     ],
     Path("docs/agents/orchestration-workflow.md"): [
         "Default Agent Chain",
@@ -107,6 +162,15 @@ REQUIRED_SNIPPETS = {
         "crop active coupon/card/modal",
         "Product acceptance criteria",
         "Validation commands and results",
+        "Product Intake to Planner with provenance",
+        "bounded assumption",
+        "MCP status: available | unavailable | unconfigured | failed",
+        "extraction-derived Coupon mutations",
+        "Immediately before its first edit",
+        "orchestrator-provided clean worktree",
+        "KB update required: YES | NO",
+        "Postmortem required: YES | NO",
+        "Unresolved conflict",
     ],
     Path("docs/agents/templates/evidence-packet.md"): [
         "Customer/user impact",
@@ -121,18 +185,33 @@ REQUIRED_SNIPPETS = {
         "OCR exact-text evidence",
         "Owner signoff",
         "Unverified claims",
+        "Product Intake provenance and eight-field check",
+        "Pre-edit full unstaged diff identity",
+        "Exact task commit and clean-worktree proof",
+        "MCP status and fallback",
+        "KB update required YES/NO",
+        "Instruction/doc/test/runtime conflicts",
     ],
     Path("docs/agents/templates/product-spec.md"): [
         "User problem",
         "Acceptance criteria",
         "Rollout or release plan",
-        "Not doing",
+        "Non-goals:",
+        "Product Intake provenance",
+        "Bounded assumptions for non-material gaps",
+        "all eight workflow intake fields",
+        "Risk class:",
+        "Release target:",
     ],
     Path("docs/agents/templates/qa-plan.md"): [
         "Acceptance criteria covered",
         "Device checks",
         "Untested risk",
         "Pass/fail decision",
+        "MCP status and fallback",
+        "Clean worktree provider/path when required",
+        "KB decision verified",
+        "Material conflicts and disposition",
     ],
     Path("docs/agents/templates/decision-record.md"): [
         "Alternatives considered",
@@ -149,12 +228,175 @@ REQUIRED_SNIPPETS = {
         "Quality:",
         "Tests/evidence:",
         "If no KB update:",
+        "Planner requirement: YES / NO",
+        "Postmortem required: YES / NO",
+        "Why previous process missed it:",
     ],
 }
+
+FORBIDDEN_SNIPPETS = {
+    Path("docs/agentic-build-agents.md"): [
+        "### 10. Knowledge Base Agent",
+        "run the Knowledge Base Agent update protocol",
+        "-> Knowledge Base Agent",
+    ],
+    Path("docs/agents/orchestration-workflow.md"): [
+        "run the Knowledge Base Agent protocol",
+    ],
+}
+
+SEMANTIC_CONTRACTS = {
+    "product-intake provenance and bounded assumptions": (
+        (Path(".codex/agents/planner.toml"), "Product Intake came from the orchestrator"),
+        (Path("docs/agents/orchestration-workflow.md"), "all eight fields"),
+        (Path("docs/agents/templates/product-spec.md"), "bounded assumption"),
+    ),
+    "pre-edit identity and exact-commit evidence separation": (
+        (Path(".codex/agents/developer.toml"), "Immediately before the first edit"),
+        (Path("docs/agents/orchestration-workflow.md"), "do not prove the exact committed tree"),
+        (Path("docs/agents/templates/evidence-packet.md"), "Pre-edit full staged diff identity"),
+    ),
+    "clean Tester worktree without primary mutation": (
+        (Path(".codex/agents/tester.toml"), "orchestrator-provided clean worktree"),
+        (Path(".codex/agents/tester.toml"), "Never clean, reset, or stash the primary worktree"),
+        (Path("docs/agents/templates/qa-plan.md"), "Clean worktree provider/path when required"),
+    ),
+    "extraction-derived mutation scope and explicit exemptions": (
+        (Path("AGENTS.md"), "extraction-derived"),
+        (Path(".codex/agents/developer.toml"), "product-owned manual create/edit"),
+        (Path("docs/agents/orchestration-workflow.md"), "explicit user import"),
+        (Path("docs/agents/README.md"), "never weakens"),
+    ),
+    "honest MCP status and fallback": (
+        (Path(".codex/agents/planner.toml"), "MCP status: available | unavailable | unconfigured | failed"),
+        (Path(".codex/agents/developer.toml"), "Never fabricate graph output"),
+        (Path(".codex/agents/tester.toml"), "required graph proof"),
+        (Path("docs/agents/static-architecture-scanner.md"), "downgrade or block"),
+    ),
+    "explicit KB and postmortem ownership": (
+        (Path(".codex/agents/planner.toml"), "Postmortem required: YES | NO"),
+        (Path(".codex/agents/developer.toml"), "every explicit field"),
+        (Path(".codex/agents/tester.toml"), "every required postmortem field"),
+        (Path("docs/agentic-build-agents.md"), "There is no separate Knowledge Agent"),
+        (Path("docs/agents/orchestration-workflow.md"), "Developer must follow the Knowledge Base"),
+        (Path("docs/agents/templates/kb-update-decision.md"), "Postmortem target:"),
+    ),
+    "material conflict blocker across behavior-dependent work": (
+        (Path(".codex/agents/planner.toml"), "root instructions, the accepted packet"),
+        (Path(".codex/agents/developer.toml"), "behavior-dependent implementation"),
+        (Path(".codex/agents/tester.toml"), "behavior-dependent acceptance"),
+        (Path("docs/agents/orchestration-workflow.md"), "applies across every layer"),
+    ),
+}
+
+
+def _fallback_interpreters() -> list[str]:
+    candidates = [
+        "/opt/homebrew/bin/python3.13",
+        "/opt/homebrew/bin/python3.12",
+        "/opt/homebrew/bin/python3.11",
+        "python3.13",
+        "python3.12",
+        "python3.11",
+    ]
+    resolved: list[str] = []
+    for candidate in candidates:
+        executable = candidate if Path(candidate).is_file() else shutil.which(candidate)
+        if executable and executable not in resolved:
+            resolved.append(executable)
+    return resolved
+
+
+def _parse_toml_with_subprocess(path: Path) -> tuple[dict[str, Any], str]:
+    parser = (
+        "import json,pathlib,sys,tomllib;"
+        "print(json.dumps(tomllib.loads(pathlib.Path(sys.argv[1]).read_text(encoding='utf-8'))))"
+    )
+    errors: list[str] = []
+    for executable in _fallback_interpreters():
+        result = subprocess.run(
+            [executable, "-c", parser, str(path)],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        if result.returncode == 0:
+            return json.loads(result.stdout), f"stdlib tomllib subprocess {executable}"
+        errors.append(f"{executable}: {result.stderr.strip() or 'parse failed'}")
+    detail = "; ".join(errors) if errors else "no Python 3.11+ interpreter discovered"
+    raise RuntimeError(
+        "TOML parsing requires Python 3.11+ stdlib tomllib; "
+        f"current interpreter has no tomllib and fallback failed: {detail}"
+    )
+
+
+def parse_toml(path: Path) -> tuple[dict[str, Any], str]:
+    try:
+        import tomllib
+    except ModuleNotFoundError:
+        return _parse_toml_with_subprocess(path)
+    with path.open("rb") as handle:
+        return tomllib.load(handle), f"stdlib tomllib {sys.version.split()[0]}"
+
+
+def validate_toml_files(failures: list[str]) -> tuple[dict[Path, dict[str, Any]], set[str]]:
+    parsed: dict[Path, dict[str, Any]] = {}
+    parser_identities: set[str] = set()
+    for relative_path in TOML_PATHS:
+        path = REPO_ROOT / relative_path
+        try:
+            document, parser_identity = parse_toml(path)
+        except (OSError, RuntimeError, ValueError) as error:
+            failures.append(f"Could not parse {relative_path} as TOML: {error}")
+            continue
+        parsed[relative_path] = document
+        parser_identities.add(parser_identity)
+
+    config = parsed.get(Path(".codex/config.toml"), {})
+    if config.get("agents", {}).get("max_concurrent_threads_per_session") != 3:
+        failures.append(".codex/config.toml must parse to agents.max_concurrent_threads_per_session = 3")
+
+    for relative_path, (expected_name, expected_sandbox) in ROLE_EXPECTATIONS.items():
+        role = parsed.get(relative_path, {})
+        if role.get("name") != expected_name:
+            failures.append(f"{relative_path} parsed name must be {expected_name!r}")
+        if role.get("sandbox_mode") != expected_sandbox:
+            failures.append(f"{relative_path} parsed sandbox_mode must be {expected_sandbox!r}")
+        if not isinstance(role.get("description"), str) or not role.get("description", "").strip():
+            failures.append(f"{relative_path} must have a non-empty parsed description")
+        if not isinstance(role.get("developer_instructions"), str) or not role.get("developer_instructions", "").strip():
+            failures.append(f"{relative_path} must have non-empty parsed developer_instructions")
+    return parsed, parser_identities
+
+
+def contract_text(relative_path: Path, parsed_toml: dict[Path, dict[str, Any]]) -> str:
+    if relative_path in ROLE_EXPECTATIONS:
+        return str(parsed_toml.get(relative_path, {}).get("developer_instructions", ""))
+    return (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+
+
+def contains_required_text(document: str, required_text: str) -> bool:
+    normalized_document = " ".join(document.casefold().split())
+    normalized_required = " ".join(required_text.casefold().split())
+    return normalized_required in normalized_document
+
+
+def validate_semantic_contracts(
+    failures: list[str], parsed_toml: dict[Path, dict[str, Any]]
+) -> None:
+    for contract, requirements in SEMANTIC_CONTRACTS.items():
+        for relative_path, required_text in requirements:
+            if not contains_required_text(
+                contract_text(relative_path, parsed_toml), required_text
+            ):
+                failures.append(
+                    f"Semantic contract {contract!r} missing from {relative_path}: {required_text}"
+                )
 
 
 def main() -> int:
     failures: list[str] = []
+    parsed_toml, parser_identities = validate_toml_files(failures)
 
     for relative_path, snippets in REQUIRED_SNIPPETS.items():
         path = REPO_ROOT / relative_path
@@ -164,15 +406,24 @@ def main() -> int:
 
         text = path.read_text(encoding="utf-8")
         for snippet in snippets:
-            if snippet not in text:
+            if not contains_required_text(text, snippet):
                 failures.append(f"{relative_path} is missing required text: {snippet}")
+
+    for relative_path, snippets in FORBIDDEN_SNIPPETS.items():
+        text = (REPO_ROOT / relative_path).read_text(encoding="utf-8")
+        for snippet in snippets:
+            if contains_required_text(text, snippet):
+                failures.append(f"{relative_path} contains forbidden text: {snippet}")
+
+    validate_semantic_contracts(failures, parsed_toml)
 
     if failures:
         for failure in failures:
             print(failure, file=sys.stderr)
         return 1
 
-    print("Agent framework check passed.")
+    print(f"TOML parser: {', '.join(sorted(parser_identities))}")
+    print("Agent framework check passed with all seven semantic contracts.")
     return 0
 
 

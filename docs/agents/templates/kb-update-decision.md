@@ -5,6 +5,9 @@ architecture decision, or completed refactor slice.
 
 ```text
 KB decision:
+Planner requirement: YES / NO
+Planner reason:
+Planner target:
   Update static memory / update dynamic memory / update detailed topic /
   update failure playbook / no KB update needed.
 
@@ -19,6 +22,16 @@ Tests/evidence:
 Follow-up:
 If no KB update:
   Why there is no durable lesson:
+Postmortem required: YES / NO
+Postmortem reason:
+Postmortem target:
+If required:
+  Incident/failure:
+  First loss:
+  Root cause:
+  Why previous process missed it:
+  Prevention added:
+  Remaining prevention gap:
 ```
 
 Routing:
