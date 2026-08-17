@@ -30,6 +30,12 @@ accountable for product intent, engineering ownership, QA evidence, release
 readiness, documentation, and postmortem learning. Delegation does not remove
 that accountability.
 
+This workflow owns sequencing and gates. Detailed extraction truth lives only
+in `docs/agents/extraction-architecture-contract.md`; detailed test and
+acceptance truth lives only in `docs/agents/testing-acceptance-contract.md`.
+Role files enforce their responsibilities and reference those canonical docs
+instead of duplicating their inventories.
+
 ## 1. Product Intake Gate
 
 Before assigning implementation, the orchestrator must turn the request into a
@@ -109,30 +115,9 @@ No code change is accepted until the implementation agent records evidence from
 the current system. Evidence can be code-path traces, failing tests, fixture
 output, logs, database rows, screenshots, or current docs.
 
-For extraction work, the evidence must compare the code to this ideal flow:
-
-```text
-full screenshot
--> layout ownership
--> crop active coupon/card/modal
--> crop OCR exact text
--> VLM field labels/states
--> merge
--> validation/scoring
--> save or review
-```
-
-The agent must explicitly say whether the bug or request touches crop routing,
-OCR exact text, VLM layout/state labels, merge policy, validation/scoring,
-persistence, UI state, worker cleanup, or release packaging.
-
-Durable session, candidate, bounds, owned crop, crop OCR, candidate-scoped
-evidence, positive ownership, accepted bundle, rollout, and idempotency proof
-apply to extraction-derived Coupon mutations. Accepted product-owned manual
-create/edit, explicit user import, and migrations are exempt unless they
-consume extraction-derived fields or the accepted packet explicitly governs
-them. This scope exception must never weaken extracted-field, repository,
-candidate, legacy, or full-image guards.
+For extraction work, compare the active path, authority, mutation proof, and
+safe-failure behavior with `docs/agents/extraction-architecture-contract.md`.
+State which owning stage or product surface changes and which remain untouched.
 
 ## 5. First-Loss Root-Cause Gate
 
@@ -148,19 +133,8 @@ The gate must record:
 - rejected alternate causes and why the evidence rules them out,
 - why the fix belongs at the proposed layer instead of a downstream patch.
 
-For extraction, VLM, OCR, and merge bugs, the first failing stage must be named
-against the extraction flow:
-
-```text
-full screenshot
--> layout ownership
--> crop active coupon/card/modal
--> crop OCR exact text
--> VLM field labels/states
--> merge
--> validation/scoring
--> save or review
-```
+For extraction, VLM, OCR, merge, persistence, or recovery bugs, name the first
+failing stage against the canonical extraction contract.
 
 Examples of blocked downstream patches include tuning merge thresholds before
 proving OCR support exists, adding parser tolerance before proving the VLM
@@ -169,19 +143,10 @@ wrong, or adding brand rules before proving generic routing and evidence failed.
 
 ## 6. Shortcut Blocker Gate
 
-Before editing, the agent must complete
-`docs/agents/templates/shortcut-audit.md`. The orchestrator should reject plans
-that:
-
-- add brand-specific branches outside documented adapters or normalizers,
-- send full multi-card screenshots into final field extraction when a crop is
-  available,
-- let VLM/model output become final coupon text without OCR or visible evidence,
-- save before validator/scorer trust is known,
-- hide business behavior inside ViewModels or workers when a use case, policy,
-  parser, or validator is the right owner,
-- tune timeouts, thresholds, regex piles, or phrase lists as a substitute for
-  routing, fixtures, or validation.
+Before editing, complete `docs/agents/templates/shortcut-audit.md`. For
+extraction work, also audit every prohibited shortcut in the canonical
+extraction contract. Any hit blocks the plan unless the accepted packet owns a
+documented, isolated exception with regression proof.
 
 ## 7. Implementation Gate
 
@@ -219,6 +184,10 @@ Negative cases checked:
 Known untested risk:
 ```
 
+Use `docs/agents/testing-acceptance-contract.md` for exact evidence identity,
+negative and scenario coverage, repository checks, device proof, commit
+integrity, and final status semantics.
+
 For Android behavior visible on a phone, device proof is required when the user
 asks about phone behavior, screenshots, logcat, installed app behavior, release
 artifacts, or store upload readiness. If the device is unavailable, mark the
@@ -241,6 +210,9 @@ For documentation-only framework changes, run:
 python3 scripts/check_agent_framework.py
 git diff --check
 ```
+
+The canonical testing contract decides which additional checks and evidence
+apply to Android, candidate, device, release, and framework scopes.
 
 If a required check is not run, the handoff must say why and what risk remains.
 

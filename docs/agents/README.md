@@ -11,7 +11,10 @@ Start here when assigning or executing coding-agent work:
 3. Read `docs/agentic-build-agents.md` to choose the responsible engineering
    specialist within the Developer role.
 4. Follow `docs/agents/orchestration-workflow.md` for gates and handoffs.
-5. Use the templates in `docs/agents/templates/` for evidence, audit, and KB
+5. Apply `docs/agents/extraction-architecture-contract.md` for extraction
+   architecture and `docs/agents/testing-acceptance-contract.md` for proof and
+   acceptance.
+6. Use the templates in `docs/agents/templates/` for evidence, audit, and KB
    decisions.
 
 ## Executable Delivery Roles
@@ -68,11 +71,19 @@ and automatic pushing are forbidden.
   behavior-dependent work when they materially affect behavior, scope,
   evidence, commit, rollout, or release.
 
-Durable session/candidate/crop proof governs extraction-derived Coupon
-mutations. Accepted product-owned manual create/edit, explicit user import, and
-migrations are exempt unless they consume extraction-derived fields or the
-accepted packet explicitly governs them. The exemption never weakens
-extracted-field, repository, candidate, legacy, or full-image guards.
+## Canonical Contract Ownership
+
+- `extraction-architecture-contract.md` is the sole detailed owner for the
+  extraction pipeline, evidence authority, mutation proof, safe failure and
+  recovery, channel convergence, and automatic-save gates.
+- `testing-acceptance-contract.md` is the sole detailed owner for validation
+  order, negative/repository/scenario/device evidence, exact-commit isolation,
+  and `READY`/`PARTIAL`/`BLOCKED` semantics.
+- `orchestration-workflow.md` owns the cross-role sequence and gates. The role
+  TOMLs keep only concise mandatory role enforcement and references.
+
+The validator checks this ownership and rejects selected copied inventories so
+contract changes cannot silently drift across executable role prompts.
 
 ## Operating Rule
 
@@ -134,6 +145,10 @@ release-quality decision.
 
 - `orchestration-workflow.md`: how the main orchestrator selects agents,
   enforces gates, and accepts handoffs.
+- `extraction-architecture-contract.md`: canonical extraction pipeline,
+  authority, mutation, safe-failure, channel, and automatic-save rules.
+- `testing-acceptance-contract.md`: canonical test, negative/device/scenario,
+  exact-commit, evidence, and status rules.
 - `static-architecture-scanner.md`: rules for using codebase-memory-mcp as a
   local static architecture scanner without changing global agent config.
 - `templates/evidence-packet.md`: required proof before and after code changes.

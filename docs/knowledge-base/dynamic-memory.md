@@ -5401,6 +5401,46 @@ Postmortem:
 - Remaining prevention gap: the orchestrator must still provide the clean
   exact-commit worktree and enforce honest `PARTIAL`/`BLOCKED` outcomes.
 
+### 2026-08-17 - Extraction And Acceptance Contracts Centralized
+
+- Date: 2026-08-17.
+- Files changed: root/project-agent routing, three project role TOMLs,
+  `docs/agents/extraction-architecture-contract.md`,
+  `docs/agents/testing-acceptance-contract.md`, workflow/README, and the
+  framework validator.
+- Why: extraction architecture and acceptance inventories were repeated across
+  executable roles, making each prompt oversized and allowing the copies to
+  drift.
+- What it solves: one repository document now owns detailed extraction truth
+  and one owns detailed evidence/acceptance truth; roles retain concise
+  mandatory enforcement and explicit references.
+- How it works: root/workflow/README route to the canonical owners, and the
+  validator real-parses role TOML, requires every role's canonical references,
+  checks the owned contracts, and rejects selected copied inventories.
+- How good it is: Durable for project-agent framework behavior; Android runtime
+  and extraction behavior are unchanged.
+- Remaining risk: prose can still drift outside the selected rejected
+  inventories, so review and validator maintenance remain necessary when a
+  canonical contract changes.
+- Tests/evidence: framework validator, independent stdlib TOML parse, scoped and
+  cached diff checks; no Gradle/device proof because this is framework-only.
+- Follow-up: Tester must verify the exact commit from an orchestrator-provided
+  clean worktree if primary dirt could affect proof.
+
+Postmortem:
+
+- Incident/failure: contributors faced drift-prone, oversized executable role
+  contracts with repeated extraction and acceptance inventories.
+- First loss: the framework contract-ownership boundary required repeated role
+  prose instead of canonical repository documents.
+- Root cause: detailed architecture and QA truth had no single enforced owner.
+- Why previous process missed it: validation checked that repeated phrases were
+  present but did not require canonical references or reject copied lists.
+- Prevention added: two canonical contracts, routed role/workflow references,
+  and semantic plus forbidden-duplication validator checks.
+- Remaining prevention gap: selected forbidden snippets cannot detect every
+  possible paraphrased duplicate; future contract edits still require review.
+
 ## 2026-08-11 - Candidate Review Mode Owns Gallery Intake End to End
 
 ### Why

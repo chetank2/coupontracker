@@ -6,6 +6,17 @@ changes small, behavior-preserving, and verified after each package move.
 For development-agent roles that help build and repair this app from outside
 the Android runtime, use `docs/agentic-build-agents.md`.
 
+Canonical project-agent contracts:
+
+- `docs/agents/extraction-architecture-contract.md` owns extraction pipeline,
+  authority, safe-failure, channel, mutation, and automatic-save rules.
+- `docs/agents/testing-acceptance-contract.md` owns test, negative-case,
+  device/scenario, exact-commit, evidence, and Tester status rules.
+
+Role TOMLs and workflow docs must reference these contracts instead of copying
+their detailed inventories. If summaries conflict, the canonical contract owns
+the detail unless a later accepted packet explicitly changes it.
+
 ## Orchestration Activation
 
 For every non-trivial planning, code-change, bug-fix, migration, extraction,
@@ -84,8 +95,9 @@ between `worker/` and `work/`.
 
 ## Non-Negotiables
 
-- Preserve crop-first extraction. Never send a multi-card screenshot directly
-  into field extraction when a coupon-card crop is available.
+- Follow `docs/agents/extraction-architecture-contract.md` for every
+  extraction-derived Coupon path. Preserve crop-first authority, typed safe
+  failure, zero-write unsafe paths, and closed automatic-save gates.
 - Do not move Room entities or DAOs without verifying schema/table names and
   migrations. Current Room code remains in `data/local` and `data/model` until
   a dedicated entity/domain split or `data/db` migration is implemented.
@@ -95,12 +107,9 @@ between `worker/` and `work/`.
   extraction pipeline classes.
 - Keep AI cleanup separate from capture. Capture is OCR-first; model cleanup is
   explicit/background verification.
-- Durable session/candidate/crop proof is mandatory for extraction-derived
-  Coupon mutations. Accepted product-owned manual create/edit, explicit user
-  import, and migrations are exempt unless they consume extraction-derived
-  fields or the accepted packet explicitly governs them. This exception must
-  never weaken extracted-field, repository, candidate, legacy, or full-image
-  guards.
+- Accepted product-owned manual create/edit, explicit user import, and
+  migrations retain the scoped exemptions defined by the canonical extraction
+  contract; those exemptions never weaken extraction guards.
 - When code changes, update the knowledge base in the same work item. Record
   why the change was made, what failure or architecture gap it solves, how good
   the fix is, remaining risk, and tests/evidence. If a code change is purely
