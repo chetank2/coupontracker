@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -57,7 +58,6 @@ SPECIALIST_TOKEN_POLICY = (
     "Default graph-call budget: 4",
     "named unresolved proof gap",
     "Do not scan the whole repo, reread entire docs",
-    "spawn subagents by default",
     "Reuse accepted packet evidence",
     "Stop discovery once",
     "entrypoint, path, owner, risk, and proof gap",
@@ -377,6 +377,16 @@ REQUIRED_SNIPPETS = {
         "PR/CI/review Tester `READY`",
         "performs no remote action",
     ],
+    Path("docs/superpowers/specs/2026-08-22-token-efficient-specialist-agents.md"): [
+        "Product Intake provenance",
+        "Risk class: MEDIUM",
+        "Publication requested: NO",
+        "Merge authorization: NOT REQUESTED",
+        "KB update required: YES",
+        "Postmortem required: NO",
+        "1dd0576d381312d8970f7e4a14aec8d0ce8dc154",
+        "Always spawn subagents by default",
+    ],
     Path("docs/knowledge-base/dynamic-memory.md"): [
         "Permission-Aware GitHub Delivery Contract",
         "Incident/failure:",
@@ -541,6 +551,40 @@ def parse_toml(path: Path) -> tuple[dict[str, Any], str]:
         return tomllib.load(handle), f"stdlib tomllib {sys.version.split()[0]}"
 
 
+def has_safe_default_subagent_policy(instructions: str) -> bool:
+    """Require a negated spawn-by-default rule and reject contradictory variants."""
+    normalized = " ".join(instructions.casefold().split())
+    clauses = re.split(r"(?<=[.!?;])\s+", normalized)
+    relevant = [
+        clause
+        for clause in clauses
+        if re.search(r"\bspawn\b.*\bsubagents?\b.*\bby default\b", clause)
+    ]
+    if not relevant:
+        return False
+    safe = re.compile(
+        r"\b(?:do not|don't|never|not)\b.*\bspawn\b.*\bsubagents?\b.*\bby default\b"
+    )
+    return all(safe.search(clause) for clause in relevant)
+
+
+def validate_default_subagent_policy_self_test(failures: list[str]) -> None:
+    accepted = (
+        "Do not spawn subagents by default.",
+        "Never automatically spawn helper subagents by default.",
+    )
+    rejected = (
+        "Always spawn subagents by default.",
+        "Usually spawn helper subagents by default.",
+        "Spawn subagents by default.",
+        "Do not spawn subagents by default. Always spawn subagents by default.",
+    )
+    if not all(has_safe_default_subagent_policy(value) for value in accepted):
+        failures.append("specialist subagent-policy self-test rejected safe wording")
+    if any(has_safe_default_subagent_policy(value) for value in rejected):
+        failures.append("specialist subagent-policy self-test accepted contradictory wording")
+
+
 def validate_toml_files(failures: list[str]) -> tuple[dict[Path, dict[str, Any]], set[str]]:
     parsed: dict[Path, dict[str, Any]] = {}
     parser_identities: set[str] = set()
@@ -588,6 +632,10 @@ def validate_toml_files(failures: list[str]) -> tuple[dict[Path, dict[str, Any]]
         for snippet in SPECIALIST_TOKEN_POLICY:
             if not contains_required_text(instructions, snippet):
                 failures.append(f"{relative_path} missing specialist invariant: {snippet}")
+        if not has_safe_default_subagent_policy(instructions):
+            failures.append(
+                f"{relative_path} must prohibit spawning subagents by default without contradiction"
+            )
     return parsed, parser_identities
 
 
@@ -618,6 +666,7 @@ def validate_semantic_contracts(
 
 def main() -> int:
     failures: list[str] = []
+    validate_default_subagent_policy_self_test(failures)
     parsed_toml, parser_identities = validate_toml_files(failures)
 
     for relative_path, snippets in REQUIRED_SNIPPETS.items():
