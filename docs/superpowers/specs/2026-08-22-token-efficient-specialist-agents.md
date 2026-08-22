@@ -59,10 +59,14 @@ semantic proof is required.
 Release target: local-only framework commits followed by independent Tester
 verification of the exact commit tree.
 
-Rollback or containment: revert the specialist commit and corrective commit in
-a separately accepted local task. Until publication is explicitly authorized,
-the change is contained to this checkout. Preserve all branches and unrelated
-worktree/index changes.
+Rollback or containment: in a separately reviewed local rollback, create revert
+commits in exact reverse lineage order: first revert
+`31c3f171811388493c8e30fb1162e8b47d0f7dd8`, then
+`edacfe69e0d13b452511f3903e8ec2f9af983d2e`, then
+`1dd0576d381312d8970f7e4a14aec8d0ce8dc154`. Each reversal must be a reviewed
+revert commit that preserves unrelated worktree/index changes. Do not reset,
+rewrite history, amend, rebase, or stash. Until publication is explicitly
+authorized, the change remains contained to this checkout; preserve all branches.
 
 ## Scope And Routing
 
@@ -97,7 +101,7 @@ concise new evidence and the handoff.
 
 Persisted spec path and revision:
 `docs/superpowers/specs/2026-08-22-token-efficient-specialist-agents.md`,
-revision 2 in the machine-verifiable-policy corrective commit.
+revision 3 in the rollback-lineage corrective commit.
 
 Repository and remote: `/Users/C/Documents/coupontracker-qwen`; local checkout
 only, remote state not queried.
@@ -109,9 +113,13 @@ Starting branch and exact base SHA:
 Working branch and target base branch: reuse
 `feature/qwen-multi-coupon-extraction`; no publication target base is selected.
 
-Commit lineage: original specialist commit
-`1dd0576d381312d8970f7e4a14aec8d0ce8dc154`; corrective commit is a separate
-child commit and must not amend, rebase, or rewrite the original.
+Commit lineage, oldest to newest: original specialist commit
+`1dd0576d381312d8970f7e4a14aec8d0ce8dc154`; validator/spec correction
+`edacfe69e0d13b452511f3903e8ec2f9af983d2e`; machine-verifiable marker
+correction `31c3f171811388493c8e30fb1162e8b47d0f7dd8` persisted revision 2; and
+this revision-3 spec
+correction as a separate child commit. None may be amended, rebased, reset, or
+otherwise rewritten.
 
 Publication requested: NO
 
