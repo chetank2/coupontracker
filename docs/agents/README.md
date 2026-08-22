@@ -37,9 +37,46 @@ Planner -> orchestrator acceptance -> Developer -> Tester
 
 There is no separate Knowledge Agent. Developer performs the required
 knowledge-base update in the same work item and Tester verifies it. Existing
-specialists in `docs/agentic-build-agents.md` remain engineering capabilities,
-not additional approval authorities. `.codex/config.toml` limits the project to
-three concurrent subagent threads; write-heavy delivery remains sequential.
+specialists are executable advisory profiles under `.codex/agents/`, not
+additional approval authorities. Every specialist is read-only and may supply
+evidence to Planner, Developer, or Tester; it cannot edit, accept, or bypass the
+delivery chain. `.codex/config.toml` limits the project to three concurrent
+subagent threads; write-heavy delivery remains sequential.
+
+## Advisory Specialist Profiles
+
+Use `gpt-5.6-terra` at medium effort for bounded navigation, UI/visual,
+dataset, evidence, device, and release work. Use `gpt-5.6-sol` at high effort
+for architecture, extraction, AI/VLM, OCR, data, worker, refactor, regression,
+performance, security, and audit work. Escalate to xhigh only when Planner marks
+the task HIGH/CRITICAL or a named unresolved proof gap requires it.
+
+| Profile | Focus | Recommended route |
+| --- | --- | --- |
+| `repo_navigator` | Entrypoint and call-path map | terra / medium |
+| `architecture_engineer` | Layer ownership and seams | sol / high |
+| `extraction_pipeline_engineer` | Candidate-first extraction authority | sol / high |
+| `ai_vlm_engineer` | VLM schema, lifecycle, and authority | sol / high |
+| `ocr_parsing_engineer` | OCR exact text, parsing, and states | sol / high |
+| `ui_state_engineer` | Typed UI and navigation state | terra / medium |
+| `ui_visual_accessibility_engineer` | Visual and accessibility behavior | terra / medium |
+| `data_migration_engineer` | Room, transactions, and migrations | sol / high |
+| `worker_runtime_engineer` | WorkManager and runtime lifecycle | sol / high |
+| `refactor_slice_engineer` | Behavior-preserving slices | sol / high |
+| `dataset_annotation_engineer` | Fixture provenance and oracles | terra / medium |
+| `extraction_regression_engineer` | Negative and regression coverage | sol / high |
+| `evidence_observability_engineer` | Logs, DB, crop, and artifact correlation | terra / medium |
+| `performance_reliability_engineer` | Bounds, concurrency, and failure containment | sol / high |
+| `security_privacy_engineer` | Trust, secrets, retention, and privacy | sol / high |
+| `release_engineer` | Artifact and delivery-phase evidence | terra / medium |
+| `code_health_auditor` | Bypasses, duplication, and architecture debt | sol / high |
+| `device_qa_advisor` | Exact device scenarios and proof gaps | terra / medium |
+
+All profiles use a default budget of four graph calls in this order:
+`search_graph -> trace_path -> get_code_snippet`, followed by targeted source
+confirmation. They stop when entrypoint, path, owner, risk, and proof gap are
+known; expansion is allowed only for a named unresolved proof gap. They default
+to no subagents and concise handoffs that reuse accepted packet evidence.
 
 For code-changing tasks, Planner defines the canonical commit subject, problem
 statement, and exact scope. Developer creates the local task commit only after

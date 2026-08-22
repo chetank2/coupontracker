@@ -5914,3 +5914,37 @@ Postmortem:
 - Remaining prevention gap: repository-host policy can drift independently;
   every real publication must obtain current read-only policy evidence and stop
   when it conflicts with the accepted delivery packet.
+
+## 2026-08-22: Token-Efficient Advisory Specialist Profiles
+
+Date: 2026-08-22
+
+Files changed: 18 read-only `.codex/agents/*.toml` specialist profiles,
+`docs/agents/README.md`, `scripts/check_agent_framework.py`, and this record.
+
+Why: specialist capabilities were documented but not selectable as repo agents,
+so broad roles repeatedly rediscovered paths and spent tokens at assignment.
+
+What it solves: the orchestrator can select bounded advisory specialists while
+preserving Planner -> orchestrator acceptance -> Developer -> Tester. Developer
+remains the sole writer and Tester remains the sole acceptance authority.
+
+How it works: every profile is read-only, graph-first, defaults to four graph
+calls and no subagents, reuses accepted evidence, and stops after entrypoint,
+path, owner, risk, and proof gap are established. Descriptions carry supported
+spawn recommendations: terra/medium for bounded navigation/UI/visual/dataset/
+evidence/device/release work and sol/high for deeper engineering/audit work;
+xhigh is reserved for Planner-marked HIGH/CRITICAL risk or a named proof gap.
+
+How good it is: Durable for the repo-side control plane. Static validation
+parses the full roster and enforces sandbox, authority, routing, graph-budget,
+fallback, stopping, and concise-output invariants in every specialist profile.
+
+Remaining risk: profiles are prompt contracts; Tester must still verify future
+task evidence, and model routing effectiveness should be judged from real runs.
+
+Tests/evidence: stdlib `tomllib` parse of every profile,
+`python3 scripts/check_agent_framework.py`, and `git diff --check`.
+
+Follow-up: measure specialist handoff relevance and graph-call/token use during
+normal orchestration before changing budgets or routing.

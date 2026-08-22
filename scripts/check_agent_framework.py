@@ -12,11 +12,56 @@ from typing import Any
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
+SPECIALIST_EXPECTATIONS = {
+    "repo_navigator": ("gpt-5.6-terra", "medium"),
+    "architecture_engineer": ("gpt-5.6-sol", "high"),
+    "extraction_pipeline_engineer": ("gpt-5.6-sol", "high"),
+    "ai_vlm_engineer": ("gpt-5.6-sol", "high"),
+    "ocr_parsing_engineer": ("gpt-5.6-sol", "high"),
+    "ui_state_engineer": ("gpt-5.6-terra", "medium"),
+    "ui_visual_accessibility_engineer": ("gpt-5.6-terra", "medium"),
+    "data_migration_engineer": ("gpt-5.6-sol", "high"),
+    "worker_runtime_engineer": ("gpt-5.6-sol", "high"),
+    "refactor_slice_engineer": ("gpt-5.6-sol", "high"),
+    "dataset_annotation_engineer": ("gpt-5.6-terra", "medium"),
+    "extraction_regression_engineer": ("gpt-5.6-sol", "high"),
+    "evidence_observability_engineer": ("gpt-5.6-terra", "medium"),
+    "performance_reliability_engineer": ("gpt-5.6-sol", "high"),
+    "security_privacy_engineer": ("gpt-5.6-sol", "high"),
+    "release_engineer": ("gpt-5.6-terra", "medium"),
+    "code_health_auditor": ("gpt-5.6-sol", "high"),
+    "device_qa_advisor": ("gpt-5.6-terra", "medium"),
+}
+
+SPECIALIST_PATHS = tuple(
+    Path(f".codex/agents/{name}.toml") for name in SPECIALIST_EXPECTATIONS
+)
+
 TOML_PATHS = (
     Path(".codex/config.toml"),
     Path(".codex/agents/planner.toml"),
     Path(".codex/agents/developer.toml"),
     Path(".codex/agents/tester.toml"),
+    *SPECIALIST_PATHS,
+)
+
+SPECIALIST_TOKEN_POLICY = (
+    "advisory and read-only",
+    "never edit, stage, commit",
+    "Developer is sole writer",
+    "Tester is sole acceptance authority",
+    "Prefer codebase-memory-mcp",
+    "search_graph -> trace_path -> get_code_snippet",
+    "search_code/source only for literals/config or insufficient graph proof",
+    "MCP status: available | unavailable | unconfigured | failed",
+    "Default graph-call budget: 4",
+    "named unresolved proof gap",
+    "Do not scan the whole repo, reread entire docs",
+    "spawn subagents by default",
+    "Reuse accepted packet evidence",
+    "Stop discovery once",
+    "entrypoint, path, owner, risk, and proof gap",
+    "concise",
 )
 
 ROLE_EXPECTATIONS = {
@@ -523,6 +568,26 @@ def validate_toml_files(failures: list[str]) -> tuple[dict[Path, dict[str, Any]]
             failures.append(f"{relative_path} must have a non-empty parsed description")
         if not isinstance(role.get("developer_instructions"), str) or not role.get("developer_instructions", "").strip():
             failures.append(f"{relative_path} must have non-empty parsed developer_instructions")
+
+    for name, (model, effort) in SPECIALIST_EXPECTATIONS.items():
+        relative_path = Path(f".codex/agents/{name}.toml")
+        role = parsed.get(relative_path, {})
+        description = role.get("description", "")
+        instructions = role.get("developer_instructions", "")
+        if role.get("name") != name:
+            failures.append(f"{relative_path} parsed name must be {name!r}")
+        if role.get("sandbox_mode") != "read-only":
+            failures.append(f"{relative_path} specialist sandbox_mode must be 'read-only'")
+        if model not in description or effort not in description:
+            failures.append(
+                f"{relative_path} description must recommend {model} at {effort} effort"
+            )
+        if not isinstance(instructions, str) or not instructions.strip():
+            failures.append(f"{relative_path} must have non-empty parsed developer_instructions")
+            continue
+        for snippet in SPECIALIST_TOKEN_POLICY:
+            if not contains_required_text(instructions, snippet):
+                failures.append(f"{relative_path} missing specialist invariant: {snippet}")
     return parsed, parser_identities
 
 
