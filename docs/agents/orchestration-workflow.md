@@ -25,6 +25,12 @@ the local task commit after its implementation checks pass. Tester verifies the
 commit and tested tree before `READY`. Committing does not transfer release
 authority from Tester or accountability from the orchestrator.
 
+The local commit is the default delivery boundary. Delivery beyond it follows
+`docs/agents/github-delivery-contract.md`: pre-publication Tester `READY`, then
+explicit publication authorization, then Developer push/PR; PR/CI/review Tester
+`READY`, then separate explicit merge authorization; then post-merge Tester
+verification. No earlier approval implies a later permission.
+
 AI Orch should run like a small software product company. The orchestrator is
 accountable for product intent, engineering ownership, QA evidence, release
 readiness, documentation, and postmortem learning. Delegation does not remove
@@ -33,6 +39,8 @@ that accountability.
 This workflow owns sequencing and gates. Detailed extraction truth lives only
 in `docs/agents/extraction-architecture-contract.md`; detailed test and
 acceptance truth lives only in `docs/agents/testing-acceptance-contract.md`.
+GitHub lifecycle and permission truth lives only in
+`docs/agents/github-delivery-contract.md`.
 Role files enforce their responsibilities and reference those canonical docs
 instead of duplicating their inventories.
 
@@ -62,6 +70,15 @@ evidence, commit, rollout, or release; it must not invent product intent.
 Acceptance criteria must be observable from code, tests, logs, database rows,
 screenshots, device behavior, or release artifacts. If the task is exploratory,
 the release target is a decision/report rather than code.
+
+Planner assigns `LOW`, `MEDIUM`, `HIGH`, or `CRITICAL` risk with rationale. The
+orchestrator must persist the Product Intake using
+`docs/agents/templates/product-spec.md` for every MEDIUM/HIGH/CRITICAL task and
+for any task involving publication, PR, merge, release, migration, security or
+data impact, extraction trust, destructive behavior, or authority that cannot
+safely remain chat-only. A LOW local-only task may use the accepted Planner
+packet, but must be persisted before publication is requested. Cite the exact
+spec path and revision in every later delivery phase.
 
 ## 2. Agent Intake
 
@@ -263,6 +280,40 @@ above when primary dirt could contaminate the result. A local commit is not
 permission to amend, rebase, squash,
 push, or force-push; those actions require an explicit user request.
 
+## 9B. GitHub Delivery Gate
+
+Apply `docs/agents/github-delivery-contract.md` whenever a task may progress
+beyond a local commit. Planner must record the persisted spec, risk, repository
+and remote, starting branch and exact base SHA, working and target branches, PR
+intent/body, required CI source of truth, review owners/policy, merge method,
+post-merge proof, rollback, and branch cleanup policy. Unknown remote policy or
+permission blocks the affected external phase, not an otherwise valid
+local-only commit.
+
+The orchestrator maintains a lifecycle ledger and may advance only in this
+order:
+
+```text
+local task commit
+-> pre-publication Tester READY
+-> explicit publication authorization for exact repo/remote/branch/commit
+-> Developer push and PR create/update
+-> PR/CI/review Tester READY for exact PR head/base
+-> separate explicit merge authorization for exact PR/head/base/method
+-> authorized merge actor
+-> post-merge Tester verification
+```
+
+Credentials, implementation approval, a local commit, green CI, or approval do
+not grant publication or merge authority. Changed identity invalidates the
+applicable authorization and Tester evidence. Force-push, history rewrite,
+check bypass, branch-protection mutation, review dismissal, and branch deletion
+are prohibited by default. Cleanup requires separate explicit authorization.
+
+For local-only work record `Publication requested: NO`; do not fetch, push,
+create/update a PR, merge, or delete branches, and do not claim current remote,
+CI, review, or post-merge evidence.
+
 ## 10. Release Decision Gate
 
 Every handoff must make an explicit release decision:
@@ -274,6 +325,9 @@ Artifact or evidence:
 Install/device/store verification:
 Rollback/containment:
 Follow-up owner:
+Delivery phase: local | pre-publication | PR/CI/review | post-merge
+Publication authorization: NOT REQUESTED | PENDING | GRANTED | DENIED
+Merge authorization: NOT REQUESTED | PENDING | GRANTED | DENIED
 ```
 
 Use `ready` only when acceptance criteria and required checks are satisfied.
@@ -340,6 +394,12 @@ Postmortem required and reason/target:
 Evidence before change:
 Evidence after change:
 Validation commands and results:
+Persisted product spec and risk:
+Branch/base/commit or PR/head/base identity:
+Delivery phase and phase-scoped Tester status:
+Publication authorization and exact scope:
+Merge authorization and exact scope:
+Post-merge proof or explicit out-of-scope reason:
 Release decision:
 Postmortem/prevention:
 Remaining risk:
@@ -362,4 +422,10 @@ A task is done only when:
   paths, or artifacts,
 - knowledge base is updated or the no-update reason is recorded,
 - postmortem/prevention is recorded for real bugs and release blockers,
+- persisted product intent and GitHub-delivery evidence exist when risk or
+  publication requires them,
+- publication and merge authority are separate, target-specific, and never
+  inferred from credentials or an earlier gate,
+- each required pre-publication, PR/CI/review, and post-merge Tester phase is
+  complete or honestly out of scope,
 - one owner remains accountable for any follow-up risk.

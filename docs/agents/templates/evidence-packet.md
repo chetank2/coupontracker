@@ -9,6 +9,7 @@ Selected agent:
 Customer/user impact:
 Release blocker status:
 Product spec:
+Persisted product spec path/revision and risk:
 Knowledge-base sources read:
 Product Intake provenance and eight-field check:
 Bounded assumptions or material intake blockers:
@@ -46,6 +47,19 @@ Validation commands:
 Validation results:
 Pre-staging identity comparison and drift:
 Exact task commit and clean-worktree proof:
+Delivery phase: local / pre-publication / PR/CI/review / post-merge
+Starting branch/base and working branch:
+Repository/remote and publication target:
+Pre-publication Tester status and exact commit:
+Publication authorization source and exact scope:
+Remote branch SHA and PR URL/number/head/base:
+Required CI results and policy source:
+Required reviews/code owners and unresolved requests:
+PR/CI/review Tester status and exact head:
+Merge authorization source and exact PR/head/base/method:
+Post-merge target commit/tree and required checks:
+Post-merge Tester status:
+Branch cleanup authorization or PRESERVE:
 Primary worktree preserved without clean/reset/stash:
 Owner signoff:
 Unverified claims:
@@ -69,3 +83,6 @@ Rules:
   do not satisfy Tester's exact-commit proof. When primary dirt can affect a
   required check, Tester uses an orchestrator-provided clean worktree at the
   exact task commit or reports `PARTIAL`/`BLOCKED`.
+- Do not infer publication or merge permission from credentials or evidence.
+  Record each authorization separately and invalidate it when the named commit,
+  PR head, base, spec revision, or merge method changes.

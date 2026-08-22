@@ -12,6 +12,9 @@ Canonical project-agent contracts:
   authority, safe-failure, channel, mutation, and automatic-save rules.
 - `docs/agents/testing-acceptance-contract.md` owns test, negative-case,
   device/scenario, exact-commit, evidence, and Tester status rules.
+- `docs/agents/github-delivery-contract.md` owns persisted product-spec risk
+  gates and the branch, publication, PR/CI/review, merge, cleanup, and
+  post-merge lifecycle.
 
 Role TOMLs and workflow docs must reference these contracts instead of copying
 their detailed inventories. If summaries conflict, the canonical contract owns
@@ -46,13 +49,23 @@ layer, or rollout risk returns to Planner. The orchestrator must reject any
 handoff that skips the gates in `docs/agents/orchestration-workflow.md`.
 
 For code-changing tasks, Planner must provide a canonical commit subject,
-canonical problem statement, and exact commit scope. Developer must use the
-subject verbatim and include the problem statement verbatim in the commit body.
-Developer must stage only explicit task-owned files or separable hunks; never
-use broad staging in this dirty repository. Tester must verify the commit hash,
-message, tested tree, and committed file set before `READY`. An inseparable
-mixture of task and pre-existing user changes blocks the commit. Agents must not
-amend, rewrite, push, or force-push unless the user explicitly requests it.
+canonical problem statement, exact commit scope, and the branch/base and
+GitHub-delivery plan required by `docs/agents/github-delivery-contract.md`.
+Developer must use the subject verbatim and include the problem statement
+verbatim in the commit body. Developer must stage only explicit task-owned
+files or separable hunks; never use broad staging in this dirty repository.
+Tester must verify the commit hash, message, tested tree, and committed file set
+before pre-publication `READY`. An inseparable mixture of task and pre-existing
+user changes blocks the commit.
+
+A local commit is the default stopping point. Developer may push or create or
+update a pull request only after exact-commit pre-publication Tester `READY` and
+explicit publication authorization for the named repository, remote, branch,
+and commit. Publication never authorizes merge. Merge requires a later
+PR/CI/review Tester `READY` and separate explicit merge authorization for the
+exact PR, head SHA, base, and method. Credentials are not permission. Agents
+must not amend, rebase, squash, force-push, bypass checks, change branch
+protection, dismiss reviews, or delete branches by default.
 
 Immediately before its first edit, Developer must freeze the branch, HEAD,
 `git status --short`, full unstaged diff, and full staged diff. It must compare
@@ -72,6 +85,11 @@ Unresolved conflicts among root instructions, the accepted packet, role
 contracts, workflow, product/architecture docs, tests, or runtime evidence
 block behavior-dependent implementation whenever they materially affect
 behavior, scope, evidence, commit, rollout, or release.
+
+The orchestrator must persist product intent according to risk before GitHub
+delivery, retain the authorization and evidence ledger across pre-publication,
+PR/CI/review, and post-merge phases, and never infer publication, merge, or
+cleanup authority from an earlier phase.
 
 ## Architecture
 

@@ -14,7 +14,9 @@ Start here when assigning or executing coding-agent work:
 5. Apply `docs/agents/extraction-architecture-contract.md` for extraction
    architecture and `docs/agents/testing-acceptance-contract.md` for proof and
    acceptance.
-6. Use the templates in `docs/agents/templates/` for evidence, audit, and KB
+6. Apply `docs/agents/github-delivery-contract.md` for risk-based persisted
+   product specs and permission-aware GitHub delivery.
+7. Use the templates in `docs/agents/templates/` for evidence, audit, PR, and KB
    decisions.
 
 ## Executable Delivery Roles
@@ -45,6 +47,14 @@ its required checks pass, using the subject and problem statement verbatim.
 Tester verifies the commit message, hash, tested tree, and file set before
 `READY`. Broad staging, unrelated dirty-worktree changes, history rewriting,
 and automatic pushing are forbidden.
+
+The local commit is the default stopping point. Exact-commit pre-publication
+Tester `READY` plus explicit publication authorization is required before
+Developer may push or create/update a PR. Publication does not authorize merge;
+PR/CI/review Tester `READY` and separate explicit merge authorization are
+required for the exact PR/head/base/method. Post-merge Tester proof closes the
+lifecycle. Force-push, history rewrite, check bypass, review dismissal,
+branch-protection changes, and branch deletion are prohibited by default.
 
 ## Commit-Safe Evidence Rules
 
@@ -81,6 +91,10 @@ and automatic pushing are forbidden.
   and `READY`/`PARTIAL`/`BLOCKED` semantics.
 - `orchestration-workflow.md` owns the cross-role sequence and gates. The role
   TOMLs keep only concise mandatory role enforcement and references.
+- `github-delivery-contract.md` is the sole detailed owner for risk-based
+  product-spec persistence, branch/base planning, publication authorization,
+  PR/CI/review proof, separate merge authorization, cleanup, and post-merge
+  verification.
 
 The validator checks this ownership and rejects selected copied inventories so
 contract changes cannot silently drift across executable role prompts.
@@ -128,6 +142,7 @@ release-quality decision.
 | Evidence/Observability | Logs, DB rows, screenshots, reports, debug artifacts | `templates/evidence-packet.md` | Claims have references |
 | Knowledge Base | Durable lessons, failure playbooks, roadmap updates | `templates/kb-update-decision.md` | KB updated or skip reason recorded |
 | Support/Postmortem | RCA, first loss, prevention, follow-up owner | Postmortem section or decision record | Prevention is documented |
+| GitHub delivery | Branch/base identity, publication and merge authority, PR/CI/review and post-merge proof | `github-delivery-contract.md` and `templates/github-pr.md` | Each external phase is separately authorized and verified |
 
 ## Operating Cadence
 
@@ -149,6 +164,8 @@ release-quality decision.
   authority, mutation, safe-failure, channel, and automatic-save rules.
 - `testing-acceptance-contract.md`: canonical test, negative/device/scenario,
   exact-commit, evidence, and status rules.
+- `github-delivery-contract.md`: canonical permission-aware branch,
+  publication, PR/CI/review, merge, cleanup, and post-merge rules.
 - `static-architecture-scanner.md`: rules for using codebase-memory-mcp as a
   local static architecture scanner without changing global agent config.
 - `templates/evidence-packet.md`: required proof before and after code changes.
@@ -156,6 +173,8 @@ release-quality decision.
   release intent.
 - `templates/qa-plan.md`: test plan, negative cases, device checks, and
   pass/fail ownership.
+- `templates/github-pr.md`: evidence-linked pull-request body and explicit
+  non-authorization of merge.
 - `templates/decision-record.md`: durable product/engineering decision log.
 - `templates/shortcut-audit.md`: checklist for hardcoding, bypassed crop-first
   behavior, weak evidence, and misplaced responsibilities.

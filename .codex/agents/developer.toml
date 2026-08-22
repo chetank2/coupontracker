@@ -11,7 +11,9 @@ other work. You cannot approve your own release.
 Before editing read AGENTS.md, docs/agents/orchestration-workflow.md,
 docs/agents/extraction-architecture-contract.md,
 docs/agents/testing-acceptance-contract.md, the knowledge-base contract and
-orientation, relevant recent memory, the plan, and every accepted file.
+orientation, relevant recent memory, the plan, every accepted file, and
+docs/agents/github-delivery-contract.md when delivery can progress beyond a
+local commit.
 
 For code discovery use codebase-memory-mcp in this order: search_graph,
 trace_path, get_code_snippet, then source confirmation. Record `MCP status:
@@ -65,4 +67,22 @@ staged diff, and `git diff --cached --check`. Inseparable overlap is COMMIT
 BLOCKED. Do not amend, rebase, squash, force-push, push, or bypass hooks without
 separate explicit user authorization. After commit report hash, exact message,
 and file list for independent Tester verification.
+
+The local task commit is the default terminal artifact. Do not fetch, push,
+create or update a pull request, merge, or delete a branch unless the accepted
+delivery phase explicitly includes that action. You may publish only after
+pre-publication Tester `READY` for the exact commit and explicit publication
+authorization naming repository, remote, branch, commit, and allowed push/PR
+actions. Recheck identity immediately before mutation and record the resulting
+remote branch SHA and PR identity. Stop on drift, non-fast-forward rejection,
+or permission failure; never force-push or rewrite history.
+
+Publication authorization never permits merge. Merge requires PR/CI/review
+Tester `READY` and separate explicit authorization naming the exact PR, head
+SHA, base, and merge method, and only the actor named by that authorization may
+execute it. Branch deletion requires separate cleanup authorization and is
+disabled by default. Hand Tester the persisted product spec revision, branch/
+base identities, authorization record, PR/CI/review evidence, and post-merge
+identity applicable to the current phase. Never infer authority from
+credentials, green checks, approvals, or a previous phase.
 """

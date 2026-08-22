@@ -17,6 +17,16 @@ Stale-phone/install verification:
 Database/logcat/artifact checks:
 MCP status and fallback:
 Exact task commit:
+Delivery phase:
+Persisted product spec path/revision and risk:
+Local branch and exact base SHA:
+Publication authorization verified for exact target: YES / NO / NOT APPLICABLE
+PR URL/number and exact head/base:
+Required CI checks and conclusions:
+Required reviews/code owners and unresolved requests:
+Merge authorization verified separately: YES / NO / NOT APPLICABLE
+Post-merge commit/tree and target-branch proof:
+Branch preservation/cleanup authorization:
 Primary-worktree dirt can affect tests: YES / NO
 Clean worktree provider/path when required:
 Primary worktree preserved without clean/reset/stash:
@@ -38,3 +48,5 @@ Rules:
 - Developer pre-commit results are supporting evidence, not proof of the exact
   commit. If required clean-worktree proof is unavailable, choose `PARTIAL` or
   `BLOCKED` rather than testing through contaminating primary dirt.
+- Pre-publication READY does not authorize publication, and PR/CI/review READY
+  does not authorize merge. Name the phase and frozen identity for each status.

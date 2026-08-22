@@ -5851,3 +5851,66 @@ typed no-ops for legacy rows.
 - Model installation now uses a shared mutation guard and owner-unique backup transaction. Downloads are completed in staging, the previous directory is renamed to backup only at commit, secure metadata is committed atomically, and any metadata failure removes the new directory and restores the prior one. Delete uses the same inverse transaction, so failed metadata clearing restores files and leaves runtime verification caches unchanged.
 - Recovered encrypted preferences clear the canonical platform preference entry after quarantine and before key recreation. All gated-false values plus a recovery marker must commit atomically; commit failure becomes `RECOVERY_LOCKED`. Missing gated values ignore permissive caller defaults even in a healthy empty store.
 - Gemma import and download now copy multi-gigabyte content into owner-unique staging outside the shared mutation guard; only the directory swap and metadata/marker commit are serialized. Gemma and text deletes are suspend APIs on `Dispatchers.IO`, with no `runBlocking` bridge. Backup cleanup failure is recorded as cleanup debt and reconciled on the next mutation; it cannot roll back or falsely fail an already authoritative swap-and-metadata commit.
+
+## 2026-08-22: Permission-Aware GitHub Delivery Contract
+
+Date: 2026-08-22
+
+Files changed: root project-agent guidance, Planner/Developer/Tester TOMLs,
+agent workflow/README/testing contract, product/evidence/QA/PR templates, the
+new GitHub delivery contract and persisted product spec, and the framework
+validator.
+
+Why: the project-agent lifecycle had strong local exact-commit proof but no
+durable owner for product-spec risk, branch/base planning, publication
+permission, PR/CI/review proof, merge permission, or post-merge verification.
+
+What it solves: future tasks can remain safely local or advance through
+separate pre-publication, publication, PR/CI/review, merge, and post-merge gates
+without treating credentials, implementation approval, green CI, or review
+approval as permission for the next mutation.
+
+How it works: `docs/agents/github-delivery-contract.md` is the canonical owner.
+MEDIUM/HIGH/CRITICAL and publication-bound tasks persist product intent. Planner
+defines branch/base/PR/CI/review/merge/rollback proof; Developer owns the local
+commit and may publish only after pre-publication Tester READY plus exact
+publication authorization; merge requires a later exact PR/CI/review READY and
+separate authorization; Tester then verifies post-merge identity. Branches are
+preserved and force/history/bypass operations remain prohibited by default.
+
+How good it is: Durable for the repository control plane because the canonical
+contract is routed through all three executable roles, workflow, templates,
+testing contract, root guidance, and static semantic validation. It does not
+claim live GitHub policy or remote execution proof.
+
+Remaining risk: the first authorized publication must discover and verify the
+actual remote, branch protection, required checks, reviewer policy, and merge
+configuration. Static local validation cannot prove those external facts.
+
+Tests/evidence: `python3 scripts/check_agent_framework.py`, independent stdlib
+TOML parsing, `git diff --check`, exact staged manifest/diff review, and cached
+diff checks. Gradle, device, fetch, push, PR, CI, review, merge, and post-merge
+evidence are out of scope for this framework-only local task.
+
+Follow-up: Tester independently verifies the exact local commit in the
+pre-publication phase. Any later publication begins as a separately authorized
+delivery phase using the persisted spec and exact commit.
+
+Postmortem:
+
+- Incident/failure: the project workflow stopped at local commit verification
+  and offered no permission-aware path to GitHub delivery.
+- First loss: the orchestration boundary did not persist product intent by risk
+  or distinguish local implementation, publication, merge, and cleanup
+  authority.
+- Root cause: commit integrity was centralized earlier, but branch, PR, CI,
+  review, merge, and post-merge ownership remained unspecified.
+- Why previous process missed it: validation ended at the local exact-commit
+  gate and therefore never asserted external phase identities or separate
+  authorization records.
+- Prevention added: one canonical GitHub delivery contract, risk-based product
+  spec, three Tester phases, separate publication/merge/cleanup permissions,
+  orchestrator lifecycle ledger, PR template, and semantic validator coverage.
+- Remaining prevention gap: repository-host policy can drift independently;
+  every real publication must obtain current read-only policy evidence and stop
+  when it conflicts with the accepted delivery packet.

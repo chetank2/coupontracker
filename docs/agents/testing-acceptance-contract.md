@@ -84,9 +84,34 @@ known risk, rollback, and follow-up owner. Required graph proof that cannot be
 obtained causes an honest downgrade or block; graph output never substitutes
 for source or runtime evidence.
 
+## GitHub Delivery Proof
+
+Apply `github-delivery-contract.md` when a task can progress beyond a local
+commit. Tester runs one named phase at a time and freezes the identity relevant
+to that phase:
+
+- **Pre-publication:** persisted product spec revision, risk, local
+  branch/base, exact commit, clean-worktree evidence when required, rollback,
+  and proof that no remote mutation was performed without authorization.
+- **PR/CI/review:** repository, PR URL/number, remote head SHA, base, body and
+  scope, required check names/conclusions, required reviews/code owners,
+  unresolved conversations or change requests, and mergeability.
+- **Post-merge:** authorized merge method, resulting target commit/tree,
+  accepted change presence, required target-branch CI/deployment proof, PR
+  merged state, rollback reference, and branch preservation unless cleanup was
+  separately authorized.
+
+Pre-publication `READY` is not publication authorization. PR/CI/review `READY`
+is not merge authorization. A changed head, base, spec revision, or merge method
+invalidates the affected proof. Missing permission, remote-policy evidence, CI,
+or review evidence produces `PARTIAL` or `BLOCKED` according to the accepted
+phase; it is never filled by inference. Tester does not fetch as a side effect,
+push, create/update PRs, merge, dismiss reviews, change protection, or delete
+branches.
+
 ## Status Contract
 
-Tester emits exactly one final status:
+Tester emits exactly one final status per named verification phase:
 
 - `Status: READY` only when the exact commit, accepted criteria, and every
   required proof pass independently;
