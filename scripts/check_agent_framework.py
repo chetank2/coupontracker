@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import json
-import re
 import shutil
 import subprocess
 import sys
@@ -38,6 +37,10 @@ SPECIALIST_PATHS = tuple(
     Path(f".codex/agents/{name}.toml") for name in SPECIALIST_EXPECTATIONS
 )
 
+SPECIALIST_SUBAGENT_POLICY = (
+    "Subagent policy: DISABLED_BY_DEFAULT; ORCHESTRATOR_EXPLICIT_ONLY."
+)
+
 TOML_PATHS = (
     Path(".codex/config.toml"),
     Path(".codex/agents/planner.toml"),
@@ -57,7 +60,7 @@ SPECIALIST_TOKEN_POLICY = (
     "MCP status: available | unavailable | unconfigured | failed",
     "Default graph-call budget: 4",
     "named unresolved proof gap",
-    "Do not scan the whole repo, reread entire docs",
+    "Do not scan the whole repo or reread entire docs",
     "Reuse accepted packet evidence",
     "Stop discovery once",
     "entrypoint, path, owner, risk, and proof gap",
@@ -385,7 +388,8 @@ REQUIRED_SNIPPETS = {
         "KB update required: YES",
         "Postmortem required: NO",
         "1dd0576d381312d8970f7e4a14aec8d0ce8dc154",
-        "Always spawn subagents by default",
+        "revision 2",
+        SPECIALIST_SUBAGENT_POLICY,
     ],
     Path("docs/knowledge-base/dynamic-memory.md"): [
         "Permission-Aware GitHub Delivery Contract",
@@ -551,38 +555,40 @@ def parse_toml(path: Path) -> tuple[dict[str, Any], str]:
         return tomllib.load(handle), f"stdlib tomllib {sys.version.split()[0]}"
 
 
-def has_safe_default_subagent_policy(instructions: str) -> bool:
-    """Require a negated spawn-by-default rule and reject contradictory variants."""
-    normalized = " ".join(instructions.casefold().split())
-    clauses = re.split(r"(?<=[.!?;])\s+", normalized)
-    relevant = [
-        clause
-        for clause in clauses
-        if re.search(r"\bspawn\b.*\bsubagents?\b.*\bby default\b", clause)
-    ]
-    if not relevant:
-        return False
-    safe = re.compile(
-        r"\b(?:do not|don't|never|not)\b.*\bspawn\b.*\bsubagents?\b.*\bby default\b"
+def has_canonical_subagent_policy(instructions: str) -> bool:
+    """Allow only the exact machine-readable marker to mention policy tokens."""
+    lines = [line.strip() for line in instructions.splitlines() if line.strip()]
+    policy_tokens = (
+        "subagent",
+        "spawn",
+        "disabled_by_default",
+        "orchestrator_explicit_only",
     )
-    return all(safe.search(clause) for clause in relevant)
+    policy_lines = [
+        line
+        for line in lines
+        if any(token in line.casefold() for token in policy_tokens)
+    ]
+    return (
+        lines.count(SPECIALIST_SUBAGENT_POLICY) == 1
+        and policy_lines == [SPECIALIST_SUBAGENT_POLICY]
+    )
 
 
 def validate_default_subagent_policy_self_test(failures: list[str]) -> None:
-    accepted = (
-        "Do not spawn subagents by default.",
-        "Never automatically spawn helper subagents by default.",
-    )
+    accepted = f"Bounded discovery.\n{SPECIALIST_SUBAGENT_POLICY}\nConcise output."
     rejected = (
         "Always spawn subagents by default.",
-        "Usually spawn helper subagents by default.",
-        "Spawn subagents by default.",
-        "Do not spawn subagents by default. Always spawn subagents by default.",
+        "Do not spawn subagents by default, but always spawn subagents by default.",
+        "Do not fail to spawn subagents by default.",
+        "Bounded discovery without a policy marker.",
+        f"{SPECIALIST_SUBAGENT_POLICY}\n{SPECIALIST_SUBAGENT_POLICY}",
+        f"{SPECIALIST_SUBAGENT_POLICY}\nSubagent policy: ENABLED_BY_DEFAULT.",
     )
-    if not all(has_safe_default_subagent_policy(value) for value in accepted):
-        failures.append("specialist subagent-policy self-test rejected safe wording")
-    if any(has_safe_default_subagent_policy(value) for value in rejected):
-        failures.append("specialist subagent-policy self-test accepted contradictory wording")
+    if not has_canonical_subagent_policy(accepted):
+        failures.append("specialist subagent-policy self-test rejected canonical marker")
+    if any(has_canonical_subagent_policy(value) for value in rejected):
+        failures.append("specialist subagent-policy self-test accepted noncanonical policy")
 
 
 def validate_toml_files(failures: list[str]) -> tuple[dict[Path, dict[str, Any]], set[str]]:
@@ -632,9 +638,9 @@ def validate_toml_files(failures: list[str]) -> tuple[dict[Path, dict[str, Any]]
         for snippet in SPECIALIST_TOKEN_POLICY:
             if not contains_required_text(instructions, snippet):
                 failures.append(f"{relative_path} missing specialist invariant: {snippet}")
-        if not has_safe_default_subagent_policy(instructions):
+        if not has_canonical_subagent_policy(instructions):
             failures.append(
-                f"{relative_path} must prohibit spawning subagents by default without contradiction"
+                f"{relative_path} must contain exactly one canonical subagent-policy marker and no other policy-token line"
             )
     return parsed, parser_identities
 

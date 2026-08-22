@@ -29,11 +29,13 @@ Acceptance criteria:
 3. Every profile requires `search_graph -> trace_path -> get_code_snippet`,
    targeted source fallback only for literals/config or insufficient graph
    proof, an MCP status, a four-call default graph budget, reuse of accepted
-   evidence, no whole-repo/doc rescans, no subagents by default, a bounded stop
-   condition, and concise output.
-4. The validator rejects affirmative or contradictory instructions such as
-   `Always spawn subagents by default`, including semantically equivalent
-   spawn-by-default wording, while accepting supported negative wording.
+   evidence, no whole-repo/doc rescans, a bounded stop condition, and concise
+   output.
+4. Every specialist contains exactly one canonical marker:
+   `Subagent policy: DISABLED_BY_DEFAULT; ORCHESTRATOR_EXPLICIT_ONLY.` The
+   validator uses an allowlist invariant: that marker is the only permitted
+   line containing subagent-policy tokens and rejects missing, duplicate,
+   contradictory, affirmative, or double-negative alternatives.
 5. Model routing remains terra/medium for bounded navigation, UI/visual,
    dataset, evidence, device, and release work; sol/high for architecture,
    extraction, AI/VLM, OCR, data, worker, refactor, regression, performance,
@@ -84,8 +86,10 @@ tests, fixtures, generated artifacts, and unrelated dirty-worktree changes.
 Graph-first token policy: prefer codebase-memory-mcp and use
 `search_graph -> trace_path -> get_code_snippet`, then targeted source
 confirmation. Search source directly only for literals/config or insufficient
-graph proof. Record MCP status. Default to four graph calls and no subagents;
-expand only for a named unresolved proof gap. Reuse the accepted packet and stop
+graph proof. Record MCP status. Default to four graph calls. The canonical
+machine-readable marker disables subagents by default and permits them only
+when the orchestrator is explicit. Expand only for a named unresolved proof
+gap. Reuse the accepted packet and stop
 once entrypoint, path, owner, risk, and proof gap are established. Report only
 concise new evidence and the handoff.
 
@@ -93,7 +97,7 @@ concise new evidence and the handoff.
 
 Persisted spec path and revision:
 `docs/superpowers/specs/2026-08-22-token-efficient-specialist-agents.md`,
-revision 1 in the corrective commit.
+revision 2 in the machine-verifiable-policy corrective commit.
 
 Repository and remote: `/Users/C/Documents/coupontracker-qwen`; local checkout
 only, remote state not queried.
@@ -133,9 +137,11 @@ Android/runtime incident, failed extraction, data corruption, or release event.
 
 Tester blocker 1: the validator searched for the positive substring
 `spawn subagents by default`, so affirmative wording could satisfy the check.
-Correction: validate the complete spawn-by-default clause, require explicit
-negation, reject any contradictory clause, and run built-in safe/unsafe
-mutation cases plus an explicit negative command.
+The first correction still inferred English negation and could accept a
+same-clause contradiction or double negative. Correction: replace all natural
+language defaults with the exact canonical marker, allowlist every line that
+contains subagent-policy tokens, and run explicit missing, duplicate,
+contradictory, affirmative, and double-negative mutation cases.
 
 Tester blocker 2: MEDIUM-risk framework intent was not persisted before the
 original commit. Correction: persist this complete Product Intake with all
