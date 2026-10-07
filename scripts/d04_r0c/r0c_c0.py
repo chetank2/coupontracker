@@ -11,6 +11,13 @@ NAMES = ("gemma-3-vision.task", "gemma-3-vision-encoder.task",
 ROLE = re.compile(r"^row=D01 kind=ROLE role=(MAIN|ENCODER|ADAPTER) basename=([^ ]+) bytes=([0-9]+) modified=([0-9]+) stat=([0-9a-f]{16})$")
 MODEL = re.compile(r"^row=D01 kind=MODEL marker=true roles=([13]) statDigest=([0-9a-f]{16})$")
 IDENTITY = re.compile(r"^row=D01 kind=IDENTITY state=READY immutable=([0-9a-f]{16}) record=([0-9a-f]{64})$")
+IDENTITY_RECORD = re.compile(
+    r"^row=D01 kind=IDENTITY_RECORD schema=1 "
+    r"modelVersion=gemma-3n-e2b-it-int4-litert-preview "
+    r"source=(?:DOWNLOAD|MANUAL_IMPORT|LEGACY_BACKFILL) "
+    r"assurance=(?:OBSERVED_ONLY|PUBLISHER_VERIFIED) "
+    r"generation=[0-9a-f]{16} aggregate=[0-9a-f]{16}$"
+)
 TABLE = re.compile(r"^row=D01 kind=TABLE table=([A-Za-z_][A-Za-z0-9_]*) rows=([0-9]+) digest=([0-9a-f]{64})$")
 BUSINESS = re.compile(r"^row=D01 kind=BUSINESS tables=([0-9]+) digest=([0-9a-f]{64})$")
 COMPONENT = re.compile(
@@ -119,7 +126,7 @@ def parse_lines(lines: list[str]) -> dict[str, object]:
     identity = IDENTITY.fullmatch(lines[offset]) if offset < len(lines) else None
     if identity is None:
         raise ValueError("missing C0 identity")
-    if not lines[offset + 1].startswith("row=D01 kind=IDENTITY_RECORD "):
+    if offset + 1 >= len(lines) or IDENTITY_RECORD.fullmatch(lines[offset + 1]) is None:
         raise ValueError("missing C0 identity record")
     components = [COMPONENT.fullmatch(line) for line in lines[offset + 2:offset + 5]]
     if any(match is None for match in components):

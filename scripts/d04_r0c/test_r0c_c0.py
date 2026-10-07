@@ -31,7 +31,7 @@ def sample(paired=True):
     lines[1] = lines[1].replace("PLACEHOLDER", hashlib.sha256(role_material.encode()).hexdigest()[:16])
     lines += [
         f"row=D01 kind=IDENTITY state=READY immutable={H16} record={H64}",
-        "row=D01 kind=IDENTITY_RECORD schema=1 modelVersion=1 source=LEGACY_BACKFILL assurance=OBSERVED_ONLY generation=bbbbbbbbbbbbbbbb aggregate=bbbbbbbbbbbbbbbb",
+        "row=D01 kind=IDENTITY_RECORD schema=1 modelVersion=gemma-3n-e2b-it-int4-litert-preview source=LEGACY_BACKFILL assurance=OBSERVED_ONLY generation=bbbbbbbbbbbbbbbb aggregate=bbbbbbbbbbbbbbbb",
     ]
     for role, name, size in (
         ("MAIN", "gemma-3-vision.task", 100),
@@ -110,6 +110,22 @@ class C0ParserTest(unittest.TestCase):
         for case in bad:
             with self.subTest(case=case[:80]), self.assertRaises(ValueError):
                 parse(case)
+
+    def test_rejects_malformed_identity_record_body(self):
+        good = sample()
+        record = next(line for line in good.splitlines() if "kind=IDENTITY_RECORD" in line)
+        bad = (
+            "row=D01 kind=IDENTITY_RECORD garbage",
+            "row=D01 kind=IDENTITY_RECORD schema=1 modelVersion=gemma-3n-e2b-it-int4-litert-preview source=LEGACY_BACKFILL assurance=OBSERVED_ONLY generation=bbbbbbbbbbbbbbbb",
+            "row=D01 kind=IDENTITY_RECORD schema=1 modelVersion=gemma-3n-e2b-it-int4-litert-preview source=LEGACY_BACKFILL assurance=OBSERVED_ONLY generation=bbbbbbbbbbbbbbbb aggregate=bbbbbbbbbbbbbbbb extra=true",
+            "row=D01 kind=IDENTITY_RECORD schema=1 modelVersion=gemma-3n-e2b-it-int4-litert-preview source=LEGACY_BACKFILL assurance=OBSERVED_ONLY generation=not-a-digest aggregate=bbbbbbbbbbbbbbbb",
+            "row=D01 kind=IDENTITY_RECORD schema=2 modelVersion=gemma-3n-e2b-it-int4-litert-preview source=LEGACY_BACKFILL assurance=OBSERVED_ONLY generation=bbbbbbbbbbbbbbbb aggregate=bbbbbbbbbbbbbbbb",
+            "row=D01 kind=IDENTITY_RECORD schema=1 modelVersion=other source=LEGACY_BACKFILL assurance=OBSERVED_ONLY generation=bbbbbbbbbbbbbbbb aggregate=bbbbbbbbbbbbbbbb",
+            "row=D01 kind=IDENTITY_RECORD schema=1 modelVersion=gemma-3n-e2b-it-int4-litert-preview source=UNKNOWN assurance=OBSERVED_ONLY generation=bbbbbbbbbbbbbbbb aggregate=bbbbbbbbbbbbbbbb",
+        )
+        for body in bad:
+            with self.subTest(body=body), self.assertRaises(ValueError):
+                parse(good.replace(record, record.split("CT_C0_IDENTITY: ")[0] + "CT_C0_IDENTITY: " + body))
 
 
 if __name__ == "__main__":

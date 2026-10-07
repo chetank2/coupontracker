@@ -16,4 +16,6 @@ Remaining risk: Device-specific admission output, logcat UID rendering, and conn
 
 Tests/evidence: Host unit tests cover hang, output caps, descendant termination, anchor freshness, PID/UID mismatch, malformed/duplicate/stale markers, millisecond parsing, absent-role encoding, and digest ordering. See the R0C packet inventory and independent Tester result for exact revisions and hashes.
 
+Independent-review correction: The first R0C parser accepted an arbitrary `IDENTITY_RECORD` body because it checked only the marker prefix. The earliest loss was the source parser, before any device action; the original tests exercised malformed neighboring markers but missed this field body. The repair requires the exact six-field record shape, committed schema/model version and source/assurance enum values, and hexadecimal digests, plus negative regressions for garbage, missing, extra, malformed, or wrong-identity fields. This closes that parser gap; independently verified exact-commit and live-device behavior remain separate gates.
+
 Follow-up: Independently review and authorize R0C before any phone command. After a sealed R0C, prepare and review a separate D04 execution packet.
