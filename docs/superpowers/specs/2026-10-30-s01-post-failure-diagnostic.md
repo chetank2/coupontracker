@@ -1,10 +1,59 @@
 # S01 follow-up retained-coupon smoke
 
-Identity: `CT-E891-D04-POST-S06-RETAINED-COUPON-SMOKE-S02-20261030-R01`
-Revision: 4 (direct no-PS retained-coupon smoke gate)
+Identity: `CT-E891-D04-POST-S06-RETAINED-COUPON-SMOKE-POSTLAUNCH-S03-20261030-R01`
+Revision: 5 (no-launch current-state crash window after S02 R02)
 Date: 2026-10-30
 Owner: CouponTracker device-verification workflow
-Risk class: HIGH — this workflow may launch the installed app that holds seven retained real coupons, after S01 already consumed one launch. It must protect user data and one-shot evidence boundaries.
+Risk class: HIGH — retained real coupons remain on the installed phone; S03 reads current state and runs a bounded crash window without an app launch.
+
+## Revision-5 Product Intake and decision
+
+Product Intake provenance: The user's request to continue retained-coupon verification; P02 seven-coupon preservation; R03 main-buffer format seal; S01, D02, and D03 consumed diagnostics; committed revision-4 S02 product intent at `291153306c91cc759c19558428af24fac259cb28`; and the independently reviewed S02 R02 one-shot failure. Planner accepted a fresh S03 no-launch packet. This document persists intent and does not authorize a phone command.
+
+User problem: S02 R02 invoked its sole fixed MainActivity launch after admission and both installed APK byte checks passed. Its structured launch fields passed, but a blanket search for Error, Warning, Exception, or Security matched an unretained output line and stopped at `LAUNCH_ERROR`. The exact line and launch state were discarded. No postlaunch PID/focus observation, END marker, final device/listener proof, or post-R02 coupon integrity comparison occurred. The app's present state and a crash-free bounded window remain unknown.
+
+User-visible outcome: After a fresh, independently reviewed S03 packet and exact S03 authorization, report the current target main-process and MainActivity state without another launch. If target is present, observe its PID/UID/startTicks and focus twice at least five host-monotonic seconds apart inside nonce-anchored main-buffer crash monitoring. If absent, report absence and background focus after final identity checks. These are current-state results, not a retrospective S02 launch pass.
+
+Primary user/workflow: Device owner on user 0, serial `ZD2226NNY9`, moto g82 5G API 33, with seven retained Coupon rows last proven by P02. User 10 remains disabled and untouched.
+
+Severity or business value: The R02 packet lost smoke proof after a real launch; current state must be established before deciding any further launch. A no-launch S03 window gives bounded evidence without repeating the consumed S02 action.
+
+User story: As the device owner, I want to know whether the previously launched app is now present, stable, resumed or background, and free of a fresh target crash during a bounded observation, without another app launch or coupon access.
+
+In scope: Fresh S03 offline packet, independent review and exact authorization; existing-listener and exact-device admission; target and test installed base-APK byte identity by bounded hash-only streams; current target/test PID and package-scoped focus; for a present target, run-as UID, toybox owner UID, corrected toybox `/proc/<pid>/stat`, two observations at least five seconds apart, nonce-anchored main-buffer target-crash check, final device/listener and host containment; independent result review. The absent branch checks focus is not the target MainActivity resumed and performs final checks without a collector.
+
+Non-goals: No `am start`, launch/relaunch, navigation, force-stop, install/reinstall, ADB restart, phone `ps` map, screenshot, Coupon read/edit/save, import, automatic-save opening, user-10-targeted command, D selector, replay or retry of S02, or production import/extraction/save E2E. Host `/bin/ps` remains permitted solely for process-group containment.
+
+Acceptance criteria: (1) S03 offline packet independently `READY` and fresh exact S03 device authority before runtime; (2) exact device/user/package admission and both target/test installed base APK byte matches; (3) zero launch command in source, command table, and runtime; (4) target absent only with test absent and MainActivity not resumed, then final identity and no collector; (5) target present only with equal UID/owner, corrected proc PID and positive startTicks, test absent, and A/B stable PID/UID/startTicks and focus at least five seconds apart; (6) ordered MAIN/END nonce anchors and zero target AndroidRuntime:E between them for present target; (7) final device/listener and no live helper, privacy-safe normalized evidence, independent runtime review. Any mismatch stops once and consumes S03.
+
+Risk class: HIGH. Release target: Local S03 current-state evidence seal only. Rollback or containment: Preserve the first failure and host containment evidence, stop on any drift, and require a new reviewed identity and authority for later phone action. No retry or cleanup is implied.
+
+## R02 frozen failure and S03 result boundary
+
+S02 R02 identity `CT-E891-D04-POST-S06-RETAINED-COUPON-SMOKE-S02-20261030-R02` is consumed. Its independent failure review SHA-256 is `7a84a8ccdcc28e6cdb25f680546a73c58b981cab9f53e93185b08e3bb6d1c63a`; attempt `930b773b19fcc75bc6f29584bb4ff9a9d03eee0823dc7bec529a7fea6b3363b1`; admission `cc80d491d234cd461afa894aad9ec3332133c6a250fea409ca58d2a6ae889e3c`; APK identity `e1c1f8f1ff4d9826f75db38cfef136bef62435aeac5cd34c63c19c4fc40cefa5`; guardian lifecycle `eb0e4e8eca3281177344fc6503943d65b5ed9f7cd164c55dd81253b58e708879`; failure `360572151ffc3170ced21b4c41ec089a1faa618f437dd8eea2936e8bc4ba1fc6`. Admission and both exact installed APK byte streams matched archived target/test hashes and sizes. Prelaunch reached a present, background target with test absent and successful UID/proc probes, but its normalized identity fields were not persisted on failure. The launch command ran exactly once with exit 0, stderr 0, and stdout 353 bytes. The parser rejected an unretained forbidden-token line after required structured fields were recognized. The exact token, line, launch state, app state, and any subsequent crash are unknown. Guardian saw MAIN, not END, and sealed zero live host helpers; postlaunch, final device/listener, and post-R02 coupon baseline were not run. P02's prior seven-row coupon digest `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9` is historical preservation proof, not a post-R02 comparison.
+
+S03 fresh identity is `CT-E891-D04-POST-S06-RETAINED-COUPON-SMOKE-POSTLAUNCH-S03-20261030-R01`; root `/private/tmp/ct-e891-d04-post-s06-retained-coupon-smoke-postlaunch-s03-20261030-r01`. The packet pins this revision and all frozen lineage, exact argv/caps/source hashes, privacy parsers, guardian lifecycle, and one-shot markers. Recommended total hard deadline is 360 seconds; the present-target collector is bounded by 40 seconds. The command order is: host listener and exact device admission; one read-only hash-only stream for each pinned target/test installed APK; target and test `pidof`; absent branch focus-not-resumed and final identity with no collector; present branch UID/owner/corrected proc-stat and setup focus, then gated main-buffer collector, MAIN nonce, observation A and B each reading target/test PID, UID/owner/proc-stat and package focus with at least five seconds between, guardian target PID/UID, END nonce, zero matching target AndroidRuntime:E, final device/listener and host containment. No `am start` or device `ps` argv is permitted anywhere. Each command runs once and stops on first failure.
+
+Success result names are exactly `CURRENT_STATE_STABLE_RESUMED_NO_CRASH_WINDOW`, `CURRENT_STATE_STABLE_BACKGROUND_NO_CRASH_WINDOW`, or `CURRENT_TARGET_ABSENT_NO_LAUNCH`. None is `SMOKE_PASS`. The packet freezes deterministic content-free failure codes for identity/proc/focus change, test PID, target crash, anchors, privacy/bounds, timeout, and containment. The crash window proves only no matching target AndroidRuntime:E between its anchors; it cannot reconstruct S02's launch-to-failure interval or independently re-prove coupon integrity. A later structural launch-output parser may classify known fields and warning categories without persisting raw text, but that is a separately reviewed future packet; S03 never replays the launch.
+
+## Revision-5 postmortem and future decision
+
+- Incident/failure: S02 R02 consumed one permitted launch and stopped at `LAUNCH_ERROR`; smoke stability remained unproven.
+- First loss: The packet launch parser applied a blanket forbidden-token search to bounded stdout and discarded the exact matching line before postlaunch identity, focus, crash, and final proof.
+- Root cause: An overbroad parser rule treats any Error, Warning, Exception, or Security token as fatal even after required structured fields pass. The actual matched line and whether it represented a denial or harmless warning are unknown because no normalized line class was retained.
+- Why previous process missed it: Offline synthetic launch fixtures covered clean structured output and explicit warning examples, but not the device's 353-byte output or a content-free structural category that could distinguish a terminal launch error from incidental wording.
+- Prevention added: S03 removes launch entirely, requires fresh APK identity and current-state PID/focus/crash evidence, and preserves fixed failure categories without raw private bytes.
+- Remaining prevention gap: The R02 launch window and exact rejected line are unrecoverable. Post-R02 coupon integrity is not re-proven. Future launch grammar and any new launch require separate Planner review, packet, and exact authority. D recovery rows and production E2E remain unproven.
+
+Decision: If S03 reports target absent or stable background, Planner may consider a separately authorized future launch while acknowledging S01 and S02 already launched. If S03 reports stable resumed, Planner may consider a no-launch follow-up. A current-state success is not a prior smoke pass. Any identity, focus, test PID, crash, privacy, timeout, or containment failure blocks further launch planning until diagnosed.
+
+## Revision-5 delivery and knowledge record
+
+Persisted path/revision: `docs/superpowers/specs/2026-10-30-s01-post-failure-diagnostic.md`, revision 5. Starting branch/base: `feature/qwen-multi-coupon-extraction` at `291153306c91cc759c19558428af24fac259cb28`; verify at commit. Scope is this file only. Local docs commit and independent exact-commit Tester review are the delivery target. Publication: NO; publication authority: NOT GRANTED; PR/base/CI: not selected; merge: NOT AUTHORIZED; cleanup: PRESERVE. No device authority follows from this docs commit. Open questions are current phone state, bounded S03 crash result, and post-R02 coupon integrity. Bounded assumption: historical P02/R03/S01/D02/D03/R02 seals are leads for fresh admission, not current runtime proof. Knowledge-base decision: no separate KB edit for this docs-only revision; this spec records the incident, first loss, cause, missed proof, prevention, and remaining gap. MCP status: unconfigured for this documentation/evidence slice; targeted committed spec and sealed runtime files were read directly.
+
+## Historical revision-4 record (superseded for future action)
+
+The sections below preserve revision-4 S02 intent and evidence history. Their R01 identity, 90-second deadline, conditional launch authorization path, result names, and delivery sequence are historical only. S02 R01 was retired unexecuted; S02 R02 was consumed after one launch. Revision 5 above is the sole current S03 action boundary.
 
 ## Product Intake and decision
 
