@@ -1,20 +1,20 @@
 # D04 Recovery Verification: Product Intent and Evidence Gate
 
-Revision: 3 (D04-R0C fresh bootstrap design; device execution not authorized)
+Revision: 4 (isolated retained-coupon smoke gate; smoke device execution not authorized)
 
-Title: Once-only D04 recovery and retained-coupon verification
+Title: D04 recovery and isolated retained-coupon smoke verification
 Owner: CouponTracker orchestrator; Developer owns a separately accepted device execution packet; Tester owns independent review
 Date: 2026-10-07
-Product Intake provenance: User's current-status and remaining-steps packet, plus the prior D03 independent failure seal recorded in the local session transcript at ordinals 37528–37530. The original D03 verification file and accepted preparation bytes are absent; the transcript reports SHA-256 `169e4f6b5a0b50084b33f50fe4212c83bebb40ce5911ddb01afe64034d2f3b16`, which cannot now be recomputed from the missing file.
-User problem: D03 was consumed when the phone disconnected at D admission, leaving four recovery rows, coupon-preservation comparison, and the real-coupon app smoke launch unverified.
-User-visible outcome: A newly authorized, once-only D04 run proves the four recovery cases, preserves the seven retained coupons, and shows that the existing app launches stably without exposing or editing coupons.
-Primary user/workflow: User 0 on the already-installed target and matching test packages; four deadline/restart recovery rows, followed by a privacy-safe coupon comparison and one noninteractive `MainActivity` launch.
+Product Intake provenance: User's current-status and remaining-steps packet, plus the prior D03 independent failure seal recorded in the local session transcript at ordinals 37528–37530. The original D03 verification file and accepted preparation bytes are absent; the transcript reports SHA-256 `169e4f6b5a0b50084b33f50fe4212c83bebb40ce5911ddb01afe64034d2f3b16`, which cannot now be recomputed from the missing file. Revision 4 follows the orchestrator-accepted isolated smoke decision after S06's failed first D row, P02 preservation, and LOGFMT R03 independent runtime review.
+User problem: D04 S06 stopped at `RENEWED`; P02 has since proved the seven retained coupons were preserved, while the noninteractive real-coupon app launch remains unverified. Revision 3 unnecessarily made that smoke check depend on successful D rows.
+User-visible outcome: Preserve the seven retained coupons and, through a separate once-only smoke packet, verify that the installed app launches stably without exposing or editing coupons. D recovery remains a separate blocked workflow.
+Primary user/workflow: User 0 on the already-installed target and matching test packages; a privacy-safe preservation baseline followed by one separately reviewed and authorized noninteractive `MainActivity` launch.
 Severity or business value: HIGH because the run touches a physical phone with retained real coupons and one-shot evidence authority.
 User story: As the coupon owner, I want the remaining recovery behavior checked without losing, exposing, or changing my retained coupons.
 
 ## Scope and acceptance
 
-In scope: First prepare and independently review a new D04-R0C read-only bootstrap packet. The unexecuted R0A and R0B packets are retired. Under separate exact R0C authority, take one C0 `d01_postUpdatePreBackfill` snapshot before C1-CAPTURE and C1-BASELINE. C0 supplies ordered role metadata with Java epoch-millisecond modification times, identity hash and prefix, and privacy-safe business database counts and digests. C1-CAPTURE supplies exact package identity milliseconds. C1-BASELINE supplies the app database digest and table contract. Only after independent R0C seal may a separately reviewed and authorized D04 execution packet be prepared. That later packet covers admission, four selectors once each and in order, independent D evidence review, retained-coupon comparison, one noninteractive app launch, and final seal.
+In scope: The completed R0C bootstrap established the immutable device and C1 baseline lineage. D04 S06 then stopped at the first `RENEWED` recovery row; no D selector may be replayed under S06. P02 independently sealed a post-S06 privacy-safe preservation result of seven Coupon rows and SHA-256 `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9`. Revision 4 permits planning one isolated, noninteractive retained-coupon `MainActivity` smoke launch after that preservation proof, without waiting for the blocked D recovery rows. The smoke packet must independently reach offline Tester `READY`, then receive fresh exact smoke device authorization before any launch. The remaining D recovery rows require a separate future diagnosis, plan, review, and authorization.
 
 The C0 parser validates identity components in the emitted `MAIN`, `ENCODER`, `ADAPTER` sequence. It then constructs model-stat material in the committed C1 baseline's distinct lexicographic role order, `ADAPTER`, `ENCODER`, `MAIN`. Each complete line is `ROLE|PRESENT|canonicalRelativePath|byteSize|lastModifiedMillis\n` or `ROLE|ABSENT||-1|-1\n`. The fixed paths are `gemma-3-vision.task`, `gemma-3-vision-encoder.task`, and `gemma-3-vision-adapter.task`. Seconds, unknown or duplicate roles, malformed markers, and stale records stop the attempt.
 
@@ -31,35 +31,35 @@ Required row order:
 3. `DUPLICATE_LAYOUT_DEADLINE`
 4. `SEQUENCE_RESTART_AFTER_TERMINAL_REDUCTION`
 
-Acceptance criteria:
+Acceptance criteria: Items 1–4 retain the separate D recovery gate and do not authorize or block the isolated smoke lane. Items 5–6 own the current preservation and smoke decision.
 
 1. The D04-R0C packet is independently reviewed before any phone command. It permits only exact read-only device and package identity checks, one C0 snapshot, one C1-CAPTURE, construction of a fresh canonical 21-key manifest with closed placeholders, one C1-BASELINE, and offline D00 validation. It stops on any mismatch, disconnect, missing immutable byte, malformed or stale marker, timeout, output overflow, or unauthorized field. Its sealed result, not the missing D03 bytes, is the prerequisite for a later independently reviewed D04 execution packet and fresh D04 authority.
 2. Admission proves exactly the authorized connected, unlocked device, user 0, installed target and test package identities, and unchanged retained-data baseline. Any mismatch stops before a row; the already-installed test APK is not reinstalled merely to proceed.
 3. Each of the four selectors runs once in the stated order and has its own semantic assertion, JUnit result, containment result, successor-baseline proof, and zero unsafe Coupon writes. A failure consumes D04; no row is retried.
 4. Final device listing and ADB listener evidence match the admitted identity. An independent Tester reviews each D row and returns `READY` before coupon-preservation checks proceed.
-5. The post-D privacy-safe baseline reports seven Coupon rows and SHA-256 `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9`, matching the pre-D baseline, with independent preservation review. Record count and digest only, never coupon contents.
-6. One retained-real-coupon app smoke launch of `MainActivity` proves stable PID, foreground focus, and absence of crash without coupon interaction. An independent final review seals the evidence.
+5. P02 independently reports seven retained Coupon rows and SHA-256 `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9`, matching the pre-D baseline. This is preservation proof after S06's failed first row, not a four-row D pass. Record count and digest only, never coupon contents.
+6. A separately reviewed and authorized, once-only `MainActivity` smoke launch may follow P02 preservation without D-row success. Its own packet must prove exact admission, stable PID and resumed activity at two observations five seconds apart, no fresh target crash within a nonce-anchored bounded logcat window, final device/listener identity, and no coupon interaction or private content capture. Independent Tester review seals the smoke result; it does not prove D recovery or production import/extraction/save E2E.
 
-Acceptance tests: Immutable-artifact hash verification; reviewed D04 packet and explicit authorization check; exact admission; per-selector semantic/JUnit/containment/successor and zero-write checks; final device/listener comparison; independent D-row review; count/digest comparison; one PID/focus/crash smoke observation; independent final seal. Device claims remain `NOT RUN` until performed on the authorized phone.
+Acceptance tests: For the isolated smoke lane, verify P02 seal and installed identities, reviewed exact smoke packet and fresh authorization, admission, one PID/focus/crash observation, final device/listener identity, privacy-safe evidence, and independent final seal. D selector semantic/JUnit/containment and four-row success remain separate and unproven. The smoke launch remains `NOT RUN` until its own reviewed packet and authorization are complete.
 
 Non-goals: Reinstalling either APK; replaying D03, `PREPARATION`, or `RESTART_AFTER_EXPIRY`; touching user 10; inspecting private coupon content; importing, creating, editing, or saving Coupons; opening automatic save; source or build changes; production import/extraction/save E2E; publication, merge, cleanup, or wider device maintenance.
 
 Impacted surfaces: Device-only recovery instrumentation and read-only privacy-safe evidence; installed app launch. No product UI or production source change in this specification.
 UX states: Existing app starts and retains foreground focus; no coupon screen interaction or content capture is accepted.
 Data or architecture impact: No intended Coupon mutation. Existing seven-row count/digest is the integrity oracle; it is not a substitute for missing immutable execution inputs.
-Evidence/analytics needed: Artifact hashes, admission identity, per-row semantic/JUnit/containment/successor results, final listing/listener state, pre/post count and digest, PID/focus/crash observation, and independent review records. Keep coupon values and private content out of evidence.
+Evidence/analytics needed: For the isolated smoke lane, P02 and LOGFMT R03 hashes, fresh admission identity, final listing/listener state, PID/focus/crash observation, and independent review records. Per-row semantic/JUnit/containment/successor evidence belongs to the separate D recovery lane. Keep coupon values and private content out of evidence.
 
 ## Existing identities and hard gate
 
 Previously reported device: `ZD2226NNY9`, moto g82 5G, API 33, user 0. User 10 remained disabled and untouched. Previously reported target commit/tree: `f8e6a64279973fb0c18602931a889763450a38f2` / `fa1003eeb39d34405bb2c1e76fffc66ebb5d8c45`. Harness commit/tree: `e891a3184b69f00a0c244b46a8908e9283970108` / `7471564d014e1643f8a64c9861d21505afd44e4b`. Installed target APK was reported as SHA-256 `18e3e819cff88e3e815c9a2424c7b53fe2a087d5100bb7502df5972721af44c3`, versionCode `10129`. The matching test APK was reported installed with SHA-256 `cf4da4a93badaaa9233f8dcfbeff10b6f8416c93bab7f6de5cd7894d7e53c970`, package `com.example.coupontracker.test`, runner `com.example.coupontracker.HiltTestRunner`. These are prior claims to verify at fresh admission, not authority to mutate the phone.
 
-The former `/private/tmp/ct-e891-d-successor-20261001-r01` root, including the accepted D03 plan bytes and `41-d03-d-tester/verification.txt`, is absent. D04-R0C explicitly replaces that prerequisite with a fresh evidence lineage; it does not claim byte continuity with D03. The offline packet under `/private/tmp/ct-e891-d04-r0c-fresh-bootstrap-20261007-r01` must be independently reviewed, followed by separately authorized read-only bootstrap and independent R0C seal. No D selector, smoke launch, install, reinstall, private coupon value, user-10 read, mutation, reset, cleanup, or retry is in R0C scope. A later D04 execution packet remains `NOT PREPARED` until R0C is sealed.
+The former `/private/tmp/ct-e891-d-successor-20261001-r01` root, including the accepted D03 plan bytes and `41-d03-d-tester/verification.txt`, is absent. D04-R0C replaced that prerequisite with fresh evidence lineage; it did not claim byte continuity with D03. S06's `RENEWED` row was consumed and failed at the cold-observer timing boundary. P02's preserved seven-row baseline is sealed. The D04 LOGFMT R03 main-buffer format probe completed and has independent runtime `READY` evidence at `/private/tmp/ct-e891-d04-post-s06-smoke-logfmt-d04-20261030-r03/tester-runtime-review.ready` (SHA-256 `8fe3ae48011bce33ff486bd9f1b9a6afc24a5d5d7c019a4e30a0896d999e9437`); crash-buffer grammar is `NOT_PROVEN_NOT_REQUIRED` and app launch remains `NOT RUN`. The isolated smoke packet is not yet independently `READY` and has no device authorization. No D selector, smoke launch, install, reinstall, private coupon value, user-10 read, mutation, reset, cleanup, or retry is authorized by this revision alone.
 
 Risk class: HIGH
 Risk rationale: Retained real Coupon rows and one-shot device work make a stale identity, accidental replay, or uncontained mutation consequential.
-Release target: Local D04 evidence seal only, after a separate reviewed execution packet and fresh explicit authorization.
-Rollout or release plan: Offline R0C packet and independent review; fresh R0C authority; read-only C0, C1-CAPTURE, and C1-BASELINE bootstrap and independent seal; later D04 execution packet and fresh D04 authority; admission, four ordered rows, independent D review, coupon comparison/review, one smoke launch, and final independent seal.
-Rollback or containment: Stop on the first mismatch, disconnect, identity drift, failed row, or unexpected Coupon delta. Preserve partial evidence and mark D04 consumed. No retry, reset, cleanup, reinstall, force-stop, reboot, or ADB restart is authorized by this spec. A later recovery action needs a separate reviewed plan and authority.
+Release target: Local isolated smoke evidence seal only, after an independently `READY` exact smoke packet and fresh explicit smoke authorization; D recovery has a separate future target.
+Rollout or release plan: Preserve the sealed P02 seven-row baseline and independently `READY` LOGFMT R03 proof; prepare and independently review the exact isolated smoke packet; obtain fresh user authorization naming that packet; perform one exact admission and one noninteractive launch; independently seal PID/focus/crash and final device/listener evidence. Diagnose and replan D recovery separately without replaying consumed S06.
+Rollback or containment: Stop on the first mismatch, disconnect, identity drift, failed row, or unexpected Coupon delta. Preserve partial evidence and mark the exact one-shot packet identity consumed. No retry, reset, cleanup, reinstall, force-stop, reboot, or ADB restart is authorized by this spec. A later recovery action needs a separate reviewed plan and authority.
 
 ## D03 postmortem and prevention
 
@@ -68,13 +68,13 @@ Rollback or containment: Stop on the first mismatch, disconnect, identity drift,
 - Root cause: Physical/device connection loss at admission is observed; the underlying disconnect mechanism is unknown from the surviving transcript. Do not infer a cable, host, or Android cause.
 - Why previous process missed it: The disconnect happened after preparation and test APK installation. Preflight preparation could not prove continued presence at later admission. The missing immutable D03 artifacts now prevent byte-level continuity review.
 - Prevention added: New independently reviewed R0C bootstrap obtains current identity through bounded C0 and C1 captures without claiming D03 continuity, followed by separate D04 authority, exact admission, stop-first-mismatch, and no retry after consumption.
-- Remaining prevention gap: R0C has not run or been independently sealed; the later D04 execution packet has not been prepared. Connection stability remains unproven until fresh admission and execution.
+- Remaining prevention gap: S06's first D row failed at the cold-observer timing boundary. The other three recovery rows and production E2E remain unrun. An isolated smoke result cannot close either gap.
 
 ## Repository delivery and decision record
 
-Persisted spec path and revision: `docs/superpowers/specs/2026-10-07-e891-d04-recovery-verification.md`, revision 3.
+Persisted spec path and revision: `docs/superpowers/specs/2026-10-07-e891-d04-recovery-verification.md`, revision 4.
 Repository and remote: Local `/Users/C/Documents/coupontracker-qwen`; remote publication is out of scope and remote identity is not asserted.
-Starting branch and exact base SHA: `feature/qwen-multi-coupon-extraction` at `f03ce6fa0702b8a351016f2c62766b01ec6c7752` for this offline revision; verify at commit time.
+Starting branch and exact base SHA: `feature/qwen-multi-coupon-extraction` at `e27d3647749886d669f343573c82f9c909be8ea0` for this local revision; verify at commit time.
 Working branch and target base branch: Reuse the current local branch for this spec only; no target base branch or PR is selected.
 Publication requested: NO
 Publication authorization state/source/exact scope: Not granted; no push or PR action.
@@ -85,8 +85,8 @@ Merge method and eligibility: Not selected; merge out of scope.
 Merge authorization state/source/exact scope: Not granted.
 Post-merge verification owner/plan: Not applicable.
 Branch cleanup: PRESERVE.
-Open questions: Whether the fresh device, APK, model identity, and privacy-safe baseline evidence match the accepted R0 predicates.
-Bounded assumptions for non-material gaps: The prior device/APK identifiers and seven-row digest are leads for fresh verification, not current-state claims.
-Materially missing intake that blocks work: No Product Intake field is missing. D04 device execution remains gated by an independently sealed R0 and a separately reviewed execution packet.
+Open questions: Whether the device and installed APK identities remain stable at the future isolated smoke admission, and whether the app remains focused without a fresh crash.
+Bounded assumptions for non-material gaps: P02 and LOGFMT R03 are prior sealed evidence; their identities must be checked again by the exact smoke packet. No coupon value is needed.
+Materially missing intake that blocks work: No Product Intake field is missing. The isolated smoke device action remains gated by exact-packet independent `READY` and fresh user authorization. D recovery remains separately blocked pending timing diagnosis.
 
-Knowledge-base decision: No separate knowledge-base edit for this planning-only document; there is no code change. This spec itself retains the D03 failure lesson and prevention gate. Automatic save and production E2E remain outside this work.
+Knowledge-base decision: No separate knowledge-base edit for this documentation-only revision; there is no code change. The D04 observer-window postmortem records the S06 failure, and this spec records the isolated smoke decision. Automatic save and production E2E remain outside this work.
