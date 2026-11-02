@@ -1,10 +1,59 @@
 # S01 follow-up retained-coupon smoke
 
-Identity: `CT-E891-D04-R0C-S09-FRESH-BOOTSTRAP-20261102-R01`
-Revision: 7 (fresh immutable bootstrap after P03 manifest loss)
+Identity: `CT-E891-D04-POST-S11-RETAINED-COUPON-SMOKE-S04-20261102-R01`
+Revision: 8 (cold-only retained-coupon smoke after S11 preservation)
 Date: 2026-11-02
 Owner: CouponTracker device-verification workflow
-Risk class: HIGH — S09 reads retained real-coupon state and must establish fresh identity without reconstructing missing immutable evidence.
+Risk class: HIGH — one retained-real-coupon app launch needs current preservation, cold-state, and bounded postlaunch proof.
+
+## Revision-8 Product Intake and decision
+
+Product Intake provenance: The owner's request to continue D04 verification; S02 R02's consumed launch and overbroad output-parser failure; S03's later absent-target result; the revision-7 fresh-bootstrap intent; and S11's independently READY runtime preservation seal. This revision persists the next conditional smoke gate. It authorizes no phone command by itself.
+
+User problem: S11 restored current seven-row Coupon preservation, but retained-coupon smoke remains unproven after R02's overbroad launch parser. The first loss is missing structurally bounded cold-launch proof at the device-verification boundary.
+
+User-visible outcome: After fresh admission and proof that the target and test processes are absent and MainActivity is not resumed, launch the installed app exactly once through its fixed MAIN/LAUNCHER component. Report a smoke pass only after structural launch-output validation, two stable main-process identity and resumed-focus observations at least five host-monotonic seconds apart, no target crash between nonce anchors, and final device/listener/helper containment proof. A failed or uncertain step consumes S04 without retry.
+
+Primary user/workflow: The owner of user 0 on serial `ZD2226NNY9`, moto g82 5G API 33. User 10 remains disabled and untouched. The corrected target/test APKs stay installed; no reinstall or user-data edit is part of this gate.
+
+Severity or business value: HIGH. A launch status alone cannot prove stable retained-coupon app startup. This one-shot gate gives the owner a privacy-safe answer about the app's cold startup after S11 proved the retained Coupon count/hash.
+
+User story: As the device owner, I want one bounded app startup check with my retained coupons present, without exposing or editing their contents.
+
+In scope: A fresh S04 offline packet, independent packet review, fresh exact S04 device authorization, one existing-listener check, staged one-device admission before serial-scoped commands, exact target/test installed identity, current target/test PID absence and non-resumed MainActivity, one fixed cold launch, main-buffer nonce-anchored crash monitor, two postlaunch main PID/UID/startTicks/focus observations, and final device/listener/guardian proof. The packet must freeze exact argv, caps, parser, output allowlist, stage order, and content-free failure codes before authority.
+
+Non-goals: No warm/hot launch, second launch or retry, force-stop, navigation, screenshot, Coupon values, coupon import/edit/save, automatic-save opening, APK install/reinstall, ADB restart, reset/reboot, user-10-targeted command, D recovery selector, production extraction E2E, or post-S04 Coupon-integrity claim. A smoke pass is neither D-row proof nor import/extraction/save E2E.
+
+Acceptance criteria: (1) Pin the exact S11 independent review and its fresh manifests/result, with no S08 byte-continuity claim; (2) independently review an immutable S04 packet and obtain fresh exact S04 device authority; (3) H0/admission parse one unscoped `adb devices -l` immediately before any `adb -s`, require exact serial/model/API/user0/unlocked-awake/user10-disabled-parent0/no extras and installed target/test byte identity, then prove absent target/test PIDs and non-resumed MainActivity; (4) one MAIN nonce, one fixed MAIN/LAUNCHER `am start --user 0 -W`, and one END nonce, with no extra launch data or extras; (5) accept only the frozen Android 13 structural `am` grammar below and `LaunchState: COLD`; (6) observe the same positive main PID/UID/startTicks and unique resumed user-0 MainActivity twice at least five seconds apart, with test PID absent, zero target `AndroidRuntime:E` in the anchored main-buffer window, and no raw log persistence; (7) require final exact device/listener identity and guardian containment, then seal only normalized evidence; (8) any prelaunch drift, launch grammar/status mismatch, process/focus/crash ambiguity, privacy/bounds/timeout/containment failure stops once and is never a smoke pass. No S04 action changes or re-proves the S11 Coupon table.
+
+Risk/release/containment: HIGH. Release target is a local S04 smoke evidence seal only after independent offline READY and fresh exact user/device authority. Preserve partial privacy-safe evidence on first failure, stop without retry or state repair, and require a new reviewed identity for any later launch. Publication: NO; merge: NOT AUTHORIZED; branch cleanup: PRESERVE.
+
+## S11 preservation prerequisite and S04 cold-only contract
+
+S11 identity `CT-E891-D04-R0C-S11-FRESH-BOOTSTRAP-20261102-R01` completed one attempt and was independently `READY`; review SHA-256 `ac29c9c3fab50dcf213d72b9d6bd595478db57a8b2aacf5923d57e681e23d43d`. Its result SHA-256 `e8820657820f6ecfe7e077f8ba95ef125a824c410a1a89b034fe234406c08497` records seven `app.coupons` rows with digest `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9`, semantic/JUnit pass, both automatic-save flags false, absent target/test PIDs, and final identity/host containment. Fresh S11 manifest SHA-256 values are bootstrap `7894f7d129d6496de2a28c3bb2c4187d47f3c48de66b7a29683e9631dfd1ced1`, after-capture `af3234730f79283a53ce2e976ec222e94ea3d80fb1501ef99bf33e0cbb9abd11`, and after-baseline `4883bb684beabe83a40eeedf1bfa58f1baf633f5801932d112afa74d92e401c0`. The after-capture digest happens to equal S08's missing expected digest; the S11 bytes were freshly created and provide no S08 continuity or reconstruction proof.
+
+S04 identity is `CT-E891-D04-POST-S11-RETAINED-COUPON-SMOKE-S04-20261102-R01`; root `/private/tmp/ct-e891-d04-post-s11-retained-coupon-smoke-s04-20261102-r01`. Device admission must recheck current absence of both target and test PIDs and that MainActivity is not resumed. A present/background target, already-resumed MainActivity, or ambiguous focus stops before collector, marker, or launch; the S11 post-test PID observation is historical, not S04 prelaunch proof. The packet uses a bounded guardian to register/ACK/GO each command and the main-buffer collector, contain process groups on all exits, and retain normalized evidence only. The fixed launch is `adb -s ZD2226NNY9 shell am start --user 0 -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n com.example.coupontracker/.ui.activity.MainActivity` exactly once, without extras or data.
+
+The launch parser must accept exactly one line each in this order: `Starting: Intent { act=android.intent.action.MAIN cat=[android.intent.category.LAUNCHER] cmp=com.example.coupontracker/.ui.activity.MainActivity }`, `Status: ok`, `LaunchState: COLD`, `Activity: com.example.coupontracker/.ui.activity.MainActivity`, optional `TotalTime: <canonical nonnegative int64>`, required `WaitTime: <canonical nonnegative int64>`, and `Complete`; one terminal newline is allowed. A canonical time token is `0` or `[1-9][0-9]{0,18}` with numeric value at most `9223372036854775807`. It rejects blank/unknown/duplicate lines, `ThisTime`, warnings/errors/security/exception text as separate lines, malformed intent/component/number syntax, nonzero command exit, and any `WARM` or `HOT` state. The exact accepted Intent line and Android 13 parser grammar must be frozen in the packet against AOSP `android-13.0.0_r75` source: `ActivityManagerShellCommand.java` SHA-256 `6c67a64257b79d217a05a03778492092a3965f04bb6f9bfdfcb94cdbeb35ec00` and `Intent.java` SHA-256 `d8d94334610baf3666419ab294c1517f2cd928256571030b86fb11a3a3c2aa84`. Those hashes are source provenance, not a substitute for packet parser tests on the exact device-output contract.
+
+Postlaunch observations A and B each use fixed target/test `pidof`, target `run-as ... id -u`, target toybox UID stat on `/proc/<pid>`, corrected toybox `cat /proc/<pid>/stat`, and package-scoped focus. Require exactly one positive main target PID, no test PID, matching positive UID and proc PID/startTicks, identical `(PID, UID, startTicks)` across A/B, and a unique resumed user-0 MainActivity in both. Require B at least five host-monotonic seconds after A. The main-buffer monitor requires exactly ordered same-nonce MAIN/END anchors and zero target PID/UID `AndroidRuntime:E` between them. Final exact device listing and existing listener must match admission; no helper may remain live. Persist booleans, IDs, timing, counts, and content-free failure enums only; never raw `am`, dumpsys, logcat, package, proc, or Coupon output or hashes of those raw bytes.
+
+## Revision-8 postmortem, decision, and delivery
+
+- Incident/failure: S02 R02 performed its sole app launch, but its blanket Error/Warning/Exception/Security token check rejected an unretained line before postlaunch process, focus, crash, and final proof. S03 later found the target absent; S11 restored a fresh seven-row Coupon baseline. Retained-coupon smoke remains unproven.
+- First loss: The R02 launch-output parser discarded the exact line and stopped before the structural launch and postlaunch evidence boundary.
+- Root cause: The blanket token predicate was broader than the Android 13 `am start -W` output grammar; the exact rejected line is unavailable, so no app crash or device-output defect is inferred.
+- Why previous process missed it: Offline parser cases did not distinguish structural launch fields from incidental token substrings in a valid line, and the privacy-safe failure seal retained no normalized line category.
+- Prevention added: S04 freezes a line-by-line Android 13 grammar, cold-only precondition, one launch, two independent postlaunch identity/focus observations, nonce-anchored crash monitor, and final containment evidence before smoke PASS.
+- Remaining prevention gap: S04 has not run and needs independent packet READY plus fresh exact device authority. A pass will not re-prove Coupon integrity after the launch, D recovery rows, or production E2E.
+
+Decision: Only an independently READY offline S04 packet and fresh exact S04 authority may open the one cold launch. Any present/background/resumed/ambiguous prelaunch state or first failed step seals a stop and consumes the identity. The next action after a pass is independent evidence review; no automatic D-row or production-E2E transition follows.
+
+Delivery and knowledge record: This revision is a one-file product-intent and incident update on `feature/qwen-multi-coupon-extraction` from base `c32af6b84dafe12073db91fa9c25704e3c6d1895`. Local docs commit and independent exact-commit Tester review are the delivery target. Publication is NO; merge is NOT AUTHORIZED; cleanup is PRESERVE. The durable lesson is to pin a structural command-output grammar before a one-shot launch and to keep preservation, smoke, D recovery, and production E2E as separate proofs. No separate KB edit is required for this docs-only slice because this section records the incident, first loss, cause, missed gate, prevention, and remaining gap. MCP status: unconfigured for the documentation/evidence slice; S11 sealed artifacts and accepted source provenance were inspected directly.
+
+## Historical revision-7 through revision-4 record (superseded for future action)
+
+The sections below retain earlier product intent and evidence. Revision 7's S09 plan was consumed at admission; S10 stopped at zero-device admission; S11 completed fresh seven-row preservation. Revision 8 above is the current S04 action boundary and grants no phone command.
 
 ## Revision-7 Product Intake and decision
 
@@ -55,7 +104,7 @@ Persisted path/revision: `docs/superpowers/specs/2026-10-30-s01-post-failure-dia
 
 ## Historical revision-6 through revision-4 record (superseded for future action)
 
-The sections below retain prior product intent and consumed evidence. Their P03 C1 plan depended on missing S08 manifest bytes and is blocked unexecuted. Their S02/S03 smoke boundaries are historical. Revision 7 above is the sole current S09 action boundary and grants no phone command or S04 preparation.
+The sections below retain prior product intent and consumed evidence. Their P03 C1 plan depended on missing S08 manifest bytes and is blocked unexecuted. Their S02/S03 smoke boundaries are historical. Revision 8 above owns the conditional S04 action boundary and grants no phone command by itself.
 
 ## Revision-6 Product Intake and decision
 
