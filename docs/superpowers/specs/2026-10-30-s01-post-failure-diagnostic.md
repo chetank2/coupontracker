@@ -51,6 +51,14 @@ Decision: Only an independently READY offline S04 packet and fresh exact S04 aut
 
 Delivery and knowledge record: This revision is a one-file product-intent and incident update on `feature/qwen-multi-coupon-extraction` from base `c32af6b84dafe12073db91fa9c25704e3c6d1895`. Local docs commit and independent exact-commit Tester review are the delivery target. Publication is NO; merge is NOT AUTHORIZED; cleanup is PRESERVE. The durable lesson is to pin a structural command-output grammar before a one-shot launch and to keep preservation, smoke, D recovery, and production E2E as separate proofs. No separate KB edit is required for this docs-only slice because this section records the incident, first loss, cause, missed gate, prevention, and remaining gap. MCP status: unconfigured for the documentation/evidence slice; S11 sealed artifacts and accepted source provenance were inspected directly.
 
+### Revision-8 delivery correction
+
+Commit `2db645bd3a4c9715b66aaa472042655c10756561` preserved the revision-8 product content, but its required `Problem:` line used U+2019 in `R02’s` instead of the canonical ASCII apostrophe. That commit is a superseded delivery attempt for exact-message acceptance. This additive child records the canonical statement without changing the S04 product or runtime contract:
+
+Problem: S11 restored current seven-row Coupon preservation, but retained-coupon smoke remains unproven after R02's overbroad launch parser; the first loss is missing structurally bounded cold-launch proof at the device-verification boundary.
+
+Neither commit grants device authority. Offline S04 packet review and fresh exact S04 authorization remain separate gates.
+
 ## Historical revision-7 through revision-4 record (superseded for future action)
 
 The sections below retain earlier product intent and evidence. Revision 7's S09 plan was consumed at admission; S10 stopped at zero-device admission; S11 completed fresh seven-row preservation. Revision 8 above is the current S04 action boundary and grants no phone command.
