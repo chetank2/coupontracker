@@ -1,10 +1,61 @@
 # S01 follow-up retained-coupon smoke
 
-Identity: `CT-E891-D04-POST-S02-R02-PRESERVE-P03-20261102-R01`
-Revision: 6 (post-R02 coupon preservation before any cold-only smoke)
+Identity: `CT-E891-D04-R0C-S09-FRESH-BOOTSTRAP-20261102-R01`
+Revision: 7 (fresh immutable bootstrap after P03 manifest loss)
 Date: 2026-11-02
 Owner: CouponTracker device-verification workflow
-Risk class: HIGH — the installed app holds retained real coupons and R02 launched it without a postlaunch Coupon comparison.
+Risk class: HIGH — S09 reads retained real-coupon state and must establish fresh identity without reconstructing missing immutable evidence.
+
+## Revision-7 Product Intake and decision
+
+Product Intake provenance: The user's request to continue D04 retained-coupon verification; revision-6 P03 intent; the P03 offline blocker caused by absent S08 `after-capture.json`; the accepted Planner S09 fresh-bootstrap packet; and the committed `scripts/d04_r0c` sources last changed by `cdbe6010e3f0d86d4504dd72bac247f3de76fa1b`. This spec persists new product intent. It grants no phone command.
+
+User problem: P03 cannot construct its frozen C1 invocation because the S08 after-capture manifest is absent from every surviving accessible artifact. The expected SHA-256 `af3234730f79283a53ce2e976ec222e94ea3d80fb1501ef99bf33e0cbb9abd11` survives as metadata, but the 21-key bytes do not. S08 currently retains a C1 driver and target APK only; accessible-root and repository searches found no byte-exact manifest. P03 is `BLOCKED_UNEXECUTED_MISSING_IMMUTABLE_MANIFEST`; it made no phone attempt. Neither that hash nor prior fields may be used to reconstruct the missing file.
+
+User-visible outcome: Obtain a new, privacy-safe, independently reviewed current Coupon count/hash lineage. S09 first proves current device, APK, and model identity and a fresh C0 count of seven. It creates a new canonical 21-key bootstrap from current C0/APK evidence, captures current package identity once, creates a new after-capture manifest, then runs one C1 baseline with automatic saving disabled. Only exact seven-row/digest match may proceed to after-baseline and D00/finalization. A mismatch is a sealed stop and blocks later smoke.
+
+Primary user/workflow: The owner of user 0 on serial `ZD2226NNY9`, moto g82 5G API 33. User 10 remains disabled, globally verified, and untouched. Seven retained Coupon rows were last proven by P02 before R02's app launch; their current integrity is UNKNOWN until S09 succeeds.
+
+Severity or business value: Missing immutable manifest bytes make P03's accepted invocation impossible and could lead to fabricated continuity. A fresh bootstrap creates a new evidence lineage from current read-only device facts before any future retained-coupon launch planning.
+
+User story: As the device owner, I want a fresh count/hash check of my retained coupons after the prior app launch, with exact device/build identity and no exposure or edits of coupon values.
+
+In scope: Fresh S09 offline packet and independent review, fresh exact S09 device authorization, host listener and normalized admission with hash-only target/test installed APK streams and absent target/test PIDs, one nonce-anchored C0 identity snapshot, new canonical bootstrap and after-capture manifests, exactly one C1-CAPTURE and one C1-BASELINE, privacy-safe count/hash comparison, and match-only after-baseline, offline D00/finalize, final PID/device/listener and helper-containment proof. The package and model evidence comes from fresh C0 and pinned committed `scripts/d04_r0c` logic; S09 does not claim S08 byte continuity.
+
+Non-goals: No reconstruction of S08's missing manifest, P03 replay, Coupon values, screenshot, import, edit, save, automatic-save opening, app smoke launch, S04 preparation or phone action, D recovery selector, production extraction E2E, install/reinstall, force-stop, reset, reboot, ADB restart, user-10-targeted command, or cleanup of prior evidence. D00 is a bootstrap/finalization proof, not one of the four D recovery rows.
+
+Acceptance criteria: (1) A fresh S09 packet independently READY and fresh exact authority before phone action; (2) pin committed source Git blobs and exact current listener/device/user0/unlocked-awake/user10-disabled/APK/model identity with absent target/test PIDs; (3) one current-invocation nonce-anchored C0 snapshot with normalized identity-record SHA, immutable prefix, model-stat SHA, and Coupon count, stopping as a normalized mismatch before C1 if count is not seven; (4) `r0c_manifest.py` constructs a closed 21-key bootstrap from fresh C0/APK evidence and fixed commits/trees/package/device, with `lastUpdateTime=0` and zero app digest/table placeholders; (5) one 90-second C1-CAPTURE without host manifest, frozen package-identity grammar, and a new exclusive mode-0600 after-capture manifest/hash; (6) one 180-second C1-BASELINE with that new manifest, both automatic-save flags false, semantic/JUnit PASS and exactly one app.coupons marker; (7) only seven rows and SHA-256 `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9` may proceed to a new after-baseline manifest, offline D00/finalize, and final absent PIDs/exact device/listener/no live helpers; (8) any count/hash mismatch or uncertain identity, grammar, privacy, timeout, or containment proof stops once, preserves normalized evidence, and consumes S09. Raw C0/logcat/C1 transcripts and APK bytes remain transient and are never persisted or hashed as raw private output.
+
+Risk class: HIGH. Release target: Local S09 fresh-bootstrap and post-R02 preservation evidence seal only. Rollback or containment: Stop first mismatch or failure, preserve partial privacy-safe evidence, and require a new reviewed identity/authority for any later phone action. No retry, reconstruction, reset, or S04 planning follows automatically.
+
+## Missing S08 bytes and fresh S09 lineage
+
+The expected S08 after-capture SHA-256 was `af3234730f79283a53ce2e976ec222e94ea3d80fb1501ef99bf33e0cbb9abd11`. The accepted byte audit found no surviving accessible `after-capture.json`; the S08 root currently contains `run_c1_device_matrix.py` and `target.base.apk` only. The P03 offline draft root is unsealed, with no attempt marker or device command. P03 status is `BLOCKED_UNEXECUTED_MISSING_IMMUTABLE_MANIFEST`. The S08 hash is useful as failure provenance, not an authority to fabricate a manifest. S09 is a new evidence identity, not a continuation or replacement of S08 bytes.
+
+S09 identity is `CT-E891-D04-R0C-S09-FRESH-BOOTSTRAP-20261102-R01`; root `/private/tmp/ct-e891-d04-r0c-s09-fresh-bootstrap-20261102-r01`. The source owner is committed `scripts/d04_r0c` at `cdbe6010e3f0d86d4504dd72bac247f3de76fa1b`, plus byte-verified frozen C1/D driver inputs where invoked. The packet must pin exact Git object IDs, source hashes, Python/runtime, command argv/caps, manifest schemas, privacy gates, and lifecycle. No dirty worktree source is authoritative for runtime behavior without a frozen Git object proof. The old P02 seven-row digest is the expected comparison, not a current-state claim.
+
+The sequence is: H0 existing listener; normalized exact admission and hash-only installed APK streams, with target/test PIDs absent; one nonce-anchored C0 identity/count snapshot using the committed C0 contract; `r0c_manifest.py` compiles a new closed 21-key `bootstrap.json` from fresh C0/APK evidence with fixed build identities, lastUpdateTime zero and zero app digest/table placeholders; one C1-CAPTURE within 90 seconds with no host manifest; frozen refresh creates and retains a new 21-key `after-capture.json` and SHA-256; one C1-BASELINE within 180 seconds with the new after-capture manifest and both auto-save flags false; compare exactly one app.coupons marker with seven rows and digest `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9`. A C0 count mismatch stops before C1. A valid C1 count/digest mismatch is sealed and stops before further device/final checks. Only a match permits `after-baseline.json`, offline D00/finalization, post target/test PID absence, and final exact device/listener/host containment checks. P03's original four-stage invocation remains retired unexecuted.
+
+Output is normalized and private: count/hash and identity/model-stat digests, manifest hashes and approved fields, semantic PASS and immutable commit/tree, bounded command status, and host lifecycle only. No Coupon values, raw instrumentation/logcat/package/proc text, raw transcript hash, local APK pull, or user-10-targeted read may persist. Each result must distinguish match, valid mismatch, and failed/unknown proof. A fresh match is necessary before Planner may consider a conditional cold-only S04 successor; it is not itself S04 authority or smoke proof. The four D recovery rows and production E2E remain separate and unproven.
+
+## Revision-7 postmortem and future decision
+
+- Incident/failure: P03 could not build its frozen C1 invocation offline because the S08 after-capture manifest bytes were missing; no P03 device attempt occurred.
+- First loss: The immutable 21-key after-capture bytes were absent at the preservation-lineage boundary, despite a surviving expected SHA-256.
+- Root cause: Loss of the required temporary manifest artifact is proven; how or when those bytes disappeared is unknown from surviving evidence. No prior P03 runtime or phone failure is inferred.
+- Why previous process missed it: Planning relied on S08's sealed hash and P02's prior successful use of the file; P03 offline derivation exposed that the actual bytes were no longer accessible. A hash cannot substitute for the file.
+- Prevention added: S09 establishes a fresh C0, canonical bootstrap, C1-CAPTURE, and after-capture manifest under a new identity before C1-BASELINE, with exact byte/source checks and no continuity claim.
+- Remaining prevention gap: S09 has not run or been independently sealed. Current Coupon integrity after R02 is unknown; even a fresh match does not prove S02's launch stability, D recovery, or production E2E. Future temporary-artifact retention still requires explicit evidence management.
+
+Decision: P03 is blocked unexecuted and must not be resumed or reconstructed. S09 may be prepared offline only from the accepted Planner packet; phone action requires independent packet READY and fresh exact authority. A C0/C1 mismatch or uncertain proof blocks S04. A fully sealed S09 match may open a separate Planner decision on a cold-only S04 packet, with current target absence rechecked at that future admission. No smoke launch is authorized by S09 or this documentation commit.
+
+## Revision-7 delivery and knowledge record
+
+Persisted path/revision: `docs/superpowers/specs/2026-10-30-s01-post-failure-diagnostic.md`, revision 7. Starting branch/base: `feature/qwen-multi-coupon-extraction` at `15caaa5ce92f250757dadac2ccf8d29be183d58a`; verify at commit. Scope is this file only. Local docs commit and independent exact-commit Tester review are the delivery target. Publication: NO; publication authority: NOT GRANTED; PR/base/CI: not selected; merge: NOT AUTHORIZED; cleanup: PRESERVE. No device authority follows from this commit. Open questions: fresh C0 count/identity, new C1-CAPTURE package identity, post-R02 Coupon count/hash, and future current target absence. Bounded assumption: earlier P02/S03/R02 seals establish historical context only. Knowledge-base decision: no separate KB edit for this docs-only revision; this spec records the missing-artifact incident, first loss, cause, missed proof, prevention, and gap. MCP status: unconfigured for this documentation/evidence slice; targeted committed source and preserved runtime evidence were read directly.
+
+## Historical revision-6 through revision-4 record (superseded for future action)
+
+The sections below retain prior product intent and consumed evidence. Their P03 C1 plan depended on missing S08 manifest bytes and is blocked unexecuted. Their S02/S03 smoke boundaries are historical. Revision 7 above is the sole current S09 action boundary and grants no phone command or S04 preparation.
 
 ## Revision-6 Product Intake and decision
 
