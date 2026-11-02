@@ -1,10 +1,61 @@
 # S01 follow-up retained-coupon smoke
 
-Identity: `CT-E891-D04-POST-S06-RETAINED-COUPON-SMOKE-POSTLAUNCH-S03-20261030-R01`
-Revision: 5 (no-launch current-state crash window after S02 R02)
-Date: 2026-10-30
+Identity: `CT-E891-D04-POST-S02-R02-PRESERVE-P03-20261102-R01`
+Revision: 6 (post-R02 coupon preservation before any cold-only smoke)
+Date: 2026-11-02
 Owner: CouponTracker device-verification workflow
-Risk class: HIGH — retained real coupons remain on the installed phone; S03 reads current state and runs a bounded crash window without an app launch.
+Risk class: HIGH — the installed app holds retained real coupons and R02 launched it without a postlaunch Coupon comparison.
+
+## Revision-6 Product Intake and decision
+
+Product Intake provenance: The user's request to continue D04 retained-coupon verification; P02's privacy-safe seven-row oracle; the consumed S02 R02 launch failure; S03's independently reviewed absent-target no-launch result; and the accepted Planner P03 preservation packet. This spec persists the next gate. It does not authorize a phone command or a future smoke launch.
+
+User problem: S02 R02 launched the retained-coupon app but stopped before postlaunch proof. S03 later observed the target absent, with no app launch, collector, marker, or Coupon query. P02's seven-row digest therefore remains prior preservation evidence only; the Coupon state after R02 is UNKNOWN.
+
+User-visible outcome: Obtain one fresh privacy-safe C1 count/hash comparison against the P02 seven-row oracle. Report `POST_R02_COUPON_PRESERVATION_MATCH` only if the exact table grammar, count, digest, JUnit semantics, immutable build identity, absent target/test processes, and final device/listener checks all pass. Report `POST_R02_COUPON_PRESERVATION_MISMATCH` for an observed Coupon count/hash difference; any other admission, C1, privacy, timeout, or containment failure is a distinct failure and never a match. No Coupon value is displayed or changed.
+
+Primary user/workflow: Device owner on user 0 of serial `ZD2226NNY9`, moto g82 5G API 33. User 10 remains disabled and untouched. The target/test APKs already installed on the phone must be freshly admitted; neither is reinstalled by this gate.
+
+Severity or business value: A second real-coupon smoke launch would rely on stale preservation evidence. P03 closes the missing post-R02 Coupon state gate before a conditional future cold-only S04 can even be prepared.
+
+User story: As the device owner, I want to know whether my seven retained coupons remained unchanged after R02's launch before anyone plans another app launch.
+
+In scope: Fresh P03 offline preparation and independent review; fresh exact P03 authorization; one read-only four-stage LISTENER, ADMISSION, C1-BASELINE, FINAL workflow; one frozen C1 run using S08's 21-key after-capture manifest; exact count/hash comparison; absent target/test PIDs before and after C1; final device/listener and helper containment; independent result review. The packet must mechanically derive the C1 command and manifest from accepted P02 source/evidence rather than invent argv.
+
+Non-goals: No S04 preparation or phone action before a P03 MATCH and separate Planner review; no app launch, navigation, force-stop, install, reboot, ADB restart, D selector, coupon content read, edit, save, import, automatic-save opening, user-10-targeted command, or production import/extraction/save E2E. P03 does not repair or replay S02 or S03.
+
+Acceptance criteria: (1) Fresh P03 offline packet independently READY and fresh exact device authority; (2) pinned P02/S08/S03/R02 lineage and strict current listener/device/user0/unlocked-awake/user10-disabled/APK identity admission; (3) target/test PIDs absent before and after the sole C1 invocation; (4) exact S08 after-capture manifest, both automatic-save flags false, frozen C1 driver/immutable build identity, bounded 180-second/4-MiB stdout/64-KiB stderr/8-KiB line and process-group containment; (5) instrumentation and JUnit semantic PASS and exactly one full-match `C1-BASELINE TABLE db=app table=coupons rows=7 sha256=dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9`; (6) final device/listener match and no live helper; (7) only count/hash and normalized private mode-0600 evidence, independent runtime seal. Stop on first mismatch or failure, consume the P03 identity, and never retry.
+
+Risk class: HIGH. Release target: Local P03 Coupon-preservation evidence seal only. Rollback or containment: Preserve first-failure and lifecycle evidence; do not change Coupon data, reset, clean, retry, or advance to S04. A new action requires a fresh reviewed packet and authority.
+
+## Frozen S03/R02 evidence and P03 boundary
+
+P03 identity is `CT-E891-D04-POST-S02-R02-PRESERVE-P03-20261102-R01`; root `/private/tmp/ct-e891-d04-post-s02-r02-preserve-p03-20261102-r01`. S03 independent runtime review SHA-256 is `b6c889e5444b8431f00954ab608f72fa2a6c5826a0d2a25064fa4b6bd96a626f`; its result SHA-256 is `0027980cd21b521efb5aff6dd6985f07af83e6ef4b7c1c5dc635202808c417d3`, exact result `CURRENT_TARGET_ABSENT_NO_LAUNCH`. The target and test pidof commands returned absent at S03 setup, package-scoped focus did not show resumed MainActivity, and final device/listener and host containment passed. S03 ran no collector, marker, C1, or launch. Target absence was proven at that setup observation only; it does not prove continued absence or why the process exited.
+
+S02 R02 independent failure review SHA-256 is `7a84a8ccdcc28e6cdb25f680546a73c58b981cab9f53e93185b08e3bb6d1c63a`. R02 admitted exact device and installed APK bytes, then invoked one launcher activity. The blanket launch-output token parser returned `LAUNCH_ERROR`; it did not retain the exact line, launch state, postlaunch focus/PID, END marker, or a postlaunch Coupon baseline. R02 was consumed. The prior P02 oracle has exactly seven rows with SHA-256 `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9`; this is the comparison target, not current Coupon proof.
+
+The S08 host seal SHA-256 is `584bb216bec0e432b9d5dcdf56e2f382320607ede0150cb4237318b20dd36d4d`; its `after-capture.json` SHA-256 is `af3234730f79283a53ce2e976ec222e94ea3d80fb1501ef99bf33e0cbb9abd11`; frozen C1 driver SHA-256 is `5b0857f396ea0c84135373a78d088724bd06b1f4218d5e95d0cc32d1792d6339`. P02's accepted packet holds the exact read-only C1 command and bounded helper contract. P03 must derive and pin those bytes and prove the S08 21-key manifest, both auto-save flags false, and immutable build identity. It may not reconstruct missing fields from hashes or prior prose.
+
+P03's stages are exactly LISTENER, ADMISSION, C1-BASELINE, FINAL. LISTENER proves an existing ADB listener without starting one. ADMISSION requires exact one authorized device, user0 unlocked/awake, global user10 disabled-parent0/no extra users, installed package/build identity, and target/test PIDs absent. C1-BASELINE writes a one-shot attempt marker before its first listener/PID read and invokes the frozen read-only instrumentation once with the S08 manifest and both auto-save flags false, bounded as above. It requires one and only one exact table line for `db=app table=coupons` with seven rows and the P02 digest, plus semantic JUnit PASS and required database/completion markers; no Coupon values or raw rows may persist. FINAL rechecks target/test PID absence and exact device/listener, with helper process groups absent. Only a sealed `POST_R02_COUPON_PRESERVATION_MATCH` permits Planner to consider a new cold-only S04 packet; a match does not itself authorize or prepare S04.
+
+## Revision-6 postmortem and future decision
+
+- Incident/failure: R02 consumed one launch and failed its parser before postlaunch/final proof; S03 later found the target absent and made no Coupon query.
+- First loss: The device-verification sequence lacked a post-R02 C1 preservation gate before considering another retained-coupon launch.
+- Root cause: The prior P02 baseline and S03 absent-target diagnosis were distinct gates; neither measured Coupon state after R02. R02's parser failure left no postlaunch Coupon comparison.
+- Why previous process missed it: The R02 smoke packet focused on app PID/focus/crash proof and stopped at its first parser failure; S03 was intentionally scoped to current target state. Treating the older P02 digest as current would overstate preservation.
+- Prevention added: P03 requires one fresh, read-only, bounded C1 count/hash baseline compared to the seven-row P02 oracle, with false automatic-save flags, absent target/test PIDs, and independent evidence review before any S04 planning.
+- Remaining prevention gap: Until P03 runs and is independently sealed, post-R02 Coupon integrity is UNKNOWN. Even a match does not prove D recovery or production E2E, and a later S04 cold launch needs its own plan, independent review, and fresh authority.
+
+Decision: P03 MATCH may open a Planner decision on a cold-only S04 successor because S03 found the target absent at its observation. P03 MISMATCH or any uncertain/failed proof blocks S04. A later admission must still establish current target absence; S03's historical absence is not a standing launch condition. S04 preparation is deferred until a P03 MATCH seal, not included in this work.
+
+## Revision-6 delivery and knowledge record
+
+Persisted path/revision: `docs/superpowers/specs/2026-10-30-s01-post-failure-diagnostic.md`, revision 6. Starting branch/base: `feature/qwen-multi-coupon-extraction` at `4cc979f52ce1e22132c824c5119dea450a751121`; verify at commit. Scope is this file only. Local docs commit and independent exact-commit Tester review are the delivery target. Publication: NO; publication authority: NOT GRANTED; PR/base/CI: not selected; merge: NOT AUTHORIZED; cleanup: PRESERVE. No device authority follows from this docs commit. Open questions: post-R02 count/hash, current target/test absence at P03 admission, and later S04 current-state conditions. Bounded assumption: P02/S08 and R02/S03 seals supply immutable lineage, not current Coupon state. Knowledge-base decision: no separate KB edit for this docs-only revision; this spec records failure, first loss, cause, missed proof, prevention, and remaining gap. MCP status: unconfigured for this documentation/evidence slice; targeted committed spec and sealed runtime evidence were read directly.
+
+## Historical revision-5 and revision-4 record (superseded for future action)
+
+The sections below preserve earlier intent and evidence. Their S03 no-launch result boundary, S02 conditional launch plans, and prior P02 preservation statements are historical. Revision 6 above is the sole current P03 action boundary and does not authorize S04 preparation or a phone command.
 
 ## Revision-5 Product Intake and decision
 
