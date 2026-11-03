@@ -1,3 +1,44 @@
+# Revision 11 — resolver-free foreign-focus diagnostic
+
+Revision: 11 (2026-11-03). Owner: CouponTracker device-verification workflow. Risk class: HIGH because this is a live diagnostic on the retained-real-coupon phone. This section supersedes revision 10 for the next device action; revision 10 remains historical evidence.
+
+## Product Intake and decision
+
+Product Intake provenance: The owner's continuing protected device-verification request; revision-10 D05 intent and exact-commit review; D05's independently reviewed one-shot result; P07's independently reviewed seven-row post-R08 Coupon preservation; and the accepted Planner D06 resolver-free packet. This docs commit grants no phone authority.
+
+User problem: D05 admitted the expected phone, user and trust state and found both target/test processes absent, but its successful `cmd package resolve-activity --components` returned 50 stdout bytes that did not fit the frozen one-component parser. Raw bytes were deliberately discarded, so neither the exact resolver form nor any Home focus was observed. R08's postlaunch A.focus remains unclassified.
+
+User-visible outcome: A fresh, no-launch, read-only D06 diagnostic will classify the shape of one global activity dump and whether a resumed activity can be recognized as foreign to CouponTracker, without resolving or persisting a Home package/component. Its result is a grammar observation, never a retained-coupon smoke pass.
+
+Primary user/workflow: The owner of user 0 on serial `ZD2226NNY9`, moto g82 5G API 33. User 10 remains disabled and untouched. P07's seven-row count/hash match is historical post-R08 preservation, not proof of D06 state or R08 smoke.
+
+Acceptance criteria: (1) Prepare fresh D06 identity `CT-E891-D04-POST-R08-SMOKE-FOCUSFMT-D06-20261103-R01` in `/private/tmp/ct-e891-d04-post-r08-smoke-focusfmt-d06-20261103-r01`, freeze exact commands, caps, structural parser, normalized evidence, lineage and guardian proof, and obtain independent offline READY plus fresh exact D06 user authorization before any phone action; (2) admit the existing listener, exactly one expected device before serial-scoped commands, current user 0 unlocked/awake and global user 10 disabled/parented to 0, then check target and test PID absence; (3) if either PID is present, stop as `TARGET_PROCESS_PRESENT_NO_DIAGNOSTIC` before the dump; (4) if absent, perform exactly one bounded unfiltered global `adb -s ZD2226NNY9 shell -T -n dumpsys activity activities`, classify only structural record shape and foreign-to-target booleans/counters, then recheck target/test PID absence and final device/listener and host containment; (5) persist no raw activity text or hash, Home/CouponTracker package or component names, class, task ID, user names, screenshot or Coupon values; (6) stop at the first grammar, identity, privacy, bounds, timeout, disconnect or containment failure without retry, and independently review the exact runtime result.
+
+Non-goals: No Home resolver, dynamic package-filtered dump, target package-scoped focus query, app launch/navigation, Recents action, force-stop, install/reinstall, ADB restart, logcat, marker, APK stream, C0/C1/Coupon read, coupon import/edit/save, automatic-save opening, user-10-targeted command, D recovery selector, production E2E, smoke-pass claim or replay of D05/R08.
+
+Risk class and release target: HIGH; local normalized D06 diagnostic evidence seal only. Rollback or containment: stop and preserve the first content-free failure, contain/reap all host helpers, never repair device state or retry. Publication: NO; merge: NOT AUTHORIZED; branch cleanup: PRESERVE.
+
+## D05 evidence and D06 result boundary
+
+D05 independent runtime review SHA-256 `529bb10ff6d440212e7aa04542343029ecb2423c4c9e46836a96a9ba2e25e634` and result SHA-256 `f414a004732b19ba3cecefc1d5793145f37c285ef506452cdd1dad84267d8b41` seal `HOME_COMPONENT_GRAMMAR_VARIANT`. D05 ran 13 bounded short commands: `HOME.resolve` exited 0 with 50 stdout bytes and empty stderr; Home focus, post-PID and final device/listener commands did not run. Its pre-PID checks found target/test absent and its guardian contained host helpers. The raw resolver output was not retained or hashed. Exit 0 and byte count do not establish a resolved Home component or a focus state. D05 is consumed and cannot be retried.
+
+The D06 success path has exactly 17 read-only commands: H0 listener; unscoped devices; serial state/model/API/current user; global users pm/verbose; trust/window; target/test PID; one unfiltered global `dumpsys activity activities`; target/test PID recheck; final devices/listener. It never invokes `resolve-activity` or constructs a dynamic package argv. Fixed results are `FOCUSFMT_DIAGNOSTIC_FAILED`, `TARGET_PROCESS_PRESENT_NO_DIAGNOSTIC`, `FOCUS_RECORD_CONFLICT`, `FOCUS_RECORD_GRAMMAR_VARIANT`, `NO_RESUMED_ACTIVITY`, and `FOREIGN_RESUMED_GRAMMAR_MATCH`. A foreign grammar match is a structural observation only; no Home package identity or CouponTracker resumed state is claimed. The packet must freeze deterministic precedence and strict privacy/cap checks before independent review.
+
+P07 independent review SHA-256 `9c463b0dca9e478449dbcca12851800df5e546a36817df37cee8fd5bc70bdd59` and result SHA-256 `f5e7671b098abb85f98a3bf831f4ecd348f6d52ea453dc9ebfc494c87b69b74d` proved seven rows and digest `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9` after R08. D06 does not rerun C1, reconstruct R08's missing B/END/final, prove smoke, run D rows, or prove production import/extraction/save E2E.
+
+## Revision-11 postmortem and knowledge decision
+
+- Incident/failure: D05 stopped after the successful 50-byte Home resolver response failed its strict component parser; the one Home focus query and later commands were not run.
+- First loss: Resolver-format validation at the packet-local device-verification boundary.
+- Root cause: The accepted D05 parser required one canonical flattened component line, while the actual bounded resolver output did not match. Its exact bytes were discarded for privacy, so the specific formatting difference remains unknown.
+- Why previous process missed it: Android 13 source and synthetic fixtures covered the expected `--components` form, but no current device resolver output had been proven before the one-shot command.
+- Prevention added: D06 removes the resolver dependency and analyzes one bounded unfiltered global activity dump using only structural counters and foreign-to-target booleans, with process-absence and host-containment gates.
+- Remaining prevention gap: D06 has not run; even a foreign resumed-grammar match will not retroactively establish R08's postlaunch focus or smoke continuity. Further app smoke needs its own reviewed packet and fresh authority.
+
+Knowledge-base update required: YES — [Retained-coupon smoke device gates](../../knowledge-base/detailed/retained-coupon-smoke-device-gates.md) records the D05 failure and resolver-free lesson. Postmortem required: YES — completed above and in that page. Delivery is an exact two-file local docs commit only; independent exact-commit Tester review follows. No remote or device action follows. MCP status: unconfigured; codebase-memory-mcp tools were not exposed, so targeted documents and sealed D05 runtime evidence supplied proof.
+
+## Historical revision-10 record (superseded for future device action)
+
 # Revision 10 — no-launch Home focus-format diagnostic
 
 Revision: 10 (2026-11-03). Owner: CouponTracker device-verification workflow. Risk class: HIGH because this is a live read-only query on a retained-real-coupon device. This section supersedes revision 9 for the next device action; prior sections remain historical evidence.
