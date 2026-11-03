@@ -178,9 +178,42 @@ class ExtractionSmokeTest {
         }
     }
 
+    @Test
+    fun single_detail_kapiva_shadow_constraint_transition() = runBlocking {
+        hiltRule.inject()
+        assertTrue(!BuildConfig.CANDIDATE_SINGLE_AUTO_SAVE_ENABLED)
+        assertTrue(!BuildConfig.CANDIDATE_MULTI_AUTO_SAVE_ENABLED)
+        val targetContext = InstrumentationRegistry.getInstrumentation().targetContext
+        val testContext = InstrumentationRegistry.getInstrumentation().context
+        CandidatePipelineInstrumentationSupport.ensureWorkManagerInitialized(targetContext, hiltWorkerFactory)
+        requireNotNull(WorkManagerTestInitHelper.getTestDriver(targetContext))
+        val fixtures = testContext.assets.open("candidate_regression_manifest.json")
+            .bufferedReader().use { JSONObject(it.readText()).getJSONArray("fixtures") }
+        val matching = (0 until fixtures.length()).map { fixtures.getJSONObject(it) }
+            .filter { it.getString("id") == "single_detail_kapiva" }
+        require(matching.size == 1) { "Expected exactly one diagnostic fixture" }
+        val coordinator = RoomCouponProcessingCoordinator(
+            sessionDao = sessionDao,
+            candidateDao = candidateDao,
+            evidenceDao = evidenceDao,
+            boundaryEvidenceDao = boundaryEvidenceDao,
+            modeProvider = modeProvider,
+            sourceArtifactStore = com.example.coupontracker.data.processing.CandidateSourceArtifactStore(targetContext),
+            scheduler = WorkManagerCandidateProcessingScheduler(WorkManager.getInstance(targetContext))
+        )
+        val previousMode = modeProvider.current()
+        modeProvider.set(CandidatePipelineMode.SHADOW)
+        try {
+            runCandidateFixture(matching.single(), coordinator, transitionOnly = true)
+        } finally {
+            modeProvider.set(previousMode)
+        }
+    }
+
     private suspend fun runCandidateFixture(
         fixture: JSONObject,
-        processingCoordinator: RoomCouponProcessingCoordinator
+        processingCoordinator: RoomCouponProcessingCoordinator,
+        transitionOnly: Boolean = false
     ): JSONObject {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val testContext = instrumentation.context
@@ -212,6 +245,15 @@ class ExtractionSmokeTest {
                 requestedMode = CandidatePipelineMode.SHADOW
             )
         )
+        if (transitionOnly) {
+            val state = CandidatePipelineInstrumentationSupport.releaseShadowConstraintsOnce(
+                targetContext, result.sessionId
+            )
+            val couponsAfterTransition = couponDao.getAllCoupons().first().map { it.id }.toSet()
+            assertTrue("Shadow diagnostic wrote a Coupon", couponsAfterTransition == couponsBefore)
+            Log.i(TAG, "SHADOW_CONSTRAINT_TRANSITION state=${state.name} couponDelta=0 autoSave=false")
+            return JSONObject().put("state", state.name).put("couponDelta", 0)
+        }
         val settled = CandidatePipelineInstrumentationSupport.awaitSettledSession(
             result.sessionId,
             sessionDao,

@@ -4,13 +4,17 @@ import android.content.Context
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
 import androidx.work.WorkManager
+import androidx.work.WorkInfo
 import androidx.work.testing.WorkManagerTestInitHelper
+import com.example.coupontracker.domain.processing.CANDIDATE_PIPELINE_VERSION
+import com.example.coupontracker.worker.ProcessingWorkIdentity
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponProcessingCandidateDao
 import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.data.local.CouponProcessingSessionDao
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withTimeout
+import java.util.concurrent.TimeUnit
 
 internal object CandidatePipelineInstrumentationSupport {
     fun ensureWorkManagerInitialized(context: Context, workerFactory: HiltWorkerFactory) {
@@ -19,6 +23,39 @@ internal object CandidatePipelineInstrumentationSupport {
             context,
             Configuration.Builder().setWorkerFactory(workerFactory).build()
         )
+    }
+
+    suspend fun releaseShadowConstraintsOnce(context: Context, sessionId: String): WorkInfo.State {
+        val driver = requireNotNull(WorkManagerTestInitHelper.getTestDriver(context)) {
+            "WorkManager TestDriver is required for shadow constraint diagnostic"
+        }
+        val manager = WorkManager.getInstance(context)
+        val name = ProcessingWorkIdentity.candidatePipeline(sessionId, CANDIDATE_PIPELINE_VERSION)
+        suspend fun uniqueInfo(): WorkInfo? {
+            val infos = manager.getWorkInfosForUniqueWork(name).get(5, TimeUnit.SECONDS)
+            require(infos.size <= 1) { "Expected exactly one candidate WorkInfo" }
+            return infos.singleOrNull()
+        }
+        val before = withTimeout(10_000L) {
+            var info = uniqueInfo()
+            while (info == null) {
+                delay(100L)
+                info = uniqueInfo()
+            }
+            info
+        }
+        require(before.state == WorkInfo.State.ENQUEUED) {
+            "Candidate work was not ENQUEUED before constraint release"
+        }
+        driver.setAllConstraintsMet(before.id)
+        return withTimeout(120_000L) {
+            var info = requireNotNull(uniqueInfo())
+            while (info.state == WorkInfo.State.ENQUEUED) {
+                delay(100L)
+                info = requireNotNull(uniqueInfo())
+            }
+            info.state
+        }
     }
 
     suspend fun awaitSettledSession(
