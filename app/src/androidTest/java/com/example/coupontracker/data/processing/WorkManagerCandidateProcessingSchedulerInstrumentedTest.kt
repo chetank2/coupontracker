@@ -13,6 +13,7 @@ import com.example.coupontracker.worker.ProcessingWorkIdentity
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -49,8 +50,31 @@ class WorkManagerCandidateProcessingSchedulerInstrumentedTest {
                 capture(request)
             )
         } returns mockk<Operation>(relaxed = true)
+        if (mode.isAuthoritative) {
+            every {
+                workManager.enqueueUniqueWork(
+                    ProcessingWorkIdentity.candidateDeadline("session", CANDIDATE_PIPELINE_VERSION),
+                    ExistingWorkPolicy.KEEP,
+                    any<OneTimeWorkRequest>()
+                )
+            } returns mockk<Operation>(relaxed = true)
+        }
 
         WorkManagerCandidateProcessingScheduler(workManager).enqueue("session", mode)
+        verify(exactly = 1) {
+            workManager.enqueueUniqueWork(
+                ProcessingWorkIdentity.candidatePipeline("session", CANDIDATE_PIPELINE_VERSION),
+                ExistingWorkPolicy.KEEP,
+                any<OneTimeWorkRequest>()
+            )
+        }
+        verify(exactly = if (mode.isAuthoritative) 1 else 0) {
+            workManager.enqueueUniqueWork(
+                ProcessingWorkIdentity.candidateDeadline("session", CANDIDATE_PIPELINE_VERSION),
+                ExistingWorkPolicy.KEEP,
+                any<OneTimeWorkRequest>()
+            )
+        }
         return request.captured
     }
 }
