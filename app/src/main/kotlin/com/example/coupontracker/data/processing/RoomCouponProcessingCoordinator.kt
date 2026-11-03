@@ -62,7 +62,9 @@ class WorkManagerCandidateProcessingScheduler @Inject constructor(
         val requestBuilder = OneTimeWorkRequestBuilder<CandidatePipelineWorker>()
             .setInputData(workDataOf(CandidatePipelineWorker.KEY_SESSION_ID to sessionId))
             .setConstraints(candidateWorkConstraints(mode))
-            .setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
+        if (!shouldDeferCandidateWorkUntilIdle(mode)) {
+            requestBuilder.setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
+        }
         val request = requestBuilder.build()
         workManager.enqueueUniqueWork(
             ProcessingWorkIdentity.candidatePipeline(sessionId, CANDIDATE_PIPELINE_VERSION),
