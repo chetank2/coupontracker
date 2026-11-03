@@ -1,0 +1,25 @@
+# Retained-coupon smoke device gates
+
+Date: 2026-11-03
+Files changed: product intent in `docs/superpowers/specs/2026-10-30-s01-post-failure-diagnostic.md` revision 9 and this focused knowledge-base page. No Android or device-runner source changed.
+
+## Durable rule
+
+Treat installed-build identity, Coupon preservation, app smoke, D recovery and production import/extraction/save E2E as separate proofs. A seven-row count/hash measured before an app launch cannot establish the count/hash afterward. A command exit 0 cannot replace structural postlaunch PID/focus/crash and final identity proof. A consumed one-shot packet is never retried; its next action needs a new identity, independent packet review and fresh exact authority. Keep user 10 disabled and untouched, automatic saving closed, and raw private device output transient.
+
+## Failure playbook and decision record
+
+| Gate | Symptom and first loss | Proven cause or limit | Prevention and next proof |
+|---|---|---|---|
+| Focus D02 | Trust admission returned `TRUST_GRAMMAR` after nine read-only commands. | The parser required one exact trust form; its privacy-safe failure kept no failed clause. Device state and exact old clause remain unknown. | D03 retained clause-level counts and recognized values, with no names or raw text. |
+| Trust D03 | The fresh diagnostic completed `TRUST_LEGACY_UNLOCKED_MATCH`. | User 0 trust fields and awake window matched at that observation; this does not reconstruct D02's discarded output. | Recheck current trust/window at each new admission. |
+| Focus D04 | One corrected package-scoped query returned a seven-line, display-wrapped `(nothing)` form. | Normalized counters showed one header/display heading/nothing and zero target/component/resumed markers. D04 cannot prove R07's discarded raw bytes were identical. | R08 added a source-backed empty-display branch with structural negative tests; ambiguous forms still stop. |
+| S04 R08 | The sole launch reached A.focus and failed `FOCUS_GRAMMAR`, before B, END, final or Coupon comparison. | The exact postlaunch focus form is unknown because raw bytes were discarded. Guardian contained host helpers. Neither crash nor Coupon mutation is proven. | P04 first requires process absence, then one privacy-safe read-only C1 count/hash comparison with automatic saving false. Focus diagnosis is a separate later gate. |
+
+Why previous process missed it: The offline focus fixtures covered known layouts, while device output added a display wrapper and then an unretained postlaunch focus form. Each privacy-safe stop correctly avoided broadening a consumed attempt, but the earlier S11 Coupon baseline remained temporally prior to R08's launch. Prevention added: explicit normalized grammar diagnostics, source-backed narrow parser acceptance, a new postlaunch preservation gate, and independent one-shot review. Remaining prevention gap: P04 has not run; R08 smoke, four D recovery rows, and production E2E remain unproven.
+
+## P04 acceptance boundary
+
+P04 identity: `CT-E891-D04-POST-S04-R08-PRESERVE-P04-20261103-R01`. Its release target is a local evidence seal after independent offline READY and fresh exact device authorization. If target or test PID is present at admission, stop before APK/C1 as `POST_R08_PROCESS_PRESENT_NO_C1`. If absent, verify installed target/test APK identity by bounded hash-only streams against exact size/SHA/signer, then recheck listener and both PID absence; run one frozen C1-BASELINE with byte-verified S11 after-capture manifest, both automatic-save flags false, semantic/JUnit pass, and exactly one `app.coupons` marker. Compare seven rows and digest `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9`. A trustworthy difference is `POST_R08_COUPON_PRESERVATION_MISMATCH` and stops without later device checks. Only exact match may reach post-C1 absent PID and final device/listener/host containment, then `POST_R08_COUPON_PRESERVATION_MATCH`. All output is bounded and private; no Coupon values, raw transcript, raw-output hash, launch, force-stop, or user-10-targeted action.
+
+Quality: Good as a privacy-safe verification plan, pending P04 device execution and independent runtime seal. Evidence: S11 seven-row review `ac29c9c3fab50dcf213d72b9d6bd595478db57a8b2aacf5923d57e681e23d43d`; D03 trust review `705bd6ec5db3d8785a961c0605fe21706f668cb751b31e31025fdffaa76eca76`; D04 focus review `35f52f8ee9c32468dbb7b7506db173eac69b55105b33b94e1d327b81094ef007`; R08 failure review `ef2df2786c5da8d5f75aa4a6b3b5a8ecd027d1923e3ec45f68d37c0334c6fb76`. Follow-up: independently review and authorize P04, then diagnose focus separately if preservation matches. Do not infer a smoke pass from P04.
