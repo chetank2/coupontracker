@@ -179,7 +179,8 @@ class ExtractionSmokeTest {
     }
 
     @Test
-    fun single_detail_kapiva_shadow_constraint_transition() = runBlocking {
+    fun single_detail_kapiva_shadow_constraint_transition() {
+        runBlocking {
         hiltRule.inject()
         assertTrue(!BuildConfig.CANDIDATE_SINGLE_AUTO_SAVE_ENABLED)
         assertTrue(!BuildConfig.CANDIDATE_MULTI_AUTO_SAVE_ENABLED)
@@ -207,6 +208,7 @@ class ExtractionSmokeTest {
             runCandidateFixture(matching.single(), coordinator, transitionOnly = true)
         } finally {
             modeProvider.set(previousMode)
+        }
         }
     }
 
