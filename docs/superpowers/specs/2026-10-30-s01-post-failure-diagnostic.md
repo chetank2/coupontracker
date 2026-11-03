@@ -1,3 +1,42 @@
+# Revision 10 — no-launch Home focus-format diagnostic
+
+Revision: 10 (2026-11-03). Owner: CouponTracker device-verification workflow. Risk class: HIGH because this is a live read-only query on a retained-real-coupon device. This section supersedes revision 9 for the next device action; prior sections remain historical evidence.
+
+## Product Intake and decision
+
+Product Intake provenance: The owner's instruction to continue the protected retained-coupon verification; R08's independently reviewed one-launch failure; P04 and P05 safe process-present stops; P06's independent offline READY followed by retirement without execution after the owner's Recents swipe; and P07's independently reviewed preservation result. The accepted Planner D05 packet owns the next action. This document grants no phone authority.
+
+User problem: The retained-coupon startup smoke remains unproven because R08 stopped at postlaunch A.focus grammar before observation B, END, or final identity. The rejected focus format was not retained, so app focus and crash status cannot be reconstructed from R08.
+
+User-visible outcome: A fresh, read-only, no-launch diagnostic will classify the current Home activity focus output using normalized structural evidence. It may establish that an exact Home resumed-activity grammar is available for a later smoke packet. It will not report a smoke pass, replay R08, or touch Coupon values.
+
+Primary user/workflow: The owner of user 0 on serial `ZD2226NNY9`, moto g82 5G API 33, with target/test APKs already installed, user 10 disabled and untouched, and seven retained Coupon rows independently rechecked by P07.
+
+Acceptance criteria: (1) Prepare a fresh D05 packet at `/private/tmp/ct-e891-d04-post-r08-smoke-focusfmt-d05-20261103-r01` with identity `CT-E891-D04-POST-R08-SMOKE-FOCUSFMT-D05-20261103-R01`, exact command table, bounded parsers, normalized output allowlist, guardian containment, one-shot markers, and independent offline READY before any phone action; (2) require fresh exact D05 user authorization, existing listener, one expected device before serial-scoped commands, current user-0 unlocked/awake admission, global user-10 disabled/parented-to-0 proof, and stable package identity without install or mutation; (3) query Home focus only through the reviewed read-only diagnostic, classify grammar using counts, recognized structural fields and fixed content-free rejection reasons, and retain no raw focus output, names, task IDs, private strings, or raw-output hash; (4) stop at first identity, process, grammar, bounds, privacy, timeout, disconnect, or containment failure without retry; (5) independently review the exact runtime evidence and report only the sealed diagnostic result. A target process present before the diagnostic is a separate no-diagnostic stop.
+
+Non-goals: No launch, app navigation, focus repair, Recents swipe command, force-stop, reset, ADB restart, install, logcat, screenshot, Coupon read beyond prior P07 count/hash, import/edit/save, automatic-save opening, user-10-targeted command, D selector, production E2E, or smoke-pass claim.
+
+Risk class and release target: HIGH; local privacy-safe D05 diagnostic evidence seal only. Rollback or containment: first failure consumes D05, preserve normalized evidence, contain/reap host helpers, do not repair phone state or retry. Publication: NO; merge: NOT AUTHORIZED; branch cleanup: PRESERVE.
+
+## Evidence and result boundary
+
+P07 independent runtime review SHA-256 `9c463b0dca9e478449dbcca12851800df5e546a36817df37cee8fd5bc70bdd59` and result SHA-256 `f5e7671b098abb85f98a3bf831f4ecd348f6d52ea453dc9ebfc494c87b69b74d` report `POST_R08_COUPON_PRESERVATION_MATCH`: seven `app.coupons` rows, digest `dd9c123b984ff7636cfbf48ac1fdc8b6a71633b5d56dbd2f7ee93106d95743d9`, final device/listener match, and host containment. This is a new post-R08 preservation proof. It does not reconstruct R08's missing B/END/final observations or prove that launch was stable. P04 and P05 stopped safely at present target PID before APK/C1/final; P06 was retired unexecuted after the user swiped the app from Recents. The swipe is external provenance, not proof of process eviction, crash freedom, or smoke continuity.
+
+D05 freezes seven possible outcomes: `HOME_RESUMED_GRAMMAR_MATCH`, `HOME_RESOLVED_NOT_RESUMED`, `HOME_COMPONENT_GRAMMAR_VARIANT`, `HOME_FOCUS_GRAMMAR_VARIANT`, `HOME_FOCUS_CONFLICT`, `TARGET_PROCESS_PRESENT_NO_DIAGNOSTIC`, and `FOCUSFMT_DIAGNOSTIC_FAILED`. These are diagnostic classifications only. `HOME_RESUMED_GRAMMAR_MATCH` is a possible future result, not a current fact. Any malformed or ambiguous structural form remains a variant/conflict, never a permissive match. The D05 packet must define deterministic precedence and exact command/grammar/cap contracts before authorization.
+
+## Revision-10 postmortem and knowledge decision
+
+- Incident/failure: R08 performed one fixed MainActivity launch and stopped on postlaunch A.focus grammar before B, END, final identity, or Coupon comparison.
+- First loss: An unverified resumed-activity output grammar at the device-verification boundary made the postlaunch focus result unclassifiable.
+- Root cause: R08's frozen focus parser did not recognize the device's bounded postlaunch output; the raw form was deliberately discarded for privacy, so its exact structure remains unknown. No app crash or Coupon mutation follows from this evidence.
+- Why previous process missed it: Offline fixtures covered previously observed empty/background forms but did not cover the postlaunch Home output; the one-shot gate correctly stopped rather than broadening interpretation at runtime.
+- Prevention added: D05 isolates a no-launch, read-only Home focus-format diagnostic with structural counters, explicit variants/conflicts, privacy-safe evidence, guardian containment and independent review. P07 separately established current Coupon preservation.
+- Remaining prevention gap: D05 has not run. Even a grammar match cannot supply R08's missing B/END/final or prove smoke, D recovery, or production import/extraction/save E2E. A later launch or smoke claim needs a separately reviewed packet and fresh authority.
+
+Knowledge-base update required: YES — [Retained-coupon smoke device gates](../../knowledge-base/detailed/retained-coupon-smoke-device-gates.md) records P04–P07 and the D05 rule. Postmortem required: YES — completed above and in that page. Delivery is an exact two-file local docs commit only; independent exact-commit Tester review follows. No remote or device action is authorized by this commit. MCP status: unconfigured; codebase-memory-mcp tools were not exposed, so targeted accepted documents and sealed runtime evidence supplied proof.
+
+## Historical revision-9 record (superseded for future device action)
+
 # Revision 9 — post-R08 Coupon preservation gate
 
 Revision: 9 (2026-11-03). Owner: CouponTracker device-verification workflow. Risk class: HIGH. This section supersedes revision 8 for the next device action; historical sections below remain evidence of prior intent.
