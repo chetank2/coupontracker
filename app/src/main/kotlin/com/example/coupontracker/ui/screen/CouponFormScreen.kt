@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
@@ -40,6 +41,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -52,6 +54,7 @@ import com.example.coupontracker.ui.viewmodel.CouponFormViewModel
 import com.example.coupontracker.ui.viewmodel.CouponSaveResult
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.domain.processing.SourceType
+import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
 import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
 import com.example.coupontracker.ui.viewmodel.CandidateFormStage
 import com.example.coupontracker.ui.viewmodel.CandidateReviewModel
@@ -269,6 +272,9 @@ fun CouponFormScreen(
                     .padding(paddingValues)
             )
         } else {
+            val reviewFields = uiState.reviewFields
+                ?.takeIf { uiState.candidateStage == CandidateFormStage.REVIEW }
+            val reviewCropUri = uiState.persistedImageUri
             UnifiedCouponForm(
                 storeName = storeName,
                 onStoreNameChange = { storeName = it },
@@ -278,6 +284,11 @@ fun CouponFormScreen(
                 onCodeChange = {
                     code = it
                     if (it.isNotBlank()) viewModel.setReviewCodeAbsence(null)
+                    if (uiState.selectedCodeAlternative != null &&
+                        it != uiState.selectedCodeAlternative
+                    ) {
+                        viewModel.selectReviewCodeAlternative(null)
+                    }
                 },
                 expiryDateString = expiryDateString,
                 onExpiryDateStringChange = {
@@ -364,6 +375,47 @@ fun CouponFormScreen(
                     }
                 } else {
                     null
+                },
+                storeSupport = reviewFields?.let { fields ->
+                    { CandidateFieldReviewRow(fields.store, reviewCropUri) }
+                },
+                descriptionSupport = reviewFields?.let { fields ->
+                    { CandidateFieldReviewRow(fields.offer, reviewCropUri) }
+                },
+                codeSupport = reviewFields?.let { fields ->
+                    {
+                        CandidateFieldReviewRow(
+                            review = fields.code,
+                            cropUri = reviewCropUri,
+                            codeClass = fields.codeClass,
+                            extra = (fields.codeClass as? CandidateCodeReviewClass.Disputed)?.let { disputed ->
+                                {
+                                    Text(
+                                        text = "Pick the code that matches the coupon, or type it",
+                                        style = MaterialTheme.typography.bodyMedium
+                                    )
+                                    disputed.alternatives.forEach { alternative ->
+                                        FilterChip(
+                                            selected = code == alternative.value,
+                                            onClick = {
+                                                code = alternative.value
+                                                viewModel.selectReviewCodeAlternative(alternative.value)
+                                            },
+                                            label = {
+                                                Text(
+                                                    text = alternative.value,
+                                                    fontFamily = FontFamily.Monospace
+                                                )
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        )
+                    }
+                },
+                expirySupport = reviewFields?.let { fields ->
+                    { CandidateFieldReviewRow(fields.expiry, reviewCropUri) }
                 },
                 modifier = Modifier
                     .fillMaxSize()

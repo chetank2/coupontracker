@@ -65,6 +65,10 @@ fun UnifiedCouponForm(
     error: String? = null,
     modifier: Modifier = Modifier,
     extraContentBeforeActions: (@Composable ColumnScope.() -> Unit)? = null,
+    storeSupport: (@Composable ColumnScope.() -> Unit)? = null,
+    descriptionSupport: (@Composable ColumnScope.() -> Unit)? = null,
+    codeSupport: (@Composable ColumnScope.() -> Unit)? = null,
+    expirySupport: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     
@@ -105,6 +109,7 @@ fun UnifiedCouponForm(
             label = "Store name",
             modifier = Modifier.fillMaxWidth()
         )
+        storeSupport?.invoke(this)
         
         BrandTextField(
             value = description,
@@ -113,6 +118,7 @@ fun UnifiedCouponForm(
             modifier = Modifier.fillMaxWidth(),
             singleLine = false,
         )
+        descriptionSupport?.invoke(this)
         
         BrandTextField(
             value = code,
@@ -120,6 +126,7 @@ fun UnifiedCouponForm(
             label = "Redeem code",
             modifier = Modifier.fillMaxWidth()
         )
+        codeSupport?.invoke(this)
         
         BrandTextField(
             value = expiryDateString,
@@ -128,6 +135,7 @@ fun UnifiedCouponForm(
             modifier = Modifier.fillMaxWidth(),
             readOnly = true
         )
+        expirySupport?.invoke(this)
         BrandButton(
             text = "Select expiry date",
             onClick = { showDatePicker = true },

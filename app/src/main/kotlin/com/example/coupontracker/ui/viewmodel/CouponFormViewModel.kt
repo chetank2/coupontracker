@@ -26,6 +26,8 @@ import com.example.coupontracker.domain.usecase.ResolveCandidateReviewUseCase
 import com.example.coupontracker.domain.usecase.CandidateReviewResult
 import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
 import com.example.coupontracker.domain.usecase.CandidateReviewSaveCommand
+import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
+import com.example.coupontracker.domain.usecase.CandidateReviewFields
 import com.example.coupontracker.util.ExtractionRecommendation
 import com.example.coupontracker.worker.CouponVerificationScheduler
 import com.example.coupontracker.ui.intake.IntakePresentation
@@ -476,6 +478,11 @@ class CouponFormViewModel @Inject constructor(
         updateState { it.withReviewCodeAbsence(absence) }
     }
 
+    /** Draft-only selection of a persisted crop-OCR code reading; nothing is saved here. */
+    fun selectReviewCodeAlternative(value: String?) {
+        updateState { it.withSelectedCodeAlternative(value) }
+    }
+
     fun consumeMultiPreviewNavigation() {
         updateState { it.copy(multiPreviewSessionId = null) }
     }
@@ -560,11 +567,9 @@ class CouponFormViewModel @Inject constructor(
                 multiPreviewSessionId = null,
                 extractedCoupon = coupon,
                 error = candidate.reason,
-                reviewCodeAbsence = coupon.redeemCode?.let { null } ?: when (coupon.codeState) {
-                    Coupon.CodeState.NO_CODE_NEEDED -> CandidateReviewCodeAbsence.NO_CODE_NEEDED
-                    Coupon.CodeState.NOT_VISIBLE -> CandidateReviewCodeAbsence.NOT_VISIBLE
-                    else -> null
-                },
+                reviewCodeAbsence = initialReviewCodeAbsence(coupon, candidate.reviewFields),
+                reviewFields = candidate.reviewFields,
+                selectedCodeAlternative = null,
                 reviewSaveError = null
             )
         }
@@ -626,8 +631,42 @@ data class CouponFormUiState(
     val multiPreviewSessionId: String? = null,
     val candidateStage: CandidateFormStage = CandidateFormStage.IDLE,
     val reviewCodeAbsence: CandidateReviewCodeAbsence? = null,
-    val reviewSaveError: String? = null
+    val reviewSaveError: String? = null,
+    val reviewFields: CandidateReviewFields? = null,
+    val selectedCodeAlternative: String? = null
 )
+
+/** Preselects only a positively persisted code absence; disputed or unreadable codes preselect nothing. */
+internal fun initialReviewCodeAbsence(
+    coupon: Coupon,
+    reviewFields: CandidateReviewFields?
+): CandidateReviewCodeAbsence? {
+    if (coupon.redeemCode != null) return null
+    if (reviewFields != null) {
+        return when (reviewFields.codeClass) {
+            CandidateCodeReviewClass.ConfirmedNoCode -> CandidateReviewCodeAbsence.NO_CODE_NEEDED
+            CandidateCodeReviewClass.HiddenNotVisible -> CandidateReviewCodeAbsence.NOT_VISIBLE
+            else -> null
+        }
+    }
+    return when (coupon.codeState) {
+        Coupon.CodeState.NO_CODE_NEEDED -> CandidateReviewCodeAbsence.NO_CODE_NEEDED
+        Coupon.CodeState.NOT_VISIBLE -> CandidateReviewCodeAbsence.NOT_VISIBLE
+        else -> null
+    }
+}
+
+/** Accepts only a persisted disputed reading (exact string) or null, and only in REVIEW. */
+internal fun CouponFormUiState.withSelectedCodeAlternative(value: String?): CouponFormUiState {
+    if (candidateStage != CandidateFormStage.REVIEW) return this
+    if (value == null) return copy(selectedCodeAlternative = null)
+    val alternatives = (reviewFields?.codeClass as? CandidateCodeReviewClass.Disputed)
+        ?.alternatives
+        ?.map { it.value }
+        .orEmpty()
+    if (value !in alternatives) return this
+    return copy(selectedCodeAlternative = value, reviewCodeAbsence = null, reviewSaveError = null)
+}
 
 internal fun CouponFormUiState.withReviewCodeAbsence(
     absence: CandidateReviewCodeAbsence?

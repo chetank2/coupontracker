@@ -1,0 +1,201 @@
+package com.example.coupontracker.ui.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.ViewModelStore
+import androidx.test.core.app.ApplicationProvider
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence
+import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
+import com.example.coupontracker.data.local.CouponProcessingCandidate
+import com.example.coupontracker.data.local.CouponProcessingSession
+import com.example.coupontracker.data.repository.CouponRepository
+import com.example.coupontracker.domain.processing.CouponProcessingCoordinator
+import com.example.coupontracker.domain.processing.CouponProcessingSnapshot
+import com.example.coupontracker.domain.processing.SourceType
+import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
+import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
+import com.example.coupontracker.domain.usecase.CandidateReviewSaveCommand
+import com.example.coupontracker.domain.usecase.FailCandidateSessionDeadlineUseCase
+import com.example.coupontracker.domain.usecase.ResolveCandidateReviewUseCase
+import com.example.coupontracker.ui.intake.IntakePresentationAdapter
+import com.example.coupontracker.util.CouponInputManager
+import com.example.coupontracker.worker.CouponVerificationScheduler
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.verify
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@OptIn(ExperimentalCoroutinesApi::class)
+@RunWith(RobolectricTestRunner::class)
+class CouponFormReviewDraftZeroWriteTest {
+    private val couponRepository = mockk<CouponRepository>(relaxed = true)
+    private val couponInputManager = mockk<CouponInputManager>(relaxed = true)
+    private val verificationScheduler = mockk<CouponVerificationScheduler>(relaxed = true)
+    private val resolveCandidateReview = mockk<ResolveCandidateReviewUseCase>(relaxed = true)
+    private val failDeadline = mockk<FailCandidateSessionDeadlineUseCase>(relaxed = true)
+    private val coordinator = mockk<CouponProcessingCoordinator>(relaxed = true)
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(UnconfinedTestDispatcher())
+        every { coordinator.observe(any()) } returns flowOf(reviewRequiredSnapshot())
+    }
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    @Test
+    fun `opening editing selecting and leaving a review draft writes nothing`() {
+        val viewModel = CouponFormViewModel(
+            ApplicationProvider.getApplicationContext<Application>(),
+            couponRepository,
+            couponInputManager,
+            verificationScheduler,
+            resolveCandidateReview,
+            failDeadline,
+            coordinator,
+            IntakePresentationAdapter()
+        )
+        val store = ViewModelStore()
+        ViewModelProvider(store, object : ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : ViewModel> create(modelClass: Class<T>): T = viewModel as T
+        })[CouponFormViewModel::class.java]
+
+        viewModel.observeCandidateSession(SESSION, CANDIDATE)
+        val opened = viewModel.uiState.value
+        assertEquals(CandidateFormStage.REVIEW, opened.candidateStage)
+        val review = assertNotNullReview(opened)
+        assertTrue(review.codeClass is CandidateCodeReviewClass.Disputed)
+        assertNull(opened.selectedCodeAlternative)
+        assertNull(opened.reviewCodeAbsence)
+
+        viewModel.selectReviewCodeAlternative(ZF7)
+        assertEquals(ZF7, viewModel.uiState.value.selectedCodeAlternative)
+        viewModel.selectReviewCodeAlternative(SEVEN_F7)
+        viewModel.setReviewCodeAbsence(CandidateReviewCodeAbsence.NOT_VISIBLE)
+        viewModel.selectReviewCodeAlternative(null)
+        viewModel.setReviewCodeAbsence(null)
+        assertEquals(CandidateFormStage.REVIEW, viewModel.uiState.value.candidateStage)
+        assertNotNull(viewModel.uiState.value.reviewFields)
+
+        store.clear()
+
+        coVerify(exactly = 0) { couponRepository.saveOrMergeCoupon(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { couponRepository.insertCoupon(any()) }
+        coVerify(exactly = 0) { couponRepository.updateCoupon(any()) }
+        coVerify(exactly = 0) {
+            resolveCandidateReview.accept(any(), any(), any<CandidateReviewSaveCommand>())
+        }
+        coVerify(exactly = 0) { resolveCandidateReview.reject(any(), any()) }
+        verify(exactly = 1) { couponInputManager.cleanup() }
+    }
+
+    private fun assertNotNullReview(state: CouponFormUiState) =
+        requireNotNull(state.reviewFields) { "review fields missing" }
+
+    private fun reviewRequiredSnapshot(): CouponProcessingSnapshot {
+        val candidate = CouponProcessingCandidate(
+            sessionId = SESSION,
+            candidateId = CANDIDATE,
+            status = "REVIEW_REQUIRED",
+            regionType = "CARD",
+            completeness = "COMPLETE",
+            boundaryValidated = true,
+            ownershipAmbiguous = false,
+            cropArtifactUri = "file://crop",
+            pixelLeft = 10,
+            pixelTop = 10,
+            pixelRight = 90,
+            pixelBottom = 90,
+            cropPixelLeft = 5,
+            cropPixelTop = 5,
+            cropPixelRight = 95,
+            cropPixelBottom = 95
+        )
+        return CouponProcessingSnapshot(
+            session = CouponProcessingSession(
+                sessionId = SESSION,
+                sourceUri = "file://source",
+                originalSourceUri = "file://original",
+                normalizedSourceUri = "file://normalized",
+                sourceType = SourceType.GALLERY.name,
+                status = "REVIEW_REQUIRED",
+                configuredMode = "AUTHORITATIVE_REVIEW_ONLY",
+                effectiveMode = "AUTHORITATIVE_REVIEW_ONLY",
+                rolloutMode = "AUTHORITATIVE_REVIEW_ONLY",
+                sourceWidth = 100,
+                sourceHeight = 100,
+                sourceContentHash = "hash"
+            ),
+            candidates = listOf(candidate),
+            fieldEvidence = listOf(
+                evidence("STORE", "bbnow"),
+                evidence("EXPIRY", "1746714999648"),
+                evidence("CODE", ZF7, status = "REJECTED", strategy = "OCR_PRIMARY"),
+                evidence("CODE", SEVEN_F7, status = "REJECTED", strategy = "OCR_ALTERNATE"),
+                evidence("RAW_CROP_OCR", "bbnow BBNOWCRED3")
+            ),
+            boundaryEvidence = listOf(
+                CouponCandidateBoundaryEvidence(
+                    evidenceId = "boundary",
+                    sessionId = SESSION,
+                    candidateId = CANDIDATE,
+                    layoutRevision = 0,
+                    source = "VISUAL_SURFACE",
+                    normalizedLeft = 0.1,
+                    normalizedTop = 0.1,
+                    normalizedRight = 0.9,
+                    normalizedBottom = 0.9,
+                    pixelLeft = 10,
+                    pixelTop = 10,
+                    pixelRight = 90,
+                    pixelBottom = 90,
+                    confidence = 0.9,
+                    status = "ACCEPTED"
+                )
+            )
+        )
+    }
+
+    private fun evidence(
+        field: String,
+        value: String,
+        status: String = "ACCEPTED",
+        strategy: String = "PARSER"
+    ) = CouponCandidateFieldEvidence(
+        evidenceId = "$field:$value",
+        sessionId = SESSION,
+        candidateId = CANDIDATE,
+        fieldType = field,
+        proposedValue = value,
+        source = "OCR",
+        confidence = 0.8,
+        extractionStrategy = strategy,
+        status = status,
+        reason = if (status == "REJECTED") "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE" else null
+    )
+
+    private companion object {
+        const val SESSION = "session-d002"
+        const val CANDIDATE = "m2"
+        const val SEVEN_F7 = "BBNOWCRED3-GZGE7F7BAHEXFY"
+        const val ZF7 = "BBNOWCRED3-GZGEZF7BAHEXFY"
+    }
+}

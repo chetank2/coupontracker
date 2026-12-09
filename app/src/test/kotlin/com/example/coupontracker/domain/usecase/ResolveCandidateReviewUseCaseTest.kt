@@ -225,6 +225,50 @@ class ResolveCandidateReviewUseCaseTest {
     }
 
     @Test
+    fun `chosen persisted code reading commits byte for byte and keeps both readings`() = runBlocking {
+        insertReviewState()
+        insertRejectedCodeReading("OCR_PRIMARY", "BBNOWCRED3-GZGEZF7BAHEXFY")
+        insertRejectedCodeReading("OCR_ALTERNATE", "BBNOWCRED3-GZGE7F7BAHEXFY")
+        stubPersistingRepository()
+
+        val result = useCase().accept(
+            SESSION,
+            CANDIDATE,
+            CandidateReviewSaveCommand(
+                coupon = coupon().copy(
+                    redeemCode = "BBNOWCRED3-GZGE7F7BAHEXFY",
+                    codeState = Coupon.CodeState.UNKNOWN
+                )
+            )
+        )
+
+        assertTrue(result is CandidateReviewResult.Accepted)
+        assertEquals("COMMITTED", database.couponProcessingCandidateDao()
+            .get(SESSION, CANDIDATE)?.status)
+        coVerify(exactly = 1) {
+            repository.saveOrMergeCoupon(
+                match {
+                    it.redeemCode == "BBNOWCRED3-GZGE7F7BAHEXFY" &&
+                        it.codeState == Coupon.CodeState.PRESENT
+                },
+                any(),
+                null,
+                null
+            )
+        }
+        val rows = database.couponCandidateFieldEvidenceDao().getForCandidate(SESSION, CANDIDATE)
+        assertEquals(
+            "BBNOWCRED3-GZGE7F7BAHEXFY",
+            rows.single { it.source == "USER" && it.fieldType == "CODE" }.proposedValue
+        )
+        assertEquals(
+            setOf("OCR_PRIMARY" to "BBNOWCRED3-GZGEZF7BAHEXFY", "OCR_ALTERNATE" to "BBNOWCRED3-GZGE7F7BAHEXFY"),
+            rows.filter { it.fieldType == "CODE" && it.source == "OCR" && it.status == "REJECTED" }
+                .mapTo(linkedSetOf()) { it.extractionStrategy to it.proposedValue }
+        )
+    }
+
+    @Test
     fun `stale boundary evidence cannot authorize current revision review save`() = runBlocking {
         insertReviewState()
         val sessionDao = database.couponProcessingSessionDao()
@@ -632,6 +676,25 @@ class ResolveCandidateReviewUseCaseTest {
                     confidence = 1.0,
                     extractionStrategy = "test",
                     status = "ACCEPTED"
+                )
+            )
+        )
+    }
+
+    private suspend fun insertRejectedCodeReading(strategy: String, value: String) {
+        database.couponCandidateFieldEvidenceDao().insertAll(
+            listOf(
+                com.example.coupontracker.data.local.CouponCandidateFieldEvidence(
+                    evidenceId = "$SESSION:$CANDIDATE:CODE:$strategy",
+                    sessionId = SESSION,
+                    candidateId = CANDIDATE,
+                    fieldType = "CODE",
+                    proposedValue = value,
+                    source = "OCR",
+                    confidence = 0.8,
+                    extractionStrategy = strategy,
+                    status = "REJECTED",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE"
                 )
             )
         )
