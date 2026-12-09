@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.ZoneId
 import java.util.Date
 import javax.inject.Inject
 
@@ -246,12 +247,19 @@ class CouponFormViewModel @Inject constructor(
 
                 // Create and save coupon object, preserving extraction metadata from scan.
                 val persistedImageUri = _uiState.value.persistedImageUri ?: imageUri
+                val formExpiryDate = if (_uiState.value.candidateId != null) {
+                    // The form field is date-only; keep the persisted crop instant when the
+                    // reviewed calendar day is unchanged so the exact-ms crop gate can match it.
+                    preserveUneditedExpiryInstant(_uiState.value.extractedCoupon?.expiryDate, expiryDate)
+                } else {
+                    expiryDate
+                }
                 val coupon = createCoupon(
                     baseline = _uiState.value.extractedCoupon,
                     storeName = storeName,
                     description = description,
                     code = code,
-                    expiryDate = expiryDate,
+                    expiryDate = formExpiryDate,
                     category = category,
                     imageUri = persistedImageUri
                 )
@@ -724,6 +732,19 @@ private fun PersistedCandidatePresentation.toLegacyReviewModel() = CandidateRevi
     reason = reason,
     canReview = selectable
 )
+
+/**
+ * Returns [prefilled] when [submitted] is the same local calendar day, otherwise [submitted].
+ * The review form shows expiry as MM/dd/yyyy, so an untouched date re-parses to local midnight.
+ */
+internal fun preserveUneditedExpiryInstant(
+    prefilled: Date?,
+    submitted: Date?,
+    zone: ZoneId = ZoneId.systemDefault()
+): Date? = if (prefilled != null && submitted != null &&
+    prefilled.toInstant().atZone(zone).toLocalDate() ==
+        submitted.toInstant().atZone(zone).toLocalDate()
+) prefilled else submitted
 
 internal fun buildCouponForFormSave(
     baseline: Coupon?,

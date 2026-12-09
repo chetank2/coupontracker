@@ -185,6 +185,46 @@ class ResolveCandidateReviewUseCaseTest {
     }
 
     @Test
+    fun `exact persisted crop expiry instant saves and a re-parsed midnight is still blocked`() = runBlocking {
+        insertReviewState()
+        insertAcceptedOcrExpiry(PERSISTED_EXPIRY_MS)
+        val midnight = useCase().accept(
+            SESSION,
+            CANDIDATE,
+            coupon().copy(
+                expiryDate = Date(MIDNIGHT_SAME_DAY_IST_MS),
+                expiryState = Coupon.ExpiryState.PRESENT
+            )
+        )
+
+        assertTrue(midnight is CandidateReviewResult.Invalid)
+        assertTrue((midnight as CandidateReviewResult.Invalid).reason.contains("EXPIRY_NOT_CROP_SUPPORTED"))
+        coVerify(exactly = 0) { repository.saveOrMergeCoupon(any(), any(), any(), any()) }
+        assertEquals("REVIEW_REQUIRED", database.couponProcessingCandidateDao()
+            .get(SESSION, CANDIDATE)?.status)
+
+        stubPersistingRepository()
+        val exact = useCase().accept(
+            SESSION,
+            CANDIDATE,
+            coupon().copy(
+                expiryDate = Date(PERSISTED_EXPIRY_MS),
+                expiryState = Coupon.ExpiryState.PRESENT
+            )
+        )
+
+        assertTrue(exact is CandidateReviewResult.Accepted)
+        coVerify(exactly = 1) {
+            repository.saveOrMergeCoupon(
+                match { it.expiryDate?.time == PERSISTED_EXPIRY_MS },
+                any(),
+                null,
+                null
+            )
+        }
+    }
+
+    @Test
     fun `stale boundary evidence cannot authorize current revision review save`() = runBlocking {
         insertReviewState()
         val sessionDao = database.couponProcessingSessionDao()
@@ -597,6 +637,24 @@ class ResolveCandidateReviewUseCaseTest {
         )
     }
 
+    private suspend fun insertAcceptedOcrExpiry(epochMs: Long) {
+        database.couponCandidateFieldEvidenceDao().insertAll(
+            listOf(
+                com.example.coupontracker.data.local.CouponCandidateFieldEvidence(
+                    evidenceId = "$SESSION:$CANDIDATE:EXPIRY",
+                    sessionId = SESSION,
+                    candidateId = CANDIDATE,
+                    fieldType = "EXPIRY",
+                    proposedValue = epochMs.toString(),
+                    source = "OCR",
+                    confidence = 1.0,
+                    extractionStrategy = "PARSER",
+                    status = "ACCEPTED"
+                )
+            )
+        )
+    }
+
     private fun coupon() = Coupon(
         storeName = "Store",
         description = "Offer",
@@ -623,5 +681,7 @@ class ResolveCandidateReviewUseCaseTest {
     private companion object {
         const val SESSION = "session-review"
         const val CANDIDATE = "candidate-review"
+        const val PERSISTED_EXPIRY_MS = 1746714999648L // 2025-05-08T20:06:39.648+05:30
+        const val MIDNIGHT_SAME_DAY_IST_MS = 1746642600000L // 05/08/2025 re-parsed in Asia/Kolkata
     }
 }
