@@ -8,6 +8,8 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.domain.processing.CandidateRegionType
 import com.example.coupontracker.domain.processing.CouponProcessingSnapshot
 import com.example.coupontracker.domain.processing.SourceType
+import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
+import com.example.coupontracker.domain.usecase.FieldReviewLabel
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -400,6 +402,56 @@ class IntakePresentationAdapterTest {
         assertFalse(presentation.candidates.single().selectable)
     }
 
+    @Test
+    fun `selectable candidate exposes review fields and disputed code keeps UNKNOWN`() {
+        val presentation = adapter.map(
+            snapshot(
+                candidates = listOf(candidate(status = "REVIEW_REQUIRED")),
+                evidence = listOf(
+                    evidence("STORE", value = "bbnow"),
+                    evidence("EXPIRY", value = "1746714999648"),
+                    evidence("CODE", absence = Coupon.CodeState.NO_CODE_NEEDED),
+                    evidence(
+                        "CODE", value = "BBNOWCRED3-GZGEZF7BAHEXFY", status = "REJECTED",
+                        reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE", strategy = "OCR_PRIMARY"
+                    ),
+                    evidence(
+                        "CODE", value = "BBNOWCRED3-GZGE7F7BAHEXFY", status = "REJECTED",
+                        reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE", strategy = "OCR_ALTERNATE"
+                    ),
+                    evidence("RAW_CROP_OCR", value = "bbnow BBNOWCRED3")
+                )
+            )
+        ) as IntakePresentation.SinglePreview
+
+        val review = requireNotNull(presentation.candidate.reviewFields)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.store.label)
+        assertEquals(FieldReviewLabel.COULDNT_READ, review.offer.label)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.expiry.label)
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.code.label)
+        assertEquals(
+            listOf("BBNOWCRED3-GZGE7F7BAHEXFY", "BBNOWCRED3-GZGEZF7BAHEXFY"),
+            (review.codeClass as CandidateCodeReviewClass.Disputed).alternatives.map { it.value }
+        )
+        assertNull(presentation.candidate.coupon?.redeemCode)
+        assertEquals(Coupon.CodeState.UNKNOWN, presentation.candidate.coupon?.codeState)
+        assertEquals("bbnow", presentation.candidate.coupon?.storeName)
+        assertEquals(1746714999648L, presentation.candidate.coupon?.expiryDate?.time)
+    }
+
+    @Test
+    fun `non-selectable candidate has no review fields`() {
+        val presentation = adapter.map(
+            snapshot(
+                candidates = listOf(candidate(boundaryValidated = false)),
+                evidence = requiredEvidence()
+            )
+        ) as IntakePresentation.ReviewRequired
+
+        assertFalse(presentation.candidates.single().selectable)
+        assertNull(presentation.candidates.single().reviewFields)
+    }
+
     private fun snapshot(
         candidates: List<CouponProcessingCandidate>,
         evidence: List<CouponCandidateFieldEvidence>,
@@ -495,7 +547,8 @@ class IntakePresentationAdapterTest {
         source: String = "OCR",
         candidateId: String = CANDIDATE,
         status: String = "ACCEPTED",
-        reason: String? = null
+        reason: String? = null,
+        strategy: String = "test"
     ) = CouponCandidateFieldEvidence(
         evidenceId = "$candidateId:$field:${value ?: absence}",
         sessionId = SESSION,
@@ -505,7 +558,7 @@ class IntakePresentationAdapterTest {
         absenceState = absence,
         source = source,
         confidence = 0.9,
-        extractionStrategy = "test",
+        extractionStrategy = strategy,
         status = status,
         reason = reason
     )

@@ -1,0 +1,159 @@
+package com.example.coupontracker.domain.usecase
+
+import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
+import com.example.coupontracker.data.model.Coupon
+
+/** User-facing confidence of one reviewed field, derived on read from persisted crop evidence. */
+enum class FieldReviewLabel { STRONG_MATCH, CHECK_THIS, COULDNT_READ }
+
+enum class ReviewField { STORE, OFFER, EXPIRY, CODE }
+
+/** One persisted crop-OCR code reading. [value] is the exact persisted string, never normalized. */
+data class CandidateCodeAlternative(
+    val value: String,
+    val readingSources: Set<String>
+)
+
+sealed interface CandidateCodeReviewClass {
+    data class Value(val code: String) : CandidateCodeReviewClass
+    data class Disputed(val alternatives: List<CandidateCodeAlternative>) : CandidateCodeReviewClass
+    data object HiddenNotVisible : CandidateCodeReviewClass
+    data object ConfirmedNoCode : CandidateCodeReviewClass
+    data object Unreadable : CandidateCodeReviewClass
+}
+
+data class CandidateFieldReview(
+    val field: ReviewField,
+    val label: FieldReviewLabel,
+    /** STORE/OFFER/CODE text; EXPIRY epoch-ms string. */
+    val prefill: String?,
+    /** First typed REJECTED reason for the field; diagnostics only. */
+    val reviewReason: String?
+)
+
+data class CandidateReviewFields(
+    val store: CandidateFieldReview,
+    val offer: CandidateFieldReview,
+    val expiry: CandidateFieldReview,
+    val code: CandidateFieldReview,
+    val codeClass: CandidateCodeReviewClass,
+    /** Accepted VLM EXPIRY NOT_VISIBLE. */
+    val expiryNotVisible: Boolean
+)
+
+/** The single unconflicted ACCEPTED crop-OCR value for [field], or null. */
+fun List<CouponCandidateFieldEvidence>.unconflictedOcrValue(field: String): String? {
+    if (any {
+            it.fieldType == field && it.status == "REJECTED" &&
+                it.reason == "CONFLICTING_OCR_PROPOSALS"
+        }
+    ) return null
+    return filter {
+        it.fieldType == field && it.source == "OCR" && it.status == "ACCEPTED" &&
+            !it.proposedValue.isNullOrBlank()
+    }.mapNotNull(CouponCandidateFieldEvidence::proposedValue)
+        .distinct()
+        .singleOrNull()
+}
+
+/** NOT_VISIBLE only from accepted VLM visual state; NO_CODE_NEEDED from VLM or OCR. */
+fun List<CouponCandidateFieldEvidence>.acceptedAbsence(
+    field: String,
+    state: String
+): Boolean = any {
+    it.fieldType == field && it.absenceState == state && it.status == "ACCEPTED" &&
+        (it.source == "VLM_VISUAL_STATE" ||
+            field == "CODE" && state == Coupon.CodeState.NO_CODE_NEEDED && it.source == "OCR")
+}
+
+/**
+ * Pure per-field review projection of one candidate's persisted evidence. It never promotes an
+ * OCR reading to ACCEPTED and never reads model text into code alternatives.
+ */
+object CandidateFieldReviewPolicy {
+    private val CODE_READING_STRATEGIES = setOf("OCR_PRIMARY", "OCR_ALTERNATE")
+    private val NON_REVIEW_REASONS = setOf("NOT_SUPPORTED_BY_CROP", "BLANK_OR_UNSUPPORTED")
+
+    fun derive(candidateEvidence: List<CouponCandidateFieldEvidence>): CandidateReviewFields {
+        val rows = candidateEvidence.filter { it.status == "ACCEPTED" || it.status == "REJECTED" }
+        val expiryNotVisible = rows.acceptedAbsence("EXPIRY", Coupon.ExpiryState.NOT_VISIBLE)
+        val expiryReview = rows.textField(ReviewField.EXPIRY, "EXPIRY").let { review ->
+            if (review.prefill == null && expiryNotVisible) {
+                review.copy(label = FieldReviewLabel.STRONG_MATCH)
+            } else {
+                review
+            }
+        }
+        val codeClass = rows.codeClass()
+        val codeLabel = when (codeClass) {
+            is CandidateCodeReviewClass.Value,
+            CandidateCodeReviewClass.ConfirmedNoCode,
+            CandidateCodeReviewClass.HiddenNotVisible -> FieldReviewLabel.STRONG_MATCH
+            is CandidateCodeReviewClass.Disputed -> FieldReviewLabel.CHECK_THIS
+            CandidateCodeReviewClass.Unreadable -> FieldReviewLabel.COULDNT_READ
+        }
+        return CandidateReviewFields(
+            store = rows.textField(ReviewField.STORE, "STORE"),
+            offer = rows.textField(ReviewField.OFFER, "OFFER"),
+            expiry = expiryReview,
+            code = CandidateFieldReview(
+                field = ReviewField.CODE,
+                label = codeLabel,
+                prefill = (codeClass as? CandidateCodeReviewClass.Value)?.code,
+                reviewReason = rows.firstRejectedReason("CODE")
+            ),
+            codeClass = codeClass,
+            expiryNotVisible = expiryNotVisible
+        )
+    }
+
+    private fun List<CouponCandidateFieldEvidence>.textField(
+        field: ReviewField,
+        fieldType: String
+    ): CandidateFieldReview {
+        val prefill = unconflictedOcrValue(fieldType)
+        val rejected = filter { it.fieldType == fieldType && it.status == "REJECTED" }
+        val needsCheck = rejected.any { row ->
+            row.source == "OCR" && !row.proposedValue.isNullOrBlank() ||
+                row.reason == "CONFLICTING_OCR_PROPOSALS" ||
+                row.reason != null && row.reason !in NON_REVIEW_REASONS
+        }
+        val label = when {
+            prefill != null -> FieldReviewLabel.STRONG_MATCH
+            needsCheck -> FieldReviewLabel.CHECK_THIS
+            else -> FieldReviewLabel.COULDNT_READ
+        }
+        return CandidateFieldReview(field, label, prefill, firstRejectedReason(fieldType))
+    }
+
+    private fun List<CouponCandidateFieldEvidence>.firstRejectedReason(fieldType: String): String? =
+        firstOrNull { it.fieldType == fieldType && it.status == "REJECTED" && it.reason != null }?.reason
+
+    private fun List<CouponCandidateFieldEvidence>.codeClass(): CandidateCodeReviewClass {
+        unconflictedOcrValue("CODE")?.let { return CandidateCodeReviewClass.Value(it) }
+        val readings = filter {
+            it.fieldType == "CODE" && it.source == "OCR" && it.status == "REJECTED" &&
+                it.extractionStrategy in CODE_READING_STRATEGIES &&
+                !it.proposedValue.isNullOrBlank() && it.reason != "TRUNCATED_PAGE_READ"
+        }
+        if (readings.isNotEmpty()) {
+            val alternatives = readings
+                .groupBy { requireNotNull(it.proposedValue) }
+                .map { (value, rows) ->
+                    CandidateCodeAlternative(
+                        value = value,
+                        readingSources = rows.mapTo(linkedSetOf()) { it.extractionStrategy }
+                    )
+                }
+                .sortedBy(CandidateCodeAlternative::value)
+            return CandidateCodeReviewClass.Disputed(alternatives)
+        }
+        return when {
+            acceptedAbsence("CODE", Coupon.CodeState.NO_CODE_NEEDED) ->
+                CandidateCodeReviewClass.ConfirmedNoCode
+            acceptedAbsence("CODE", Coupon.CodeState.NOT_VISIBLE) ->
+                CandidateCodeReviewClass.HiddenNotVisible
+            else -> CandidateCodeReviewClass.Unreadable
+        }
+    }
+}

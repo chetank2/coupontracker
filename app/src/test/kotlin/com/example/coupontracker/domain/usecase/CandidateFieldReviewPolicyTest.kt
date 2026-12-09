@@ -1,0 +1,280 @@
+package com.example.coupontracker.domain.usecase
+
+import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
+import com.example.coupontracker.data.model.Coupon
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CandidateFieldReviewPolicyTest {
+
+    @Test
+    fun `D002 disputed code lists both crop readings neutrally with no prefill`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("STORE", value = "bbnow"),
+                row("OFFER", status = "REJECTED", reason = "BLANK_OR_UNSUPPORTED"),
+                row(
+                    "OFFER",
+                    value = "you won flat 150 off on orders above 400 on Bigbasket",
+                    status = "REJECTED",
+                    strategy = "PARSER",
+                    reason = "NOT_SUPPORTED_BY_CROP"
+                ),
+                row("EXPIRY", value = "1746714999648"),
+                row(
+                    "CODE",
+                    value = "BBNOWCRED3-GZGEZF7BAHEXFY",
+                    status = "REJECTED",
+                    strategy = "OCR_PRIMARY",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE"
+                ),
+                row(
+                    "CODE",
+                    value = "BBNOWCRED3-GZGE7F7BAHEXFY",
+                    status = "REJECTED",
+                    strategy = "OCR_ALTERNATE",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE"
+                ),
+                row("CODE", status = "REJECTED", reason = "BLANK_OR_UNSUPPORTED"),
+                row("RAW_CROP_OCR", value = "bbnow you won flat 150 off")
+            )
+        )
+
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.store.label)
+        assertEquals("bbnow", review.store.prefill)
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.offer.label)
+        assertNull(review.offer.prefill)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.expiry.label)
+        assertEquals("1746714999648", review.expiry.prefill)
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.code.label)
+        assertNull(review.code.prefill)
+        val disputed = review.codeClass as CandidateCodeReviewClass.Disputed
+        assertEquals(
+            listOf("BBNOWCRED3-GZGE7F7BAHEXFY", "BBNOWCRED3-GZGEZF7BAHEXFY"),
+            disputed.alternatives.map(CandidateCodeAlternative::value)
+        )
+        assertEquals(setOf("OCR_ALTERNATE"), disputed.alternatives[0].readingSources)
+        assertEquals(setOf("OCR_PRIMARY"), disputed.alternatives[1].readingSources)
+        assertFalse(review.expiryNotVisible)
+    }
+
+    @Test
+    fun `one uncertain field leaves the other three strong`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("STORE", value = "CRED"),
+                row("OFFER", value = "Flat 80 off"),
+                row("EXPIRY", value = "1746728999999"),
+                row("CODE", value = "CredSBO", status = "REJECTED", strategy = "OCR_PRIMARY",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE"),
+                row("CODE", value = "CredS80", status = "REJECTED", strategy = "OCR_ALTERNATE",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE")
+            )
+        )
+
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.store.label)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.offer.label)
+        assertEquals("Flat 80 off", review.offer.prefill)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.expiry.label)
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.code.label)
+        assertEquals(
+            listOf("CredS80", "CredSBO"),
+            (review.codeClass as CandidateCodeReviewClass.Disputed).alternatives.map { it.value }
+        )
+    }
+
+    @Test
+    fun `hidden, confirmed no-code and unreadable code stay distinct`() {
+        val base = listOf(row("STORE", value = "Merchant"), row("OFFER", value = "25% off"))
+        val hidden = CandidateFieldReviewPolicy.derive(
+            base + row("CODE", absence = Coupon.CodeState.NOT_VISIBLE, source = "VLM_VISUAL_STATE")
+        )
+        val noCode = CandidateFieldReviewPolicy.derive(
+            base + row("CODE", absence = Coupon.CodeState.NO_CODE_NEEDED)
+        )
+        val unreadable = CandidateFieldReviewPolicy.derive(base)
+        val ocrNotVisible = CandidateFieldReviewPolicy.derive(
+            base + row("CODE", absence = Coupon.CodeState.NOT_VISIBLE, source = "OCR")
+        )
+        val rejectedVlmNotVisible = CandidateFieldReviewPolicy.derive(
+            base + row(
+                "CODE",
+                absence = Coupon.CodeState.NOT_VISIBLE,
+                source = "VLM_VISUAL_STATE",
+                status = "REJECTED"
+            )
+        )
+
+        assertEquals(CandidateCodeReviewClass.HiddenNotVisible, hidden.codeClass)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, hidden.code.label)
+        assertEquals(CandidateCodeReviewClass.ConfirmedNoCode, noCode.codeClass)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, noCode.code.label)
+        assertEquals(CandidateCodeReviewClass.Unreadable, unreadable.codeClass)
+        assertEquals(FieldReviewLabel.COULDNT_READ, unreadable.code.label)
+        assertEquals(CandidateCodeReviewClass.Unreadable, ocrNotVisible.codeClass)
+        assertEquals(CandidateCodeReviewClass.Unreadable, rejectedVlmNotVisible.codeClass)
+        listOf(hidden, noCode, unreadable).forEach { assertNull(it.code.prefill) }
+    }
+
+    @Test
+    fun `readings plus an absence row is disputed and preselects nothing`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("STORE", value = "Merchant"),
+                row("OFFER", value = "25% off"),
+                row("CODE", absence = Coupon.CodeState.NO_CODE_NEEDED),
+                row("CODE", absence = Coupon.CodeState.NOT_VISIBLE, source = "VLM_VISUAL_STATE"),
+                row("CODE", value = "SAVE25", status = "REJECTED", strategy = "OCR_PRIMARY",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE")
+            )
+        )
+
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.code.label)
+        assertNull(review.code.prefill)
+        assertEquals(
+            listOf(CandidateCodeAlternative("SAVE25", setOf("OCR_PRIMARY"))),
+            (review.codeClass as CandidateCodeReviewClass.Disputed).alternatives
+        )
+    }
+
+    @Test
+    fun `typed expiry review reason is check this and no rows is couldn't read`() {
+        listOf(
+            "RELATIVE_EXPIRY_TIMESTAMP_WEAK",
+            "EXPIRY_SIGNALS_CONFLICT",
+            "ABSOLUTE_EXPIRY_PARSE_FAILED",
+            "RELATIVE_HOURS_UNSUPPORTED"
+        ).forEach { reason ->
+            val review = CandidateFieldReviewPolicy.derive(
+                listOf(row("EXPIRY", status = "REJECTED", strategy = "PARSER", reason = reason))
+            )
+            assertEquals(reason, FieldReviewLabel.CHECK_THIS, review.expiry.label)
+            assertEquals(reason, review.expiry.reviewReason)
+            assertNull(review.expiry.prefill)
+        }
+        val conflicted = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("EXPIRY", value = "1", status = "ACCEPTED"),
+                row("EXPIRY", status = "REJECTED", reason = "CONFLICTING_OCR_PROPOSALS")
+            )
+        )
+        assertEquals(FieldReviewLabel.CHECK_THIS, conflicted.expiry.label)
+        assertNull(conflicted.expiry.prefill)
+
+        val unsupportedOnly = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("EXPIRY", status = "REJECTED", reason = "NOT_SUPPORTED_BY_CROP"),
+                row("EXPIRY", status = "REJECTED", reason = "BLANK_OR_UNSUPPORTED")
+            )
+        )
+        assertEquals(FieldReviewLabel.COULDNT_READ, unsupportedOnly.expiry.label)
+
+        val none = CandidateFieldReviewPolicy.derive(emptyList())
+        assertEquals(FieldReviewLabel.COULDNT_READ, none.expiry.label)
+        assertNull(none.expiry.reviewReason)
+    }
+
+    @Test
+    fun `accepted VLM expiry not visible is a strong absence`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row(
+                    "EXPIRY",
+                    absence = Coupon.ExpiryState.NOT_VISIBLE,
+                    source = "VLM_VISUAL_STATE"
+                )
+            )
+        )
+        val ocrAbsence = CandidateFieldReviewPolicy.derive(
+            listOf(row("EXPIRY", absence = Coupon.ExpiryState.NOT_VISIBLE, source = "OCR"))
+        )
+
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.expiry.label)
+        assertNull(review.expiry.prefill)
+        assertTrue(review.expiryNotVisible)
+        assertFalse(ocrAbsence.expiryNotVisible)
+        assertEquals(FieldReviewLabel.COULDNT_READ, ocrAbsence.expiry.label)
+    }
+
+    @Test
+    fun `VLM or truncated page readings are never offered`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("CODE", value = "MODEL123", status = "REJECTED", source = "VLM_SPAN_ROLE",
+                    strategy = "VLM_SPAN_ROLE"),
+                row("CODE", value = "MODEL456", status = "REJECTED", strategy = "VLM_SPAN_ROLE"),
+                row("CODE", value = "PAGE999", status = "REJECTED", strategy = "OCR_ALTERNATE",
+                    reason = "TRUNCATED_PAGE_READ"),
+                row("CODE", value = "PARSE77", status = "REJECTED", strategy = "PARSER")
+            )
+        )
+
+        assertEquals(CandidateCodeReviewClass.Unreadable, review.codeClass)
+        assertEquals(FieldReviewLabel.COULDNT_READ, review.code.label)
+    }
+
+    @Test
+    fun `same reading from both passes is one choice with two sources`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("CODE", value = "Save-50x", status = "REJECTED", strategy = "OCR_PRIMARY"),
+                row("CODE", value = "Save-50x", status = "REJECTED", strategy = "OCR_ALTERNATE"),
+                row("CODE", value = "SAVE-50X", status = "REJECTED", strategy = "OCR_ALTERNATE")
+            )
+        )
+
+        assertEquals(
+            listOf(
+                CandidateCodeAlternative("SAVE-50X", setOf("OCR_ALTERNATE")),
+                CandidateCodeAlternative("Save-50x", setOf("OCR_PRIMARY", "OCR_ALTERNATE"))
+            ),
+            (review.codeClass as CandidateCodeReviewClass.Disputed).alternatives
+        )
+    }
+
+    @Test
+    fun `missing required fields are couldn't read`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("EXPIRY", value = "1746714999648"),
+                row("CODE", value = "ABC123"),
+                row("RAW_CROP_OCR", value = "ABC123")
+            )
+        )
+
+        assertEquals(FieldReviewLabel.COULDNT_READ, review.store.label)
+        assertNull(review.store.prefill)
+        assertEquals(FieldReviewLabel.COULDNT_READ, review.offer.label)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.expiry.label)
+        assertEquals(CandidateCodeReviewClass.Value("ABC123"), review.codeClass)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.code.label)
+        assertEquals("ABC123", review.code.prefill)
+    }
+
+    private var sequence = 0
+
+    private fun row(
+        field: String,
+        value: String? = null,
+        absence: String? = null,
+        source: String = "OCR",
+        status: String = "ACCEPTED",
+        strategy: String = "OCR_PRIMARY",
+        reason: String? = null
+    ) = CouponCandidateFieldEvidence(
+        evidenceId = "e${sequence++}",
+        sessionId = "session",
+        candidateId = "candidate",
+        fieldType = field,
+        proposedValue = value,
+        absenceState = absence,
+        source = source,
+        confidence = 0.8,
+        extractionStrategy = strategy,
+        status = status,
+        reason = reason
+    )
+}

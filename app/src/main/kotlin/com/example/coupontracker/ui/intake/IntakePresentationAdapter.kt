@@ -1,6 +1,5 @@
 package com.example.coupontracker.ui.intake
 
-import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.domain.processing.CandidateCompleteness
@@ -15,6 +14,11 @@ import javax.inject.Inject
 import com.example.coupontracker.domain.usecase.CandidateReviewContextEligibilityInput
 import com.example.coupontracker.domain.usecase.CandidateReviewContextEligibilityPolicy
 import com.example.coupontracker.domain.usecase.hasAcceptedNonBlankRawCropOcr
+import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
+import com.example.coupontracker.domain.usecase.CandidateFieldReviewPolicy
+import com.example.coupontracker.domain.usecase.CandidateReviewFields
+import com.example.coupontracker.domain.usecase.acceptedAbsence
+import com.example.coupontracker.domain.usecase.unconflictedOcrValue
 
 sealed interface IntakePresentation {
     val sessionId: String
@@ -52,7 +56,8 @@ data class PersistedCandidatePresentation(
     val acceptedFields: Map<String, String>,
     val reason: String?,
     val coupon: Coupon?,
-    val selectable: Boolean
+    val selectable: Boolean,
+    val reviewFields: CandidateReviewFields? = null
 )
 
 /** Maps durable typed candidate state to UI state. It never starts extraction or writes Coupons. */
@@ -151,7 +156,10 @@ class IntakePresentationAdapter @Inject constructor() {
         )
         val store = candidateEvidence.unconflictedOcrValue("STORE")
         val offer = candidateEvidence.unconflictedOcrValue("OFFER")
-        val coupon = if (reviewDecision.eligible) {
+        val reviewFields = if (reviewDecision.eligible) {
+            CandidateFieldReviewPolicy.derive(candidateEvidence)
+        } else null
+        val coupon = if (reviewFields != null) {
             val code = candidateEvidence.unconflictedOcrValue("CODE")
             val expiry = candidateEvidence.unconflictedOcrValue("EXPIRY")
                 ?.toLongOrNull()?.let(::Date)
@@ -164,13 +172,12 @@ class IntakePresentationAdapter @Inject constructor() {
                 rawOcrText = cropOcrText,
                 extractionSource = Coupon.ExtractionSource.OCR_FAST,
                 extractionStage = "candidate_review",
-                codeState = when {
-                    code != null -> Coupon.CodeState.PRESENT
-                    evidence.acceptedAbsence("CODE", Coupon.CodeState.NO_CODE_NEEDED) ->
-                        Coupon.CodeState.NO_CODE_NEEDED
-                    evidence.acceptedAbsence("CODE", Coupon.CodeState.NOT_VISIBLE) ->
-                        Coupon.CodeState.NOT_VISIBLE
-                    else -> Coupon.CodeState.UNKNOWN
+                codeState = when (reviewFields.codeClass) {
+                    is CandidateCodeReviewClass.Value -> Coupon.CodeState.PRESENT
+                    CandidateCodeReviewClass.ConfirmedNoCode -> Coupon.CodeState.NO_CODE_NEEDED
+                    CandidateCodeReviewClass.HiddenNotVisible -> Coupon.CodeState.NOT_VISIBLE
+                    is CandidateCodeReviewClass.Disputed,
+                    CandidateCodeReviewClass.Unreadable -> Coupon.CodeState.UNKNOWN
                 },
                 expiryState = when {
                     expiry != null -> Coupon.ExpiryState.PRESENT
@@ -189,31 +196,9 @@ class IntakePresentationAdapter @Inject constructor() {
             acceptedFields = fields,
             reason = rejectionReason ?: bundleValidationReason,
             coupon = coupon,
-            selectable = reviewDecision.eligible
+            selectable = reviewDecision.eligible,
+            reviewFields = reviewFields
         )
-    }
-
-    private fun List<CouponCandidateFieldEvidence>.unconflictedOcrValue(field: String): String? {
-        if (any {
-                it.fieldType == field && it.status == "REJECTED" &&
-                    it.reason == "CONFLICTING_OCR_PROPOSALS"
-            }
-        ) return null
-        return filter {
-            it.fieldType == field && it.source == "OCR" && it.status == "ACCEPTED" &&
-                !it.proposedValue.isNullOrBlank()
-        }.mapNotNull(CouponCandidateFieldEvidence::proposedValue)
-            .distinct()
-            .singleOrNull()
-    }
-
-    private fun List<CouponCandidateFieldEvidence>.acceptedAbsence(
-        field: String,
-        state: String
-    ): Boolean = any {
-        it.fieldType == field && it.absenceState == state && it.status == "ACCEPTED" &&
-            (it.source == "VLM_VISUAL_STATE" ||
-                field == "CODE" && state == Coupon.CodeState.NO_CODE_NEEDED && it.source == "OCR")
     }
 
     private companion object {
