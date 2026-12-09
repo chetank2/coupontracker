@@ -219,6 +219,7 @@ android {
     }
 
     buildFeatures {
+        aidl = true
         viewBinding = true
         compose = true
         dataBinding = true
@@ -433,6 +434,7 @@ dependencies {
     androidTestImplementation("com.google.dagger:hilt-android-testing:2.50")
     kaptAndroidTest("com.google.dagger:hilt-android-compiler:2.50")
     androidTestImplementation("androidx.work:work-testing:2.9.0")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.6.2")
 
     // Compose
     implementation("androidx.compose.ui:ui:1.6.2")
@@ -444,6 +446,7 @@ dependencies {
     implementation("androidx.hilt:hilt-navigation-compose:1.1.0")
     implementation("androidx.compose.material:material-icons-extended:1.6.2")
     debugImplementation("androidx.compose.ui:ui-tooling:1.6.2")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.6.2")
 
     // Coil for image loading
     implementation("io.coil-kt:coil-compose:2.5.0")

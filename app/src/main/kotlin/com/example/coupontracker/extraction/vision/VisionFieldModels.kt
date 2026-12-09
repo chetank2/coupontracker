@@ -72,8 +72,43 @@ data class VisionFieldLabelResult(
     val noise: List<String>,
     val layoutState: String,
     val confidence: Float,
-    val rawEvidence: String
+    val rawEvidence: String,
+    val roleSpanIds: VisionRoleSpanIds = VisionRoleSpanIds(),
+    val expiryUsesCropOcr: Boolean = false,
+    val fieldFailures: Map<String, String> = emptyMap(),
+    val codeObservation: VisionCodeObservation? = null
 )
+
+enum class VisionCodeObservation {
+    OFFER_ONLY,
+    TOKEN_VISIBLE,
+    READABLE_NO_TOKEN,
+    UNCLEAR
+}
+
+data class VisionRoleSpanIds(
+    val store: List<String> = emptyList(),
+    val offer: List<String> = emptyList(),
+    val code: List<String> = emptyList(),
+    val expiry: List<String> = emptyList()
+) {
+    fun resolveGroundedStoreOfferOverlap(
+        merchantAlias: String?,
+        offerAliases: Set<String>
+    ): VisionRoleSpanIds {
+        val overlap = store.toSet().intersect(offer.toSet())
+        val merchantOnly = overlap.filter { it == merchantAlias && it !in offerAliases }
+        val offerOnly = overlap.filter { it != merchantAlias && it in offerAliases }
+        return copy(store = store - offerOnly.toSet(), offer = offer - merchantOnly.toSet())
+    }
+
+    fun byRole(): Map<String, List<String>> = mapOf(
+        "STORE" to store,
+        "OFFER" to offer,
+        "CODE" to code,
+        "EXPIRY" to expiry
+    )
+}
 
 data class VisionCouponFields(
     val store: VisionFieldLabel,

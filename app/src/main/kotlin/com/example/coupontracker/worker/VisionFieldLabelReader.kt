@@ -63,8 +63,8 @@ internal class VisionFieldLabelReader(
         }
         Log.i(
             TAG,
-            "GEMMA_FIELD_LABEL_RAW couponId=$couponId source=${visionInput.source} " +
-                "chars=${visionResult.canonicalJson.length} raw=${visionResult.canonicalJson.take(MAX_RAW_LOG_CHARS)}"
+            "GEMMA_FIELD_LABEL_RESPONSE couponId=$couponId source=${visionInput.source} " +
+                "chars=${visionResult.canonicalJson.length}"
         )
         return runCatching {
             visionFieldJsonParser.parse(visionResult.canonicalJson)
@@ -81,7 +81,7 @@ internal class VisionFieldLabelReader(
                     Log.w(
                         TAG,
                         "GEMMA_FIELD_LABEL_REVIEW_ONLY couponId=$couponId source=${visionInput.source} " +
-                            "raw=${visionResult.canonicalJson.take(MAX_RAW_LOG_CHARS)}"
+                            "reason=NON_POSITIVE_CONFIDENCE"
                     )
                 }
                 VisionFieldLabelReadResult.Success(
@@ -102,7 +102,6 @@ internal class VisionFieldLabelReader(
 
     private companion object {
         private const val TAG = "VisionFieldLabelReader"
-        private const val MAX_RAW_LOG_CHARS = 2_000
     }
 }
 

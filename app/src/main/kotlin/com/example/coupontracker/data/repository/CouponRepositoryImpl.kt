@@ -30,6 +30,15 @@ class CouponRepositoryImpl @Inject constructor(
     override fun getAllCoupons(): Flow<List<Coupon>> = couponDao.getAllCoupons()
         .map { coupons -> coupons.visibleCoupons() }
 
+    override fun getCouponCollectionSnapshot(): Flow<CouponCollectionSnapshot> =
+        couponDao.getAllCoupons().map { coupons ->
+            val (visible, hidden) = coupons.partition(CouponProductVisibilityPolicy::isUserCoupon)
+            CouponCollectionSnapshot(
+                visible = visible.map { it.withInitializedFieldTrust() },
+                hiddenUnsafe = hidden
+            )
+        }
+
     override fun observeCouponById(couponId: Long): Flow<Coupon?> = couponDao.observeCouponById(couponId)
         .map { coupon -> coupon?.takeIf(CouponProductVisibilityPolicy::isUserCoupon)?.withInitializedFieldTrust() }
 

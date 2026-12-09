@@ -57,7 +57,25 @@ class CouponSurfaceCompositionPolicyTest {
     }
 
     @Test
-    fun `adjacent fragments without shared measured enclosure remain non owning`() {
+    fun `full closure touching inset content top remains complete`() {
+        val bounds = PixelBounds(40, 120, 960, 700)
+        val result = CouponSurfaceCompositionPolicy.compose(
+            proposals = listOf(proposal("inset-top", bounds)),
+            spans = listOf(
+                span("Get 20% off", 100, 200, 500, 250),
+                span("Code SAVE20", 100, 300, 500, 350)
+            ),
+            sourceWidth = 1000,
+            sourceHeight = 2000,
+            contentViewport = PixelBounds(0, 120, 1000, 1900)
+        ).single()
+
+        assertEquals(CandidateCompleteness.COMPLETE, result.completeness)
+        assertTrue(result.boundarySupported)
+    }
+
+    @Test
+    fun `adjacent complete measurements retain geometry while role support stays local`() {
         val header = proposal("header", PixelBounds(40, 100, 960, 500))
         val details = proposal("details", PixelBounds(40, 520, 960, 1200))
         val result = CouponSurfaceCompositionPolicy.compose(
@@ -71,8 +89,58 @@ class CouponSurfaceCompositionPolicyTest {
             sourceHeight = 2000
         )
 
-        assertTrue(result.all { it.surfaceComposition == CouponSurfaceComposition.FRAGMENT })
-        assertTrue(result.all { !it.boundarySupported })
+        assertTrue(result.all { it.surfaceComposition == CouponSurfaceComposition.OUTER_SURFACE })
+        assertTrue(result.any { !it.visualRoleSupported })
+        assertTrue(result.all { it.boundarySupported })
+    }
+
+    @Test
+    fun `weak OCR keeps complete direct geometry ambiguous for Gemma`() {
+        val measured = proposal("measured", PixelBounds(40, 100, 960, 900))
+        val composed = CouponSurfaceCompositionPolicy.compose(
+            listOf(measured),
+            spans = emptyList(),
+            sourceWidth = 1000,
+            sourceHeight = 2000
+        ).single()
+
+        assertEquals(CouponSurfaceComposition.OUTER_SURFACE, composed.surfaceComposition)
+        assertFalse(composed.visualRoleSupported)
+        assertTrue(composed.boundarySupported)
+        val candidate = CandidateSceneGraphFuser().fuse(listOf(composed)).single()
+        assertEquals(measured.bounds, candidate.bounds)
+        assertEquals(CouponSurfaceComposition.OUTER_SURFACE, candidate.surfaceComposition)
+        assertFalse(candidate.boundaryValidated)
+        assertTrue(candidate.ownershipAmbiguous)
+        assertTrue(candidate.isGemmaOuterAdjudicationEligible())
+    }
+
+    @Test
+    fun `directly measured foreground surface remains complete without OCR`() {
+        val bounds = PixelBounds(120, 180, 880, 1200)
+        val foreground = proposal("foreground", bounds).copy(
+            source = RegionProposalSource.MODAL_FOREGROUND,
+            regionType = CandidateRegionType.MODAL,
+            boundaryProvenance = setOf(RegionProposalSource.MODAL_FOREGROUND.name),
+            directMeasurement = DirectGeometryMeasurement(
+                RegionProposalSource.MODAL_FOREGROUND,
+                bounds,
+                "TEST_FOREGROUND_CONTRAST",
+                FullSurfaceClosure.FULL_SURFACE
+            )
+        )
+
+        val composed = CouponSurfaceCompositionPolicy.compose(
+            listOf(foreground),
+            spans = emptyList(),
+            sourceWidth = 1000,
+            sourceHeight = 2000
+        ).single()
+
+        assertEquals(CandidateCompleteness.COMPLETE, composed.completeness)
+        assertTrue(composed.boundarySupported)
+        assertEquals(CouponSurfaceComposition.OUTER_SURFACE, composed.surfaceComposition)
+        assertFalse(composed.visualRoleSupported)
     }
 
     private fun proposal(id: String, bounds: PixelBounds) = RegionProposal(
@@ -83,7 +151,13 @@ class CouponSurfaceCompositionPolicyTest {
         completeness = CandidateCompleteness.COMPLETE,
         confidence = 0.9,
         boundaryProvenance = setOf(RegionProposalSource.VISUAL_SURFACE.name),
-        boundarySupported = true
+        boundarySupported = true,
+        directMeasurement = DirectGeometryMeasurement(
+            RegionProposalSource.VISUAL_SURFACE,
+            bounds,
+            "TEST_PIXEL_EDGE_SCAN",
+            FullSurfaceClosure.FULL_SURFACE
+        )
     )
 
     private fun span(text: String, left: Int, top: Int, right: Int, bottom: Int) =
@@ -110,6 +184,7 @@ class CouponSurfaceCompositionPolicyTest {
         boundaryConfidence = proposal.confidence,
         boundaryValidated = proposal.boundarySupported,
         ownershipAmbiguous = !proposal.boundarySupported,
+        visualRoleSupported = proposal.visualRoleSupported,
         surfaceComposition = proposal.surfaceComposition
     )
 }

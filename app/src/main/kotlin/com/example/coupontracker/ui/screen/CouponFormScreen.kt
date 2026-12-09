@@ -25,6 +25,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -51,6 +52,7 @@ import com.example.coupontracker.ui.viewmodel.CouponFormViewModel
 import com.example.coupontracker.ui.viewmodel.CouponSaveResult
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.domain.processing.SourceType
+import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
 import com.example.coupontracker.ui.viewmodel.CandidateFormStage
 import com.example.coupontracker.ui.viewmodel.CandidateReviewModel
 import coil.compose.AsyncImage
@@ -232,6 +234,13 @@ fun CouponFormScreen(
                     ?: "The coupon could not be isolated with enough evidence to show editable extracted fields.",
                 candidates = uiState.candidateReviewModels,
                 onReviewCandidate = viewModel::reviewCandidate,
+                onSelectCrop = uiState.userCropTarget?.let { target ->
+                    {
+                        navController.navigate(
+                            Screen.UserCrop.createRoute(target.sessionId, target.layoutRevision)
+                        )
+                    }
+                },
                 onBack = { navController.popBackStack() },
                 onHome = {
                     navController.navigate(Screen.Home.route) {
@@ -266,9 +275,14 @@ fun CouponFormScreen(
                 description = description,
                 onDescriptionChange = { description = it },
                 code = code,
-                onCodeChange = { code = it },
+                onCodeChange = {
+                    code = it
+                    if (it.isNotBlank()) viewModel.setReviewCodeAbsence(null)
+                },
                 expiryDateString = expiryDateString,
-                onExpiryDateStringChange = { expiryDateString = it },
+                onExpiryDateStringChange = {
+                    expiryDateString = it
+                },
                 category = category,
                 onCategoryChange = { category = it },
                 imageUri = previewImageUri,
@@ -302,6 +316,55 @@ fun CouponFormScreen(
                 },
                 isSaving = uiState.isSaving,
                 error = uiState.error,
+                extraContentBeforeActions = if (
+                    uiState.candidateStage == CandidateFormStage.REVIEW
+                ) {
+                    {
+                        Text(
+                            text = "Confirm missing coupon details",
+                            style = MaterialTheme.typography.titleSmall
+                        )
+                        if (code.isBlank()) {
+                            Text(
+                                text = "Redeem code",
+                                style = MaterialTheme.typography.bodyMedium
+                            )
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(
+                                    selected = uiState.reviewCodeAbsence ==
+                                        CandidateReviewCodeAbsence.NO_CODE_NEEDED,
+                                    onClick = {
+                                        viewModel.setReviewCodeAbsence(
+                                            CandidateReviewCodeAbsence.NO_CODE_NEEDED
+                                        )
+                                    }
+                                )
+                                Text("No code needed")
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                RadioButton(
+                                    selected = uiState.reviewCodeAbsence ==
+                                        CandidateReviewCodeAbsence.NOT_VISIBLE,
+                                    onClick = {
+                                        viewModel.setReviewCodeAbsence(
+                                            CandidateReviewCodeAbsence.NOT_VISIBLE
+                                        )
+                                    }
+                                )
+                                Text("Code is not visible")
+                            }
+                        }
+                        uiState.reviewSaveError?.let { message ->
+                            Text(
+                                text = message,
+                                color = MaterialTheme.colorScheme.error,
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                        }
+                    }
+                } else {
+                    null
+                },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
@@ -317,6 +380,7 @@ private fun CandidateReviewPanel(
     message: String,
     candidates: List<CandidateReviewModel>,
     onReviewCandidate: (String) -> Unit,
+    onSelectCrop: (() -> Unit)?,
     onBack: () -> Unit,
     onHome: () -> Unit,
     modifier: Modifier = Modifier
@@ -362,6 +426,13 @@ private fun CandidateReviewPanel(
             if (candidate.canReview) {
                 OutlinedButton(onClick = { onReviewCandidate(candidate.candidateId) }) {
                     Text("Review this coupon")
+                }
+            }
+        }
+        onSelectCrop?.let { selectCrop ->
+            item {
+                Button(onClick = selectCrop, modifier = Modifier.fillMaxWidth()) {
+                    Text("Select coupon area")
                 }
             }
         }

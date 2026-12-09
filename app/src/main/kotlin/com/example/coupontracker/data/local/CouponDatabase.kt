@@ -26,7 +26,7 @@ import com.example.coupontracker.data.util.CouponDedupUtils
         ,CouponIntakeBatch::class,
         CouponIntakeItem::class
     ],
-    version = 22,
+    version = 23,
     exportSchema = true
 )
 @TypeConverters(Converters::class)
@@ -1066,6 +1066,13 @@ abstract class CouponDatabase : RoomDatabase() {
                 database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_stage_events_candidateId_stage` ON `coupon_processing_stage_events` (`candidateId`, `stage`)")
                 database.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS `index_coupon_processing_stage_events_scopeKey_layoutRevision_stage_attempt` ON `coupon_processing_stage_events` (`scopeKey`, `layoutRevision`, `stage`, `attempt`)")
                 database.execSQL("CREATE INDEX IF NOT EXISTS `index_coupon_processing_stage_events_completedAt` ON `coupon_processing_stage_events` (`completedAt`)")
+            }
+        }
+
+        val MIGRATION_22_23 = object : Migration(22, 23) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("DROP INDEX index_coupon_intake_items_sessionId")
+                database.execSQL("CREATE INDEX index_coupon_intake_items_sessionId ON coupon_intake_items (sessionId)")
             }
         }
 

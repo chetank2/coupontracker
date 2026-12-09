@@ -6,7 +6,7 @@ import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponProcessingSession
 import kotlinx.coroutines.flow.Flow
 
-const val CANDIDATE_PIPELINE_VERSION = "candidate-v2"
+const val CANDIDATE_PIPELINE_VERSION = "candidate-v33"
 
 enum class SourceType {
     SCANNER,

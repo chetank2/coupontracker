@@ -1,25 +1,33 @@
 package com.example.coupontracker.worker
 
 import com.example.coupontracker.data.local.CouponProcessingCandidate
+import com.example.coupontracker.extraction.candidate.CandidateVisualDisposition
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CandidateWorkerExecutionPolicyTest {
     @Test
-    fun `deadline retries for live lease then stops at absolute cap`() {
-        val createdAt = 1_000L
-        assertTrue(CandidateDeadlinePolicy.shouldRetry(false, false, createdAt + 1, createdAt))
+    fun `verification sequence budget scales with remaining candidates`() {
+        assertTrue(
+            CandidateStageDeadlinePolicy.verificationSequenceBudgetMs(2) >
+                CandidateStageDeadlinePolicy.verificationSequenceBudgetMs(1)
+        )
+        assertTrue(
+            CandidateStageDeadlinePolicy.verificationSequenceBudgetMs(1) >
+                CandidateStageDeadlinePolicy.gemmaPreflightBudgetMs() +
+                CandidateStageDeadlinePolicy.candidateAnalysisBudgetMs()
+        )
+    }
+
+    @Test
+    fun `preflight identity is session revision and pipeline scoped`() {
         assertEquals(
-            false,
-            CandidateDeadlinePolicy.shouldRetry(
-                false,
-                false,
-                createdAt + CandidateSessionDeadlineWorker.ABSOLUTE_DEADLINE_MS,
-                createdAt
+            "candidate-gemma-preflight-candidate-v2-session-r3",
+            ProcessingWorkIdentity.candidateGemmaPreflight(
+                "session", "candidate-v2", 3
             )
         )
-        assertEquals(false, CandidateDeadlinePolicy.shouldRetry(true, false, createdAt + 1, createdAt))
     }
     @Test
     fun `terminal session and candidate deliveries are no ops`() {
@@ -87,30 +95,75 @@ class CandidateWorkerExecutionPolicyTest {
     }
 
     @Test
-    fun `transient visual failures retry but contradictions fail immediately`() {
-        listOf(
-            "VLM_TIMEOUT",
-            "VLM_INFERENCE_FAILED:IllegalStateException",
-            "VLM_MALFORMED_RESPONSE:JsonException"
-        ).forEach { reason ->
-            assertEquals(
-                reason,
-                CandidateWorkerFailureAction.RETRY,
-                CandidateWorkerFailurePolicy.afterVisualFailure(reason, durableAttempt = 1)
-            )
-            assertEquals(
-                reason,
-                CandidateWorkerFailureAction.FAIL,
-                CandidateWorkerFailurePolicy.afterVisualFailure(reason, durableAttempt = 3)
-            )
-        }
-        assertEquals(
-            CandidateWorkerFailureAction.FAIL,
-            CandidateWorkerFailurePolicy.afterVisualFailure(
-                "VLM_VISUAL_STATE_CONTRADICTION:OCR_CODE_CONTRADICTS_VLM_NO_CODE_STATE",
-                durableAttempt = 1
-            )
+    fun `typed schema violation reviews on first attempt with zero Coupon write authority`() {
+        val reason = "VLM_MALFORMED_RESPONSE:ROOT_KEYS_MISMATCH"
+
+        val settlement = CandidateVisualFailureSettlementPolicy.evaluate(
+            disposition = CandidateVisualDisposition.REVIEW,
+            durableAttempt = 1,
+            reason = reason
         )
+
+        assertEquals(CandidateVisualFailureSettlementAction.REVIEW, settlement.action)
+        assertEquals("REVIEW_REQUIRED", settlement.candidateStatus)
+        assertEquals("REVIEW", settlement.bundleDecision)
+        assertEquals(reason, settlement.reason)
+        assertTrue(!settlement.couponWriteAllowed)
+    }
+
+    @Test
+    fun `transport inference failure still retries before final review`() {
+        val reason = "VLM_INFERENCE_FAILED:IllegalStateException"
+
+        val settlement = CandidateVisualFailureSettlementPolicy.evaluate(
+            disposition = CandidateVisualDisposition.RETRYABLE_FAILURE,
+            durableAttempt = 1,
+            reason = reason
+        )
+
+        assertEquals(CandidateVisualFailureSettlementAction.RETRY, settlement.action)
+        assertEquals("SELECTED", settlement.candidateStatus)
+        assertEquals("REVIEW", settlement.bundleDecision)
+        assertEquals(reason, settlement.reason)
+        assertTrue(!settlement.couponWriteAllowed)
+    }
+
+    @Test
+    fun `candidate correlation log contains identities and control state only`() {
+        val message = CandidateWorkCorrelationLog.format(
+            workId = "work-1",
+            sessionId = "session-1",
+            candidateId = "candidate-1",
+            revision = 4,
+            durableAttempt = 3,
+            claim = "ATTEMPTS_EXHAUSTED",
+            outcome = "REVIEW",
+            result = "SUCCESS"
+        )
+
+        assertEquals(
+            "CANDIDATE_WORK workId=work-1 session=session-1 candidate=candidate-1 " +
+                "revision=4 durableAttempt=3 claim=ATTEMPTS_EXHAUSTED " +
+                "outcome=REVIEW result=SUCCESS",
+            message
+        )
+    }
+
+    @Test
+    fun `review disposition settles durably without retry or Coupon write authority`() {
+        val reason = "VLM_TIMEOUT"
+
+        val settlement = CandidateVisualFailureSettlementPolicy.evaluate(
+            disposition = CandidateVisualDisposition.REVIEW,
+            durableAttempt = 1,
+            reason = reason
+        )
+
+        assertEquals(CandidateVisualFailureSettlementAction.REVIEW, settlement.action)
+        assertEquals("REVIEW_REQUIRED", settlement.candidateStatus)
+        assertEquals("REVIEW", settlement.bundleDecision)
+        assertEquals(reason, settlement.reason)
+        assertTrue(!settlement.couponWriteAllowed)
     }
 
     @Test

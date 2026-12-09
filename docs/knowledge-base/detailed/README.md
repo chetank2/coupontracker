@@ -1,5 +1,25 @@
 # Detailed Knowledge Base
 
+- [Request-scoped Gemma generation budget postmortem](request-scoped-gemma-generation-budget-postmortem.md)
+- [Field-label schema and private diagnostics postmortem](field-label-schema-and-private-diagnostics-postmortem.md)
+- [Request-local Gemma failure isolation postmortem](request-local-gemma-failure-isolation-postmortem.md)
+- [Detector capability truthfulness postmortem](detector-capability-truthfulness-postmortem.md)
+- [Coupon detector round two](coupon-detector-round2.md)
+- [Coupon detector round three](coupon-detector-round3.md)
+- [Coupon detector round four](coupon-detector-round4.md)
+- [Coupon detector round five](coupon-detector-round5.md)
+- [Coupon detector round six](coupon-detector-round6.md)
+- [Coupon detector round seven](coupon-detector-round7.md)
+- [Coupon detector round eight](coupon-detector-round8.md)
+- [Coupon detector round nine](coupon-detector-round9.md)
+- [Coupon detector round ten](coupon-detector-round10.md)
+- [Coupon detector round eleven](coupon-detector-round11.md)
+- [Coupon detector round twelve](coupon-detector-round12.md)
+- [Coupon detector round thirteen](coupon-detector-round13.md)
+- [Coupon detector round fourteen](coupon-detector-round14.md)
+- [Coupon detector release audit](coupon-detector-release-audit.md)
+- [Candidate field abstention and role recovery postmortem](candidate-field-abstention-and-role-recovery-postmortem.md)
+
 This level maps the existing documentation into implementation-oriented topics.
 
 Use it when you need to modify code or investigate a behavior.

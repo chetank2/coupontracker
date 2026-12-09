@@ -4,11 +4,16 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Rect
+import android.graphics.RectF
+import kotlin.math.roundToInt
 import com.example.coupontracker.domain.processing.CandidateCompleteness
 import com.example.coupontracker.domain.processing.CandidateRegionType
 import java.util.Locale
 import javax.inject.Inject
+import org.json.JSONException
 import org.json.JSONObject
+import com.example.coupontracker.llm.gemma.GemmaVisionBlockReason
 
 enum class VisualRole {
     COUPON,
@@ -33,7 +38,8 @@ data class VisualDiagnostic(
     val outcome: VisualDiagnosticOutcome,
     val latencyMs: Long = 0L,
     val modelIdentity: String = "GEMMA_VISION",
-    val failureCode: String? = null
+    val failureCode: String? = null,
+    val blockReason: GemmaVisionBlockReason? = null
 )
 
 data class AdjudicationProposal(
@@ -46,8 +52,9 @@ data class AdjudicationProposal(
 
 data class LayoutAdjudicationRequest(
     val sessionId: String,
-    val annotatedImage: Bitmap,
-    val proposals: List<AdjudicationProposal>
+    val verificationImage: Bitmap,
+    val proposals: List<AdjudicationProposal>,
+    val offerEvidenceIds: Set<String> = emptySet()
 )
 
 data class ProposalAdjudication(
@@ -56,7 +63,7 @@ data class ProposalAdjudication(
     val completeness: CandidateCompleteness,
     val foreground: Boolean,
     val modal: Boolean,
-    val confidence: Double
+    val confidence: Double?
 )
 
 data class LayoutAdjudication(
@@ -65,62 +72,117 @@ data class LayoutAdjudication(
     val diagnostics: List<String> = emptyList()
 )
 
+/** Transient search hint only; it never establishes a measured boundary. */
+data class RoughLayoutSeed(
+    val seedId: String,
+    val normalizedBounds: NormalizedBounds
+)
+
+data class RoughLayoutSeedRequest(
+    val sessionId: String,
+    val inferenceArtifact: LayoutInferenceArtifact
+)
+
+data class RoughLayoutSeedGeneration(
+    val seeds: List<RoughLayoutSeed>,
+    val latencyMs: Long = 0L,
+    val diagnostics: List<String> = emptyList()
+)
+
+sealed interface LayoutGemmaResponse {
+    data class MeasuredClassification(
+        val adjudication: LayoutAdjudication
+    ) : LayoutGemmaResponse
+
+    data class RoughSeeds(
+        val generation: RoughLayoutSeedGeneration
+    ) : LayoutGemmaResponse
+}
+
 interface LayoutAdjudicator {
     suspend fun adjudicate(request: LayoutAdjudicationRequest): LayoutAdjudication
 }
 
-interface ProposalAnnotationRenderer {
-    fun render(source: Bitmap, proposals: List<AdjudicationProposal>): Bitmap
-}
-
-/** Draws stable proposal IDs over a disposable copy of the source image. */
-class DefaultProposalAnnotationRenderer @Inject constructor() : ProposalAnnotationRenderer {
-    override fun render(source: Bitmap, proposals: List<AdjudicationProposal>): Bitmap {
-        val output = requireNotNull(source.copy(Bitmap.Config.ARGB_8888, true)) {
-            "Unable to allocate proposal annotation bitmap"
-        }
+/**
+ * Renders provisional crops from original pixels, with a separate screenshot map
+ * for foreground and overlap context. The sheet has no persistence authority.
+ */
+class MeasuredCropVerificationRenderer @Inject constructor() {
+    fun render(source: Bitmap, proposals: List<AdjudicationProposal>): Bitmap {
+        require(proposals.isNotEmpty())
+        val output = Bitmap.createBitmap(MAX_IMAGE_EDGE, MAX_IMAGE_EDGE, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(output)
-        val scale = minOf(output.width, output.height).coerceAtLeast(1) / 360f
-        val border = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.MAGENTA
-            style = Paint.Style.STROKE
-            strokeWidth = (3f * scale).coerceAtLeast(3f)
-        }
-        val labelBackground = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = Color.BLACK
-            style = Paint.Style.FILL
-        }
+        canvas.drawColor(Color.BLACK)
+        val image = Paint(Paint.FILTER_BITMAP_FLAG)
         val label = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = Color.WHITE
-            style = Paint.Style.FILL
-            textSize = (18f * scale).coerceAtLeast(18f)
+            textSize = 20f
             isFakeBoldText = true
         }
-        proposals.forEach { proposal ->
+        val outline = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = Color.MAGENTA
+            style = Paint.Style.STROKE
+            strokeWidth = 2f
+        }
+        val context = fit(source.width, source.height, RectF(8f, 32f, CONTEXT_WIDTH - 8f, MAX_IMAGE_EDGE - 8f))
+        canvas.drawText("SCREEN", 8f, 24f, label)
+        canvas.drawBitmap(source, null, context, image)
+
+        val columns = when (proposals.size) {
+            1 -> 1
+            in 2..6 -> 2
+            else -> 3
+        }
+        val rows = (proposals.size + columns - 1) / columns
+        val cellWidth = (MAX_IMAGE_EDGE - CONTEXT_WIDTH) / columns
+        val cellHeight = MAX_IMAGE_EDGE.toFloat() / rows
+        proposals.forEachIndexed { index, proposal ->
             val bounds = proposal.normalizedBounds
-            val left = (bounds.left * output.width).toFloat()
-            val top = (bounds.top * output.height).toFloat()
-            val right = (bounds.right * output.width).toFloat()
-            val bottom = (bounds.bottom * output.height).toFloat()
-            canvas.drawRect(left, top, right, bottom, border)
-            val padding = 5f * scale
-            val textWidth = label.measureText(proposal.proposalId)
-            val labelTop = top.coerceAtLeast(label.textSize + padding * 2) - label.textSize - padding * 2
-            canvas.drawRect(
-                left,
-                labelTop,
-                (left + textWidth + padding * 2).coerceAtMost(output.width.toFloat()),
-                labelTop + label.textSize + padding * 2,
-                labelBackground
+            val pixels = Rect(
+                (bounds.left * source.width).roundToInt(),
+                (bounds.top * source.height).roundToInt(),
+                (bounds.right * source.width).roundToInt(),
+                (bounds.bottom * source.height).roundToInt()
             )
-            canvas.drawText(
-                proposal.proposalId,
-                left + padding,
-                labelTop + label.textSize + padding,
-                label
+            val mapBounds = RectF(
+                context.left + (bounds.left * context.width()).toFloat(),
+                context.top + (bounds.top * context.height()).toFloat(),
+                context.left + (bounds.right * context.width()).toFloat(),
+                context.top + (bounds.bottom * context.height()).toFloat()
             )
+            canvas.save()
+            canvas.clipRect(0f, 0f, CONTEXT_WIDTH, MAX_IMAGE_EDGE.toFloat())
+            canvas.drawRect(mapBounds, outline)
+            val mapLabel = RectF(
+                mapBounds.left, mapBounds.top,
+                mapBounds.left + label.measureText(proposal.proposalId) + 4f, mapBounds.top + 22f
+            )
+            canvas.drawRect(mapLabel, image)
+            canvas.drawText(proposal.proposalId, mapLabel.left + 2f, mapLabel.top + 18f, label)
+            canvas.restore()
+
+            val left = CONTEXT_WIDTH + (index % columns) * cellWidth
+            val top = (index / columns) * cellHeight
+            val cell = RectF(left + 8f, top + 32f, left + cellWidth - 8f, top + cellHeight - 8f)
+            canvas.drawText(proposal.proposalId, cell.left, top + 24f, label)
+            canvas.drawBitmap(source, pixels, fit(pixels.width(), pixels.height(), cell), image)
         }
         return output
+    }
+
+    private fun fit(width: Int, height: Int, frame: RectF): RectF {
+        val scale = minOf(frame.width() / width, frame.height() / height)
+        val halfWidth = width * scale / 2
+        val halfHeight = height * scale / 2
+        return RectF(
+            frame.centerX() - halfWidth, frame.centerY() - halfHeight,
+            frame.centerX() + halfWidth, frame.centerY() + halfHeight
+        )
+    }
+
+    companion object {
+        const val MAX_IMAGE_EDGE = 512
+        private const val CONTEXT_WIDTH = 128f
     }
 }
 
@@ -130,38 +192,46 @@ class LayoutAdjudicationJsonParser {
         require(expectedProposalIds.isNotEmpty()) { "No proposals supplied for adjudication" }
         val root = JSONObject(extractJsonObject(raw))
         require(root.keySet() == ROOT_KEYS) {
-            "layout-adjudication-v1 root keys must be exactly $ROOT_KEYS"
+            "layout-adjudication-v3 root keys must be exactly $ROOT_KEYS"
         }
-        val items = requireNotNull(root.optJSONArray("proposals")) {
-            "layout-adjudication-v1 proposals must be an array"
+        require(root.getInt("v") == CONTRACT_VERSION) {
+            "Unsupported layout-adjudication contract version"
+        }
+        val items = requireNotNull(root.optJSONArray("p")) {
+            "layout-adjudication-v3 p must be an array"
         }
         val seen = linkedSetOf<String>()
         val parsed = buildList {
             for (index in 0 until items.length()) {
                 val item = requireNotNull(items.optJSONObject(index)) {
-                    "layout-adjudication-v1 proposal $index must be an object"
+                    "layout-adjudication-v3 proposal $index must be an object"
                 }
-                require(item.keySet() == ITEM_KEYS) {
-                    "layout-adjudication-v1 proposal $index contains missing or forbidden keys"
+                require(item.keySet() - "q" == REQUIRED_ITEM_KEYS) {
+                    "layout-adjudication-v3 proposal $index contains missing or forbidden keys"
                 }
                 val id = item.getString("id")
                 require(id in expectedProposalIds) { "Unknown proposal ID '$id'" }
                 require(seen.add(id)) { "Duplicate proposal ID '$id'" }
-                val confidence = item.getDouble("confidence")
-                require(confidence.isFinite() && confidence in 0.0..1.0) {
-                    "Invalid confidence for proposal '$id'"
-                }
+                val confidence = (item.opt("q") as? Number)?.toDouble()
+                    ?.takeIf { it.isFinite() && it in 0.0..1.0 }
                 add(
                     ProposalAdjudication(
                         proposalId = id,
-                        visualRole = enumValue(item.getString("role"), "role", id),
+                        visualRole = when (item.get("r")) {
+                            true -> VisualRole.COUPON
+                            false -> VisualRole.NON_COUPON
+                            JSONObject.NULL -> VisualRole.UNKNOWN
+                            else -> throw IllegalArgumentException("Invalid boolean role for proposal '$id'")
+                        },
                         completeness = enumValue(
-                            item.getString("completeness"),
+                            item.getString("c"),
                             "completeness",
                             id
                         ),
-                        foreground = item.getBoolean("foreground"),
-                        modal = item.getBoolean("modal"),
+                        // Modal ranking needs positive booleans. A bad flag
+                        // cannot promote a proposal or invalidate its role.
+                        foreground = item.opt("f") == true,
+                        modal = item.opt("m") == true,
                         confidence = confidence
                     )
                 )
@@ -212,15 +282,175 @@ class LayoutAdjudicationJsonParser {
     }
 
     private companion object {
-        val ROOT_KEYS = setOf("proposals")
-        val ITEM_KEYS = setOf(
-            "id",
-            "role",
-            "completeness",
-            "foreground",
-            "modal",
-            "confidence"
+        const val CONTRACT_VERSION = 3
+        val ROOT_KEYS = setOf("v", "p")
+        val REQUIRED_ITEM_KEYS = setOf("id", "r", "c", "f", "m")
+    }
+}
+
+/**
+ * Strict parser for non-owning normalized search hints. Exact text, candidate
+ * fields, and any unrecognized key reject the complete response.
+ */
+enum class RoughLayoutSeedEnvelope {
+    DIRECT_JSON,
+    JSON_FENCE,
+    PLAIN_FENCE,
+    INVALID
+}
+
+enum class RoughLayoutSeedParseStage {
+    ENVELOPE,
+    JSON,
+    SCHEMA
+}
+
+class RoughLayoutSeedParseException(
+    val code: VisualDiagnosticOutcome = VisualDiagnosticOutcome.MALFORMED,
+    val envelope: RoughLayoutSeedEnvelope,
+    val byteCount: Int,
+    val stage: RoughLayoutSeedParseStage,
+    val reason: String? = null
+) : IllegalArgumentException(
+    "code=${code.name} envelope=${envelope.name} bytes=$byteCount stage=${stage.name} reason=${reason ?: "NONE"}"
+)
+
+class RoughLayoutSeedJsonParser {
+    fun parse(raw: String): RoughLayoutSeedGeneration {
+        val byteCount = raw.toByteArray(Charsets.UTF_8).size
+        if (byteCount > MAX_RESPONSE_BYTES) {
+            throw malformed(RoughLayoutSeedEnvelope.INVALID, byteCount, RoughLayoutSeedParseStage.ENVELOPE)
+        }
+        val decoded = decodeEnvelope(raw, byteCount)
+        return try {
+            parseStrict(decoded.json)
+        } catch (error: JSONException) {
+            throw malformed(decoded.envelope, byteCount, RoughLayoutSeedParseStage.JSON)
+        } catch (error: IllegalArgumentException) {
+            if (error is RoughLayoutSeedParseException) throw error
+            throw malformed(decoded.envelope, byteCount, RoughLayoutSeedParseStage.SCHEMA, error.message)
+        }
+    }
+
+    private fun parseStrict(json: String): RoughLayoutSeedGeneration {
+        val root = JSONObject(json)
+        require(root.keySet() == ROOT_KEYS) { "ROOT_KEYS" }
+        require((root.opt("v") as? Number)?.toDouble() == CONTRACT_VERSION.toDouble()) { "VERSION" }
+        val items = requireNotNull(root.optJSONArray("s")) { "SEED_LIST_TYPE" }
+        require(items.length() <= MAX_SEEDS) { "SEED_LIMIT" }
+        val seenBounds = linkedSetOf<NormalizedBounds>()
+        val rejected = mutableListOf<String>()
+        val seeds = buildList {
+            for (index in 0 until items.length()) {
+                val item = requireNotNull(items.optJSONArray(index)) { "SEED_ROW_TYPE" }
+                require(item.length() == 4) { "COORDINATE_COUNT" }
+                val (left, top, right, bottom) = List(4) { coordinate ->
+                    val value = item.opt(coordinate)
+                    require(value is Number) { "COORDINATE_TYPE" }
+                    value.toDouble() / 100.0
+                }
+                val width = right - left
+                val height = bottom - top
+                val area = width * height
+                val bounds = if (left in 0.0..1.0 && top in 0.0..1.0 &&
+                    right in 0.0..1.0 && bottom in 0.0..1.0 && width > 0 && height > 0
+                ) NormalizedBounds(left, top, right, bottom) else null
+                when {
+                    bounds == null -> rejected += "COORDINATE_RANGE_OR_ORDER"
+                    width < MIN_EDGE || height < MIN_EDGE || area < MIN_AREA -> rejected += "TOO_SMALL"
+                    area >= MAX_NEAR_FULL_AREA -> rejected += "NEAR_FULL_IMAGE"
+                    width / height !in MIN_ASPECT..MAX_ASPECT -> rejected += "ASPECT"
+                    !seenBounds.add(bounds) -> rejected += "DUPLICATE"
+                    else -> add(RoughLayoutSeed("S${index + 1}", bounds))
+                }
+            }
+        }
+        require(seeds.isNotEmpty() || rejected.isEmpty()) { rejected.distinct().joinToString("+") }
+        return RoughLayoutSeedGeneration(
+            seeds = seeds,
+            diagnostics = listOf(
+                "contract=layout-rough-seeds-v2",
+                "seed_count=${seeds.size}",
+                "seed_rejections=${rejected.joinToString(",")}"
+            )
         )
+    }
+
+    private fun decodeEnvelope(raw: String, byteCount: Int): DecodedEnvelope {
+        val trimmed = raw.trim()
+        if (isSingleJsonObject(trimmed)) {
+            return DecodedEnvelope(RoughLayoutSeedEnvelope.DIRECT_JSON, trimmed)
+        }
+        val firstLineEnd = trimmed.indexOf('\n')
+        val header = if (firstLineEnd >= 0) trimmed.substring(0, firstLineEnd).trimEnd() else ""
+        val envelope = when (header) {
+            "```json" -> RoughLayoutSeedEnvelope.JSON_FENCE
+            "```" -> RoughLayoutSeedEnvelope.PLAIN_FENCE
+            else -> RoughLayoutSeedEnvelope.INVALID
+        }
+        if (envelope == RoughLayoutSeedEnvelope.INVALID || !trimmed.endsWith("```")) {
+            throw malformed(envelope, byteCount, RoughLayoutSeedParseStage.ENVELOPE)
+        }
+        val body = trimmed.substring(firstLineEnd + 1, trimmed.length - 3).trim()
+        if (!isSingleJsonObject(body)) {
+            throw malformed(envelope, byteCount, RoughLayoutSeedParseStage.ENVELOPE)
+        }
+        return DecodedEnvelope(envelope, body)
+    }
+
+    private fun isSingleJsonObject(value: String): Boolean {
+        if (!value.startsWith('{')) return false
+        var depth = 0
+        var inString = false
+        var escaped = false
+        value.forEachIndexed { index, char ->
+            when {
+                escaped -> escaped = false
+                char == '\\' && inString -> escaped = true
+                char == '"' -> inString = !inString
+                inString -> Unit
+                char == '{' -> depth++
+                char == '}' -> {
+                    depth--
+                    if (depth < 0 || depth == 0 && index != value.lastIndex) return false
+                }
+            }
+        }
+        return depth == 0 && !inString && !escaped
+    }
+
+    private fun malformed(
+        envelope: RoughLayoutSeedEnvelope,
+        byteCount: Int,
+        stage: RoughLayoutSeedParseStage,
+        reason: String? = null
+    ) = RoughLayoutSeedParseException(
+        envelope = envelope,
+        byteCount = byteCount,
+        stage = stage,
+        reason = reason
+    )
+
+    private fun JSONObject.keySet(): Set<String> = buildSet {
+        val iterator = keys()
+        while (iterator.hasNext()) add(iterator.next())
+    }
+
+    private data class DecodedEnvelope(
+        val envelope: RoughLayoutSeedEnvelope,
+        val json: String
+    )
+
+    private companion object {
+        const val CONTRACT_VERSION = 2
+        const val MAX_RESPONSE_BYTES = 4_096
+        const val MAX_SEEDS = 8
+        const val MIN_EDGE = 0.02
+        const val MIN_AREA = 0.001
+        const val MAX_NEAR_FULL_AREA = 0.90
+        const val MIN_ASPECT = 0.10
+        const val MAX_ASPECT = 10.0
+        val ROOT_KEYS = setOf("v", "s")
     }
 }
 
@@ -237,13 +467,18 @@ object ProposalAdjudicationPolicy {
     fun apply(
         regions: List<FusedCandidateRegion>,
         requestProposals: List<AdjudicationProposal>,
-        adjudication: LayoutAdjudication
+        adjudication: LayoutAdjudication,
+        corroboratedCouponIds: Set<String> = emptySet(),
+        recheckedClosureIds: Set<String> = emptySet()
     ): List<FusedCandidateRegion> {
         val candidateByProposalId = requestProposals.associate { it.proposalId to it.candidateId }
         val resultByCandidateId = adjudication.proposals.associateBy {
             requireNotNull(candidateByProposalId[it.proposalId])
         }
         return suppressNestedOwnership(regions.map { region ->
+            // Geometry rejection is a hard ownership result. Visual role evidence may
+            // corroborate unresolved geometry, but it cannot reverse this decision.
+            if (region.ownershipRejectionReason != null) return@map region
             if (region.surfaceComposition == CouponSurfaceComposition.MIXED) {
                 return@map region.copy(boundaryValidated = false, ownershipAmbiguous = true)
             }
@@ -264,7 +499,12 @@ object ProposalAdjudicationPolicy {
                 } else {
                     region.copy(boundaryValidated = false, ownershipAmbiguous = true)
                 }
-                VisualRole.COUPON -> applyCouponRole(region, result)
+                VisualRole.COUPON -> applyCouponRole(
+                    region,
+                    result,
+                    region.candidateId in corroboratedCouponIds,
+                    region.candidateId in recheckedClosureIds
+                )
             }
         })
     }
@@ -278,36 +518,46 @@ object ProposalAdjudicationPolicy {
 
     private fun applyCouponRole(
         region: FusedCandidateRegion,
-        result: ProposalAdjudication
+        result: ProposalAdjudication,
+        redemptionAreaCorroborated: Boolean,
+        closureRechecked: Boolean
     ): FusedCandidateRegion {
-        val completeness = restrictCompleteness(region.completeness, result.completeness)
+        val completeness = region.completeness
+        val alreadyOwned = region.boundaryValidated && !region.ownershipAmbiguous &&
+            completeness == CandidateCompleteness.COMPLETE
+        val confirmedComplete = result.completeness == CandidateCompleteness.COMPLETE ||
+            (closureRechecked && result.completeness in setOf(
+                CandidateCompleteness.PARTIAL_TOP, CandidateCompleteness.PARTIAL_BOTTOM
+            ))
+        if (!alreadyOwned && (!redemptionAreaCorroborated || !confirmedComplete)) {
+            return region.copy(boundaryValidated = false, ownershipAmbiguous = true)
+        }
         val geometrySupported = region.boundaryOrigins.isNotEmpty()
         val roleCorroborated = geometrySupported &&
-            region.boundaryConfidence >= MIN_MEASURED_BOUNDARY_CONFIDENCE &&
-            result.confidence >= MIN_ROLE_CONFIDENCE
+            region.boundaryConfidence >= MIN_MEASURED_BOUNDARY_CONFIDENCE
         val modalCorroborated = roleCorroborated &&
-            result.modal && result.foreground && result.confidence >= MIN_MODAL_CONFIDENCE
+            result.modal && result.foreground
         val validated = region.boundaryValidated || roleCorroborated
+        val promotedComposition = if (
+            roleCorroborated && completeness == CandidateCompleteness.COMPLETE
+        ) {
+            CouponSurfaceComposition.OUTER_SURFACE
+        } else {
+            region.surfaceComposition
+        }
         return region.copy(
             regionType = if (modalCorroborated) CandidateRegionType.MODAL else region.regionType,
             completeness = completeness,
             foregroundRank = if (modalCorroborated) 100 else region.foregroundRank,
-            boundaryConfidence = minOf(region.boundaryConfidence, result.confidence),
+            // Model confidence is diagnostic only. Geometry confidence remains
+            // the score produced by the direct pixel measurement.
+            boundaryConfidence = region.boundaryConfidence,
             boundaryValidated = validated && completeness == CandidateCompleteness.COMPLETE,
-            ownershipAmbiguous = !validated || completeness != CandidateCompleteness.COMPLETE
+            ownershipAmbiguous = !validated || completeness != CandidateCompleteness.COMPLETE,
+            visualRoleSupported = roleCorroborated || region.visualRoleSupported,
+            surfaceComposition = promotedComposition
         )
     }
 
-    private fun restrictCompleteness(
-        measured: CandidateCompleteness,
-        visual: CandidateCompleteness
-    ): CandidateCompleteness = when {
-        measured != CandidateCompleteness.COMPLETE -> measured
-        visual != CandidateCompleteness.COMPLETE -> visual
-        else -> CandidateCompleteness.COMPLETE
-    }
-
-    private const val MIN_ROLE_CONFIDENCE = 0.70
-    private const val MIN_MODAL_CONFIDENCE = 0.80
     private const val MIN_MEASURED_BOUNDARY_CONFIDENCE = 0.65
 }

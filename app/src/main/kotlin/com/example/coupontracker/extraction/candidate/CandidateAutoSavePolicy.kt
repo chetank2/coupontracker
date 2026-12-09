@@ -39,7 +39,24 @@ data class CandidateAutoSaveDecision(
 )
 
 object CandidateAutoSavePolicy {
-    fun evaluate(input: CandidateBundleValidationInput): CandidateAutoSaveDecision {
+    fun evaluate(input: CandidateBundleValidationInput): CandidateAutoSaveDecision =
+        evaluateBundle(input, reviewCodeAbsenceVerified = false)
+
+    /** A verified absence is valid evidence for review, but does not authorize a save. */
+    fun evaluateReview(
+        input: CandidateBundleValidationInput,
+        codeAbsenceGroundedInCrop: Boolean
+    ): CandidateAutoSaveDecision = evaluateBundle(
+        input,
+        reviewCodeAbsenceVerified = input.visualStateVerified && codeAbsenceGroundedInCrop
+    )
+
+    private fun evaluateBundle(
+        input: CandidateBundleValidationInput,
+        reviewCodeAbsenceVerified: Boolean
+    ): CandidateAutoSaveDecision {
+        val codeStateTrusted = input.codeState in setOf(Coupon.CodeState.PRESENT, Coupon.CodeState.NO_CODE_NEEDED) ||
+            (reviewCodeAbsenceVerified && input.codeState == Coupon.CodeState.NOT_VISIBLE)
         val rejection = when {
             input.mode == CandidatePipelineMode.OFF || input.mode == CandidatePipelineMode.SHADOW ->
                 "MODE_FORBIDS_WRITES"
@@ -76,14 +93,16 @@ object CandidateAutoSavePolicy {
             input.codeState == Coupon.CodeState.NO_CODE_NEEDED &&
                 !input.noCodeStateGroundedInCrop ->
                 "NO_CODE_STATE_NOT_GROUNDED"
-            input.codeState !in setOf(Coupon.CodeState.PRESENT, Coupon.CodeState.NO_CODE_NEEDED) ->
+            !codeStateTrusted ->
                 "CODE_STATE_UNTRUSTED"
             input.expiryState == Coupon.ExpiryState.PRESENT && !input.expiryGroundedInCrop ->
                 "EXPIRY_NOT_CROP_GROUNDED"
             input.expiryState == Coupon.ExpiryState.NOT_VISIBLE && !input.expiryGroundedInCrop ->
                 "EXPIRY_ABSENCE_NOT_GROUNDED"
-            input.expiryState !in setOf(Coupon.ExpiryState.PRESENT, Coupon.ExpiryState.NOT_VISIBLE) ->
-                "EXPIRY_STATE_UNTRUSTED"
+            input.expiryState !in setOf(
+                Coupon.ExpiryState.PRESENT,
+                Coupon.ExpiryState.NOT_VISIBLE
+            ) -> "EXPIRY_STATE_UNTRUSTED"
             input.relativeExpiry && (input.timestampConfidence ?: 0.0) < 0.7 ->
                 "RELATIVE_EXPIRY_TIMESTAMP_WEAK"
             input.repositoryWouldDowngradeAcceptedField ->

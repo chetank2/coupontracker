@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <application>
+        <provider
+            android:name="com.example.coupontracker.extraction.TemporaryCorpusFileProvider"
+            android:authorities="com.example.coupontracker.test.temporary-corpus-files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+
+        <receiver
+            android:name="com.example.coupontracker.extraction.TemporaryCorpusShareReceiver"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="com.example.coupontracker.test.TEMPORARY_CORPUS_SEND" />
+                <action android:name="com.example.coupontracker.test.TEMPORARY_CORPUS_VERIFY" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

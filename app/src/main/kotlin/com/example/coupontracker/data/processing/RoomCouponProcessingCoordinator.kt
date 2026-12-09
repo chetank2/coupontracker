@@ -22,9 +22,7 @@ import com.example.coupontracker.domain.processing.CouponProcessingResult
 import com.example.coupontracker.domain.processing.CouponProcessingSnapshot
 import com.example.coupontracker.domain.processing.SessionStatus
 import com.example.coupontracker.worker.CandidatePipelineWorker
-import com.example.coupontracker.worker.CandidateSessionDeadlineWorker
 import com.example.coupontracker.worker.ProcessingWorkIdentity
-import com.example.coupontracker.domain.usecase.FailCandidateSessionDeadlineUseCase
 import java.util.concurrent.TimeUnit
 import java.util.UUID
 import javax.inject.Inject
@@ -40,9 +38,6 @@ interface CandidateProcessingScheduler {
 
 internal fun shouldDeferCandidateWorkUntilIdle(mode: CandidatePipelineMode): Boolean =
     mode == CandidatePipelineMode.SHADOW
-
-internal fun shouldScheduleCandidateDeadline(mode: CandidatePipelineMode): Boolean =
-    mode.isAuthoritative
 
 private fun candidateWorkConstraints(mode: CandidatePipelineMode): Constraints =
     if (shouldDeferCandidateWorkUntilIdle(mode)) {
@@ -71,26 +66,6 @@ class WorkManagerCandidateProcessingScheduler @Inject constructor(
             ExistingWorkPolicy.KEEP,
             request
         )
-        if (shouldScheduleCandidateDeadline(mode)) {
-            val deadline = OneTimeWorkRequestBuilder<CandidateSessionDeadlineWorker>()
-                .setInitialDelay(
-                    FailCandidateSessionDeadlineUseCase.DEADLINE_MS,
-                    TimeUnit.MILLISECONDS
-                )
-                .setInputData(
-                    workDataOf(CandidateSessionDeadlineWorker.KEY_SESSION_ID to sessionId)
-                )
-                .setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
-                .build()
-            workManager.enqueueUniqueWork(
-                ProcessingWorkIdentity.candidateDeadline(
-                    sessionId,
-                    CANDIDATE_PIPELINE_VERSION
-                ),
-                ExistingWorkPolicy.KEEP,
-                deadline
-            )
-        }
     }
 }
 
@@ -106,7 +81,7 @@ class RoomCouponProcessingCoordinator @Inject constructor(
 ) : CouponProcessingCoordinator {
     override suspend fun start(request: CouponProcessingRequest): CouponProcessingResult {
         request.intakeItemKey?.let { key ->
-            sessionDao.getByIntakeItemKey(key)?.let { return it.toProcessingResult() }
+            sessionDao.getByIntakeItemKey(key)?.let { return resumeIntake(it) }
         }
         // The installed flag is authoritative; an intake caller cannot escalate
         // itself from SHADOW/OFF into a writing mode.
@@ -158,14 +133,24 @@ class RoomCouponProcessingCoordinator @Inject constructor(
                 updatedAt = now,
                 completedAt = if (effectiveMode == CandidatePipelineMode.OFF) now else null
             )
-        try {
-            sessionDao.insert(session)
+        val insertion = try {
+            sessionDao.insertOrReuseUnresolved(session)
         } catch (error: Throwable) {
             sourceArtifactStore.release(sessionId)
             request.intakeItemKey?.let { key ->
-                sessionDao.getByIntakeItemKey(key)?.let { return it.toProcessingResult() }
+                sessionDao.getByIntakeItemKey(key)?.let { return resumeIntake(it) }
             }
             throw error
+        }
+        if (!insertion.inserted) {
+            sourceArtifactStore.release(sessionId)
+            Log.i(
+                TAG,
+                "CANDIDATE_ROUTE_REUSED sessionId=${insertion.session.sessionId} " +
+                    "sourceContentHash=${sourceArtifact.contentHash} " +
+                    "pipelineVersion=$CANDIDATE_PIPELINE_VERSION effectiveMode=${effectiveMode.name}"
+            )
+            return resumeIntake(insertion.session)
         }
         Log.i(
             TAG,
@@ -188,12 +173,29 @@ class RoomCouponProcessingCoordinator @Inject constructor(
         )
     }
 
-    private fun CouponProcessingSession.toProcessingResult() = CouponProcessingResult(
+    private suspend fun resumeIntake(session: CouponProcessingSession): CouponProcessingResult {
+        val mode = CandidatePipelineMode.valueOf(session.effectiveMode)
+        if (mode != CandidatePipelineMode.OFF &&
+            (session.status == SessionStatus.ACCEPTED.name ||
+                session.status == SessionStatus.AWAITING_LAYOUT.name &&
+                    session.lastCompletedStage == "SOURCE_NORMALIZED")
+        ) {
+            // KEEP repairs a missed handoff and leaves already-enqueued work alone.
+            scheduler.enqueue(session.sessionId, mode)
+        }
+        return session.toProcessingResult()
+    }
+
+    private suspend fun CouponProcessingSession.toProcessingResult() = CouponProcessingResult(
         sessionId = sessionId,
         status = SessionStatus.valueOf(status),
         effectiveMode = CandidatePipelineMode.valueOf(effectiveMode),
         detectedCandidateCount = detectedCandidateCount,
-        committedCouponIds = emptyList(),
+        committedCouponIds = if (status == SessionStatus.COMPLETED.name && persistedCouponCount > 0) {
+            candidateDao.getForRevision(sessionId, layoutRevision).mapNotNull { it.selectedCouponId }.distinct()
+        } else {
+            emptyList()
+        },
         reviewCandidateCount = reviewCandidateCount
     )
 

@@ -1,7 +1,5 @@
 package com.example.coupontracker.extraction.candidate
 
-import com.example.coupontracker.domain.processing.CandidateCompleteness
-import com.example.coupontracker.domain.processing.CandidateRegionType
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -38,11 +36,11 @@ class SurfaceSearchWindowPolicyTest {
         assertTrue(window.right in 500..550)
         assertTrue(window.bottom in 900..980)
         assertEquals(0, window.left)
-        assertTrue(window.top in 400..430)
+        assertEquals(0, window.top)
     }
 
     @Test
-    fun `last observed grid row uses preceding row pitch instead of the remaining viewport`() {
+    fun `last observed grid row leaves the viewport available for direct edge measurement`() {
         val topLeft = seed(47, 468, 457, 827)
         val topRight = seed(568, 561, 991, 907)
         val bottomLeft = seed(48, 1013, 462, 1461)
@@ -56,7 +54,7 @@ class SurfaceSearchWindowPolicyTest {
         )
 
         assertTrue(window.top in 940..980)
-        assertTrue(window.bottom in 1480..1530)
+        assertEquals(2400, window.bottom)
     }
 
     @Test
@@ -85,47 +83,66 @@ class SurfaceSearchWindowPolicyTest {
     }
 
     @Test
-    fun `repeated measured grid infers only non-owning viewport partials`() {
-        val proposals = listOf(
-            surface("top-left", 46, 420, 510, 960),
-            surface("top-right", 566, 420, 1030, 960),
-            surface("bottom-left", 46, 960, 510, 1500),
-            surface("bottom-right", 566, 960, 1030, 1500)
+    fun `structural cores keep the complete peer gap searchable without crossing a neighbor core`() {
+        val topLeft = structuralSeed(
+            padded = PixelBounds(8, 322, 272, 586),
+            core = PixelBounds(40, 354, 240, 554)
         )
+        val topRight = structuralSeed(
+            padded = PixelBounds(268, 322, 532, 586),
+            core = PixelBounds(300, 354, 500, 554)
+        )
+        val bottomLeft = structuralSeed(
+            padded = PixelBounds(8, 654, 272, 918),
+            core = PixelBounds(40, 686, 240, 886)
+        )
+        val bottomRight = structuralSeed(
+            padded = PixelBounds(268, 654, 532, 918),
+            core = PixelBounds(300, 686, 500, 886)
+        )
+        val peers = listOf(topLeft, topRight, bottomLeft, bottomRight)
 
-        val partials = PartialSurfaceContinuityPolicy.infer(proposals, 2400)
-
-        assertEquals(4, partials.size)
-        assertEquals(2, partials.count { it.completeness == CandidateCompleteness.PARTIAL_TOP })
-        assertEquals(2, partials.count { it.completeness == CandidateCompleteness.PARTIAL_BOTTOM })
-        assertTrue(partials.none { it.boundarySupported })
-        assertTrue(partials.all { it.source == RegionProposalSource.LIST_GRID })
-        assertTrue(partials.any { it.bounds == PixelBounds(46, 0, 510, 420) })
-        assertTrue(partials.any { it.bounds == PixelBounds(566, 2040, 1030, 2400) })
+        assertEquals(
+            PixelBounds(0, 0, 300, 686),
+            SurfaceSearchWindowPolicy.window(topLeft, peers, 540, 1200)
+        )
+        assertEquals(
+            PixelBounds(0, 554, 300, 1200),
+            SurfaceSearchWindowPolicy.window(bottomLeft, peers, 540, 1200)
+        )
     }
 
     @Test
-    fun `single measured row cannot manufacture partial zones`() {
-        val proposals = listOf(
-            surface("left", 46, 420, 510, 960),
-            surface("right", 566, 420, 1030, 960)
+    fun `structural topology is invariant to OCR seed padding`() {
+        val cores = listOf(
+            PixelBounds(40, 354, 240, 554),
+            PixelBounds(300, 354, 500, 554),
+            PixelBounds(40, 686, 240, 886),
+            PixelBounds(300, 686, 500, 886)
         )
+        val narrow = cores.map { core ->
+            structuralSeed(
+                padded = PixelBounds(core.left - 8, core.top - 8, core.right + 8, core.bottom + 8),
+                core = core
+            )
+        }
+        val wide = cores.map { core ->
+            structuralSeed(
+                padded = PixelBounds(core.left - 32, core.top - 32, core.right + 32, core.bottom + 32),
+                core = core
+            )
+        }
 
-        assertTrue(PartialSurfaceContinuityPolicy.infer(proposals, 2400).isEmpty())
+        assertEquals(
+            SurfaceSearchWindowPolicy.window(narrow[2], narrow, 540, 1200),
+            SurfaceSearchWindowPolicy.window(wide[2], wide, 540, 1200)
+        )
     }
 
     private fun seed(left: Int, top: Int, right: Int, bottom: Int) =
         SurfaceSearchSeed(PixelBounds(left, top, right, bottom), emptySet())
 
-    private fun surface(id: String, left: Int, top: Int, right: Int, bottom: Int) =
-        RegionProposal(
-            proposalId = id,
-            source = RegionProposalSource.VISUAL_SURFACE,
-            bounds = PixelBounds(left, top, right, bottom),
-            regionType = CandidateRegionType.CARD,
-            completeness = CandidateCompleteness.COMPLETE,
-            confidence = 0.8,
-            boundaryProvenance = setOf(RegionProposalSource.VISUAL_SURFACE.name),
-            boundarySupported = true
-        )
+    private fun structuralSeed(padded: PixelBounds, core: PixelBounds) =
+        SurfaceSearchSeed(padded, emptySet(), requiredEnvelope = core)
+
 }

@@ -16,7 +16,8 @@ class IsolatedFieldClusterProposer {
     fun propose(
         sourceWidth: Int,
         sourceHeight: Int,
-        spans: List<OcrTextSpan>
+        spans: List<OcrTextSpan>,
+        evidenceId: (Int) -> String
     ): RegionProposal? {
         if (sourceWidth <= 0 || sourceHeight <= 0 || spans.isEmpty()) return null
         val valid = spans.withIndex().filter { (_, span) ->
@@ -75,7 +76,7 @@ class IsolatedFieldClusterProposer {
             regionType = CandidateRegionType.CARD,
             completeness = CandidateCompleteness.COMPLETE,
             confidence = CONFIDENCE,
-            ocrSpanIds = owned.mapTo(linkedSetOf()) { "global-${it.index}" },
+            ocrSpanIds = owned.mapTo(linkedSetOf()) { evidenceId(it.index) },
             boundaryProvenance = emptySet(),
             boundarySupported = false
         )

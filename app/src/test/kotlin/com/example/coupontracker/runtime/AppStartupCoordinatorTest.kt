@@ -1,6 +1,10 @@
 package com.example.coupontracker.runtime
 
+import com.example.coupontracker.data.local.CouponProcessingSessionDao
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
+import com.example.coupontracker.domain.usecase.ReconcileStalePreDurabilitySessionsUseCase
+import io.mockk.coEvery
+import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.io.IOException
@@ -65,6 +69,20 @@ class AppStartupCoordinatorTest {
             RetrainingAvailabilityException(SecurityException("scheduler unavailable"))
         ))
         assertTrue(!subsystem.isExpectedOptionalFailure(IllegalStateException("programming error")))
+    }
+
+    @Test fun `candidate pre durability recovery runs during optional startup`() = runBlocking {
+        val dao = mockk<CouponProcessingSessionDao>()
+        coEvery { dao.reconcileStalePreDurabilitySessions(any(), any()) } returns 2
+        val subsystem = CandidatePreDurabilityStartupSubsystem(
+            ReconcileStalePreDurabilitySessionsUseCase(dao)
+        )
+
+        subsystem.initialize()
+
+        assertEquals("candidate_pre_durability_recovery", subsystem.id)
+        assertEquals(StartupSubsystemScope.OPTIONAL, subsystem.scope)
+        coVerify(exactly = 1) { dao.reconcileStalePreDurabilitySessions(any(), any()) }
     }
 
     @Test fun `application completes foundational startup before launching optional work`() {

@@ -67,10 +67,7 @@ internal object CandidatePipelineInstrumentationSupport {
         while (settled == null) {
             val session = requireNotNull(sessionDao.getById(sessionId))
             val candidates = candidateDao.getForSession(sessionId)
-            val workersSettled = candidates.none {
-                it.status in setOf("PROPOSED", "READY", "SELECTED", "EXTRACTING")
-            } && (candidates.isNotEmpty() || session.status == "FAILED")
-            if (session.status in TERMINAL_SESSION_STATUSES && workersSettled) {
+            if (isSettled(session.status, candidates.map { it.status })) {
                 settled = session to candidates
             } else {
                 delay(250L)
@@ -79,5 +76,10 @@ internal object CandidatePipelineInstrumentationSupport {
         settled
     }
 
+    internal fun isSettled(sessionStatus: String, candidateStatuses: List<String>): Boolean =
+        sessionStatus in TERMINAL_SESSION_STATUSES &&
+            candidateStatuses.none { it in ACTIVE_CANDIDATE_STATUSES }
+
     private val TERMINAL_SESSION_STATUSES = setOf("REVIEW_REQUIRED", "COMPLETED", "FAILED")
+    private val ACTIVE_CANDIDATE_STATUSES = setOf("PROPOSED", "READY", "SELECTED", "EXTRACTING")
 }

@@ -10,6 +10,7 @@ object StoreCandidateValidator {
         "am", "pm", "vit", "otp", "upi", "url", "www", "com", "app",
         "pastm",
         "now", "new", "get", "off", "for", "the", "and", "use", "code",
+        "you", "your", "we", "our", "us", "they", "their",
         "cashback", "cred", "pay", "via", "expires", "expired", "valid",
         "expiry", "hour", "hours", "hr", "hrs", "day", "days", "week",
         "weeks", "month", "months", "in", "active", "inactive",

@@ -26,6 +26,8 @@ durable source/session
 -> global OCR proposal evidence (non-authoritative)
 -> measured contour/visual-surface/OCR layout proposals
 -> optional Gemma adjudication of known proposal IDs
+-> at most one rough-seed Gemma recovery when the proposal topology is unresolved
+-> deterministic original-resolution surface refinement
 -> fused persisted candidates
 -> boundary validation and owned crop artifact
 -> crop OCR exact text with candidate field evidence
@@ -45,12 +47,20 @@ stored in `coupon_candidate_field_evidence`, and only
 `CommitProcessingCandidateUseCase` may turn an eligible candidate into a
 Coupon.
 
+Crop analysis is side-effect free. The owned candidate-stage transaction
+replaces the candidate's prior OCR spans plus extraction-owned `OCR` and
+`VLM_VISUAL_STATE` evidence as one current bundle; it never deletes `USER`
+evidence. A lost lease, retryable failure, or rolled-back settlement publishes
+no partial bundle. Automatic commit compares exact Coupon values and typed
+states to that current accepted bundle and its current span IDs; evidence
+counts alone never authorize a write.
+
 ## Layout Adjudication Contract
 
 Canonical source: `GemmaVisionPrompts.layoutAdjudication(...)`.
 
-The authoritative candidate pipeline does not ask Gemma to generate bounds.
-Fast geometry sources produce stable regions first. A disposable annotated image
+The primary authoritative path does not ask Gemma to generate bounds. Fast
+geometry sources produce stable regions first. A disposable annotated image
 labels those regions, and Gemma may classify only the supplied IDs.
 
 Allowed output:
@@ -81,6 +91,29 @@ Rules:
 - A model role is useful only when the same region already has a direct
   geometry-capable origin. Full-image sentinels and OCR-only bands are omitted.
 - A partial measured region cannot be upgraded to complete by model output.
+
+### Unresolved-layout recovery contract
+
+When there is no usable measured proposal, only a full-image sentinel, mixed or
+ambiguous topology, missing boundary closure, or peer geometry contradiction,
+the pipeline may make one separate full-image Gemma request for rough normalized
+search seeds. This is a recovery exception, not a second ownership authority.
+
+- The response uses a dedicated strict parser and DTO; it cannot reuse the
+  legacy layout-coordinate parser or crop preparer.
+- Seeds are normalized hints in the actual inference-bitmap coordinate space.
+  The recorded transform maps them to the source image.
+- Seeds may flow only to deterministic original-resolution surface refinement.
+  Raw seeds cannot create candidates, crops, ownership proof, evidence, or
+  Coupon mutations.
+- Only pixel-derived closed surfaces that pass single-bundle and peer-overlap
+  validation can become candidates.
+- Gemma confidence is diagnostic only.
+- Proposal-ID classification and rough-seed recovery share one durable request
+  reservation per session and layout revision. Recovery is not repeated per
+  candidate.
+- Failed or contaminated recovery routes to durable review or explicit user
+  crop, with zero Coupon writes.
 
 ## Field-Label Prompt Contract
 
@@ -150,8 +183,16 @@ crop-owned field bundle, adequate timestamp provenance for relative expiry,
 and an unused candidate idempotency key. Shadow mode performs no Coupon writes.
 
 Completeness is geometric: all four coupon sides must be measured inside the
-content viewport. OCR coherence may promote a complete measured enclosure to
-an outer coupon surface, but it cannot turn a clipped surface into COMPLETE.
+content viewport. OCR role uncertainty cannot demote a complete measured
+enclosure into a fragment or partial candidate. Coupon-role support remains a
+separate fact and cannot turn a clipped surface into COMPLETE.
+For repeated grids, one exact direct `FULL_SURFACE` visual measurement may be
+corroborated by a composite structural proof: a consistent nonoverlapping peer
+lattice plus candidate-local generic promotion and redemption-specific OCR.
+The proof creates no geometry, fields, or additional boundary origin. `Buy`,
+`Shop`, and `View` alone are not redemption cues. Pixel-derived content
+viewport edges determine partial exclusions; device/app crop constants are
+prohibited.
 Contained detail panels are diagnostic and non-owning. Gemma receives only the
 stable IDs of complete measured outer proposals and cannot return new bounds.
 
@@ -172,8 +213,12 @@ never authorizes form access or saving.
 
 ## Versioned Contract and Contradiction Invariants
 
-- Authoritative layout adjudication reports `layout-adjudication-v1`. A modal or
+- Authoritative layout adjudication reports compact, strict
+  `layout-adjudication-v2` JSON with root keys `v,p` and ID-only classification
+  rows `id,r,c,f,m,q`. A modal or
   foreground state without measured geometry creates no ownership region.
+- Visual completeness cannot downgrade an interior complete measurement or
+  upgrade a measured viewport partial. Geometry remains authoritative.
 - The older `layout-v2` coordinate parser is compatibility/shadow diagnostic
   code only. Its regions cannot enter `CandidateLayoutProposalEngine` or
   authorize candidate ownership.
@@ -194,21 +239,35 @@ never authorizes form access or saving.
 while the persisted crop bitmap is open and only when visual state supplies a
 missing proof. The adapter has no source-image URI and cannot fall back to
 full-image pixels or OCR. A validated, non-ambiguous crop with independently
-owned OCR-exact PRESENT code and expiry skips Gemma.
+owned required exact fields and no unresolved visual role skips Gemma; expiry
+is not a required field.
 
 - Candidate VLM evidence uses source `VLM_VISUAL_STATE` and contract
   `candidate-crop-field-state-v2`.
 - Typed rows persist layout state, required-field visibility, code state, and
-  expiry state. Their `proposedValue` is always null; VLM text never becomes an
-  exact candidate value.
+  diagnostic expiry visibility. Their `proposedValue` is always null; VLM text
+  never becomes an exact candidate value.
+- For ambiguous field roles, Gemma may return only supplied immutable
+  candidate-local OCR span IDs. Unknown, cross-candidate, or multiply assigned
+  IDs are rejected. Exact values are projected from the persisted spans, and
+  accepted evidence retains the selected IDs, including alternate-pass IDs.
+  IDs are content-addressed from normalized OCR text plus crop-relative bounds,
+  namespaced by candidate and pass kind, with deterministic collision suffixes.
+  Identical retries reuse IDs; OCR drift creates new immutable rows. The exact
+  current rows are persisted before Gemma sees them and are never overwritten.
 - OCR remains authoritative for an exact code or expiry. `NO_CODE_NEEDED` and
-  `NOT_VISIBLE` require a compatible VLM visual state on the same crop.
+  code `NOT_VISIBLE` require a compatible VLM visual state on the same crop.
+  Missing expiry is allowed and remains `UNKNOWN`; VLM expiry absence is
+  diagnostic and cannot authorize mutation.
 - Redeem-code persistence preserves the owned OCR token's character identity
   and case. Case folding is permitted only through a separate comparison key
   used for validation or deduplication; it must never replace the saved or
   displayed value. Ambiguous OCR characters such as `1`/`I` are not repaired
   without stronger candidate-scoped evidence.
-- Relative expiry uses the session's immutable intake timestamp evidence.
+- Absolute crop-OCR expiry is accepted without capture-time evidence. Relative
+  days use the session's immutable intake timestamp evidence only when its
+  source is `EXIF_HIGH` or `MEDIASTORE_MEDIUM` and confidence is sufficient.
+  Weak relative-day metadata routes to review. Relative hours are not converted.
   `EXIF_HIGH` is reserved for EXIF original/digitized capture tags; generic
   EXIF modification time is low-confidence and PNG/no-EXIF imports fall back
   to the persisted session intake time as `IMPORT_TIME_LOW`. Worker retries
@@ -220,6 +279,9 @@ owned OCR-exact PRESENT code and expiry skips Gemma.
 - OCR/VLM contradictions use the stable field-state reasons and make bundle
   validation ineligible. Release gates remain independent of model success and
   open only after their screenshot acceptance suites pass.
+- A first visual `PRESENT` expiry without owned OCR always completes one bounded
+  recovery decision. Blank, empty, failed, or still-unsupported alternate OCR
+  ends in typed review; it can never fall back to the first verified result.
 
 ## Bounded Layout Adjudication
 
@@ -259,6 +321,15 @@ state before source, layout, or crop extraction work begins.
 - A live claim makes a concurrent delivery retry without doing OCR, Gemma, or
   commit work. Normal transient failures release the candidate claim before
   retry.
+- Candidate field verification lanes prepend one durable, session/revision
+  `GEMMA_FIELD_PREFLIGHT` lease. Its first acquired delivery is the only sibling
+  allowed to call `prepareSessionInference()`. That dedicated call coalesces the
+  existing prepare and 32x32 health probe for the current process, then applies
+  the passive gate; it persists typed allowed, blocked, or safe-failure outcome
+  and then releases the chain.
+  `NOT_TESTED`, failed, incompatible, missing, and disabled states remain
+  passive typed denials and perform no gateway preparation.
+  Candidate crop workers continue to use passive `gate()` and cannot recover.
 - A claim becomes recoverable after ten minutes if a process dies. This exceeds
   the bounded model request plus normal runtime-lock wait. Terminal
   session/candidate state remains a no-op, and transactional commit idempotency
@@ -266,3 +337,21 @@ state before source, layout, or crop extraction work begins.
 - Layout restart also promotes persisted `READY` candidates with durable crops
   to `SELECTED` before re-enqueueing verification, covering process death
   between candidate insertion and selection.
+- Gemma engine admission serializes prepare and inference before artifact,
+  endpoint, failure-owner, deadline, or cleanup state is acquired. A queued
+  cancellation has no authority over the admitted request. Queue wait and
+  native response elapsed are logged independently without changing timeouts.
+- Candidate preparation/queue and inference use separate deadlines. Admission
+  renews the owned lease and replaces the queue deadline with a bounded
+  inference deadline, so queued time cannot cancel an admitted request.
+- Recovery endpoint reset and engine prepare form one admitted request; reset
+  cannot overtake or terminate the active inference. Explicit health
+  invalidation remains an intentional immediate administrative shutdown.
+- A verification-sequence watchdog cannot revoke a live current candidate
+  attempt. It returns `DEFERRED_ACTIVE_ATTEMPT` with zero Room mutations and
+  leaves settlement to the candidate-attempt watchdog; stale and empty
+  sequence generations are also typed no-ops.
+- User review may explicitly confirm a blank code as `NO_CODE_NEEDED` or
+  `NOT_VISIBLE` only through the typed reviewed-candidate save command. Missing
+  expiry is already eligible and remains `UNKNOWN`; review does not create
+  expiry absence evidence. Ordinary add/edit blanks remain `UNKNOWN`.

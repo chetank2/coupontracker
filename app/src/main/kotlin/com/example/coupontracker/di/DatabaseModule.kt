@@ -47,7 +47,8 @@ object DatabaseModule {
                 CouponDatabase.MIGRATION_18_19,
                 CouponDatabase.MIGRATION_19_20,
                 CouponDatabase.MIGRATION_20_21,
-                CouponDatabase.MIGRATION_21_22
+                CouponDatabase.MIGRATION_21_22,
+                CouponDatabase.MIGRATION_22_23
             )
             .build()
     }

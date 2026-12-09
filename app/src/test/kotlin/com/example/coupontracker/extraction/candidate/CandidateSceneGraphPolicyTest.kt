@@ -371,7 +371,9 @@ class CandidateSceneGraphPolicyTest {
     @Test
     fun `partial cards remain exclusion zones and are never selected`() {
         val complete = fused("complete", CandidateCompleteness.COMPLETE)
-        val partial = fused("partial", CandidateCompleteness.PARTIAL_BOTTOM)
+        val partial = fused("partial", CandidateCompleteness.PARTIAL_BOTTOM).copy(
+            regionType = CandidateRegionType.PARTIAL_CARD
+        )
 
         val decisions = CandidateSelectionPolicy.decide(listOf(complete, partial))
 
@@ -379,6 +381,32 @@ class CandidateSceneGraphPolicyTest {
         val partialDecision = decisions.single { it.candidateId == "partial" }
         assertFalse(partialDecision.selected)
         assertEquals(CandidateStatus.PARTIAL_ONLY, partialDecision.status)
+    }
+
+    @Test
+    fun `complete unresolved role is review required rather than partial`() {
+        val unresolved = fused("unresolved", CandidateCompleteness.COMPLETE).copy(
+            surfaceComposition = CouponSurfaceComposition.FRAGMENT,
+            boundaryValidated = false,
+            ownershipAmbiguous = true,
+            visualRoleSupported = false
+        )
+
+        val decision = CandidateSelectionPolicy.decide(listOf(unresolved)).single()
+
+        assertEquals(CandidateStatus.REVIEW_REQUIRED, decision.status)
+        assertFalse(decision.selected)
+        assertEquals("OUTER_ENCLOSURE_NOT_PROVEN", decision.reason)
+    }
+
+    @Test
+    fun `occluded non viewport candidate is review required rather than partial`() {
+        val unresolved = fused("occluded", CandidateCompleteness.OCCLUDED)
+
+        val decision = CandidateSelectionPolicy.decide(listOf(unresolved)).single()
+
+        assertEquals(CandidateStatus.REVIEW_REQUIRED, decision.status)
+        assertFalse(decision.selected)
     }
 
     @Test
@@ -468,6 +496,34 @@ class CandidateSceneGraphPolicyTest {
     }
 
     @Test
+    fun `fusion cannot replace structural outer geometry with a stronger internal box`() {
+        val outerBounds = PixelBounds(20, 30, 270, 330)
+        val envelope = PixelBounds(60, 80, 230, 290)
+        val outer = proposal(
+            id = "structural-outer",
+            source = RegionProposalSource.VISUAL_SURFACE,
+            bounds = outerBounds
+        ).copy(
+            confidence = 0.80,
+            surfaceComposition = CouponSurfaceComposition.FRAGMENT,
+            requiredEnvelope = envelope
+        )
+        val internal = proposal(
+            id = "legacy-internal",
+            source = RegionProposalSource.VISUAL_SURFACE,
+            bounds = PixelBounds(20, 70, 270, 270)
+        ).copy(
+            confidence = 0.95,
+            surfaceComposition = CouponSurfaceComposition.FRAGMENT
+        )
+
+        val fused = CandidateSceneGraphFuser().fuse(listOf(internal, outer)).single()
+
+        assertEquals(outerBounds, fused.bounds)
+        assertTrue(fused.bounds.contains(envelope))
+    }
+
+    @Test
     fun `padding cannot cross neighboring candidate boundary`() {
         val owned = PixelBounds(100, 100, 400, 500)
         val neighbor = PixelBounds(405, 100, 800, 500)
@@ -484,6 +540,91 @@ class CandidateSceneGraphPolicyTest {
         assertTrue(padded.right <= neighbor.left)
     }
 
+    @Test
+    fun `positive area overlap invalidates complete same plane peers`() {
+        val first = fused("first", CandidateCompleteness.COMPLETE).copy(
+            bounds = PixelBounds(100, 100, 500, 500)
+        )
+        val second = fused("second", CandidateCompleteness.COMPLETE).copy(
+            bounds = PixelBounds(450, 100, 850, 500)
+        )
+
+        val isolated = invalidatePeerBoundaryOverlap(listOf(first, second))
+
+        assertTrue(isolated.all { !it.boundaryValidated && it.ownershipAmbiguous })
+        assertTrue(isolated.all { it.ownershipRejectionReason == PEER_BOUNDARY_OVERLAP })
+    }
+
+    @Test
+    fun `final overlap check invalidates peers after measured refinement changes bounds`() {
+        val firstBeforeRefinement = fused("first", CandidateCompleteness.COMPLETE).copy(
+            bounds = PixelBounds(100, 100, 400, 500)
+        )
+        val second = fused("second", CandidateCompleteness.COMPLETE).copy(
+            bounds = PixelBounds(450, 100, 850, 500)
+        )
+        val firstAfterRefinement = firstBeforeRefinement.copy(
+            bounds = PixelBounds(100, 100, 500, 500)
+        )
+
+        val finalRegions = invalidatePeerBoundaryOverlap(
+            listOf(firstAfterRefinement, second)
+        )
+
+        assertTrue(finalRegions.all { !it.boundaryValidated && it.ownershipAmbiguous })
+        assertTrue(finalRegions.all {
+            it.ownershipRejectionReason == PEER_BOUNDARY_OVERLAP
+        })
+    }
+
+    @Test
+    fun `edge touching complete peers retain ownership`() {
+        val first = fused("first", CandidateCompleteness.COMPLETE).copy(
+            bounds = PixelBounds(100, 100, 500, 500)
+        )
+        val second = fused("second", CandidateCompleteness.COMPLETE).copy(
+            bounds = PixelBounds(500, 100, 900, 500)
+        )
+
+        assertTrue(invalidatePeerBoundaryOverlap(listOf(first, second)).all {
+            it.boundaryValidated && !it.ownershipAmbiguous
+        })
+    }
+
+    @Test
+    fun `proven foreground modal may overlap a background surface`() {
+        val background = fused("background", CandidateCompleteness.COMPLETE).copy(
+            bounds = PixelBounds(100, 100, 800, 800),
+            foregroundRank = 100
+        )
+        val modal = fused("modal", CandidateCompleteness.COMPLETE).copy(
+            bounds = PixelBounds(250, 250, 700, 650),
+            regionType = CandidateRegionType.MODAL,
+            foregroundRank = 100
+        )
+
+        assertTrue(invalidatePeerBoundaryOverlap(listOf(background, modal)).all {
+            it.boundaryValidated && !it.ownershipAmbiguous
+        })
+    }
+
+    @Test
+    fun `overlapping exclusion makes padded crop impossible`() {
+        val owned = PixelBounds(100, 100, 400, 500)
+        val overlap = PixelBounds(399, 200, 700, 600)
+
+        assertEquals(
+            null,
+            CropPaddingPolicy.paddedOrNull(
+                owned,
+                sourceWidth = 1000,
+                sourceHeight = 1000,
+                exclusionZones = listOf(overlap),
+                requestedPaddingPx = 30
+            )
+        )
+    }
+
     private fun proposal(
         id: String,
         source: RegionProposalSource,
@@ -497,6 +638,7 @@ class CandidateSceneGraphPolicyTest {
         completeness = CandidateCompleteness.COMPLETE,
         confidence = 0.9,
         boundarySupported = type != CandidateRegionType.FULL_IMAGE_SENTINEL,
+        visualRoleSupported = type != CandidateRegionType.FULL_IMAGE_SENTINEL,
         directMeasurement = when (source) {
             RegionProposalSource.CONTOUR ->
                 DirectGeometryMeasurement(RegionProposalSource.CONTOUR, bounds, "TEST_CONTOUR")
@@ -529,6 +671,7 @@ class CandidateSceneGraphPolicyTest {
         boundaryConfidence = 0.95,
         boundaryValidated = true,
         ownershipAmbiguous = false,
+        visualRoleSupported = true,
         surfaceComposition = CouponSurfaceComposition.OUTER_SURFACE
     )
 }

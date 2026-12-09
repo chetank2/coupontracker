@@ -28,7 +28,8 @@ class IsolatedFieldClusterProposerTest {
                 span("KAPW1M3LAFAHSE", 300, 1010, 790, 1080),
                 span("BUY NOW", 390, 1120, 680, 1190),
                 span("Expires on 31 May, 2025, 11:59 PM", 170, 1260, 900, 1330)
-            )
+            ),
+            evidenceId = { OcrEvidenceId.global("session", 2, it) }
         )
 
         assertNotNull(proposal)
@@ -51,7 +52,8 @@ class IsolatedFieldClusterProposerTest {
                 span("Offer two", 80, 1300, 500, 1380),
                 span("Code: SECOND50", 80, 1450, 500, 1520),
                 span("Expires in 6 days", 80, 1550, 500, 1620)
-            )
+            ),
+            evidenceId = { OcrEvidenceId.global("session", 2, it) }
         )
 
         assertNull(proposal)
@@ -67,7 +69,8 @@ class IsolatedFieldClusterProposerTest {
                 span("KAPW1M3LAFAHSE", 100, 900, 700, 970),
                 span("Expires on 31 May, 2025", 100, 1100, 800, 1170),
                 span("BUY NOW", 100, 1250, 500, 1320)
-            )
+            ),
+            evidenceId = { OcrEvidenceId.global("session", 2, it) }
         )
 
         assertNull(proposal)

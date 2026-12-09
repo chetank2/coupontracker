@@ -123,6 +123,24 @@ class LegacySessionReconciliationDaoTest {
     }
 
     @Test
+    fun `deadline cannot replace review outcome or cross a revision`() = runTest {
+        val sessions = database.couponProcessingSessionDao()
+        sessions.insert(
+            session("review", "candidate-v3", "REVIEW_REQUIRED", updatedAt = 100L).copy(
+                effectiveMode = "AUTHORITATIVE_REVIEW_ONLY",
+                layoutRevision = 2
+            )
+        )
+        assertEquals(0, sessions.settleTerminalIfNoLiveLease(
+            "review", 2, "FAILED", "DEADLINE", "deadline", "SESSION_DEADLINE", 1_000L
+        ))
+        assertEquals(0, sessions.settleTerminalIfNoLiveLease(
+            "review", 1, "FAILED", "DEADLINE", "deadline", "SESSION_DEADLINE", 1_000L
+        ))
+        assertEquals("REVIEW_REQUIRED", sessions.getById("review")?.status)
+    }
+
+    @Test
     fun `candidate retry and dismiss actions are typed no ops for legacy rows`() = runTest {
         val sessions = database.couponProcessingSessionDao()
         sessions.insert(

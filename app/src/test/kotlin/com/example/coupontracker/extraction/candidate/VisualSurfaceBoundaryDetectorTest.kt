@@ -112,6 +112,67 @@ class VisualSurfaceBoundaryDetectorTest {
     }
 
     @Test
+    fun `structural envelope rejects an internal closure and retains the outer surface`() {
+        val width = 220
+        val height = 220
+        val pixels = IntArray(width * height) { 0xff101010.toInt() }
+        for (y in 30 until 190) for (x in 20 until 200) {
+            pixels[y * width + x] = 0xffeeeeee.toInt()
+        }
+        for (y in 60 until 140) for (x in 70 until 150) {
+            pixels[y * width + x] = 0xff202020.toInt()
+        }
+        val seed = PixelBounds(80, 70, 140, 130)
+        val internal = requireNotNull(
+            VisualSurfaceBoundaryDetector.detect(pixels, width, height, seed)
+        )
+        val outer = requireNotNull(
+            VisualSurfaceBoundaryDetector.detectWithDiagnostics(
+                pixels = pixels,
+                width = width,
+                height = height,
+                seed = seed,
+                requiredEnvelope = PixelBounds(40, 40, 180, 170)
+            ).measurement
+        )
+
+        assertTrue(internal.bounds.bottom < 170)
+        assertTrue(outer.bounds.contains(PixelBounds(40, 40, 180, 170)))
+        assertTrue(outer.bounds.left in 18..22)
+        assertTrue(outer.bounds.right in 198..202)
+        assertTrue(outer.bounds.top in 28..32)
+        assertTrue(outer.bounds.bottom in 188..192)
+    }
+
+    @Test
+    fun `detector skips a vertical internal divider and retains the outer surface`() {
+        val width = 240
+        val height = 240
+        val pixels = IntArray(width * height) { 0xff101010.toInt() }
+        for (y in 20 until 220) for (x in 20 until 120) {
+            pixels[y * width + x] = 0xffeeeeee.toInt()
+        }
+        for (y in 20 until 220) for (x in 120 until 220) {
+            pixels[y * width + x] = 0xff808080.toInt()
+        }
+
+        val measured = requireNotNull(
+            VisualSurfaceBoundaryDetector.detect(
+                pixels = pixels,
+                width = width,
+                height = height,
+                seed = PixelBounds(20, 50, 120, 190)
+            )
+        )
+
+        assertTrue(measured.bounds.left in 18..22)
+        assertTrue(measured.bounds.right in 218..222)
+        assertTrue(measured.bounds.top in 18..22)
+        assertTrue(measured.bounds.bottom in 218..222)
+        assertTrue(measured.closure == FullSurfaceClosure.FULL_SURFACE)
+    }
+
+    @Test
     fun `flat pixels cannot manufacture a surface boundary`() {
         assertNull(
             VisualSurfaceBoundaryDetector.detect(

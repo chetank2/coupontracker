@@ -32,6 +32,25 @@ object ProcessingWorkIdentity {
     fun candidateDeadline(sessionId: String, pipelineVersion: String): String =
         "candidate-deadline-${component(pipelineVersion)}-${component(sessionId)}"
 
+    fun candidateStageDeadline(
+        sessionId: String,
+        pipelineVersion: String,
+        layoutRevision: Int,
+        stage: String,
+        candidateId: String? = null
+    ): String = buildString {
+        append(candidateDeadline(sessionId, pipelineVersion))
+        append("-r").append(layoutRevision)
+        append('-').append(component(stage.lowercase()))
+        candidateId?.let { append('-').append(component(it)) }
+    }
+
+    fun candidateDeadlineTag(
+        sessionId: String,
+        pipelineVersion: String,
+        layoutRevision: Int
+    ): String = "${candidateDeadline(sessionId, pipelineVersion)}-r$layoutRevision"
+
     fun candidateLayout(sessionId: String, pipelineVersion: String, layoutRevision: Int = 0): String =
         "candidate-layout-${component(pipelineVersion)}-${component(sessionId)}-r$layoutRevision"
 
@@ -49,6 +68,13 @@ object ProcessingWorkIdentity {
         pipelineVersion: String,
         layoutRevision: Int = 0
     ): String = "candidate-verification-lane-${component(pipelineVersion)}-" +
+        "${component(sessionId)}-r$layoutRevision"
+
+    fun candidateGemmaPreflight(
+        sessionId: String,
+        pipelineVersion: String,
+        layoutRevision: Int = 0
+    ): String = "candidate-gemma-preflight-${component(pipelineVersion)}-" +
         "${component(sessionId)}-r$layoutRevision"
 
     private fun component(value: String): String {

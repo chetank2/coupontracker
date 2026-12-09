@@ -36,4 +36,18 @@ class CouponIntakeDaoTest {
         assertEquals("CLAIMED", dao.getBatch("batch")?.status)
         assertEquals(2, dao.getBatch("batch")?.attempt)
     }
+
+    @Test fun repeatedSharesCanLinkToOneSession() = runTest {
+        val dao = database.couponIntakeDao()
+        for (batchId in listOf("first", "replay")) {
+            dao.insertBatch(CouponIntakeBatch(batchId, "SHARE_INTENT", "READY", 1, createdAt = 1L))
+            dao.insertItem(
+                CouponIntakeItem(batchId, "image", 0, "uri", mediaKind = "IMAGE",
+                    sourceType = "SHARE_INTENT", status = "READY", createdAt = 1L)
+            )
+            assertEquals(1, dao.claimCas(batchId, "owner", 2L, 10L))
+            assertEquals(1, dao.linkSessionOwned(batchId, "image", "same-session", "owner", 3L))
+            assertEquals("same-session", dao.getItems(batchId).single().sessionId)
+        }
+    }
 }

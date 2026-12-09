@@ -42,23 +42,23 @@ class VisionVerificationPromptsTest {
 
     @Test
     fun `field label prompt keeps exact text authority with OCR`() {
-        val prompt = GemmaVisionPrompts.FIELD_LABELS
+        val prompt = GemmaVisionPrompts.CROP_FIELD_LABELS
 
-        assertTrue(prompt.contains("OCR owns exact text"))
-        assertTrue(prompt.contains("Do not return final store, offer, code, or expiry text"))
-        assertTrue(prompt.contains("sv,dv,cv,ev"))
-        assertTrue(prompt.contains("Do not invent text"))
+        assertTrue(prompt.contains("Copy only IDs from ALIASES"))
+        assertTrue(prompt.contains("Never output field text or prose"))
     }
 
     @Test
     fun `adjudication prompt enumerates exact proposal ids without placeholder ids`() {
         val prompt = GemmaVisionPrompts.layoutAdjudication(listOf("R1234", "R5678"))
 
-        assertTrue(prompt.contains("Required IDs: R1234,R5678"))
+        assertTrue(prompt.contains("\"id\":\"R1234\""))
+        assertTrue(prompt.contains("\"id\":\"R5678\""))
         assertFalse(prompt.contains("\"id\":\"ID\""))
+        assertFalse(prompt.contains("\"r\":\"COUPON\""))
         assertTrue(prompt.contains("Never create IDs or return coordinates"))
         assertFalse(prompt.contains("\"role\":\"UNKNOWN\""))
-        assertTrue(prompt.contains("nested control is NON_COUPON"))
-        assertTrue(prompt.contains("Prefer the enclosing complete region"))
+        assertTrue(prompt.contains("r is a JSON boolean"))
+        assertTrue(prompt.contains("An offer card can lead to details or redemption elsewhere"))
     }
 }

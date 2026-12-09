@@ -367,113 +367,48 @@ class VisionFieldJsonParserSchemaTest {
     }
 
     @Test
-    fun `parseFieldLabels accepts compact null states and string low confidence as reviewable`() {
-        val result = parser.parseFieldLabels(
-            """
-            {
-              "ls": "MODAL_FOREGROUND",
-              "s": "store",
-              "d": "offer",
-              "cs": null,
-              "c": null,
-              "es": "PRESENT",
-              "e": null,
-              "conf": "LOW_CONFIDENCE"
-            }
-            """.trimIndent()
-        )
-
-        assertEquals(Coupon.LayoutState.MODAL_FOREGROUND, result.layoutState)
-        assertEquals(0f, result.confidence)
-        assertEquals(Coupon.CodeState.UNKNOWN, result.fields.code.state)
-        assertEquals(Coupon.ExpiryState.UNKNOWN, result.fields.expiry.state)
-        assertEquals(null, result.fields.store.text)
-        assertEquals(null, result.fields.description.text)
-        assertEquals(null, result.fields.code.text)
-        assertEquals(null, result.fields.expiry.text)
+    fun `parseFieldLabels rejects compact null states and string confidence`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            parser.parseFieldLabels(
+                """{"ls":"MODAL_FOREGROUND","s":"store","d":"offer","cs":null,"c":null,"es":"PRESENT","e":null,"conf":"LOW_CONFIDENCE"}"""
+            )
+        }
     }
 
     @Test
-    fun `parseFieldLabels normalizes percentage confidence`() {
-        val result = parser.parseFieldLabels(
-            """
-            {"ls":"COMPLETE","sv":true,"dv":true,"cs":"PRESENT","cv":true,
-             "es":"PRESENT","ev":true,"conf":100}
-            """.trimIndent()
-        )
-
-        assertEquals(1f, result.confidence)
+    fun `parseFieldLabels rejects percentage confidence and missing role arrays`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            parser.parseFieldLabels(
+                """{"ls":"COMPLETE","sv":true,"dv":true,"cs":"PRESENT","cv":true,"es":"PRESENT","ev":true,"conf":100}"""
+            )
+        }
     }
 
     @Test
-    fun `parseFieldLabels accepts compact invalid low confidence states as reviewable`() {
-        val result = parser.parseFieldLabels(
-            """
-            {
-              "ls": "MODAL_FOREGROUND",
-              "s": "store",
-              "d": "offer",
-              "cs": null,
-              "c": null,
-              "es": "Flat 15% off*",
-              "e": null,
-              "conf": "LOW_CONFIDENCE"
-            }
-            """.trimIndent()
-        )
-
-        assertEquals(Coupon.LayoutState.MODAL_FOREGROUND, result.layoutState)
-        assertEquals(0f, result.confidence)
-        assertEquals(Coupon.CodeState.UNKNOWN, result.fields.code.state)
-        assertEquals(Coupon.ExpiryState.UNKNOWN, result.fields.expiry.state)
-        assertEquals(null, result.fields.store.text)
-        assertEquals(null, result.fields.description.text)
+    fun `parseFieldLabels rejects invalid states regardless of low confidence`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            parser.parseFieldLabels(
+                """{"ls":"MODAL_FOREGROUND","s":"store","d":"offer","cs":null,"c":null,"es":"Flat 15% off*","e":null,"conf":"LOW_CONFIDENCE"}"""
+            )
+        }
     }
 
     @Test
-    fun `parseFieldLabels treats compact expiry text in state slot as evidence`() {
-        val result = parser.parseFieldLabels(
-            """
-            {
-              "ls": "COMPLETE",
-              "s": "store",
-              "d": "offer",
-              "cs": null,
-              "c": null,
-              "es": "EXPIRES IN 13 DAYS",
-              "e": "EXPIRES IN 13 DAYS",
-              "conf": null
-            }
-            """.trimIndent()
-        )
-
-        assertEquals(Coupon.LayoutState.COMPLETE, result.layoutState)
-        assertEquals(0.5f, result.confidence)
-        assertEquals(Coupon.CodeState.UNKNOWN, result.fields.code.state)
-        assertEquals(Coupon.ExpiryState.UNKNOWN, result.fields.expiry.state)
-        assertEquals(null, result.fields.expiry.text)
-        assertEquals(null, result.fields.store.text)
-        assertEquals(null, result.fields.description.text)
+    fun `parseFieldLabels rejects expiry text in state slot`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            parser.parseFieldLabels(
+                """{"ls":"COMPLETE","s":"store","d":"offer","cs":null,"c":null,"es":"EXPIRES IN 13 DAYS","e":"EXPIRES IN 13 DAYS","conf":null}"""
+            )
+        }
     }
 
     @Test
-    fun `parseFieldLabels keeps compact non English expiry text in state slot review-only`() {
-        val result = parser.parseFieldLabels(
-            """
-            {
-              "ls": "COMPLETE",
-              "s": "Sample Store",
-              "d": "Save 10%",
-              "cs": "NOT_VISIBLE",
-              "c": null,
-              "es": "EXPIRA EN 13 DIAS",
-              "conf": 0.5
-            }
-            """.trimIndent()
-        )
-
-        assertEquals(Coupon.ExpiryState.UNKNOWN, result.fields.expiry.state)
-        assertEquals(null, result.fields.expiry.text)
+    fun `parseFieldLabels rejects non English expiry text in state slot`() {
+        assertThrows(IllegalArgumentException::class.java) {
+            parser.parseFieldLabels(
+                """{"ls":"COMPLETE","s":"Sample Store","d":"Save 10%","cs":"NOT_VISIBLE","c":null,"es":"EXPIRA EN 13 DIAS","conf":0.5}"""
+            )
+        }
     }
 
     @Test

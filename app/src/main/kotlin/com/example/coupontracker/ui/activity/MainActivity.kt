@@ -61,11 +61,10 @@ class MainActivity : ComponentActivity() {
             }
         }
 
-        // Android restores the existing navigation state after recreation. Replaying the
-        // launch intent here would enqueue the same image a second time.
-        if (savedInstanceState == null) {
-            handleSharedContent(intent)
-        }
+        // The durable intake/coordinator boundary owns replay idempotency by source hash.
+        // Always deliver the current launch Intent so a restored foreground share cannot
+        // be mistaken for navigation-state restoration and silently skipped.
+        handleSharedContent(intent)
 
         Log.d(TAG, "MainActivity onCreate completed successfully")
     }
@@ -77,8 +76,9 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleSharedContent(intent: Intent) {
+        val submission = externalIntentOwner.submit(intent)
         lifecycleScope.launch {
-            when (val accepted = externalIntentOwner.accept(intent)) {
+            when (val accepted = submission.await()) {
                 is ExternalCouponIntent.CouponDeepLink ->
                     navControllerRef?.navigate(Screen.CouponDetail.createRoute(accepted.couponId)) {
                         launchSingleTop = true
@@ -89,13 +89,17 @@ class MainActivity : ComponentActivity() {
                     )
                 }
                 is ExternalCouponIntent.MediaBatch -> {
-                    val route = if (accepted.itemCount == 1) {
+                    val route = accepted.processingSessionId?.let {
+                        Screen.CandidateSession.createRoute(it)
+                    } ?: if (accepted.itemCount == 1) {
                         Screen.Scanner.createRoute(accepted.batchId)
                     } else {
                         Screen.BatchScanner.createRoute(accepted.batchId)
                     }
                     navControllerRef?.navigate(route) { launchSingleTop = true }
                 }
+                is ExternalCouponIntent.Failed ->
+                    Log.e(TAG, "External coupon delivery failed code=${accepted.code}")
                 ExternalCouponIntent.None -> Unit
             }
         }

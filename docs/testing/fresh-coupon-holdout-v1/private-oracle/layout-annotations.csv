@@ -1,0 +1,1 @@
+input_id,target_id,left_px,top_px,right_px,bottom_px,visibility,expected_action,layout_type,complete_top,complete_right,complete_bottom,complete_left,occlusion_reason,annotator_1,annotator_2,adjudication_status

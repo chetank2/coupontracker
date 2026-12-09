@@ -1,0 +1,1 @@
+input_id,target_id,expected_code,code_visibility,code_label_text,contains_uppercase_o,contains_digit_zero,other_confusable_glyphs,case_sensitive,punctuation_sensitive,annotator_1,annotator_2,adjudication_status

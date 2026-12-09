@@ -6,12 +6,7 @@ import android.net.Uri
 import android.util.Log
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
-import androidx.work.BackoffPolicy
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
 import androidx.work.WorkerParameters
-import androidx.work.workDataOf
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence
 import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidenceDao
@@ -33,8 +28,12 @@ import com.example.coupontracker.extraction.candidate.CandidateLayoutProposalEng
 import com.example.coupontracker.extraction.candidate.CandidateLayoutCancellationException
 import com.example.coupontracker.extraction.candidate.CandidateSelectionPolicy
 import com.example.coupontracker.extraction.candidate.CropPaddingPolicy
+import com.example.coupontracker.extraction.candidate.cropExclusionBounds
 import com.example.coupontracker.extraction.candidate.VisualDiagnostic
 import com.example.coupontracker.extraction.candidate.VisualDiagnosticOutcome
+import com.example.coupontracker.extraction.candidate.LayoutGemmaOneShot
+import com.example.coupontracker.extraction.candidate.LayoutGemmaRequestKind
+import com.example.coupontracker.extraction.candidate.LayoutGemmaRequestOutcome
 import com.example.coupontracker.ocr.OcrAttempt
 import com.example.coupontracker.ocr.OcrAttemptCancellationException
 import com.example.coupontracker.ocr.OcrAttemptException
@@ -45,7 +44,6 @@ import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
-import java.util.concurrent.TimeUnit
 
 /**
  * Layout work is intentionally Coupon-write-free. It persists owned crops for
@@ -62,7 +60,8 @@ class LayoutResolutionWorker @AssistedInject constructor(
     private val layoutSnapshotDao: CouponProcessingLayoutSnapshotDao,
     private val stageEventDao: CouponProcessingStageEventDao,
     private val proposalEngine: CandidateLayoutProposalEngine,
-    private val stageLeaseCoordinator: CandidateStageLeaseCoordinator
+    private val stageLeaseCoordinator: CandidateStageLeaseCoordinator,
+    private val verificationScheduler: CandidateVerificationWorkScheduler
 ) : CoroutineWorker(appContext, workerParams) {
     override suspend fun doWork(): Result {
         val sessionId = inputData.getString(KEY_SESSION_ID) ?: return Result.failure()
@@ -134,6 +133,12 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 else -> Result.success()
             }
         }
+        verificationScheduler.scheduleLayoutDeadline(
+            sessionId,
+            session.pipelineVersion,
+            requestedRevision,
+            requireNotNull(claim.attempt)
+        )
 
         val stagedCrops = mutableListOf<PersistedCrop>()
         var snapshotCommitted = false
@@ -141,46 +146,114 @@ class LayoutResolutionWorker @AssistedInject constructor(
             if (!stageLeaseCoordinator.stillOwns(scope, ownerId)) return@runCatching Result.success()
             val resolution = proposalEngine.resolve(
                 sessionId = sessionId,
-                sourceUri = requireNotNull(session.sourceUri)
-            )
-            recordDiagnostics(
-                sessionId,
-                requestedRevision,
-                requireNotNull(claim.attempt),
-                session.sourceContentHash,
-                resolution.ocrAttempt,
-                resolution.gemmaDiagnostic
+                sourceUri = requireNotNull(session.sourceUri),
+                layoutRevision = requestedRevision,
+                gemmaOneShot = object : LayoutGemmaOneShot {
+                    override suspend fun reserve(kind: LayoutGemmaRequestKind): Boolean =
+                        stageLeaseCoordinator.claimLayoutGemmaOneShot(
+                            sessionId = sessionId,
+                            layoutRevision = requestedRevision,
+                            ownerId = ownerId,
+                            kind = kind
+                        ).acquired
+
+                    override suspend fun settle(
+                        kind: LayoutGemmaRequestKind,
+                        outcome: LayoutGemmaRequestOutcome,
+                        failureCode: String?
+                    ) {
+                        stageLeaseCoordinator.settleLayoutGemmaOneShot(
+                            sessionId = sessionId,
+                            layoutRevision = requestedRevision,
+                            ownerId = ownerId,
+                            outcome = outcome,
+                            failureCode = failureCode
+                        )
+                    }
+                },
+                onGemmaInferenceAdmitted = {
+                    val inferenceBudgetMs = CandidateStageDeadlinePolicy.layoutInferenceBudgetMs()
+                    check(
+                        stageLeaseCoordinator.renewOwned(
+                            scope = scope,
+                            ownerId = ownerId,
+                            leaseDurationMs = inferenceBudgetMs
+                        )
+                    ) { "Layout lease was lost before Gemma inference admission" }
+                    verificationScheduler.refreshLayoutInferenceDeadline(
+                        sessionId = sessionId,
+                        pipelineVersion = session.pipelineVersion,
+                        revision = requestedRevision,
+                        attempt = requireNotNull(claim.attempt)
+                    )
+                }
             )
             try {
                 val decisions = CandidateSelectionPolicy.decide(resolution.regions)
                     .associateBy { it.candidateId }
-                val exclusionZones = resolution.regions.map { it.bounds }
+                val merchantCaptions = resolution.regions.mapNotNull { region ->
+                    val caption = resolution.gridMerchantCaptions[region.bounds]
+                        ?: return@mapNotNull null
+                    val expanded = region.bounds.copy(bottom = caption.bottom)
+                    if (region.cropExclusionBounds(resolution.regions).any { expanded.intersection(it) != null }) {
+                        return@mapNotNull null
+                    }
+                    region.candidateId to caption
+                }.toMap()
                 val preparedCrops = resolution.regions.associate { region ->
                     val revisedCandidateId = "r$requestedRevision-${region.candidateId}"
                     val artifact = if (decisions[region.candidateId]?.selected == true) {
-                        val padded = CropPaddingPolicy.padded(
-                            owned = region.bounds,
+                        val padded = CropPaddingPolicy.paddedOrNull(
+                            owned = merchantCaptions[region.candidateId]?.let {
+                                region.bounds.copy(bottom = it.bottom)
+                            } ?: region.bounds,
                             sourceWidth = resolution.bitmap.width,
                             sourceHeight = resolution.bitmap.height,
-                            exclusionZones = exclusionZones.filter { it != region.bounds },
+                            exclusionZones = region.cropExclusionBounds(resolution.regions),
                             requestedPaddingPx = DEFAULT_PADDING_PX
                         )
-                        persistCrop(
-                            sessionId = sessionId,
-                            layoutRevision = requestedRevision,
-                            ownerId = ownerId,
-                            candidateId = revisedCandidateId,
-                            source = resolution.bitmap,
-                            bounds = padded
-                        ).also(stagedCrops::add)
+                        padded?.let { isolatedBounds ->
+                            persistCrop(
+                                sessionId = sessionId,
+                                layoutRevision = requestedRevision,
+                                ownerId = ownerId,
+                                candidateId = revisedCandidateId,
+                                source = resolution.bitmap,
+                                bounds = isolatedBounds
+                            ).also(stagedCrops::add)
+                        }
                     } else null
                     region.candidateId to artifact
                 }
+                val effectiveDecisions = decisions.mapValues { (candidateId, decision) ->
+                    val region = resolution.regions.single { it.candidateId == candidateId }
+                    if (decision.selected && preparedCrops[candidateId] == null) {
+                        decision.copy(
+                            status = CandidateStatus.REVIEW_REQUIRED,
+                            selected = false,
+                            reason = region.ownershipRejectionReason ?: "CROP_ISOLATION_FAILED"
+                        )
+                    } else {
+                        decision
+                    }
+                }
                 val ready = stageLeaseCoordinator.completeOwned(scope, ownerId) {
+                recordDiagnostics(
+                    sessionId,
+                    requestedRevision,
+                    requireNotNull(claim.attempt),
+                    session.sourceContentHash,
+                    resolution.ocrAttempt,
+                    resolution.gemmaDiagnostic,
+                    resolution.gemmaRequested,
+                    resolution.gemmaInferenceStarted
+                )
                 globalOcrSpanDao.insertAll(
                     resolution.globalOcrSpans.mapIndexed { index, span ->
                         CouponProcessingGlobalOcrSpan(
-                            spanId = "$sessionId-r$requestedRevision-global-$index",
+                            spanId = com.example.coupontracker.extraction.candidate.OcrEvidenceId.global(
+                                sessionId, requestedRevision, index
+                            ),
                             sessionId = sessionId,
                             layoutRevision = requestedRevision,
                             text = span.text,
@@ -193,15 +266,24 @@ class LayoutResolutionWorker @AssistedInject constructor(
                         )
                     }
                 )
+                val persistedOcrIds = globalOcrSpanDao
+                    .getForRevision(sessionId, requestedRevision)
+                    .mapTo(hashSetOf()) { it.spanId }
+                com.example.coupontracker.extraction.candidate.OcrEvidenceJoinValidator
+                    .requireAllPresent(
+                        resolution.regions.flatMapTo(linkedSetOf()) { it.ocrSpanIds },
+                        persistedOcrIds
+                    )
                 val now = System.currentTimeMillis()
                 val candidates = resolution.regions.map { region ->
-                    val decision = requireNotNull(decisions[region.candidateId])
+                    val decision = requireNotNull(effectiveDecisions[region.candidateId])
                     val revisedCandidateId = "r$requestedRevision-${region.candidateId}"
                     val ownedSpanIdsJson = region.ocrSpanIds.joinToString(
                         prefix = "[",
                         postfix = "]"
-                    ) { spanId -> "\"$sessionId-$spanId\"" }
+                    ) { spanId -> "\"$spanId\"" }
                     val cropArtifact = preparedCrops[region.candidateId]
+                    val captionBottom = merchantCaptions[region.candidateId]?.bottom.takeIf { cropArtifact != null }
                     val normalized = region.bounds.normalized(
                         resolution.bitmap.width,
                         resolution.bitmap.height
@@ -232,14 +314,14 @@ class LayoutResolutionWorker @AssistedInject constructor(
                         cropPixelRight = cropArtifact?.bounds?.right,
                         cropPixelBottom = cropArtifact?.bounds?.bottom,
                         autoSaveEligible = false,
-                        rejectionReason = decision.reason,
+                        rejectionReason = region.ownershipRejectionReason ?: decision.reason,
                         layoutRevision = requestedRevision,
                         idempotencyKey =
                             "${session.sourceContentHash ?: sessionId}:$revisedCandidateId:${session.pipelineVersion}",
                         normalizedBoundsJson =
                             """{"left":${normalized.left},"top":${normalized.top},"right":${normalized.right},"bottom":${normalized.bottom}}""",
                         ownershipProofJson =
-                            """{"sources":"${region.sources.joinToString("+")}","surfaceComposition":"${region.surfaceComposition.name}","ambiguous":${region.ownershipAmbiguous},"boundaryValidated":${region.boundaryValidated},"ocrSpanIds":$ownedSpanIdsJson}""",
+                            """{"sources":"${region.sources.joinToString("+")}","surfaceComposition":"${region.surfaceComposition.name}","compositeGridSupported":${region.compositeGridSupported},"ambiguous":${region.ownershipAmbiguous},"boundaryValidated":${region.boundaryValidated},"ocrSpanIds":$ownedSpanIdsJson,"merchantCaptionBottom":$captionBottom}""",
                         createdAt = now,
                         updatedAt = now
                     )
@@ -272,7 +354,11 @@ class LayoutResolutionWorker @AssistedInject constructor(
                                 } else {
                                     "OBSERVED"
                                 },
-                                reason = if (region.boundaryValidated) null else "UNRESOLVED_BOUNDARY"
+                                reason = if (region.boundaryValidated) {
+                                    null
+                                } else {
+                                    region.ownershipRejectionReason ?: "UNRESOLVED_BOUNDARY"
+                                }
                             )
                         )
                     }
@@ -290,7 +376,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 }
                 val selectedIds = candidates.filter { candidate ->
                     val originalId = candidate.candidateId.removePrefix("r$requestedRevision-")
-                    decisions[originalId]?.selected == true
+                    effectiveDecisions[originalId]?.selected == true
                 }.map { it.candidateId }
                 if (selectedIds.isNotEmpty()) {
                     candidateDao.select(sessionId, selectedIds, System.currentTimeMillis())
@@ -337,7 +423,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                             null
                         },
                         metadataJson =
-                            """{"intake":"candidate_coordinator","globalOcrLength":${resolution.globalOcrText.length},"gemmaAttempted":${resolution.gemmaAttempted},"diagnostics":"${resolution.diagnostics.joinToString(";")}"}""",
+                            """{"intake":"candidate_coordinator","globalOcrLength":${resolution.globalOcrText.length},"gemmaRequested":${resolution.gemmaRequested},"gemmaInferenceStarted":${resolution.gemmaInferenceStarted},"diagnostics":"${resolution.diagnostics.joinToString(";")}"}""",
                         updatedAt = updatedAt,
                         completedAt = null
                     )
@@ -348,7 +434,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                     return@runCatching Result.success()
                 }
                 snapshotCommitted = true
-                enqueueVerification(ready, session.pipelineVersion)
+                verificationScheduler.enqueueChain(ready, session.pipelineVersion)
                 Result.success()
             } finally {
                 if (!resolution.bitmap.isRecycled) resolution.bitmap.recycle()
@@ -364,15 +450,28 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 is CandidateLayoutCancellationException -> error.gemmaDiagnostic
                 else -> VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED, failureCode = "GEMMA_NOT_INVOKED")
             }
-            recordDiagnostics(
-                sessionId,
-                requestedRevision,
-                requireNotNull(claim.attempt),
-                session.sourceContentHash,
-                ocrAttempt,
-                visualDiagnostic
-            )
-            if (error is kotlinx.coroutines.CancellationException) throw error
+            if (error is kotlinx.coroutines.CancellationException) {
+                withContext(NonCancellable) {
+                    if (!snapshotCommitted) {
+                        deleteArtifacts(sessionId, requestedRevision, stagedCrops.map { it.uri })
+                    }
+                    val now = System.currentTimeMillis()
+                    stageLeaseCoordinator.completeOwned(scope, ownerId, now) {
+                        recordDiagnostics(sessionId, requestedRevision, requireNotNull(claim.attempt),
+                            session.sourceContentHash, ocrAttempt, visualDiagnostic,
+                            (error as? CandidateLayoutCancellationException)?.gemmaRequested ?: false,
+                            (error as? CandidateLayoutCancellationException)?.gemmaInferenceStarted ?: false)
+                        val latest = sessionDao.getById(sessionId) ?: session
+                        sessionDao.update(LayoutCancellationStatePolicy.apply(latest, now))
+                        OwnedStageMutation(
+                            Unit,
+                            CandidateStageTerminalOutcome.REVIEWED,
+                            LayoutCancellationStatePolicy.FAILURE_CODE
+                        )
+                    }
+                }
+                throw error
+            }
             if (!snapshotCommitted) {
                 deleteArtifacts(sessionId, requestedRevision, stagedCrops.map { it.uri })
             }
@@ -383,6 +482,10 @@ class LayoutResolutionWorker @AssistedInject constructor(
             when (CandidateWorkerFailurePolicy.afterFailure(requireNotNull(claim.attempt))) {
                 CandidateWorkerFailureAction.RETRY -> {
                     stageLeaseCoordinator.completeOwned(scope, ownerId, now) {
+                        recordDiagnostics(sessionId, requestedRevision, requireNotNull(claim.attempt),
+                            session.sourceContentHash, ocrAttempt, visualDiagnostic,
+                            (error as? CandidateLayoutCancellationException)?.gemmaRequested ?: false,
+                            (error as? CandidateLayoutCancellationException)?.gemmaInferenceStarted ?: false)
                         sessionDao.update(session.copy(
                             failureCode = "LAYOUT_RETRY_PENDING",
                             failureReason = error.message?.take(500),
@@ -396,6 +499,10 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 }
                 CandidateWorkerFailureAction.FAIL -> {
                     stageLeaseCoordinator.completeOwned(scope, ownerId, now) {
+                        recordDiagnostics(sessionId, requestedRevision, requireNotNull(claim.attempt),
+                            session.sourceContentHash, ocrAttempt, visualDiagnostic,
+                            (error as? CandidateLayoutCancellationException)?.gemmaRequested ?: false,
+                            (error as? CandidateLayoutCancellationException)?.gemmaInferenceStarted ?: false)
                         sessionDao.update(session.copy(
                             status = "FAILED",
                             reviewCandidateCount = 0,
@@ -421,9 +528,31 @@ class LayoutResolutionWorker @AssistedInject constructor(
         stageAttempt: Int,
         artifactIdentity: String?,
         ocrAttempt: OcrAttempt?,
-        gemma: VisualDiagnostic
-    ) = withContext(NonCancellable) {
+        gemma: VisualDiagnostic,
+        gemmaRequested: Boolean,
+        gemmaInferenceStarted: Boolean
+    ) {
         val now = System.currentTimeMillis()
+        val telemetry = GemmaStageTelemetryPolicy.resolve(
+            gemmaRequested, gemmaInferenceStarted, gemma
+        )
+        stageEventDao.insertDiagnostic(
+            CouponProcessingStageEvent(
+                eventId = "$sessionId:$revision:$stageAttempt:GEMMA_LAYOUT_GATE",
+                scopeKey = sessionId,
+                sessionId = sessionId,
+                layoutRevision = revision,
+                stage = "GEMMA_LAYOUT_GATE",
+                attempt = stageAttempt,
+                engineIdentity = gemma.modelIdentity,
+                outcome = telemetry.gateOutcome,
+                inputArtifactIdentity = artifactIdentity,
+                startedAt = now,
+                completedAt = now,
+                latencyMs = 0L,
+                failureCode = telemetry.gateFailureCode
+            )
+        )
         stageEventDao.insertDiagnostic(
             CouponProcessingStageEvent(
                 eventId = "$sessionId:$revision:$stageAttempt:GLOBAL_OCR_DIAGNOSTIC",
@@ -450,12 +579,12 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 stage = "GEMMA_LAYOUT_DIAGNOSTIC",
                 attempt = stageAttempt,
                 engineIdentity = gemma.modelIdentity,
-                outcome = gemma.outcome.name,
+                outcome = telemetry.inferenceOutcome,
                 inputArtifactIdentity = artifactIdentity,
                 startedAt = now - gemma.latencyMs,
                 completedAt = now,
-                latencyMs = gemma.latencyMs,
-                failureCode = gemma.failureCode
+                latencyMs = telemetry.inferenceLatencyMs,
+                failureCode = telemetry.inferenceFailureCode
             )
         )
         Log.i(TAG, "GEMMA_DIAGNOSTIC stage=LAYOUT sessionId=$sessionId revision=$revision outcome=${gemma.outcome} latencyMs=${gemma.latencyMs}")
@@ -469,7 +598,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
             session.sessionId,
             session.layoutRevision
         )
-        enqueueVerification(
+        verificationScheduler.enqueueChain(
             CandidateWorkerRecoveryPolicy.verificationCandidates(
                 session.status,
                 persisted,
@@ -532,40 +661,6 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 sessionId,
                 layoutRevision,
                 it
-            )
-        }
-    }
-
-    private fun enqueueVerification(
-        candidates: List<CouponProcessingCandidate>,
-        pipelineVersion: String
-    ) {
-        val ordered = candidates
-            .filter { it.cropArtifactUri != null }
-            .sortedWith(compareBy<CouponProcessingCandidate> { it.pixelTop }.thenBy { it.pixelLeft })
-        if (ordered.isEmpty()) return
-        ordered.forEach { candidate ->
-            val identity = ProcessingWorkIdentity.candidateVerification(
-                candidate.sessionId,
-                candidate.candidateId,
-                pipelineVersion,
-                candidate.layoutRevision
-            )
-            val request = OneTimeWorkRequestBuilder<CandidateVerificationWorker>()
-                .setInputData(
-                    workDataOf(
-                        CandidateVerificationWorker.KEY_SESSION_ID to candidate.sessionId,
-                        CandidateVerificationWorker.KEY_CANDIDATE_ID to candidate.candidateId,
-                        CandidateVerificationWorker.KEY_CROP_ARTIFACT_URI to candidate.cropArtifactUri
-                    )
-                )
-                .addTag(identity)
-                .setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
-                .build()
-            WorkManager.getInstance(applicationContext).enqueueUniqueWork(
-                identity,
-                ExistingWorkPolicy.KEEP,
-                request
             )
         }
     }

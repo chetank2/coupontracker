@@ -8,11 +8,15 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
+import androidx.work.Operation
+import androidx.work.WorkContinuation
 import androidx.work.WorkManager
 import com.example.coupontracker.data.local.CouponDatabase
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.extraction.candidate.PixelBounds
+import com.google.common.util.concurrent.Futures
+import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
@@ -44,6 +48,22 @@ class SubmitUserCropUseCaseTest {
             .allowMainThreadQueries()
             .build()
         workManager = mockk(relaxed = true)
+        every { workManager.getWorkInfosByTag(any()) } returns
+            Futures.immediateFuture(emptyList())
+        every {
+            workManager.beginUniqueWork(
+                any<String>(),
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
+                any<OneTimeWorkRequest>()
+            )
+        } returns mockk<WorkContinuation> {
+            every { then(any<OneTimeWorkRequest>()) } returns this
+            every { enqueue() } answers {
+                mockk<Operation> {
+                    every { result } returns Futures.immediateFuture(Operation.SUCCESS)
+                }
+            }
+        }
         sourceFile = File(context.cacheDir, "submit-user-crop-source.png")
         Bitmap.createBitmap(SOURCE_WIDTH, SOURCE_HEIGHT, Bitmap.Config.ARGB_8888).also { bitmap ->
             bitmap.eraseColor(Color.WHITE)
@@ -91,9 +111,9 @@ class SubmitUserCropUseCaseTest {
             .filter(File::isFile)
         assertEquals(1, artifacts.size)
         verify(exactly = 1) {
-            workManager.enqueueUniqueWork(
+            workManager.beginUniqueWork(
                 any<String>(),
-                ExistingWorkPolicy.KEEP,
+                ExistingWorkPolicy.APPEND_OR_REPLACE,
                 any<OneTimeWorkRequest>()
             )
         }
@@ -162,9 +182,9 @@ class SubmitUserCropUseCaseTest {
                     .getForCandidate(SESSION_CHANGED, requireNotNull(second.candidateId)).size
             )
             verify(exactly = 2) {
-                workManager.enqueueUniqueWork(
+                workManager.beginUniqueWork(
                     any<String>(),
-                    ExistingWorkPolicy.KEEP,
+                    ExistingWorkPolicy.APPEND_OR_REPLACE,
                     any<OneTimeWorkRequest>()
                 )
             }
@@ -187,7 +207,7 @@ class SubmitUserCropUseCaseTest {
 
         assertTrue(database.couponProcessingCandidateDao().getForSession(SESSION_INVALID).isEmpty())
         verify(exactly = 0) {
-            workManager.enqueueUniqueWork(
+            workManager.beginUniqueWork(
                 any<String>(),
                 any<ExistingWorkPolicy>(),
                 any<OneTimeWorkRequest>()
@@ -227,6 +247,30 @@ class SubmitUserCropUseCaseTest {
         assertEquals(SubmitUserCropOutcome.LEGACY_UNSUPPORTED, result.outcome)
         assertTrue(database.couponProcessingCandidateDao().getForSession("legacy-crop").isEmpty())
         assertEquals("legacy-v1", sessionDao.getById("legacy-crop")?.pipelineVersion)
+    }
+
+    @Test
+    fun `pre durability session cannot create a user crop`() = runBlocking {
+        insertSession("pre-durable")
+        val sessionDao = database.couponProcessingSessionDao()
+        val session = requireNotNull(sessionDao.getById("pre-durable"))
+        sessionDao.update(
+            session.copy(
+                originalSourceUri = null,
+                normalizedSourceUri = null,
+                sourceContentHash = null
+            )
+        )
+
+        val result = useCase()(
+            "pre-durable",
+            REVISION,
+            PixelBounds(20, 20, 120, 120)
+        )
+
+        assertEquals(SubmitUserCropOutcome.INVALID, result.outcome)
+        assertEquals("Source lifecycle is not durable", result.reason)
+        assertTrue(database.couponProcessingCandidateDao().getForSession("pre-durable").isEmpty())
     }
 
     @Test
@@ -271,7 +315,15 @@ class SubmitUserCropUseCaseTest {
         sessionDao = database.couponProcessingSessionDao(),
         candidateDao = database.couponProcessingCandidateDao(),
         boundaryEvidenceDao = database.couponCandidateBoundaryEvidenceDao(),
-        workManager = workManager
+        verificationScheduler = com.example.coupontracker.worker.CandidateVerificationWorkScheduler(
+            workManager,
+            com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator(
+                database,
+                database.couponProcessingSessionDao(),
+                database.couponProcessingStageLeaseDao(),
+                database.couponProcessingStageEventDao()
+            )
+        )
     )
 
     private suspend fun insertSession(sessionId: String) {
@@ -279,6 +331,8 @@ class SubmitUserCropUseCaseTest {
             CouponProcessingSession(
                 sessionId = sessionId,
                 sourceUri = Uri.fromFile(sourceFile).toString(),
+                originalSourceUri = Uri.fromFile(sourceFile).toString(),
+                normalizedSourceUri = Uri.fromFile(sourceFile).toString(),
                 sourceType = "GALLERY",
                 status = "REVIEW_REQUIRED",
                 pipelineVersion = "candidate-v2",

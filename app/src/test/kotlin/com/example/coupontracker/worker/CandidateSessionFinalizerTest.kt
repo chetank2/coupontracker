@@ -2,6 +2,7 @@ package com.example.coupontracker.worker
 
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponProcessingCandidateDao
+import com.example.coupontracker.data.local.CouponDatabase
 import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.data.local.CouponProcessingSessionDao
 import com.example.coupontracker.data.local.CouponProcessingStageLeaseDao
@@ -14,10 +15,11 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class CandidateSessionFinalizerTest {
+    private val database = mockk<CouponDatabase>(relaxed = true)
     private val sessionDao = mockk<CouponProcessingSessionDao>(relaxed = true)
     private val candidateDao = mockk<CouponProcessingCandidateDao>(relaxed = true)
     private val leaseDao = mockk<CouponProcessingStageLeaseDao>(relaxed = true)
-    private val finalizer = CandidateSessionFinalizer(sessionDao, candidateDao, leaseDao)
+    private val finalizer = CandidateSessionFinalizer(database, sessionDao, candidateDao, leaseDao)
 
     @Test
     fun `peer failure cannot terminalize while another candidate lease is active`() = runTest {
@@ -42,11 +44,21 @@ class CandidateSessionFinalizerTest {
         coEvery { candidateDao.get("session", "candidate") } returns candidate
         coEvery { candidateDao.getForRevision("session", 0) } returns listOf(candidate.copy(status = "FAILED"))
 
-        finalizer.failCandidate("session", "candidate", "UNTRUSTED")
+        val reason = "VLM_MALFORMED_RESPONSE:ROOT_KEYS_MISMATCH"
+        finalizer.failCandidate("session", "candidate", reason)
 
-        coVerify { candidateDao.update(match { it.status == "FAILED" && it.rejectionReason == "UNTRUSTED" }) }
+        coVerify {
+            candidateDao.update(match {
+                it.status == "FAILED" &&
+                    it.rejectionReason == reason &&
+                    it.bundleValidationDecision == "REJECT" &&
+                    it.bundleValidationReason == reason &&
+                    !it.autoSaveEligible &&
+                    it.selectedCouponId == null
+            })
+        }
         coVerify { sessionDao.settleActiveSessionCas("session", 0, "FAILED", 0, 0, 1,
-            "NO_TRUSTED_CANDIDATE", "NO_TRUSTED_CANDIDATE", "UNTRUSTED", any(), any()) }
+            "NO_TRUSTED_CANDIDATE", "NO_TRUSTED_CANDIDATE", reason, any(), any()) }
     }
 
     @Test

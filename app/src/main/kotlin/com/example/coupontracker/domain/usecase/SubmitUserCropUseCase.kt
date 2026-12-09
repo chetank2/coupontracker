@@ -5,11 +5,6 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.room.withTransaction
-import androidx.work.ExistingWorkPolicy
-import androidx.work.BackoffPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence
 import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidenceDao
 import com.example.coupontracker.data.local.CouponDatabase
@@ -20,12 +15,10 @@ import com.example.coupontracker.data.processing.CandidateCropArtifactReconciler
 import com.example.coupontracker.domain.processing.CandidateCompleteness
 import com.example.coupontracker.domain.processing.CandidateRegionType
 import com.example.coupontracker.extraction.candidate.PixelBounds
-import com.example.coupontracker.worker.CandidateVerificationWorker
-import com.example.coupontracker.worker.ProcessingWorkIdentity
+import com.example.coupontracker.worker.CandidateVerificationWorkScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.FileOutputStream
-import java.util.concurrent.TimeUnit
 import java.util.UUID
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -46,7 +39,7 @@ class SubmitUserCropUseCase @Inject constructor(
     private val sessionDao: CouponProcessingSessionDao,
     private val candidateDao: CouponProcessingCandidateDao,
     private val boundaryEvidenceDao: CouponCandidateBoundaryEvidenceDao,
-    private val workManager: WorkManager
+    private val verificationScheduler: CandidateVerificationWorkScheduler
 ) {
     suspend operator fun invoke(
         sessionId: String,
@@ -62,6 +55,10 @@ class SubmitUserCropUseCase @Inject constructor(
         if (session.effectiveMode !in AUTHORITATIVE_MODES) {
             return invalid("Session is not authoritative")
         }
+        if (session.originalSourceUri.isNullOrBlank() ||
+            session.normalizedSourceUri.isNullOrBlank() ||
+            session.sourceContentHash.isNullOrBlank()
+        ) return invalid("Source lifecycle is not durable")
         if (session.layoutRevision != expectedRevision) return invalid("Stale layout revision")
         val sourceWidth = session.sourceWidth ?: return invalid("Source width is unavailable")
         val sourceHeight = session.sourceHeight ?: return invalid("Source height is unavailable")
@@ -85,7 +82,8 @@ class SubmitUserCropUseCase @Inject constructor(
         if (session.status !in setOf("REVIEW_REQUIRED", "FAILED")) {
             return invalid("Session is not awaiting crop recovery", candidateId)
         }
-        val sourceUri = session.sourceUri ?: return invalid("Source image is unavailable", candidateId)
+        val sourceUri = requireNotNull(session.normalizedSourceUri)
+        val sourceContentHash = requireNotNull(session.sourceContentHash)
         val cropUri = runCatching {
             persistCrop(sessionId, expectedRevision, candidateId, sourceUri, bounds)
         }.getOrElse { return invalid("Crop could not be persisted", candidateId) }
@@ -172,7 +170,7 @@ class SubmitUserCropUseCase @Inject constructor(
                         cropPixelRight = bounds.right,
                         cropPixelBottom = bounds.bottom,
                         autoSaveEligible = false,
-                        idempotencyKey = "${session.sourceContentHash ?: sessionId}:$candidateId:${session.pipelineVersion}",
+                        idempotencyKey = "$sourceContentHash:$candidateId:${session.pipelineVersion}",
                         normalizedBoundsJson = """{"left":${normalized.left},"top":${normalized.top},"right":${normalized.right},"bottom":${normalized.bottom}}""",
                         ownershipProofJson = """{"source":"USER_CROP","boundaryValidated":true}""",
                         layoutRevision = expectedRevision,
@@ -226,7 +224,9 @@ class SubmitUserCropUseCase @Inject constructor(
             return invalid("Crop state changed before persistence", candidateId)
         }
         if (outcome == SubmitUserCropOutcome.CREATED) {
-            enqueue(sessionId, candidateId, cropUri, session.pipelineVersion, expectedRevision)
+            candidateDao.get(sessionId, candidateId)?.let {
+                verificationScheduler.enqueueChain(listOf(it), session.pipelineVersion)
+            }
         } else {
             deleteCrop(cropUri)
         }
@@ -267,35 +267,6 @@ class SubmitUserCropUseCase @Inject constructor(
 
     private fun invalid(reason: String, candidateId: String? = null) =
         SubmitUserCropResult(candidateId, SubmitUserCropOutcome.INVALID, reason)
-
-    private fun enqueue(
-        sessionId: String,
-        candidateId: String,
-        cropUri: String,
-        pipelineVersion: String,
-        revision: Int
-    ) {
-        val request = OneTimeWorkRequestBuilder<CandidateVerificationWorker>()
-            .setInputData(
-                workDataOf(
-                    CandidateVerificationWorker.KEY_SESSION_ID to sessionId,
-                    CandidateVerificationWorker.KEY_CANDIDATE_ID to candidateId,
-                    CandidateVerificationWorker.KEY_CROP_ARTIFACT_URI to cropUri
-                )
-            )
-            .setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
-            .build()
-        workManager.enqueueUniqueWork(
-            ProcessingWorkIdentity.candidateVerification(
-                sessionId,
-                candidateId,
-                pipelineVersion,
-                revision
-            ),
-            ExistingWorkPolicy.KEEP,
-            request
-        )
-    }
 
     private fun PixelBounds.clamped(width: Int, height: Int): PixelBounds = PixelBounds(
         left.coerceIn(0, width - 1),

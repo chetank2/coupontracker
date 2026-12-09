@@ -2,7 +2,9 @@ package com.example.coupontracker.extraction.candidate
 
 import com.example.coupontracker.domain.processing.CandidateCompleteness
 import com.example.coupontracker.domain.processing.CandidateRegionType
+import com.example.coupontracker.extraction.vision.GemmaVisionPrompts
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -11,11 +13,37 @@ class LayoutAdjudicationTest {
     private val parser = LayoutAdjudicationJsonParser()
 
     @Test
+    fun `layout prompts do not contain copyable example decisions`() {
+        assertFalse(Regex("""\[\d+,\d+,\d+,\d+]""")
+            .containsMatchIn(GemmaVisionPrompts.roughLayoutSeeds(8)))
+        assertFalse(GemmaVisionPrompts.layoutAdjudication(listOf("R1", "R2")).contains("\"r\":\"COUPON\""))
+    }
+
+    @Test
+    fun `rough recovery preserves existing crops and admits only independently proven additions`() {
+        val existing = region().copy(boundaryValidated = true, ownershipAmbiguous = false)
+        val sentinel = region().copy(
+            candidateId = "sentinel",
+            bounds = PixelBounds(0, 0, 400, 800),
+            regionType = CandidateRegionType.FULL_IMAGE_SENTINEL,
+            completeness = CandidateCompleteness.OCCLUDED
+        )
+        val adjacent = existing.copy(candidateId = "new", bounds = PixelBounds(10, 510, 300, 700))
+        val overlap = adjacent.copy(candidateId = "overlap", bounds = PixelBounds(10, 200, 300, 640))
+        val prior = listOf(existing, sentinel)
+
+        assertEquals(prior, mergeRecoveredSurfaces(prior, emptyList()))
+        assertEquals(prior, mergeRecoveredSurfaces(prior, listOf(overlap)))
+        assertEquals(prior, mergeRecoveredSurfaces(prior, listOf(adjacent.copy(boundaryValidated = false))))
+        assertEquals(prior + adjacent, mergeRecoveredSurfaces(prior, listOf(adjacent)))
+    }
+
+    @Test
     fun `strict parser accepts every supplied ID exactly once`() {
         val parsed = parser.parse(
-            raw = """{"proposals":[
-                {"id":"R1","role":"COUPON","completeness":"COMPLETE","foreground":true,"modal":true,"confidence":0.91},
-                {"id":"R2","role":"NON_COUPON","completeness":"OCCLUDED","foreground":false,"modal":false,"confidence":0.88}
+            raw = """{"v":3,"p":[
+                {"id":"R1","r":true,"c":"COMPLETE","f":true,"m":true,"q":0.91},
+                {"id":"R2","r":false,"c":"OCCLUDED","f":false,"m":false,"q":0.88}
             ]}""",
             expectedProposalIds = setOf("R1", "R2")
         )
@@ -24,13 +52,78 @@ class LayoutAdjudicationTest {
     }
 
     @Test
+    fun `omitted and null confidence preserve both coupon and non coupon decisions`() {
+        val measured = region().copy(surfaceComposition = CouponSurfaceComposition.OUTER_SURFACE)
+        val unrelated = measured.copy(candidateId = "unrelated", bounds = PixelBounds(10, 520, 300, 700))
+        val regions = listOf(measured, unrelated)
+        val proposals = regions.toGemmaAdjudicationProposals(400, 800)
+        val parsed = parser.parse(
+            """{"v":3,"p":[
+                {"id":"R1","r":true,"c":"COMPLETE","f":true,"m":false},
+                {"id":"R2","r":false,"c":"COMPLETE","f":false,"m":false,"q":null}
+            ]}""",
+            setOf("R1", "R2")
+        )
+        parsed.proposals.forEach { assertNull(it.confidence) }
+        val adjudicated = ProposalAdjudicationPolicy.apply(
+            regions, proposals, parsed, corroboratedCouponIds = setOf(measured.candidateId)
+        )
+        val decisions = CandidateSelectionPolicy.decide(adjudicated)
+        assertTrue(decisions.single { it.candidateId == measured.candidateId }.selected)
+        assertEquals("NON_COUPON_REGION", decisions.single { it.candidateId == unrelated.candidateId }.reason)
+    }
+
+    @Test
+    fun `only a JSON boolean or null can express the visible role`() {
+        val request = """{"v":3,"p":[{"id":"R1","r":null,"c":"COMPLETE","f":false,"m":false}]}"""
+        assertEquals(VisualRole.UNKNOWN, parser.parse(request, setOf("R1")).proposals.single().visualRole)
+        assertFails { parser.parse(request.replace("null", "\"true\""), setOf("R1")) }
+        assertFails { parser.parse(request.replace("null", "\"COUPON\""), setOf("R1")) }
+    }
+
+    @Test
+    fun `malformed modal flags preserve the positive role without granting foreground`() {
+        val raw = """{"v":3,"p":[{"id":"R1","r":true,"c":"COMPLETE","f":"FOREGROUND","m":true}]}"""
+        val parsed = parser.parse(raw, setOf("R1")).proposals.single()
+        assertEquals(VisualRole.COUPON, parsed.visualRole)
+        assertFalse(parsed.foreground)
+        assertTrue(parsed.modal)
+    }
+
+    @Test
+    fun `fragment and mixed geometry select recovery instead of ID classification`() {
+        val fragment = region().copy(surfaceComposition = CouponSurfaceComposition.FRAGMENT)
+        val mixed = region().copy(
+            candidateId = "mixed",
+            surfaceComposition = CouponSurfaceComposition.MIXED
+        )
+
+        assertTrue(listOf(fragment, mixed).toGemmaAdjudicationProposals(400, 800).isEmpty())
+        assertEquals(
+            1,
+            listOf(region().copy(surfaceComposition = CouponSurfaceComposition.OUTER_SURFACE))
+                .toGemmaAdjudicationProposals(400, 800)
+                .size
+        )
+        assertTrue(
+            listOf(region().copy(
+                surfaceComposition = CouponSurfaceComposition.OUTER_SURFACE,
+                ownershipRejectionReason = PEER_BOUNDARY_OVERLAP
+            )).toGemmaAdjudicationProposals(400, 800).isEmpty()
+        )
+    }
+
+    @Test
     fun `unknown duplicate and missing IDs fail closed`() {
+        assertFails {
+            parser.parse("""{"v":1,"p":[${item("R1")}]}""", setOf("R1"))
+        }
         assertFails {
             parser.parse(response("UNKNOWN"), setOf("R1"))
         }
         assertFails {
             parser.parse(
-                """{"proposals":[${item("R1")},${item("R1")}]}""",
+                """{"v":3,"p":[${item("R1")},${item("R1")}]}""",
                 setOf("R1")
             )
         }
@@ -43,13 +136,13 @@ class LayoutAdjudicationTest {
     fun `coordinates and exact coupon fields are forbidden`() {
         assertFails {
             parser.parse(
-                """{"proposals":[{"id":"R1","role":"COUPON","completeness":"COMPLETE","foreground":false,"modal":false,"confidence":0.9,"bounds":{"x":0}}]}""",
+                """{"v":3,"p":[{"id":"R1","r":true,"c":"COMPLETE","f":false,"m":false,"q":0.9,"bounds":{"x":0}}]}""",
                 setOf("R1")
             )
         }
         assertFails {
             parser.parse(
-                """{"proposals":[{"id":"R1","role":"COUPON","completeness":"COMPLETE","foreground":false,"modal":false,"confidence":0.9,"redeemCode":"BAD"}]}""",
+                """{"v":3,"p":[{"id":"R1","r":true,"c":"COMPLETE","f":false,"m":false,"q":0.9,"redeemCode":"BAD"}]}""",
                 setOf("R1")
             )
         }
@@ -89,13 +182,42 @@ class LayoutAdjudicationTest {
         val adjudicated = ProposalAdjudicationPolicy.apply(
             listOf(measured),
             listOf(proposal),
-            result
+            result,
+            corroboratedCouponIds = setOf(measured.candidateId)
         ).single()
 
         assertEquals(measured.bounds, adjudicated.bounds)
         assertEquals(CandidateRegionType.MODAL, adjudicated.regionType)
+        assertEquals(CouponSurfaceComposition.OUTER_SURFACE, adjudicated.surfaceComposition)
         assertTrue(adjudicated.boundaryValidated)
         assertFalse(adjudicated.ownershipAmbiguous)
+    }
+
+    @Test
+    fun `model confidence is diagnostic and cannot lower measured geometry trust`() {
+        val measured = region().copy(boundaryConfidence = 0.82)
+        val proposal = proposalFor(measured)
+        val adjudicated = ProposalAdjudicationPolicy.apply(
+            listOf(measured),
+            listOf(proposal),
+            LayoutAdjudication(
+                listOf(
+                    ProposalAdjudication(
+                        proposal.proposalId,
+                        VisualRole.COUPON,
+                        CandidateCompleteness.COMPLETE,
+                        foreground = true,
+                        modal = true,
+                        confidence = 0.01
+                    )
+                )
+            ),
+            corroboratedCouponIds = setOf(measured.candidateId)
+        ).single()
+
+        assertEquals(0.82, adjudicated.boundaryConfidence, 0.0)
+        assertEquals(CandidateRegionType.MODAL, adjudicated.regionType)
+        assertTrue(adjudicated.boundaryValidated)
     }
 
     @Test
@@ -116,12 +238,83 @@ class LayoutAdjudicationTest {
                         confidence = 0.99
                     )
                 )
-            )
+            ),
+            corroboratedCouponIds = setOf(measured.candidateId)
         ).single()
 
         assertEquals(CandidateCompleteness.PARTIAL_BOTTOM, adjudicated.completeness)
         assertFalse(adjudicated.boundaryValidated)
         assertTrue(adjudicated.ownershipAmbiguous)
+        assertEquals(measured.surfaceComposition, adjudicated.surfaceComposition)
+    }
+
+    @Test
+    fun `visual partial label cannot downgrade independently owned complete measurement`() {
+        val measured = region().copy(boundaryValidated = true, ownershipAmbiguous = false)
+        val proposal = proposalFor(measured)
+        val adjudicated = ProposalAdjudicationPolicy.apply(
+            listOf(measured),
+            listOf(proposal),
+            LayoutAdjudication(
+                listOf(
+                    ProposalAdjudication(
+                        proposal.proposalId,
+                        VisualRole.COUPON,
+                        CandidateCompleteness.PARTIAL_BOTTOM,
+                        foreground = false,
+                        modal = false,
+                        confidence = 0.99
+                    )
+                )
+            )
+        ).single()
+
+        assertEquals(CandidateCompleteness.COMPLETE, adjudicated.completeness)
+        assertTrue(adjudicated.boundaryValidated)
+        assertFalse(adjudicated.ownershipAmbiguous)
+    }
+
+    @Test
+    fun `an isolated rechecked closure can resolve a partial label only with local coupon proof`() {
+        val measured = region().copy(surfaceComposition = CouponSurfaceComposition.OUTER_SURFACE)
+        val proposal = proposalFor(measured)
+        val partial = ProposalAdjudication(
+            proposal.proposalId, VisualRole.COUPON, CandidateCompleteness.PARTIAL_BOTTOM,
+            foreground = false, modal = false, confidence = null
+        )
+        val ids = setOf(measured.candidateId)
+        fun decide(region: FusedCandidateRegion, decision: ProposalAdjudication, evidence: Set<String>) =
+            ProposalAdjudicationPolicy.apply(
+                listOf(region), listOf(proposal), LayoutAdjudication(listOf(decision)), evidence, ids
+            ).single()
+
+        assertTrue(decide(measured, partial, ids).boundaryValidated)
+        assertFalse(decide(measured, partial, emptySet()).boundaryValidated)
+        assertFalse(decide(measured, partial.copy(completeness = CandidateCompleteness.OCCLUDED), ids).boundaryValidated)
+        assertFalse(decide(measured.copy(completeness = CandidateCompleteness.PARTIAL_BOTTOM), partial, ids).boundaryValidated)
+    }
+
+    @Test
+    fun `Gemma cannot newly admit a coupon without local offer and redemption evidence`() {
+        val measured = region()
+        val proposal = proposalFor(measured)
+        val coupon = parser.parse(response(proposal.proposalId), setOf(proposal.proposalId))
+        val adjudicated = ProposalAdjudicationPolicy.apply(listOf(measured), listOf(proposal), coupon).single()
+
+        assertFalse(adjudicated.boundaryValidated)
+        assertTrue(adjudicated.ownershipAmbiguous)
+        assertFalse(CouponOcrRoleClassifier.hasOfferWithRedemptionArea("Folder name\nCANCEL\nOK"))
+        assertFalse(CouponOcrRoleClassifier.hasOfferWithRedemptionArea("Flat ₹300 off\nValid till 31 May"))
+        assertTrue(CouponOcrRoleClassifier.hasOfferWithRedemptionArea("Flat ₹300 off\nCollect now"))
+    }
+
+    @Test
+    fun `local corroboration accepts priced and quantified benefits but excludes repeated footers`() {
+        val price = "won a kettle at 1100\nDetails Shop now"
+        assertTrue(CouponOcrRoleClassifier.hasOfferWithRedemptionArea(price))
+        assertTrue(CouponOcrRoleClassifier.hasOfferWithRedemptionArea("2X speeds\nClaim now"))
+        assertFalse(CouponOcrRoleClassifier.hasOfferWithRedemptionArea("Details Shop now\n$price"))
+        assertFalse(CouponOcrRoleClassifier.hasOfferWithRedemptionArea("2X speeds\nFolder name\nOK"))
     }
 
     @Test
@@ -147,6 +340,66 @@ class LayoutAdjudicationTest {
 
         assertFalse(adjudicated.boundaryValidated)
         assertTrue(adjudicated.ownershipAmbiguous)
+        assertEquals(measured.surfaceComposition, adjudicated.surfaceComposition)
+    }
+
+    @Test
+    fun `high confidence coupon role cannot promote a hard rejected region`() {
+        val measured = region().copy(
+            ownershipRejectionReason = PEER_BOUNDARY_OVERLAP,
+            surfaceComposition = CouponSurfaceComposition.FRAGMENT
+        )
+        val proposal = proposalFor(measured)
+
+        val adjudicated = ProposalAdjudicationPolicy.apply(
+            listOf(measured),
+            listOf(proposal),
+            LayoutAdjudication(
+                listOf(
+                    ProposalAdjudication(
+                        proposal.proposalId,
+                        VisualRole.COUPON,
+                        CandidateCompleteness.COMPLETE,
+                        foreground = false,
+                        modal = false,
+                        confidence = 0.99
+                    )
+                )
+            )
+        ).single()
+
+        assertEquals(measured, adjudicated)
+        assertEquals(PEER_BOUNDARY_OVERLAP, adjudicated.ownershipRejectionReason)
+    }
+
+    @Test
+    fun `foreground modal role cannot promote a hard rejected region`() {
+        val measured = region().copy(
+            ownershipRejectionReason = PEER_BOUNDARY_OVERLAP,
+            surfaceComposition = CouponSurfaceComposition.FRAGMENT
+        )
+        val proposal = proposalFor(measured)
+
+        val adjudicated = ProposalAdjudicationPolicy.apply(
+            listOf(measured),
+            listOf(proposal),
+            LayoutAdjudication(
+                listOf(
+                    ProposalAdjudication(
+                        proposal.proposalId,
+                        VisualRole.COUPON,
+                        CandidateCompleteness.COMPLETE,
+                        foreground = true,
+                        modal = true,
+                        confidence = 0.99
+                    )
+                )
+            )
+        ).single()
+
+        assertEquals(measured, adjudicated)
+        assertEquals(CandidateRegionType.CARD, adjudicated.regionType)
+        assertEquals(0, adjudicated.foregroundRank)
     }
 
     @Test
@@ -236,10 +489,10 @@ class LayoutAdjudicationTest {
         assertTrue(adjudicated.ownershipAmbiguous)
     }
 
-    private fun response(id: String): String = """{"proposals":[${item(id)}]}"""
+    private fun response(id: String): String = """{"v":3,"p":[${item(id)}]}"""
 
     private fun item(id: String): String =
-        """{"id":"$id","role":"COUPON","completeness":"COMPLETE","foreground":false,"modal":false,"confidence":0.9}"""
+        """{"id":"$id","r":true,"c":"COMPLETE","f":false,"m":false,"q":0.9}"""
 
     private fun region() = FusedCandidateRegion(
         candidateId = "candidate-card-10-20-300-500",

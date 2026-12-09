@@ -2,6 +2,7 @@ package com.example.coupontracker.domain.usecase
 
 import androidx.room.withTransaction
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidenceDao
+import com.example.coupontracker.data.local.CouponCandidateOcrSpanDao
 import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidenceDao
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
 import com.example.coupontracker.data.local.CouponDatabase
@@ -36,6 +37,7 @@ class CommitProcessingCandidateUseCase @Inject constructor(
     private val sessionDao: CouponProcessingSessionDao,
     private val candidateDao: CouponProcessingCandidateDao,
     private val evidenceDao: CouponCandidateFieldEvidenceDao,
+    private val candidateOcrSpanDao: CouponCandidateOcrSpanDao,
     private val boundaryEvidenceDao: CouponCandidateBoundaryEvidenceDao,
     private val repository: CouponRepository
 ) {
@@ -67,11 +69,17 @@ class CommitProcessingCandidateUseCase @Inject constructor(
         val persistedEvidence = evidenceDao.getForCandidate(sessionId, candidateId)
         val decision = CandidateReviewSaveEligibilityPolicy.evaluate(
             CandidateReviewSaveEligibilityInput(
-                session.layoutRevision,
-                candidate,
-                boundaryEvidenceDao.acceptedCount(sessionId, candidateId),
-                persistedEvidence.any { it.fieldType == "RAW_CROP_OCR" && it.source == "OCR" },
-                coupon
+                activeRevision = session.layoutRevision,
+                candidate = candidate,
+                acceptedBoundaryEvidenceCount = boundaryEvidenceDao.acceptedCount(sessionId, candidateId),
+                hasNonBlankRawCropEvidence = persistedEvidence.hasAcceptedNonBlankRawCropOcr(),
+                coupon = coupon,
+                expirySupportedByCropOcr = coupon.expiryDate == null || persistedEvidence.any {
+                    it.fieldType == "EXPIRY" && it.source == "OCR" && it.status == "ACCEPTED" &&
+                        it.proposedValue == coupon.expiryDate.time.toString()
+                },
+                sourceWidth = session.sourceWidth,
+                sourceHeight = session.sourceHeight
             )
         )
         require(decision.eligible) { "Candidate cannot be saved: ${decision.reason}" }
@@ -87,6 +95,7 @@ class CommitProcessingCandidateUseCase @Inject constructor(
             "Candidate review decision is already owned"
         }
         failIfRequested(failAt, ReviewCommitFailurePoint.AFTER_COMMITTING_CLAIM)
+        evidenceDao.supersedeAcceptedExtractionEvidence(sessionId, candidateId, now)
         evidenceDao.insertAll(userEvidence)
         failIfRequested(failAt, ReviewCommitFailurePoint.AFTER_EVIDENCE)
         val couponId = repository.saveOrMergeCoupon(
@@ -203,14 +212,7 @@ class CommitProcessingCandidateUseCase @Inject constructor(
             "Candidate has no accepted typed boundary evidence"
         }
         require(candidate.cropArtifactUri != null) { "Candidate crop artifact is missing" }
-        require(evidenceDao.acceptedCount(sessionId, candidateId) > 0) {
-            "Candidate has no accepted field provenance"
-        }
-        require(
-            evidenceDao.acceptedRequiredFieldCountWithAuthority(sessionId, candidateId) == 4
-        ) {
-            "Candidate required fields lack crop-scoped authority evidence"
-        }
+        requireCurrentAcceptedBundle(sessionId, candidateId, coupon)
         if (validation.visualStateRequired) {
             require(evidenceDao.acceptedVisualStateVerificationCount(sessionId, candidateId) > 0) {
                 "Candidate required visual state lacks accepted typed VLM evidence"
@@ -320,4 +322,75 @@ class CommitProcessingCandidateUseCase @Inject constructor(
 
     private fun datesEqual(left: Date?, right: Date?): Boolean =
         left?.time == right?.time
+
+    private suspend fun requireCurrentAcceptedBundle(
+        sessionId: String,
+        candidateId: String,
+        coupon: Coupon
+    ) {
+        val currentSpanIds = candidateOcrSpanDao.getForCandidate(sessionId, candidateId)
+            .mapTo(hashSetOf()) { it.spanId }
+        require(currentSpanIds.isNotEmpty()) { "Candidate has no current crop OCR snapshot" }
+        val accepted = evidenceDao.getForCandidate(sessionId, candidateId).filter {
+            it.status == "ACCEPTED" && it.source in EXTRACTION_EVIDENCE_SOURCES
+        }
+
+        fun spanIds(row: CouponCandidateFieldEvidence): Set<String> =
+            EVIDENCE_SPAN_ID.findAll(row.ocrSpanIdsJson)
+                .map { it.groupValues[1] }
+                .toSet()
+
+        fun currentOcr(field: String, value: String?, absence: String? = null): Boolean {
+            val fieldRows = accepted.filter { it.source == "OCR" && it.fieldType == field }
+            val current = fieldRows.filter { row ->
+                row.proposedValue == value && row.absenceState == absence &&
+                    spanIds(row).isNotEmpty() && spanIds(row).all(currentSpanIds::contains)
+            }
+            val currentValues = fieldRows.filter { row ->
+                val ids = spanIds(row)
+                ids.isNotEmpty() && ids.all(currentSpanIds::contains)
+            }.map { it.proposedValue to it.absenceState }.distinct()
+            return current.isNotEmpty() && currentValues == listOf(value to absence)
+        }
+
+        fun currentVisualAbsence(field: String, absence: String): Boolean = accepted.any {
+            it.source == "VLM_VISUAL_STATE" && it.fieldType == field &&
+                it.proposedValue == null && it.absenceState == absence
+        }
+
+        require(currentOcr("STORE", coupon.storeName)) {
+            "Coupon store does not match current accepted crop OCR evidence"
+        }
+        require(currentOcr("OFFER", coupon.description)) {
+            "Coupon offer does not match current accepted crop OCR evidence"
+        }
+        when (coupon.codeState) {
+            Coupon.CodeState.PRESENT -> require(
+                coupon.redeemCode != null && currentOcr("CODE", coupon.redeemCode)
+            ) { "Coupon code does not match current accepted crop OCR evidence" }
+            Coupon.CodeState.NO_CODE_NEEDED -> require(
+                coupon.redeemCode == null && (
+                    currentOcr("CODE", null, Coupon.CodeState.NO_CODE_NEEDED) ||
+                        currentVisualAbsence("CODE", Coupon.CodeState.NO_CODE_NEEDED)
+                    )
+            ) { "Coupon no-code state lacks current accepted crop authority" }
+            else -> error("Coupon code state is not commit-authorized")
+        }
+        when (coupon.expiryState) {
+            Coupon.ExpiryState.PRESENT -> require(
+                coupon.expiryDate != null &&
+                    currentOcr("EXPIRY", coupon.expiryDate.time.toString())
+            ) { "Coupon expiry does not match current accepted crop OCR evidence" }
+            Coupon.ExpiryState.NOT_VISIBLE -> require(
+                coupon.expiryDate == null &&
+                    currentVisualAbsence("EXPIRY", Coupon.ExpiryState.NOT_VISIBLE)
+            ) { "Coupon expiry absence lacks current accepted visual evidence" }
+            else -> error("Coupon expiry state is not commit-authorized")
+        }
+    }
+
+    private companion object {
+        val EXTRACTION_EVIDENCE_SOURCES = setOf("OCR", "VLM_VISUAL_STATE")
+        val EVIDENCE_SPAN_ID = Regex("\\\"([^\\\"]+)\\\"")
+    }
 }

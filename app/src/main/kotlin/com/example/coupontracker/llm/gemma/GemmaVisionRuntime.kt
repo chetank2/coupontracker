@@ -3,17 +3,16 @@ package com.example.coupontracker.llm.gemma
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
-import android.os.Build
 import android.util.Log
 import com.example.coupontracker.model.ModelPaths
+import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.io.File
-import java.util.concurrent.TimeUnit
-import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 import kotlin.system.measureTimeMillis
@@ -26,37 +25,30 @@ import kotlin.system.measureTimeMillis
  * builds with Java 17.
  */
 @Singleton
-class GemmaVisionRuntime @Inject constructor(
-    @ApplicationContext private val context: Context
+class GemmaVisionRuntime internal constructor(
+    @ApplicationContext private val context: Context,
+    private val gateway: GemmaVisionRemoteGateway,
+    private val runtimePolicy: VisionRuntimePolicy = VisionRuntimePolicy.default()
 ) {
+    @Inject constructor(@ApplicationContext context: Context) : this(
+        context,
+        GemmaVisionRemoteGateway(context),
+        VisionRuntimePolicy.default()
+    )
 
-    private val mutex = Mutex()
-    @Volatile private var inference: Any? = null
-
-    init {
-        AppContextHolder.context = context.applicationContext
-    }
+    private val readinessMutex = Mutex()
+    @Volatile private var currentProcessVerified = false
 
     suspend fun runVisionInference(bitmap: Bitmap, prompt: String): String? =
-        withContext(Dispatchers.IO) {
-            val engine = try {
-                acquireOrThrow()
-            } catch (e: Exception) {
-                Log.w(TAG, "Gemma vision runtime is not ready", e)
-                return@withContext null
-            }
-            mutex.withLock {
-                try {
-                    generateVision(engine, bitmap, prompt, VisionRequestOptions())
-                } catch (e: Exception) {
-                    Log.w(TAG, "Gemma vision inference failed", e)
-                    null
-                }
-            }
+        try {
+            runVisionInferenceOrThrow(bitmap, prompt)
+        } catch (error: Throwable) {
+            Log.w(TAG, "Gemma vision inference failed", error)
+            null
         }
 
     suspend fun runVisionInferenceOrThrow(bitmap: Bitmap, prompt: String): String =
-        runVisionInferenceOrThrow(bitmap, prompt, RESPONSE_TIMEOUT_MS)
+        runVisionInferenceOrThrow(bitmap, prompt, runtimePolicy.fieldLabelResponseTimeoutMs)
 
     suspend fun runVisionInferenceOrThrow(
         bitmap: Bitmap,
@@ -73,33 +65,25 @@ class GemmaVisionRuntime @Inject constructor(
         prompt: String,
         options: VisionRequestOptions
     ): String = withContext(Dispatchers.IO) {
+        val settled = AtomicBoolean(false)
         try {
-            val engine = acquireOrThrow()
-            val lockStartMs = System.currentTimeMillis()
-            val response = mutex.withLock {
-                val lockWaitMs = System.currentTimeMillis() - lockStartMs
-                Log.i(
-                    TAG,
-                    "GEMMA_VISION_STAGE_STARTED stage=${options.stage} image=${bitmap.width}x${bitmap.height} " +
-                        "promptChars=${prompt.length} maxImageEdge=${options.maxImageEdge} " +
-                        "contextTokens=$DEFAULT_MAX_TOKENS responseTimeoutMs=${options.responseTimeoutMs} " +
-                        "lockWaitMs=$lockWaitMs"
-                )
-                generateVision(engine, bitmap, prompt, options, lockWaitMs)
-            }
-            recordHealth(GemmaVisionRuntimeState.READY, "Vision inference completed")
-            response
-        } catch (error: Throwable) {
-            val message = error.fullMessage()
-            val state = classifyFailure(message)
-            recordHealth(
-                state,
-                when (state) {
-                    GemmaVisionRuntimeState.INCOMPATIBLE_RUNTIME ->
-                        "Gemma Vision requires a GPU/OpenCL runtime that is unavailable on this device."
-                    else -> message.lineSequence().firstOrNull().orEmpty().take(240)
+            inferWithoutHealthRecording(
+                bitmap = bitmap,
+                prompt = prompt,
+                options = options,
+                enforceReadyAtAdmission = true,
+                onSuccessSettled = {
+                    settled.set(true)
+                    recordHealth(GemmaVisionRuntimeState.READY, "Vision inference completed")
+                    currentProcessVerified = true
+                },
+                onFailureSettled = { error ->
+                    settled.set(true)
+                    recordInferenceFailure(error)
                 }
             )
+        } catch (error: Throwable) {
+            if (settled.compareAndSet(false, true)) recordInferenceFailure(error)
             throw error
         }
     }
@@ -120,222 +104,234 @@ class GemmaVisionRuntime @Inject constructor(
                 message = "Model installed; runtime has not been verified"
             )
         }
-        val state = preferences.getString(KEY_RUNTIME_STATE, null)
+        var state = preferences.getString(KEY_RUNTIME_STATE, null)
             ?.let { stored -> GemmaVisionRuntimeState.entries.firstOrNull { it.name == stored } }
             ?: GemmaVisionRuntimeState.NOT_TESTED
+        val message = preferences.getString(KEY_RUNTIME_MESSAGE, null)
+            ?: "Model installed; runtime has not been verified"
+        var incident = preferences.getString(KEY_RECOVERY_INCIDENT, null)
+            ?.let { stored -> GemmaVisionRecoveryIncident.entries.firstOrNull { it.name == stored } }
+        if (state == GemmaVisionRuntimeState.FAILED && incident == null) {
+            incident = legacyRecoveryIncident(message)
+            if (incident != null) {
+                state = GemmaVisionRuntimeState.RECOVERY_REQUIRED
+                preferences.edit()
+                    .putString(KEY_RUNTIME_STATE, state.name)
+                    .putString(KEY_RECOVERY_INCIDENT, incident.name)
+                    .putInt(KEY_RECOVERY_ATTEMPT, 0)
+                    .apply()
+            }
+        }
         return GemmaVisionRuntimeHealth(
             state = state,
-            message = preferences.getString(KEY_RUNTIME_MESSAGE, null)
-                ?: "Model installed; runtime has not been verified",
-            checkedAt = preferences.getLong(KEY_CHECKED_AT, 0L).takeIf { it > 0L }
+            message = message,
+            checkedAt = preferences.getLong(KEY_CHECKED_AT, 0L).takeIf { it > 0L },
+            recoveryIncident = incident,
+            recoveryAttempt = preferences.getInt(KEY_RECOVERY_ATTEMPT, -1).takeIf { it >= 0 }
         )
     }
 
-    suspend fun runHealthCheck(): GemmaVisionRuntimeHealth {
-        if (!modelBundleExists()) return currentHealth()
+    /** The next inference request performs one fresh, serialized health check and never retries itself. */
+    suspend fun recoverIfRequired(): GemmaVisionRuntimeHealth = withContext(Dispatchers.IO) {
+        if (!modelBundleExists()) return@withContext currentHealth()
+        readinessMutex.withLock {
+            if (currentHealth().state != GemmaVisionRuntimeState.RECOVERY_REQUIRED) {
+                return@withLock currentHealth()
+            }
+            runHealthProbe(recovery = true)
+        }
+    }
+
+    /**
+     * Proves the persisted runtime state in this process before a session queues field work.
+     * Concurrent callers share one prepare/probe lifecycle; ordinary inference gates stay passive.
+     */
+    suspend fun ensureCurrentProcessReady(): GemmaVisionRuntimeHealth =
+        withContext(Dispatchers.IO) {
+            if (!modelBundleExists()) return@withContext currentHealth()
+            readinessMutex.withLock {
+                val before = currentHealth()
+                when (before.state) {
+                    GemmaVisionRuntimeState.NOT_TESTED,
+                    GemmaVisionRuntimeState.READY,
+                    GemmaVisionRuntimeState.RECOVERY_REQUIRED -> Unit
+                    else -> return@withLock before
+                }
+                if (currentProcessVerified && gateway.isReady &&
+                    before.state == GemmaVisionRuntimeState.READY
+                ) {
+                    return@withLock before
+                }
+                runHealthProbe(
+                    recovery = before.state == GemmaVisionRuntimeState.RECOVERY_REQUIRED
+                )
+            }
+        }
+
+    suspend fun runHealthCheck(): GemmaVisionRuntimeHealth = withContext(Dispatchers.IO) {
+        if (!modelBundleExists()) return@withContext currentHealth()
+        readinessMutex.withLock {
+            runHealthProbe(
+                recovery = currentHealth().state == GemmaVisionRuntimeState.RECOVERY_REQUIRED
+            )
+        }
+    }
+
+    private suspend fun runHealthProbe(recovery: Boolean): GemmaVisionRuntimeHealth {
         val bitmap = Bitmap.createBitmap(32, 32, Bitmap.Config.ARGB_8888).apply {
             eraseColor(Color.WHITE)
         }
+        val settled = AtomicBoolean(false)
         return try {
-            runVisionInferenceOrThrow(
+            val prepareStage = if (recovery) {
+                "recovery_health_check_prepare"
+            } else {
+                "health_check_prepare"
+            }
+            if (recovery || !gateway.isReady) {
+                prepareGateway(
+                    prepareStage,
+                    resetEndpoint = recovery,
+                    budget = GemmaVisionGenerationBudgetPolicy.health()
+                )
+            }
+            inferWithoutHealthRecording(
                 bitmap = bitmap,
                 prompt = "Reply with exactly READY.",
                 options = VisionRequestOptions(
-                    stage = "health_check",
+                    stage = if (recovery) "recovery_health_check" else "health_check",
                     maxImageEdge = 32,
-                    responseTimeoutMs = HEALTH_CHECK_TIMEOUT_MS
-                )
+                    responseTimeoutMs = runtimePolicy.fieldLabelResponseTimeoutMs,
+                    generationBudget = GemmaVisionGenerationBudgetPolicy.health()
+                ),
+                onSuccessSettled = {
+                    settled.set(true)
+                    recordHealth(
+                        GemmaVisionRuntimeState.READY,
+                        if (recovery) {
+                            "Vision runtime recovered"
+                        } else {
+                            "Vision health check completed"
+                        }
+                    )
+                    currentProcessVerified = true
+                },
+                onFailureSettled = { error ->
+                    settled.set(true)
+                    recordHealthProbeFailure(error, recovery)
+                }
             )
             currentHealth()
-        } catch (_: Throwable) {
+        } catch (error: Throwable) {
+            if (settled.compareAndSet(false, true)) recordHealthProbeFailure(error, recovery)
             currentHealth()
         } finally {
             bitmap.recycle()
         }
     }
 
-    fun invalidateHealth() {
-        healthPreferences().edit().clear().apply()
-        release()
+    private fun recordHealthProbeFailure(error: Throwable, recovery: Boolean) {
+        currentProcessVerified = false
+        val message = error.fullMessage()
+        if (recovery) {
+            // A recovery probe is the bounded proof step. If it fails, do not
+            // schedule another implicit recovery loop.
+            recordFailureHealth(error, message)
+        } else {
+            error.recoveryIncidentOrNull()?.let(::recordRecoveryRequired)
+                ?: recordFailureHealth(error, message)
+        }
     }
 
-    suspend fun prepare(stage: String = "vision") = withContext(Dispatchers.IO) {
-        if (inference != null) return@withContext
+    internal suspend fun validateStagedModel(model: File) = readinessMutex.withLock {
+        currentProcessVerified = false
+        gateway.validateModel(model.absolutePath, ENGINE_PREPARE_TIMEOUT_MS)
+    }
+
+    suspend fun invalidateHealth() {
+        currentProcessVerified = false
+        healthPreferences().edit().clear().apply()
+        gateway.shutdown()
+    }
+
+    suspend fun prepare(
+        stage: String = "vision",
+        budget: GemmaVisionGenerationBudget =
+            GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(0)
+    ) = withContext(Dispatchers.IO) {
+        if (gateway.isReady) return@withContext
+        try {
+            prepareGateway(stage, budget = budget)
+        } catch (error: Throwable) {
+            val message = error.fullMessage()
+            error.recoveryIncidentOrNull()?.let(::recordRecoveryRequired)
+                ?: recordFailureHealth(error, message)
+            throw error
+        }
+    }
+
+    private suspend fun prepareGateway(
+        stage: String,
+        resetEndpoint: Boolean = false,
+        budget: GemmaVisionGenerationBudget = GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(0)
+    ) {
         val elapsedMs = measureTimeMillis {
-            acquireOrThrow()
+            gateway.prepare(stage, ENGINE_PREPARE_TIMEOUT_MS, budget, resetEndpoint)
         }
         Log.i(TAG, "GEMMA_VISION_RUNTIME_READY stage=$stage elapsedMs=$elapsedMs")
     }
 
-    fun isReady(): Boolean = inference != null
-
-    fun release() {
-        synchronized(this) {
-            runCatching { (inference as? AutoCloseable)?.close() }
-            inference = null
-        }
-    }
-
-    fun modelBundleExists(): Boolean = ModelPaths.getGemmaVisionInstallStatus(context).installed
-
-    private fun acquireOrThrow(): Any {
-        val cached = inference
-        if (cached != null) return cached
-        synchronized(this) {
-            inference?.let { return it }
-            val status = ModelPaths.getGemmaVisionInstallStatus(context)
-            val model = status.modelFile ?: throw IllegalStateException(status.message)
-            val visionOptions = buildVisionOptionsIfPresent()
-            val options = GemmaRuntime.buildInferenceOptions(
-                modelPath = model.absolutePath,
-                maxTokens = DEFAULT_MAX_TOKENS,
-                maxImages = 1,
-                visionOptions = visionOptions,
-                preferredBackendName = preferredBackendName()
-            )
-            inference = runCatching { GemmaRuntime.createInference(options) }
-                .getOrElse { error ->
-                    throw IllegalStateException(
-                        "Gemma Vision runtime could not initialize ${model.name}: ${error.message}",
-                        error
-                    )
-                }
-            return requireNotNull(inference) { "Gemma Vision runtime initialized to null." }
-        }
-    }
-
-    private fun generateVision(
-        engine: Any,
+    private suspend fun inferWithoutHealthRecording(
         bitmap: Bitmap,
         prompt: String,
-        requestOptions: VisionRequestOptions,
-        lockWaitMs: Long = 0L
+        options: VisionRequestOptions,
+        enforceReadyAtAdmission: Boolean = false,
+        onSuccessSettled: () -> Unit = {},
+        onFailureSettled: (Throwable) -> Unit = {}
     ): String {
+        Log.i(
+            TAG,
+            "GEMMA_VISION_STAGE_QUEUED stage=${options.stage} image=${bitmap.width}x${bitmap.height} " +
+                "promptChars=${prompt.length} maxImageEdge=${options.maxImageEdge} " +
+                "requestKind=${options.generationBudget.requestKind.name} " +
+                "maxOutputTokens=${options.generationBudget.maxOutputTokens} " +
+                "responseTimeoutMs=${options.responseTimeoutMs}"
+        )
         val startedAt = System.currentTimeMillis()
-        val sessionClass = Class.forName(GemmaRuntime.LLM_SESSION_CLASS)
-        val sessionOptions = GemmaRuntime.buildSessionOptions(enableVision = true)
-        val sessionStartMs = System.currentTimeMillis()
-        val session = invokeUnwrapped {
-            sessionClass
-                .getMethod(
-                    "createFromOptions",
-                    Class.forName(GemmaRuntime.LLM_INFERENCE_CLASS),
-                    Class.forName(GemmaRuntime.LLM_SESSION_OPTIONS_CLASS)
-                )
-                .invoke(null, engine, sessionOptions)
-        }
-        val sessionMs = System.currentTimeMillis() - sessionStartMs
-        val scaleStartMs = System.currentTimeMillis()
-        val scaledBitmap = bitmap.scaleForVision(requestOptions.maxImageEdge)
-        val scaleMs = System.currentTimeMillis() - scaleStartMs
-        val bridgeStartMs = System.currentTimeMillis()
-        val mpImage = runCatching { buildMpImage(scaledBitmap) }
-            .getOrElse { error ->
-                throw IllegalStateException(
-                    "MediaPipe image bridge is unavailable: ${error.message}",
-                    error
-                )
-            }
-        val bridgeMs = System.currentTimeMillis() - bridgeStartMs
-
-        try {
-            val enqueueStartMs = System.currentTimeMillis()
-            invokeUnwrapped {
-                sessionClass.getMethod("addImage", Class.forName(MP_IMAGE_CLASS)).invoke(session, mpImage)
-            }
-            invokeUnwrapped {
-                sessionClass.getMethod("addQueryChunk", String::class.java).invoke(session, prompt)
-            }
-            val future = invokeUnwrapped {
-                sessionClass.getMethod("generateResponseAsync").invoke(session)
-            }
-            val enqueueMs = System.currentTimeMillis() - enqueueStartMs
-            return try {
-                val waitStartMs = System.currentTimeMillis()
-                val response = future.javaClass
-                    .getMethod("get", Long::class.javaPrimitiveType, TimeUnit::class.java)
-                    .invoke(future, requestOptions.responseTimeoutMs, TimeUnit.MILLISECONDS) as String
-                val waitMs = System.currentTimeMillis() - waitStartMs
-                val elapsedMs = System.currentTimeMillis() - startedAt
+        return gateway.infer(
+            bitmap = bitmap,
+            prompt = prompt,
+            options = options,
+            onAdmitted = { admitted ->
+                if (enforceReadyAtAdmission &&
+                    currentHealth().state != GemmaVisionRuntimeState.READY
+                ) {
+                    throw GemmaVisionRuntimeRecoveryPendingException()
+                }
+                options.onAdmitted()
                 Log.i(
                     TAG,
-                    "GEMMA_VISION_STAGE_COMPLETED stage=${requestOptions.stage} chars=${response.length} " +
-                        "jsonComplete=${hasCompleteJsonObject(response)} " +
-                        "elapsedMs=$elapsedMs lockWaitMs=$lockWaitMs sessionMs=$sessionMs scaleMs=$scaleMs " +
-                        "bridgeMs=$bridgeMs enqueueMs=$enqueueMs waitMs=$waitMs"
+                    "GEMMA_VISION_STAGE_ADMITTED request=${admitted.requestId} " +
+                        "stage=${admitted.stage} queueWaitMs=${admitted.queueWaitMs}"
                 )
-                Log.d(
-                    TAG,
-                    "Gemma vision response chars=${response.length} elapsedMs=$elapsedMs " +
-                        "timeoutMs=${requestOptions.responseTimeoutMs}"
-                )
-                response
-            } catch (error: Throwable) {
-                val cause = error.cause ?: error
-                if (cause is TimeoutException) {
-                    runCatching { sessionClass.getMethod("cancelGenerateResponseAsync").invoke(session) }
-                    val elapsedMs = System.currentTimeMillis() - startedAt
-                    Log.w(
-                        TAG,
-                        "GEMMA_VISION_STAGE_TIMEOUT stage=${requestOptions.stage} elapsedMs=$elapsedMs " +
-                            "lockWaitMs=$lockWaitMs sessionMs=$sessionMs scaleMs=$scaleMs " +
-                            "bridgeMs=$bridgeMs enqueueMs=$enqueueMs responseTimeoutMs=${requestOptions.responseTimeoutMs}"
-                    )
-                    throw TimeoutException("Gemma Vision ${requestOptions.stage} timed out after ${requestOptions.responseTimeoutMs}ms")
-                }
-                throw cause
-            }
-        } finally {
-            runCatching { (mpImage as? AutoCloseable)?.close() }
-            if (scaledBitmap !== bitmap) {
-                scaledBitmap.recycle()
-            }
-            runCatching { (session as? AutoCloseable)?.close() }
-        }
-    }
-
-    private fun Bitmap.scaleForVision(maxImageEdge: Int): Bitmap {
-        val longest = maxOf(width, height)
-        if (longest <= maxImageEdge) return this
-        val scale = maxImageEdge.toFloat() / longest.toFloat()
-        val targetWidth = (width * scale).toInt().coerceAtLeast(1)
-        val targetHeight = (height * scale).toInt().coerceAtLeast(1)
-        Log.d(TAG, "Scaling Gemma vision bitmap ${width}x$height -> ${targetWidth}x$targetHeight")
-        return Bitmap.createScaledBitmap(this, targetWidth, targetHeight, true)
-    }
-
-    private fun buildMpImage(bitmap: Bitmap): Any {
-        val builderClass = BITMAP_IMAGE_BUILDER_CLASS_CANDIDATES
-            .firstNotNullOfOrNull { className -> runCatching { Class.forName(className) }.getOrNull() }
-            ?: throw ClassNotFoundException(
-                "None of ${BITMAP_IMAGE_BUILDER_CLASS_CANDIDATES.joinToString()} are available"
+            },
+            onSuccessSettled = onSuccessSettled,
+            onFailureSettled = onFailureSettled
+        ).also { response ->
+            Log.i(
+                TAG,
+                "GEMMA_VISION_STAGE_COMPLETED stage=${options.stage} chars=${response.length} " +
+                    "requestKind=${options.generationBudget.requestKind.name} " +
+                    "maxOutputTokens=${options.generationBudget.maxOutputTokens} finish=COMPLETED " +
+                    "jsonComplete=${hasCompleteJsonObject(response)} " +
+                    "totalElapsedMs=${System.currentTimeMillis() - startedAt}"
             )
-        val builder = builderClass.getConstructor(Bitmap::class.java).newInstance(bitmap)
-        return builderClass.getMethod("build").invoke(builder)
-            ?: throw IllegalStateException("BitmapImageBuilder.build returned null")
-    }
-
-    private fun buildVisionOptionsIfPresent(): Any? {
-        val encoder = File(context.filesDir, VISION_ENCODER_RELATIVE_PATH)
-        val adapter = File(context.filesDir, VISION_ADAPTER_RELATIVE_PATH)
-        if (!encoder.exists() || !adapter.exists()) {
-            return null
         }
-        return GemmaRuntime.buildVisionOptions(
-            encoderPath = encoder.absolutePath,
-            adapterPath = adapter.absolutePath
-        )
     }
 
-    private fun preferredBackendName(): String? {
-        val emulator = Build.FINGERPRINT.startsWith("generic") ||
-            Build.FINGERPRINT.contains("emulator", ignoreCase = true) ||
-            Build.MODEL.contains("Emulator", ignoreCase = true) ||
-            Build.MODEL.contains("Android SDK built for", ignoreCase = true) ||
-            Build.MANUFACTURER.contains("Genymotion", ignoreCase = true) ||
-            Build.PRODUCT.contains("sdk", ignoreCase = true)
-        return if (emulator) "CPU" else null
-    }
+    fun isReady(): Boolean = gateway.isReady
+
+    fun modelBundleExists(): Boolean = ModelPaths.getGemmaVisionInstallStatus(context).installed
 
     private fun recordHealth(state: GemmaVisionRuntimeState, message: String) {
         val model = ModelPaths.getGemmaVisionInstallStatus(context).modelFile ?: return
@@ -344,7 +340,67 @@ class GemmaVisionRuntime @Inject constructor(
             .putString(KEY_RUNTIME_STATE, state.name)
             .putString(KEY_RUNTIME_MESSAGE, message)
             .putLong(KEY_CHECKED_AT, System.currentTimeMillis())
+            .remove(KEY_RECOVERY_INCIDENT)
+            .remove(KEY_RECOVERY_ATTEMPT)
             .apply()
+    }
+
+    private fun recordRecoveryRequired(incident: GemmaVisionRecoveryIncident) {
+        val model = ModelPaths.getGemmaVisionInstallStatus(context).modelFile ?: return
+        healthPreferences().edit()
+            .putString(KEY_MODEL_SIGNATURE, model.signature())
+            .putString(KEY_RUNTIME_STATE, GemmaVisionRuntimeState.RECOVERY_REQUIRED.name)
+            .putString(KEY_RUNTIME_MESSAGE, "Vision runtime recovery required after ${incident.name.lowercase()}")
+            .putString(KEY_RECOVERY_INCIDENT, incident.name)
+            .putInt(KEY_RECOVERY_ATTEMPT, 0)
+            .putLong(KEY_CHECKED_AT, System.currentTimeMillis())
+            .apply()
+        Log.w(TAG, "GEMMA_VISION_RECOVERY_REQUIRED incident=${incident.name} attempt=0")
+    }
+
+    /**
+     * Separates a bad response from evidence that the shared engine is unhealthy.
+     * Request-local output failures are still thrown to the caller, but they must
+     * not poison persisted health or discard a healthy endpoint.
+     */
+    private fun recordInferenceFailure(error: Throwable) {
+        val message = error.fullMessage()
+        when (error.inferenceFailureDisposition(message)) {
+            GemmaVisionInferenceFailureDisposition.REQUEST_LOCAL -> Log.w(
+                TAG,
+                "GEMMA_VISION_REQUEST_FAILED scope=REQUEST_LOCAL " +
+                    "error=${error.javaClass.simpleName}"
+            )
+            GemmaVisionInferenceFailureDisposition.RECOVERY_REQUIRED -> {
+                currentProcessVerified = false
+                recordRecoveryRequired(
+                    error.recoveryIncidentOrNull()
+                        ?: error.generationRecoveryIncidentOrNull()
+                        ?: GemmaVisionRecoveryIncident.UNKNOWN_ENGINE_STATE
+                )
+            }
+            GemmaVisionInferenceFailureDisposition.PERMANENT_RUNTIME -> {
+                currentProcessVerified = false
+                recordFailureHealth(error, message)
+            }
+        }
+    }
+
+    private fun recordFailureHealth(error: Throwable, message: String) {
+        val state = classifyFailure(message)
+        recordHealth(
+            state,
+            when (state) {
+                GemmaVisionRuntimeState.INCOMPATIBLE_RUNTIME ->
+                    "Gemma Vision requires a GPU/OpenCL runtime that is unavailable on this device."
+                else -> message.lineSequence().firstOrNull().orEmpty().take(240)
+            }
+        )
+        Log.w(
+            TAG,
+            "GEMMA_VISION_RUNTIME_FAILED state=${state.name} " +
+                "error=${error.javaClass.simpleName}"
+        )
     }
 
     private fun healthPreferences() = context.getSharedPreferences(
@@ -359,46 +415,36 @@ class GemmaVisionRuntime @Inject constructor(
         .joinToString(" | ")
         .ifBlank { javaClass.simpleName }
 
-    private inline fun <T> invokeUnwrapped(block: () -> T): T {
-        return try {
-            block()
-        } catch (error: java.lang.reflect.InvocationTargetException) {
-            throw error.targetException ?: error.cause ?: error
-        }
-    }
-
     companion object {
         private const val TAG = "GemmaVisionRuntime"
-        private const val MP_IMAGE_CLASS = "com.google.mediapipe.framework.image.MPImage"
-        private const val BITMAP_IMAGE_BUILDER_CLASS = "com.google.mediapipe.framework.image.BitmapImageBuilder"
 
         const val MODEL_RELATIVE_PATH = "gemma/gemma-3-vision.task"
         const val VISION_ENCODER_RELATIVE_PATH = "gemma/gemma-3-vision-encoder.task"
         const val VISION_ADAPTER_RELATIVE_PATH = "gemma/gemma-3-vision-adapter.task"
-        // MediaPipe's limit covers the image, prompt and generated response together.
-        // 768 left roughly 500 response characters on real coupon screenshots and
-        // repeatedly cut layout JSON mid-object.
-        const val DEFAULT_MAX_TOKENS = 1536
-        private const val RESPONSE_TIMEOUT_MS = 130_000L
-        private const val HEALTH_CHECK_TIMEOUT_MS = 30_000L
+        internal const val ENGINE_PREPARE_TIMEOUT_MS = 130_000L
         private const val HEALTH_PREFERENCES = "gemma_vision_runtime_health"
         private const val KEY_MODEL_SIGNATURE = "model_signature"
         private const val KEY_RUNTIME_STATE = "runtime_state"
         private const val KEY_RUNTIME_MESSAGE = "runtime_message"
         private const val KEY_CHECKED_AT = "checked_at"
+        private const val KEY_RECOVERY_INCIDENT = "recovery_incident"
+        private const val KEY_RECOVERY_ATTEMPT = "recovery_attempt"
         private const val MAX_VISION_IMAGE_EDGE = 512
-        private val BITMAP_IMAGE_BUILDER_CLASS_CANDIDATES = listOf(
-            "com.google.mediapipe.framework.image.BitmapImageBuilder"
-        )
 
         internal fun classifyFailure(message: String): GemmaVisionRuntimeState = when {
             message.contains("OpenCL", ignoreCase = true) ||
                 message.contains("libvndksupport", ignoreCase = true) ||
                 message.contains("vision_inference_runner_cl", ignoreCase = true) ||
-                message.contains("ModifyGraphWithDelegate", ignoreCase = true) ||
-                message.contains("unsupported", ignoreCase = true) ->
+                message.contains("ModifyGraphWithDelegate", ignoreCase = true) ->
                 GemmaVisionRuntimeState.INCOMPATIBLE_RUNTIME
             else -> GemmaVisionRuntimeState.FAILED
+        }
+
+        internal fun legacyRecoveryIncident(message: String): GemmaVisionRecoveryIncident? = when {
+            Regex("^Gemma Vision [a-z_]+ timed out after [0-9]+ms$").matches(message) ->
+                GemmaVisionRecoveryIncident.TIMEOUT
+            message == "Gemma Vision inference cancelled" -> GemmaVisionRecoveryIncident.CANCELLED
+            else -> null
         }
 
         internal fun hasCompleteJsonObject(raw: String): Boolean {
@@ -428,14 +474,73 @@ class GemmaVisionRuntime @Inject constructor(
     data class VisionRequestOptions(
         val stage: String = "vision",
         val maxImageEdge: Int = 512,
-        val responseTimeoutMs: Long = 130_000L
+        val responseTimeoutMs: Long = VisionRuntimePolicy.default().fieldLabelResponseTimeoutMs,
+        val generationBudget: GemmaVisionGenerationBudget =
+            GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(0),
+        val onAdmitted: suspend () -> Unit = {}
     )
 }
+
+internal enum class GemmaVisionInferenceFailureDisposition {
+    REQUEST_LOCAL,
+    RECOVERY_REQUIRED,
+    PERMANENT_RUNTIME
+}
+
+internal class GemmaVisionRuntimeRecoveryPendingException :
+    IllegalStateException("Gemma runtime recovery is pending")
+
+internal fun Throwable.inferenceFailureDisposition(
+    message: String = generateSequence(this) { it.cause }
+        .mapNotNull { it.message }
+        .joinToString(" | ")
+): GemmaVisionInferenceFailureDisposition {
+    if (generateSequence(this) { it.cause }
+            .any { it is GemmaVisionRuntimeRecoveryPendingException }
+    ) {
+        return GemmaVisionInferenceFailureDisposition.REQUEST_LOCAL
+    }
+    val generationFailure = generateSequence(this) { it.cause }
+        .filterIsInstance<GemmaVisionGenerationException>()
+        .firstOrNull()
+    if (generationFailure != null) {
+        return when (generationFailure.code) {
+            GemmaVisionGenerationFailureCode.CONTEXT_OVERFLOW,
+            GemmaVisionGenerationFailureCode.OUTPUT_LIMIT,
+            GemmaVisionGenerationFailureCode.TRUNCATED,
+            GemmaVisionGenerationFailureCode.FRAMING_INVALID,
+            GemmaVisionGenerationFailureCode.JSON_SYNTAX_INVALID ->
+                GemmaVisionInferenceFailureDisposition.REQUEST_LOCAL
+            GemmaVisionGenerationFailureCode.STREAMING_UNAVAILABLE ->
+                GemmaVisionInferenceFailureDisposition.RECOVERY_REQUIRED
+        }
+    }
+    if (recoveryIncidentOrNull() != null) {
+        return GemmaVisionInferenceFailureDisposition.RECOVERY_REQUIRED
+    }
+    return if (GemmaVisionRuntime.classifyFailure(message) ==
+        GemmaVisionRuntimeState.INCOMPATIBLE_RUNTIME
+    ) {
+        GemmaVisionInferenceFailureDisposition.PERMANENT_RUNTIME
+    } else {
+        // Unknown inference failures require one serialized health probe before
+        // they can become a persistent runtime failure.
+        GemmaVisionInferenceFailureDisposition.RECOVERY_REQUIRED
+    }
+}
+
+private fun Throwable.generationRecoveryIncidentOrNull(): GemmaVisionRecoveryIncident? =
+    generateSequence(this) { it.cause }
+        .filterIsInstance<GemmaVisionGenerationException>()
+        .firstOrNull()
+        ?.takeIf { it.code == GemmaVisionGenerationFailureCode.STREAMING_UNAVAILABLE }
+        ?.let { GemmaVisionRecoveryIncident.STREAMING_UNAVAILABLE }
 
 enum class GemmaVisionRuntimeState {
     NOT_INSTALLED,
     NOT_TESTED,
     READY,
+    RECOVERY_REQUIRED,
     INCOMPATIBLE_RUNTIME,
     FAILED
 }
@@ -443,5 +548,7 @@ enum class GemmaVisionRuntimeState {
 data class GemmaVisionRuntimeHealth(
     val state: GemmaVisionRuntimeState,
     val message: String,
-    val checkedAt: Long? = null
+    val checkedAt: Long? = null,
+    val recoveryIncident: GemmaVisionRecoveryIncident? = null,
+    val recoveryAttempt: Int? = null
 )

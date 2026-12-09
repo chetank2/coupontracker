@@ -1,6 +1,8 @@
 package com.example.coupontracker.worker
 
 import com.example.coupontracker.data.local.CouponProcessingCandidate
+import com.example.coupontracker.domain.processing.BundleValidationDecision
+import com.example.coupontracker.extraction.candidate.CandidateVisualDisposition
 
 internal enum class CandidateVerificationExecutionAction {
     PROCEED,
@@ -10,9 +12,22 @@ internal enum class CandidateVerificationExecutionAction {
 
 internal enum class CandidateWorkerFailureAction { RETRY, FAIL }
 
-internal object CandidateDeadlinePolicy {
-    fun shouldRetry(settled: Boolean, completed: Boolean, now: Long, createdAt: Long): Boolean =
-        !settled && !completed && now < createdAt + CandidateSessionDeadlineWorker.ABSOLUTE_DEADLINE_MS
+internal enum class CandidateVisualFailureSettlementAction { RETRY, REVIEW }
+
+internal object CandidateWorkCorrelationLog {
+    fun format(
+        workId: String,
+        sessionId: String,
+        candidateId: String,
+        revision: Int,
+        durableAttempt: Int?,
+        claim: String,
+        outcome: String,
+        result: String
+    ): String =
+        "CANDIDATE_WORK workId=$workId session=$sessionId candidate=$candidateId " +
+            "revision=$revision durableAttempt=${durableAttempt ?: 0} claim=$claim " +
+            "outcome=$outcome result=$result"
 }
 
 /**
@@ -37,20 +52,47 @@ internal object CandidateWorkerFailurePolicy {
             CandidateWorkerFailureAction.FAIL
         }
 
-    fun afterVisualFailure(
-        reason: String,
-        durableAttempt: Int
-    ): CandidateWorkerFailureAction = if (RETRYABLE_VISUAL_PREFIXES.any(reason::startsWith)) {
-        afterFailure(durableAttempt)
-    } else {
-        CandidateWorkerFailureAction.FAIL
-    }
+}
 
-    private val RETRYABLE_VISUAL_PREFIXES = listOf(
-        "VLM_TIMEOUT",
-        "VLM_INFERENCE_FAILED",
-        "VLM_MALFORMED_RESPONSE"
-    )
+internal data class CandidateVisualFailureSettlement(
+    val action: CandidateVisualFailureSettlementAction,
+    val candidateStatus: String,
+    val bundleDecision: String,
+    val reason: String,
+    val couponWriteAllowed: Boolean = false
+)
+
+/** Keeps one typed visual failure reason across retry, bundle, and terminal session state. */
+internal object CandidateVisualFailureSettlementPolicy {
+    fun evaluate(
+        disposition: CandidateVisualDisposition,
+        durableAttempt: Int,
+        reason: String
+    ): CandidateVisualFailureSettlement {
+        require(reason.isNotBlank())
+        if (disposition == CandidateVisualDisposition.REVIEW) {
+            return CandidateVisualFailureSettlement(
+                action = CandidateVisualFailureSettlementAction.REVIEW,
+                candidateStatus = "REVIEW_REQUIRED",
+                bundleDecision = BundleValidationDecision.REVIEW.name,
+                reason = reason
+            )
+        }
+        return when (CandidateWorkerFailurePolicy.afterFailure(durableAttempt)) {
+            CandidateWorkerFailureAction.RETRY -> CandidateVisualFailureSettlement(
+                action = CandidateVisualFailureSettlementAction.RETRY,
+                candidateStatus = "SELECTED",
+                bundleDecision = BundleValidationDecision.REVIEW.name,
+                reason = reason
+            )
+            CandidateWorkerFailureAction.FAIL -> CandidateVisualFailureSettlement(
+                action = CandidateVisualFailureSettlementAction.REVIEW,
+                candidateStatus = "REVIEW_REQUIRED",
+                bundleDecision = BundleValidationDecision.REVIEW.name,
+                reason = reason
+            )
+        }
+    }
 }
 
 /**

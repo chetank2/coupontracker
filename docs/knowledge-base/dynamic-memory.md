@@ -5852,6 +5852,1120 @@ typed no-ops for legacy rows.
 - Recovered encrypted preferences clear the canonical platform preference entry after quarantine and before key recreation. All gated-false values plus a recovery marker must commit atomically; commit failure becomes `RECOVERY_LOCKED`. Missing gated values ignore permissive caller defaults even in a healthy empty store.
 - Gemma import and download now copy multi-gigabyte content into owner-unique staging outside the shared mutation guard; only the directory swap and metadata/marker commit are serialized. Gemma and text deletes are suspend APIs on `Dispatchers.IO`, with no `runBlocking` bridge. Backup cleanup failure is recorded as cleanup debt and reconciled on the next mutation; it cannot roll back or falsely fail an already authoritative swap-and-metadata commit.
 
+## 2026-08-22: Token-Efficient Advisory Specialist Profiles
+
+Date: 2026-08-22
+
+Files changed: 18 read-only `.codex/agents/*.toml` specialist profiles,
+`docs/agents/README.md`, `scripts/check_agent_framework.py`, and this record.
+
+Why: specialist capabilities were documented but not selectable as repo agents,
+so broad roles repeatedly rediscovered paths and spent tokens at assignment.
+
+What it solves: the orchestrator can select bounded advisory specialists while
+preserving Planner -> orchestrator acceptance -> Developer -> Tester. Developer
+remains the sole writer and Tester remains the sole acceptance authority.
+
+How it works: every profile is read-only, graph-first, defaults to four graph
+calls and no subagents, reuses accepted evidence, and stops after entrypoint,
+path, owner, risk, and proof gap are established. Descriptions carry supported
+spawn recommendations: terra/medium for bounded navigation/UI/visual/dataset/
+evidence/device/release work and sol/high for deeper engineering/audit work;
+xhigh is reserved for Planner-marked HIGH/CRITICAL risk or a named proof gap.
+
+How good it is: Durable for the repo-side control plane. Static validation
+parses the full roster and enforces sandbox, authority, routing, graph-budget,
+fallback, stopping, and concise-output invariants in every specialist profile.
+
+Remaining risk: profiles are prompt contracts; Tester must still verify future
+task evidence, and model routing effectiveness should be judged from real runs.
+
+Tests/evidence: stdlib `tomllib` parse of every profile,
+`python3 scripts/check_agent_framework.py`, and `git diff --check`.
+
+Follow-up: measure specialist handoff relevance and graph-call/token use during
+normal orchestration before changing budgets or routing.
+
+## 2026-08-17 - Home processing truth separated from retained diagnostics
+
+### Problem
+
+Home treated every non-dismissed candidate session as live queue work. That
+mixed historical SHADOW diagnostics and authoritative review/failure rows with
+real processing, so retained evidence could produce a large and misleading
+`In queue` count. Home also consumed a filtered coupon stream without exposing
+that unsafe legacy artifacts were deliberately retained but hidden.
+
+### Correction
+
+- `ProcessingHomePolicy` is the single Home classification: only authoritative
+  active statuses are live, authoritative review/failure statuses require
+  action, and SHADOW/terminal/dismissed rows are hidden.
+- Room exposes separate authoritative live and action-required flows. Home's
+  queue count uses only the live flow; action-required sessions remain visible
+  for recovery without pretending that they are running.
+- Sessions older than 30 minutes that never obtained durable source identity
+  are reconciled idempotently to a typed failure only when no live stage lease
+  exists. Session, candidate, and diagnostic evidence is preserved.
+- The repository emits one `CouponCollectionSnapshot` from one DAO emission,
+  containing visible coupons and retained unsafe artifacts. Home counts the
+  visible collection atomically and explains hidden unsafe rows inline.
+- `HomeBannerPolicy` selects one global alert by severity: fatal startup,
+  processing action required, then recoverable startup notice. Nonfatal alerts
+  can be dismissed without mutating processing evidence.
+- Model setup uses the same advisory decision. A higher-priority banner
+  suppresses the large setup card; after that banner is dismissed or resolved,
+  model setup may appear. This prevents stacked global advisories while the
+  Settings toolbar action remains available.
+
+### Scope and remaining risk
+
+This is a Home/read-model correction only. Extraction, OCR, VLM, upload,
+candidate commit, and navigation behavior are unchanged. Device UI validation
+is still required after local build/test verification; this work does not by
+itself enable authoritative auto-save gates.
+
+## 2026-08-17 - Bounded SHADOW diagnostic retention
+
+Historical SHADOW processing rows were intentionally preserved during the
+candidate rollout, but an unbounded diagnostic set eventually inflated the
+database and WorkManager evidence surface. Cleanup must never broaden into
+authoritative sessions or saved coupons.
+
+`ShadowSessionRetentionUseCase` now owns a narrow maintenance boundary:
+
+- the target predicate is exactly `effectiveMode = SHADOW` plus at least one
+  candidate;
+- the newest 100 target sessions are retained;
+- terminal rows must be older than 72 hours;
+- nonterminal rows must be older than 30 minutes and have no unexpired active
+  lease for the current layout revision;
+- any selected-coupon link or artifact reference outside the SHADOW target set
+  aborts the whole maintenance pass before deletion. Artifact ownership is a
+  union of processing-session sources, candidate crops, saved `Coupon.imageUri`
+  values, and intake `originalUri`/`durableUri` values;
+- explicit session IDs are revalidated and child tables are deleted manually
+  in one Room transaction; there is no schema or cascade change;
+- source and crop artifacts are removed after the database transaction only
+  through session-ID and canonical-path containment checks. References that
+  remain after deletion are skipped.
+
+The maintenance pass is an optional startup subsystem and is serialized by a
+singleton mutex. Its safety abort is an expected optional startup outcome, so
+cleanup refusal does not prevent the app from opening. Tests cover policy
+boundaries, exact Room selection, child deletion, transaction rollback,
+idempotency, shared-reference abort, and filesystem containment. Authoritative
+processing and extraction semantics are unchanged.
+
+The ongoing policy and the one-time operator purge are deliberately separate.
+Automatic maintenance retains the newest 100. `purgeConfirmedTarget(...)` can
+remove only a canonical sorted session-ID set bound to a SHA-256 identity. Both
+the use case and the Room transaction reject additions, removals, or replacement
+of any target; the transaction deletes the confirmed IDs rather than selecting
+a fresh broad target. It also detaches any retained intake row whose `sessionId`
+would otherwise dangle. A Hilt instrumentation harness is skipped unless the
+destructive confirmation phrase, exact count, sorted IDs, and digest are all
+supplied. It adds no production UI or generally callable admin route.
+
+Tests exercise every manually deleted child table, a forced SQLite failure after
+child deletion to prove transactional restoration, shared coupon/intake artifact
+owners, identity drift, and concurrent replay. Artifact cleanup rechecks the same
+complete owner union after commit, so a newly retained owner prevents file
+removal even if it appeared after preflight.
+
+The first device purge exposed one filesystem compatibility gap: historical
+sources were flat `candidate_sources/<sessionId>-original` files, while the
+current store releases `candidate_sources/<sessionId>/...` directories. Database
+ownership was correct, but the legacy bytes remained. Source cleanup now accepts
+the persisted source URIs and deletes only an exact safe session's current-layout
+children or exact legacy `-original`/`-normalized` filenames beneath the canonical
+`candidate_sources` root. Malformed identities, near matches, other directories,
+and non-file URIs are refused. The complete artifact-owner union is still checked
+before this cleanup. Extraction and source staging behavior are unchanged.
+Retention cleanup uses the production UUID session-ID shape rather than the more
+permissive staging identifier grammar, so `.`/`..` and dot-segment variants cannot
+be cleanup owners. It also requires the canonical current-layout session root's
+parent to be the canonical `candidate_sources` root, rejecting symlink escapes.
+
+## 2026-08-17 - Manual foreground-modal upload first loss
+
+A production-UI upload on Moto G82 session
+`4b9b8b74-8eb5-4dff-82bf-8d5aebc1e08b` established a safe zero-write failure
+for a foreground `UNI GOLDX CARD` modal over multiple voucher cards. Source
+persistence and ML Kit OCR succeeded, including the modal's exact visible text,
+but the bundled stage-one detector was a 792-byte placeholder and contour
+detection was disabled. The remaining proposal was an oversized `CARD` surface
+at `(46,903)-(813,2043)`, not the tighter foreground modal. Ownership remained
+ambiguous, so no crop, crop OCR, field evidence, or Coupon write occurred.
+
+Gemma did not execute. Its 3,136 MB runtime was installed and health-recorded as
+`READY`, while the separate secure verifier flag was disabled. Settings exposed
+the health state as Ready but no enable control. Treat installed, runtime-ready,
+user-enabled, and policy-eligible as distinct typed state; telemetry must also
+distinguish adjudication requested from inference started and completed.
+
+Candidate OCR provenance had an independent revision-identity mismatch: all 11
+stored references omitted `r0` (`<session>-global-N`), while persisted spans used
+`<session>-r0-global-N`; zero references joined exactly. Proposal generation and
+persistence must share one revision-aware span-ID factory and reject dangling
+evidence references.
+
+The scalable correction order is: restore a real generic proposal ensemble,
+make Gemma's effective enable state visible and controllable, enforce exact
+candidate-to-span identity, and prevent deadline work from overwriting terminal
+review/recovery state. Preserve the observed fail-closed behavior and do not add
+merchant-specific extraction branches. Full evidence is recorded in
+`docs/testing/2026-08-17-manual-device-upload-report.md`.
+
+## 2026-08-18 - Candidate-v3 foreground recovery contracts
+
+The foreground-modal failure was corrected at shared boundaries, not by
+recognizing merchant text. `candidate-v3` treats bundled detector placeholders
+as typed unavailable assets, adds one independent pixel-only foreground-surface
+proposal source, and permits one bounded original-resolution measurement only
+after Gemma assigns a visual role to an existing stable proposal ID. Gemma
+cannot create geometry or exact coupon fields.
+
+Gemma's control plane is now tri-state (`ENABLED`, `DISABLED`, `UNAVAILABLE`)
+with typed reasons shared by Settings and inference. Stage events distinguish a
+gate decision from an inference result. OCR ownership references and persisted
+global spans use one revision-scoped ID factory, and the layout transaction
+rejects dangling joins. Deadline work also carries an expected revision,
+mutates only active statuses, and is cancelled after session finalization.
+
+Focused pixel, background-change metamorphic, typed-control, evidence-identity,
+placeholder-asset, and Room deadline tests cover these invariants. Auto-save
+gates remain closed. Physical-device replay of the exact foreground fixture is
+still required before claiming extraction success or release readiness.
+
+The initial foreground proposer exposed a generic nested-surface failure: a
+weak outer top edge disappeared during aggressive interpolated downsampling,
+while strong internal panel edges survived and won rectangle scoring. Preserve
+enough pixel resolution for boundary evidence and use edge-preserving scaling;
+do not compensate with merchant text. The exact foreground fixture and a
+background-replacement metamorphic variant now assert the outer rectangle.
+Post-adjudication measurement is non-expanding, and typed Gemma gate telemetry
+records denied requests separately from inference starts.
+
+The exact foreground fixture and its generic annotation are checked into
+`app/src/test/resources/fixtures/`. The test loads only that classpath resource
+and asserts its SHA-256, so local ignored screenshots are no longer hidden test
+dependencies.
+
+## 2026-08-19 - Candidate pre-durability recovery covers every rollout mode
+
+Candidate sessions that failed before durable source identity could become
+permanently active when their effective mode was `SHADOW`: the stale-session
+reconciler admitted only authoritative modes, while SHADOW retention admitted
+only sessions that already had candidates. Zero-candidate rows therefore fell
+between both lifecycle policies, and their old WorkManager deliveries remained
+queued.
+
+Pre-durability reconciliation is now mode-agnostic for every `candidate-*`
+pipeline version and runs as an optional startup subsystem. The existing
+30-minute cutoff, missing-source-identity predicate, active-status restriction,
+current-revision live-lease exclusion, and idempotent terminal update remain the
+ownership boundary. No work is cancelled or deleted: a later worker delivery
+observes the terminal session and is harmless. Focused Room tests cover stale
+SHADOW reconciliation, idempotency, evidence preservation, durable SHADOW
+preservation, and live-lease preservation; startup tests prove automatic
+invocation. Extraction, candidate selection, OCR/VLM authority, and commit
+behavior are unchanged.
+
+The data-preserving device upgrade on Moto G82 reconciled all nine historical
+candidate-v2 SHADOW rows that lacked durable source identity to
+`FAILED/PRE_DURABILITY_SESSION_TIMEOUT`; zero active missing-durability rows
+remained. Six old WorkManager deliveries were deliberately not cancelled or
+deleted and remain harmless because their sessions are terminal.
+
+A fresh physical-device baseline then used three exact repository fixtures
+whose hashes were absent from every processing session and all six durable
+intake artifacts: one coded single coupon, one no-code single coupon, and one
+four-coupon image. Source persistence and full-image OCR succeeded for all
+three, with zero Coupon writes. The shared first loss was geometry: the detector
+asset was typed `PLACEHOLDER/ASSET_VALIDATION_FAILED`, no real fast proposal was
+produced, and only the non-owning full-image sentinel remained. Gemma correctly
+did not run because proposal-ID-only adjudication had no eligible outer surface
+(`GEMMA_LAYOUT_GATE=NOT_REQUESTED`, diagnostic `NOT_STARTED`). All three ended
+quickly in `REVIEW_REQUIRED/LAYOUT_UNRESOLVED` with no crop or field evidence.
+This proves fail-closed safety but not useful extraction; restoring an actual
+generic proposal source is still required before claiming pipeline readiness.
+Evidence is under
+`/private/tmp/coupon-temporary-corpus-20260819-2z61oD/` on the test host.
+
+## 2026-08-19 - Pixel-owned surface proposals and bounded resolution retry
+
+The three fresh baseline fixtures are useful OCR/field fixtures but are not
+positive geometry fixtures: the AJIO and Myntra images are borderless white
+canvases, and the four-coupon image has horizontal separators without directly
+measurable left and right coupon sides. Their generic result is therefore a
+typed `INSUFFICIENT_DIRECT_SIDE_SUPPORT` rejection, not manufactured ownership.
+
+`VisualSurfaceProposalGenerator` now records typed per-seed rejection evidence.
+OCR and detector bounds only seed a bounded pixel search; an accepted surface
+must independently measure all four sides. Exact duplicate measurements merge
+their OCR evidence and use a deterministic bounds-derived proposal ID. Tests
+lock the three exact fixture hashes to safe rejection and prove a synthetic
+four-sided surface remains positively detected independent of seed ordering.
+
+The fast pass may perform exactly one original-resolution retry only when it
+actually downscaled the source, no fused measured outer surface is eligible for
+Gemma adjudication, and partial direct-side evidence suggests resolution loss.
+Raw internal fragments do not suppress this one retry. Original-size
+borderless/no-seed inputs, zero-side rejections, sentinels, and sessions with
+another eligible surface skip it. Gemma remains proposal-ID-only and cannot
+create or alter coordinates; the full-image sentinel remains non-owning.
+
+The temporary physical-device harness now derives fixture hashes and minimum
+candidate counts from the committed structural annotation manifest, executes
+and archives the instrumentation feeder proof, records harness source digests,
+and writes valid JSON arrays for empty database queries. An initial visual
+inventory found three hashes absent from all 128 phone sessions, but two did
+not contain a complete four-side outer coupon surface and were correctly
+rejected as positive cases. They were replaced with fresh generic bounds
+annotations for the YouTube single card, Amazon six-card grid, and dark
+four-card grid used below; no image bytes were changed.
+
+The corrected manifest-oracle replay at
+`/private/tmp/coupon-temporary-corpus-20260819-NNWb20/` exercised three fresh
+directly bounded real screenshots through production `ACTION_SEND`: a YouTube
+single card, an Amazon six-card grid, and a four-card dark reward grid. All
+three safely wrote zero Coupons, but all failed the structural oracle. The
+one-shot original-resolution retry ran; the shared first loss moved to the
+composition/fusion handoff. Direct four-side pixel measurements were being
+reclassified as unsupported whenever full-image OCR did not form a coherent
+field bundle. Complete measured fragments were then dropped before Gemma, so
+no stable proposal ID reached visual-role adjudication.
+
+Direct boundary measurement and OCR role coherence are now independent facts.
+A complete, non-mixed surface with matching direct measurement retains its
+boundary support even when its role remains `FRAGMENT`. Fusion keeps that
+surface only as ambiguous and unvalidated, and Gemma may receive it only as a
+complete, bounded measured fragment. A confident `COUPON` result can promote
+the same immutable candidate ID/bounds/origins to `OUTER_SURFACE`; it cannot
+change geometry or inject fields. Mixed, partial, nested, sentinel, and
+OCR-only candidates remain ineligible. Directly pixel-measured foreground
+surfaces are included in this rule only when their measurement bounds and
+provenance match. Crop OCR, bundle validation, and save gates remain unchanged.
+
+The post-fix APK was installed on the Moto G82 with `adb install -r`, preserving
+the failed sessions. A same-session device rerun could not be executed through
+the required production UI: Home displayed the attention count and hidden
+unsafe-result count, but the attention banner/container was not clickable and
+the only action was `Dismiss message`. No session list or semantic `Retry
+layout` action was exposed. The UI dump is `/private/tmp/retry-home.xml`.
+Do not substitute direct use-case, DAO, or database mutation for this missing
+recovery path; physical-device proof of the new handoff remains pending.
+
+## 2026-08-19 - Home recovery uses the durable processing queue
+
+The recovery first loss was presentation, not extraction state: authoritative
+live and action-required sessions were durable, but Home used only the live
+list for the In queue count and the attention banner did not navigate to the
+existing queue. Users therefore could not reach the existing retry, review, or
+crop routes without an internal database or use-case shortcut.
+
+Home now derives both candidate cards and the In queue count from one
+action-first, session-ID-deduplicated list. The attention banner exposes a
+semantic `View uploads` action that selects the existing In queue tab. A pure
+policy maps active states to status-only cards, ready review sessions to
+`Review` plus optional `Crop`, and unresolved review or failed sessions to
+`Retry` plus optional `Crop`. Session-level `Dismiss` was removed so unresolved
+work cannot disappear from its only recovery surface.
+
+This is intentionally a presentation correction: it reuses the existing
+candidate-session and user-crop routes and the existing retry use case. It adds
+no screen, navigation contract, database state, worker, extraction branch, or
+merchant-specific behavior. Focused unit tests cover queue/count identity and
+the action policy; a Compose test covers `View uploads` and the rendered action
+sets. Physical-device same-session retry and extraction evidence remain the
+final proof gate.
+
+The rebuilt arm64 APK was then installed with `adb install -r`; the phone's
+installed `base.apk` SHA-256 exactly matched the locally tested artifact. The
+Home Compose instrumentation suite passed all four focused tests on the Moto
+G82, and the production `View uploads` action exposed the durable queue with
+the expected Review/Retry/Crop policy and no session Dismiss action.
+
+Visible-UI same-session retry proved two distinct pipeline outcomes. The dark
+four-card fixture reached revision 1, ran Gemma layout and crop vision, and
+persisted one complete validated crop plus crop-scoped OCR and field evidence.
+The exact-text gate rejected Gemma's unsupported `CODE=PRESENT` visual state,
+so the candidate remained `REVIEW_REQUIRED` and wrote no Coupon. This is safe,
+but it detected only one of the four expected cards and therefore is not a
+successful multi-card extraction result.
+
+The Amazon six-card fixture reached revision 1 and allowed Gemma layout, but
+the on-device call hit its bounded 150-second timeout. Fast geometry retained
+the six complete cards plus partial edge/exclusion surfaces, all ambiguous and
+unvalidated. The session returned to `REVIEW_REQUIRED/LAYOUT_UNRESOLVED` with
+global OCR and boundary evidence but no crop, field evidence, or Coupon write.
+This is correct fail-closed behavior; Gemma latency/reliability and generic
+multi-card ownership remain unresolved production issues.
+
+After the phone reconnected, the retained YouTube session was also retried
+through the same visible queue. It reached revision 1, but the durable Gemma
+gate denied execution with `HEALTH_CHECK_FAILED`; the layout diagnostic was
+`NOT_STARTED` and runtime logging reported immediate `UNAVAILABLE`. This
+occurred directly after the Amazon timeout. Fast geometry retained ambiguous
+surfaces only, so the session safely returned to
+`REVIEW_REQUIRED/LAYOUT_UNRESOLVED` with no crop, field evidence, or Coupon
+write. A model timeout therefore leaves the next session unable to use Gemma;
+runtime health recovery must be fixed and regression-tested before treating
+sequential production uploads as reliable.
+
+## 2026-08-19 - Gemma timeout recovery owns the shared engine lifecycle
+
+The sequential Amazon/YouTube device run exposed a runtime ownership bug. A
+bounded Gemma timeout cancelled and closed only the request session, persisted
+generic `FAILED`, and left the shared MediaPipe engine cached behind a second
+lock. The next request therefore failed its health gate immediately and never
+attempted Gemma. Increasing timeouts or adding WorkManager retries would retain
+the poisoned shared engine and would not solve this first loss.
+
+Gemma runtime health now has a typed `RECOVERY_REQUIRED` state with a typed
+timeout/cancellation incident at attempt zero. One coroutine mutex owns engine
+creation, inference use, disposal, and recovery. A timed-out or cancelled
+request disposes and nulls the shared engine under that mutex, records the
+incident, and still fails that request without retry. The next enabled request
+runs exactly one serialized 32x32 bounded health check on a fresh engine.
+Concurrent callers coalesce behind the same check. Success restores `READY`
+and allows normal inference; failure disposes the fresh engine and persists
+typed `FAILED` or `INCOMPATIBLE_RUNTIME`. Disabled users, missing models, and
+incompatible runtimes remain denied without recovery work.
+
+Legacy persisted `FAILED` is reclassified only when its stored message exactly
+matches the runtime's known timeout or cancellation formats. Unknown failures
+remain failures. The inference gate, crop verifier, layout adjudicator,
+telemetry reasons, and Settings text share the typed state. No timeout,
+WorkManager, OCR, geometry, repository, or persistence policy changed. Fake
+engine tests cover timeout/cancellation disposal, no same-request retry,
+fresh-engine recovery, concurrent coalescing, failed recovery, and control
+gating. Physical-device recovery proof is required after installing the
+rebuilt APK.
+
+That proof passed on the retained YouTube session. Before installation, the
+phone contained the exact legacy record `FAILED / Gemma Vision layout timed
+out after 150000ms`. The preserving-data build reclassified it to
+`RECOVERY_REQUIRED / TIMEOUT / attempt=0` only when the user tapped Retry. One
+fresh 32x32 health check completed in 19.684 seconds, persisted `READY`, and
+cleared the incident keys. The same request then ran its normal layout once;
+layout completed with valid JSON in 116.215 seconds and crop vision completed
+in 48.365 seconds. No duplicate recovery check or same-request inference retry
+occurred.
+
+Gemma promoted one measured modal to a complete, validated, non-ambiguous
+candidate and classified the other measured regions as non-coupon. Crop OCR
+and field evidence were persisted. The visual expiry claim lacked crop OCR
+support, so the authority gate correctly routed the candidate to Review and
+wrote no Coupon. This proves runtime recovery and fail-closed field authority;
+it does not claim that the underlying screenshot extraction is accurate enough
+for automatic saving.
+
+## 2026-08-19 - Repeated peer surfaces cannot collapse into a row owner
+
+The dark four-card device fixture first failed before Gemma: downscaled visual
+measurement accepted one rectangle spanning both cards in a row because their
+outer top, bottom, left, and right edges formed a closed parent. The Amazon
+fixture retained six rectangles because each bordered card independently
+closed. Composition could not identify the dark parent as mixed when OCR
+produced no bundle seeds, and the false measured parent suppressed the existing
+original-resolution retry by remaining Gemma-eligible.
+
+Visual surface generation now validates a measured parent for paired interior
+edge bands before it can become ownership geometry. The pure repeated-peer
+detector forms variable child windows from those pixel-supported gutters and
+reuses the existing four-side detector for every child. It replaces the parent
+only when at least two children independently close; otherwise composite
+evidence suppresses the parent and leaves the layout unresolved. A typed
+`COMPOSITE_INTERIOR_SPLIT` diagnostic can trigger the existing single
+downscaled-to-original retry even when the false parent would otherwise be
+Gemma-eligible. It does not use a fixed grid count, midpoint, color, merchant,
+or OCR text. The proposed split axis must also be elongated relative to the
+orthogonal axis; ordinary card-shaped surfaces therefore cannot be subdivided
+by paired internal product-panel edges. OCR evidence inherited from a broad
+seed is partitioned by each measured child's bounds so distinct children do
+not merge again merely because their parent seed referenced both cards.
+
+Focused tests characterize dark 2x2 peers as four deterministic surfaces,
+preserve a six-surface light grid, retain one card with a single internal
+divider or paired internal panels, preserve OCR-evidence separability through
+scene fusion, and forbid ownership when only one peer closes. The full JVM
+unit suite, debug build, Android-test compilation, pipeline invariant check,
+and diff check pass.
+
+The exact tested arm64 APK was installed on the Moto G82 and its installed
+`base.apk` hash matched the local artifact. The production Gallery path was
+used for both retained screenshots. The dark fixture's former row-wide owner
+became two separate complete top-card candidates at `22,220..259,519` and
+`280,220..517,519`; the lower clipped cards remained unsupported rather than
+being invented. Both candidates completed crop-scoped Gemma verification,
+ended `REVIEW_REQUIRED`, and wrote zero Coupons. The Amazon fixture preserved
+exactly six complete card surfaces plus the existing modal/partial exclusion
+zones; it no longer split internal product panels. Gemma recovered once after
+the preceding timeout, then the Amazon layout call reached its typed
+150-second timeout and safely ended `LAYOUT_UNRESOLVED` with zero crops and zero
+Coupon writes. The pre/post Coupon table count remained four.
+
+## 2026-08-19 - Edge topology requires direct evidence, not row extrapolation
+
+The retained dark-grid and Amazon device sessions exposed proposal-stage
+topology errors. A terminal grid row inherited a pitch-sized search window
+that ended before the real fourth card edge. Stable row pitch also fabricated
+top and bottom partial candidates without pixels proving a clipped surface.
+The Amazon footer was proposed as a modal because the foreground detector used
+the image-wide luminance average, allowing unrelated dark content to
+impersonate local background dimming.
+
+Terminal row search windows now remain open to the viewport; the existing
+bounded per-seed radius still limits edge scanning. Four independently
+measured sides remain complete. A partial exclusion is emitted only when
+exactly three direct sides are measured and the missing side points through
+the matching terminal viewport edge. It is typed `PARTIAL_CARD`, has no direct
+measurement or boundary support, stays ownership-ambiguous, and is ineligible
+for Gemma. Pitch-only partial synthesis was removed from both proposal passes.
+
+Foreground modal geometry now requires four direct edges, corresponding local
+inside/outside annular contrast on every side, and whole-interior contrast.
+Halo sampling shares the edge detector's gradient-radius contract and is
+scale-tested. When rectangles share three boundaries, an enclosing rectangle
+is suppressed for the nearest independently closed fourth boundary, preventing
+an outside control from extending modal ownership. No OCR, model-runtime,
+Room, repository, crop, or save contract changed.
+
+Focused JVM tests cover terminal search windows, four- and six-surface grids
+without speculative partials, genuine three-side viewport exclusions,
+non-edge three-side rejection, the tracked real modal, viewport-footer and
+flat negatives, background metamorphism, and scale invariance. Physical-device
+replay of the retained dark and Amazon images remains required before claiming
+their production sessions corrected.
+
+The first device replay after that change removed the Amazon modal and
+pitch-derived partials, but exposed a separate boundary-selection loss. For
+the bottom two cards, four-side scanning chose the much stronger Android
+navigation edge at y=1188 instead of the nearest real card edge at y=1091.
+The peer splitter then treated the card body and its expiry/CTA footer as two
+cards. Both fragments legitimately contained OCR, so filtering empty text or
+hard-coding a footer band would be incorrect.
+
+Visual boundary selection now enumerates bounded edge bands outward from the
+OCR seed envelope and evaluates enclosing rectangles in expansion-distance
+order. The nearest rectangle with continuous four-side transitions and corner
+agreement wins; edge strength breaks only equal-distance ties. A bounded
+inward fallback handles OCR padding that slightly crosses a real border. This
+keeps internal CTA edges inside the seed, selects the real card boundary before
+a stronger distant viewport edge, and preserves three-side partial behavior
+when no fourth side exists. Pure tests capture the traced Amazon coordinates,
+all four directions, non-qualifying near rectangles, missing sides, OCR
+overshoot, and the stronger distant-nav case. Device replay of the rebuilt APK
+is still the final proof gate.
+
+The first rebuilt-device retry then failed before proposal generation because
+an OCR seed touched the top and right viewport boundaries. The inward fallback
+started its two-pixel gradient sample at x=width and y=0, so pixel access left
+the bitmap. The layout engine contained the exception and produced a safe
+full-image sentinel with zero Coupon writes, but the intended surfaces and
+Gemma adjudication were unavailable. All outward and inward scan coordinates
+now share the detector's gradient-radius envelope and clamp both seed starts
+and search limits before reading pixels. Tests cover seeds touching each of
+the four viewport edges and a tiny search window; both return typed no-surface
+results instead of throwing. This changes only pixel-boundary safety and does
+not weaken candidate ownership or save gates.
+
+The corrected APK was installed on the Moto G82 and replayed through visible
+app controls. The Amazon session then produced exactly six complete measured
+cards, with the bottom pair ending at the real y=1090 card edge rather than the
+stronger y=1188 navigation edge; no modal, speculative partial, footer child,
+or sentinel remained. Gemma layout ran and reached its typed 150-second
+timeout, so all six remained non-owning and zero Coupons were written.
+
+An unchanged dark-grid fixture was then sent through Android `ACTION_SEND`.
+Gemma returned valid layout JSON, but the result retained only the bottom-left
+card as a coupon, classified the two right cards as non-coupons, created an
+overlapping foreground-modal/non-coupon region, and omitted the top-left card.
+The retained card completed crop creation and ended review-required; the
+session wrote zero Coupons. This is a separate foreground proposal / scene
+fusion / visual-role adjudication defect. The scan-envelope fix is proven for
+its Amazon failure but the broader dark-grid release gate remains blocked and
+requires a new Planner-owned root-cause packet rather than a fixture-specific
+role override.
+
+## 2026-08-19 - Repeated OCR structure seeds the full surface envelope
+
+The dark-grid first loss occurred before Gemma: lexical OCR segmentation
+discarded a card body when noisy text no longer matched coupon words, and the
+remaining body-only seeds omitted their CTA continuations. Pixel refinement
+then had no structural reason to reject internally closed body/footer
+rectangles. A visually unrelated internal rectangle also passed the modal
+detector because annular means were sampled with image-wide strides; on a
+narrow halo this could be only one row and was not robust evidence.
+
+Legacy lexical OCR segmentation remains unchanged. A separate geometry-only
+component API now feeds a pure structural seed generator. It recognizes
+repeated multi-span peers, attaches a nearby continuation only when it has one
+unambiguous owner, and emits both a padded pixel-search seed and the unpadded
+full structural envelope. Text content and input order do not affect these
+seeds. The existing consolidation and deduplication preserve that envelope,
+and a four-side pixel measurement is accepted only when it encloses it. OCR
+still supplies evidence rather than candidate geometry or field authority.
+
+Foreground halo proof now uses scale-normalized tiles, bounds-relative luma
+sampling, per-side positive-support and dispersion gates, and a perimeter
+support gate. The old image-wide sampling alias and mean-only acceptance are
+removed. No fusion, Gemma, runtime, crop, repository, or save policy changed.
+Focused JVM evidence covers legacy compatibility, text/order invariance,
+unique and ambiguous continuation ownership, chrome and degenerate rejection,
+internal-versus-outer closure, thin halos, scale/background metamorphism, the
+tracked genuine modal, and the exact retained screenshots: the dark fixture
+produces four complete measured cards and no modal, while Amazon remains six.
+Physical-device replay and the full build gates remain required before release
+status changes.
+
+The first device replay of that build used the exact retained dark fixture and
+reached ML Kit OCR plus Gemma layout. A WAL-aware terminal snapshot showed four
+safe, zero-write candidates and no false modal, but three candidates still used
+internal rectangles. The remaining first loss was fusion: the structural
+envelope was enforced during pixel measurement but discarded from the emitted
+proposal, allowing a higher-confidence legacy internal rectangle in the same
+cluster to replace the structural outer measurement. `RegionProposal` now
+retains the envelope and fusion excludes replacement geometry that does not
+contain it. A focused regression proves a stronger internal rectangle cannot
+replace the measured outer surface. This follow-up has not yet been installed
+or replayed on device.
+
+## 2026-08-22 - Rough-layout Gemma budget follows its bounded schema
+
+Device evidence: A clean rough-layout request completed in 83 seconds but
+returned malformed strict-schema JSON; a grid request timed out at the fixed
+150-second deadline with the former 1280-token budget. The strict contract has
+at most eight compact seed rows, so rough layout uses a 48-token schema envelope
+and 48 tokens per seed (432 output tokens); prompt and visual tokens are counted
+separately inside the fixed engine context. One direct JSON object or one object inside
+an otherwise-empty `json`/plain fence is accepted; prose, trailing content,
+multiple objects, and malformed fences remain rejected. Semantic and geometry
+checks stay strict, and typed malformed telemetry exposes only stable code,
+envelope, byte count, and stage, never raw output or coupon text.
+
+## 2026-08-22 - Gemma context capacity is separate from output completion
+
+MediaPipe's 1536-token engine capacity is no longer treated as a per-request
+output budget. The native session measures real prompt tokens with
+`sizeInTokens`, reserves 256 bounded visual tokens, and admits only requests
+whose prompt, visual, and schema output fit. JSON roles stream and cancel after
+one complete direct/fenced envelope or their output cap; health stays bounded
+and non-JSON. Overflow, output-limit, truncation, and missing SDK capability are
+typed content-free failures. Timeouts, retry policy, parsers, and zero-write
+safe failure are unchanged. Gradle/device proof remains pending.
+
+Moto replay found the next native first loss: calling
+`sizeInTokens(streamedText)` inside `ProgressListener.run` was re-entrant and
+its exception crossed JNI as `SIGABRT`. The callback is now non-throwing and
+contains no native/session calls; it only accumulates chunks, records structural
+JSON/done state, and signals. The generation thread owns cancellation, waits for
+Future settlement, tokenizes the final accumulated response exactly once, and
+then applies the typed output limit. No character approximation or retry was
+added.
+
+Measured-layout v2 now reserves 48 output tokens for its fixed JSON envelope
+plus 64 per bounded proposal row. One proposal receives 112 rather than the old
+64; twelve receive 816, still below the fixed context after the visual
+allowance. Typed diagnostics and AIDL transport include only code, request kind,
+prompt/output/max-output token counts, and context capacity. No prompt, response,
+or coupon content is logged, and extraction/save behavior is unchanged.
+
+## 2026-08-20 - Hard Gemma deadlines require a disposable model process
+
+Date: 2026-08-20
+
+Files changed: Gemma vision runtime gateway/service/protocol, application
+process startup policy, Android manifest, candidate deadline/cancellation
+settlement, focused tests.
+
+Why: A real layout request entered MediaPipe on the Moto G82 but could remain
+inside native setup, image enqueue, generation, cancellation, session close, or
+engine close. The old timeout bounded only `Future.get(timeout)`. Synchronous
+cleanup could itself block before the timeout reached the worker, leaving the
+layout lease live and the session non-actionable long after the product
+deadline.
+
+What it solves: Native Gemma ownership now lives only in a private bound
+`:gemma` process. The main process supplies a request-scoped, read-only image
+artifact over `ParcelFileDescriptor`, owns the full bind-to-response deadline,
+and atomically settles one request. Timeout or cancellation unbinds and kills
+the same-UID model process, deletes the artifact, records typed runtime
+recovery, and rejects late callbacks by request ID plus process generation.
+The scheduled product deadline atomically revokes live stage leases rather
+than waiting for their ten-minute expiry or a separate thirty-minute cap.
+Layout-worker cancellation settles its owned event and exposes a recoverable
+session in `NonCancellable` before rethrowing.
+
+How it works: One serialized executor in the remote service owns the MediaPipe
+engine and every native phase. The public `GemmaVisionRuntime` API and candidate
+pipeline remain unchanged. A Gemma timeout still returns the already-fused fast
+proposal set to the layout engine; it cannot authorize fields, alter bounds, or
+write a Coupon. Phase telemetry contains request/stage/process state only and
+never coupon text.
+
+How good it is: Good. The untrusted non-cancellable boundary is now disposable,
+request settlement is idempotent, and durable session settlement no longer
+depends on cooperative native cancellation. Focused JVM tests cover one-time
+settlement, stale-generation/late callbacks, artifact sizing, process startup
+policy, runtime health classification, and deadline lease revocation.
+
+Remaining risk: A physical-device run must still prove the remote process can
+load the installed Gemma bundle, that timeout kills only `:gemma`, that the next
+health check starts a fresh generation, and that the exact retained screenshot
+preserves four fast candidates with zero Coupon writes. Binder death during
+each native phase is locally fail-closed but awaits device fault-injection
+evidence.
+
+Tests/evidence: Focused Java 17 runtime, request-settlement, deadline, and lease
+tests passed. The full JVM unit suite, debug APK assembly, Android-test Kotlin
+compilation, candidate invariant checker, merged-manifest process check, and
+`git diff --check` also passed. Physical-device behavior remains unverified.
+
+Follow-up: Tester must independently verify the exact worktree and physical
+device behavior. Automatic save gates remain closed.
+
+## 2026-08-20 - Full-surface closure and serialized candidate deadlines
+
+Date: 2026-08-20
+
+Files changed: visual surface geometry and composition policy, candidate stage
+lease/deadline coordination, layout/candidate/recovery/user-crop scheduling,
+focused tests, extraction function map, and postmortem.
+
+Why: A four-edge internal body/footer divider could be mistaken for the full
+coupon surface because its outer rails continued beyond the selected closing
+edge. Candidate verification also used independent WorkManager jobs plus an
+intake-scheduled 180-second session mutation, so a slow member could terminate
+unrelated candidates and late diagnostics could outlive ownership.
+
+What it solves: Pure pixel closure evidence now distinguishes `FULL_SURFACE`
+from `RECTANGLE_ONLY`; only full closure can supply direct owning measurement.
+Candidate verification is one deterministic durable chain per session,
+revision and pipeline version, while candidate-specific leases and commit
+idempotency remain intact. Layout, candidate-attempt and sequence watchdogs are
+attempt/generation scoped. Sequence identity is a monotonic token in the
+existing durable stage-event ledger rather than a remaining-candidate count.
+Deadline expiry reconciles session terminal state atomically with lease, event,
+and candidate failure; stale watchdogs and late owners cannot mutate state or
+diagnostics. Foreground timeout is non-mutating.
+
+How good it is: Focused JVM tests cover exact retained fixture geometry,
+internal-versus-outer closure, deterministic candidate ordering, same-session
+serialization, stale deadline generations, sequence generations, and
+simultaneous two-session late-write isolation. Main and unit-test Kotlin
+compilation pass. Full build gates and independent Tester/device evidence are
+still pending at this entry.
+
+Remaining risk: WorkManager and Room behavior must still be proven in the full
+suite and on a physical device with the retained corpus. The automatic-save
+gates remain closed.
+
+Tests/evidence: Focused Java 17 geometry and worker/deadline suites passed.
+Codebase-memory-mcp was available and confirmed the detector call paths and the
+previous independent candidate-worker fan-out.
+
+Follow-up closure: Complete same-plane peer regions with any positive-area
+overlap now lose boundary validation with typed `PEER_BOUNDARY_OVERLAP`; edge
+touching remains valid and a positively proven foreground modal may overlap its
+background. Selected geometry is isolated before padding against every
+compatible exclusion, and a crop is not created when zero intersection cannot
+be preserved. Verification-sequence generations now fingerprint the revision
+and ordered remaining candidate IDs: an unchanged set reuses its durable token
+and `KEEP` deadline, while a changed same-count set advances the token. Crop
+field verification observes the shared Gemma recovery gate; the first timeout
+routes to review with `RECOVERY_REQUIRED` and siblings skip rather than each
+attempting engine recovery. The accepted recovery owner remains an explicit
+later layout retry or new session.
+
+Focused evidence: Peer-overlap/edge/modal/padding policy tests, sequence-token
+replacement and stale-deadline tests, and field-timeout sibling-gate tests pass
+under Java 17. Full gates and independent Tester evidence remain required.
+
+Device follow-up: `ownershipRejectionReason` is now a hard precondition at the
+Gemma adjudication boundary. A visual `COUPON` or foreground-modal result cannot
+change the type, rank, composition, ownership flags, or reason of a rejected
+region. Because the single post-adjudication measured refinement can change
+bounds, the final region list runs peer-overlap invalidation again before layout
+persistence. This closes the observed re-promotion path without changing
+prompts, OCR, thresholds, workers, persistence, or UI.
+
+Detector follow-up: OCR padding is no longer treated as row/column topology.
+Structural evidence cores define peer barriers while their open gaps remain
+searchable; the padded seed only bounds pixel scanning. Core-backed selection
+ranks valid enclosing rectangles against the structural core, while legacy
+null-core selection retains seed-relative behavior. A shared pixel-only side
+support contract now requires overall and both shoulder segments on every side
+after a proportional corner inset. This rejects center-heavy button/footer
+dividers without rejecting rounded outer rails. The retained dark grid resolves
+four disjoint outer cards and the retained Amazon grid resolves all six cards in
+the focused 49-test structural corpus. Device evidence and automatic-save gates
+remain unchanged.
+
+Review-presentation follow-up: Candidate review eligibility is now distinct
+from final save eligibility. A current, complete, non-mixed CARD/MODAL with a
+durable crop, accepted current-revision boundary evidence, unambiguous validated
+ownership, coherent positive-area typed candidate/crop bounds, and accepted
+nonblank raw crop OCR can open an editable draft even when a required semantic
+field is missing or contradictory. Positive typed source dimensions are mandatory,
+and the crop must contain the owned candidate while remaining inside that source. The
+draft contains only unconflicted accepted crop-owned values; a conflicting offer is blank. Final
+commit still re-runs the complete store/offer/code/expiry bundle gate through
+`ResolveCandidateReviewUseCase` and `CommitProcessingCandidateUseCase`, and user
+repairs are persisted as `USER` evidence with no invented OCR span references.
+Automatic-save policy and repository mutation paths are unchanged.
+
+Gemma health-deadline follow-up: Runtime health now separates native engine
+preparation from response generation. Cold checks prepare once under the
+130-second engine budget and only then start a fresh 30-second READY-response
+deadline; warm checks reuse the prepared gateway. Recovery performs exactly one
+admitted endpoint reset/preparation and one inference. Preparation failure
+starts no inference, and the private probe records one terminal health result
+without an outer duplicate failure write or retry. This changes health
+orchestration only; model backend, prompts, extraction, workers, UI, and schema
+remain unchanged. Focused runtime tests cover warm, cold, recovery, and
+prepare-failure paths; device timing evidence remains pending.
+
+User-crop presentation follow-up: An authoritative candidate session that is
+durably `REVIEW_REQUIRED` or `FAILED`, retains a source URI and positive source
+dimensions, and has no proven complete active CARD/MODAL boundary now exposes
+the existing `Select coupon area` recovery action on its session review panel.
+The action is derived only from the persisted session and current-revision
+candidate graph, and carries the exact session ID plus layout revision into the
+existing user-crop screen. A stale revision is shown as stale and cannot submit.
+No proposal, Gemma, OCR, worker, schema, repository, or Coupon-save behavior
+changed. Focused presentation and route tests cover sentinel recovery, durable
+source requirements, and exact revision routing; device UI evidence remains
+pending.
+
+Repeated-grid ownership follow-up: complete pixel-measured enclosure is now a
+geometry fact independent of OCR role quality. Weak OCR leaves a complete
+measured CARD/MODAL review-required instead of misclassifying it as a fragment
+or `PARTIAL_ONLY`; only typed viewport-edge `PARTIAL_CARD` rows with
+`PARTIAL_TOP` or `PARTIAL_BOTTOM` remain partial exclusions. One pure generic
+role policy can corroborate an existing crop only when the candidate has a
+direct `FULL_SURFACE` closure, a similar nonoverlapping row/column peer, and
+candidate-local OFFER plus redemption structure. The policy changes only
+`visualRoleSupported`: it creates no bounds, provenance, OCR values, or Coupon
+fields. Product/image grids without local redemption structure remain
+unsupported, and clipped bottom peers remain exclusion-only.
+
+Gemma layout follow-up: adjudication now uses strict compact versioned
+`layout-adjudication-v2` ID-only rows and rejects wrong versions, missing or
+duplicate IDs, geometry, exact fields, and extra keys. The measured
+completeness survives visual labels unchanged. Layout runtime preparation runs
+first under the existing engine-preparation deadline; only the subsequent
+generation consumes the existing layout-response deadline. No confidence
+threshold, response timeout, model coordinate path, crop OCR authority,
+repository rule, schema, or automatic-save gate changed.
+
+User-crop correction: recovery is offered and accepted only after the durable
+source lifecycle has original and normalized URIs plus a content hash. The
+screen reads the normalized artifact. Stale revision errors survive slider
+updates, and only typed `CREATED` or `EXISTING` results navigate; `INVALID`,
+`SUPERSEDED`, and `LEGACY_UNSUPPORTED` remain visible without submission.
+Focused Java 17 tests cover the ViewModel result matrix, pre-durability
+rejection, geometric/role separation, review-versus-partial selection,
+reordered grid peers, candidate-local evidence, overlap/full-closure negatives,
+bottom-partial exclusion, and strict v2 parsing. Device corpus evidence remains
+pending and automatic-save gates remain closed.
+
+Captured-grid closure follow-up: repeated-grid role corroboration now records
+`compositeGridSupported` only for an exact direct `FULL_SURFACE` measurement in
+a consistent nonoverlapping peer lattice whose own OCR contains a generic
+promotion and redemption-specific cue. It can validate the measured crop
+without inventing another detector origin; `boundaryOrigins` remains
+`VISUAL_SURFACE`. `Buy`, `Shop`, and `View` alone do not authorize. A pixel-only
+edge-chrome viewport and bounded scan tolerance retain both clipped bottom peers
+as `PARTIAL_BOTTOM` exclusions. Exact captured OCR spans validate six complete
+grid crops and reject the bottom product tile. Typed MediaPipe early JSON
+cancellation remains unavailable because resolved 0.10.27 streaming classes
+are Java 21 bytecode and the app requires Java 17; no reflection bridge,
+timeout, or automatic-save change was introduced. Device proof remains pending.
+
+Exact-device topology correction: the captured fast proposal set also contains
+two near-identical third-row-left measurements, `(46,1476)-(496,1936)` and
+`(60,1476)-(496,1936)`. Repeated-grid topology now collapses only same-type
+measurements with IoU at least 0.90, propagates the local composite-role result
+to every unchanged member, and still rejects any positive overlap remaining
+between distinct topology surfaces. This prevents detector jitter from
+invalidating a valid lattice without broadening ownership overlap tolerance.
+
+Second-device topology follow-up: session evidence contained viewport
+`0-278-1080-2340`, broad partial parent `(46,276)-(1016,1386)`, six intended
+cells plus the third-row jitter duplicate, shortened bottom-right rectangle
+`(580,2030)-(1016,2323)`, and a bottom-left rejected seed
+`(101,1836)-(462,2353)` with left/right/top support. A pure
+`RepeatedGridTopologyPolicy` now runs before role/fusion. It normalizes only
+high-IoU same-cell measurements, chooses a strictly dominant nonoverlapping
+component, derives bottom clipping from column peer pitch/height and the pixel
+viewport, retains the rejected seed only as a non-owning clipped exclusion, and
+suppresses the broad partial parent only when it contains multiple positively
+measured core children. The exact regression yields six complete composite
+candidates and two `PARTIAL_BOTTOM` exclusions; no Gemma, field, schema,
+repository, UI, timeout, or automatic-save behavior changed.
+
+Measured-rejection correction: the live bottom-left rejection is
+`INVALID_MEASURED_BOUNDS` with LEFT/RIGHT/TOP/BOTTOM. The record preserves
+source-scaled side positions, but invalid TOP/BOTTOM never define the exclusion.
+Topology requires measured LEFT/RIGHT rails, a directly measured right partial
+for row top, local OCR below that top, and peer/viewport proof; it then uses
+LEFT/right-peer-TOP/RIGHT plus `viewport.bottom`. The seed is never retained
+geometry, overlap with complete core is rejected, and other reasons or missing
+rails remain blocked.
+
+Topology identity safety follow-up: IoU alone cannot prove that two highly
+overlapping complete surfaces are detector jitter. Same-cell normalization now
+requires shared non-empty candidate-local OCR evidence and deterministic
+complete-link agreement across every member. Disjoint-evidence surfaces remain
+separate and untrusted, and an A-B-C overlap chain cannot collapse when A and C
+do not meet the same-cell identity contract. The exact device jitter pair shares
+its evidence and still normalizes to one unchanged canonical measurement.
+
+Gemma field preflight follow-up: each session/revision verification lane now
+prepends one durable leased `GEMMA_FIELD_PREFLIGHT` worker. The first acquired
+delivery calls `prepareSessionInference()` once and settles the
+existing lease/event as typed `GEMMA_ALLOWED`, `GEMMA_BLOCKED`, or
+`GEMMA_FAILED_SAFE`; terminal replay is passive. Candidate siblings retain the
+non-recovering `gate()` check. The session preparation coalesces one existing
+engine prepare plus 32x32 health probe in the current process, closing the gap
+where persisted READY survived process death but the native endpoint did not.
+Its exact budget is prepare plus health-response timeout plus existing grace.
+Enabled `READY` or `RECOVERY_REQUIRED` state may prepare. An enabled, installed
+`NOT_TESTED` runtime performs exactly one mutex-coalesced non-recovery health
+probe so a fresh installation can establish readiness. Failed, incompatible,
+missing, and disabled states remain typed zero-preparation denials. Ordinary
+inference gates remain passive, and preflight performs no candidate field or
+Coupon mutation.
+
+Left-bottom exclusion correction: invalid rejection top `1833` is never used.
+An inferred left exclusion requires a directly measured downgraded right
+partial to supply row top, measured left/right rails, an aligned dominant left
+column, candidate-local OCR below row top, viewport clipping, and zero core
+overlap. The result is exclusion-only with no direct measurement, provenance,
+role, ownership, crop, verification, or save authority.
+
+Gemma admission/deadline correction: the single native engine now admits every
+prepare/infer lifecycle before artifact creation, endpoint ownership,
+`activeFailure`, or response timing begins. Telemetry separates queue wait from
+native response time. Recovery endpoint reset occurs inside its admitted
+prepare and cannot kill an active inference; explicit health invalidation keeps
+its intentional immediate shutdown behavior. Sequence expiry defers with zero mutation when the
+current candidate attempt lease is live; typed stale/no-remaining/applied
+results remain passive WorkManager success. Timeout constants, work identities,
+schema, extraction authority, UI, and automatic-save gates are unchanged.
+
+Reviewed-candidate absence correction: an ownership-safe review draft still
+fails the unchanged final save policy when a blank code or expiry remains
+`UNKNOWN`. Coupon Form now exposes review-only confirmations for
+`NO_CODE_NEEDED`, code `NOT_VISIBLE`, and expiry `NOT_VISIBLE` through the
+existing form extension slot. A typed review-save command applies those states
+only after the candidate review contract passes, and the existing reviewed
+transaction persists matching `USER` evidence rather than generic
+`NOT_PROVIDED`. Ordinary add/edit blanks remain unknown. Invalid review saves
+stay editable and show an actionable message beside Save; no schema,
+auto-save, extraction, or repository-authority rule changed.
+
+Expiry, role, deadline, and duplicate-intake correction: the earlier review
+expiry checkbox was removed because expiry is optional and absence must not be
+fabricated as user or VLM field evidence. Absolute owned crop-OCR dates remain
+accepted; relative days require reliable EXIF or MediaStore capture evidence,
+weak relative metadata routes to review, and relative hours are not converted.
+When deterministic field roles are ambiguous, crop Gemma selects immutable
+candidate-local OCR span IDs only; exact values and evidence are projected from
+the persisted spans. A visual PRESENT expiry with no OCR match receives exactly
+one alternate crop OCR pass and one re-adjudication. Native inference admission
+renews the candidate lease and replaces the queue deadline with an inference
+deadline. Duplicate unresolved intake reuses the existing session by content
+hash, pipeline version, and effective mode, while Home dedupes presentation
+without deleting history. Automatic-save gates remain closed; the six-coupon
+physical-device proof is still required.
+
+Tester-blocker closure: alternate expiry recovery can no longer retain the
+first visual `PRESENT` result when its one OCR retry is blank, unbounded,
+failed, or still lacks an owned expiry. Those outcomes are typed review; only a
+valid alternate snapshot receives one re-adjudication. Candidate crop span IDs
+are now immutable content identities over normalized text and crop bounds,
+namespaced by primary/alternate pass with deterministic duplicate suffixes.
+The exact rows are persisted before Gemma; identical retries are idempotent and
+drift creates new IDs without overwrite. Home `In queue` now counts only
+deduplicated LIVE sessions. REVIEW_REQUIRED/FAILED sessions remain reachable
+through the existing attention banner, which switches the existing candidate
+list to a `Needs attention` mode without changing the three tabs or queue count.
+
+Verification scheduling and final ownership closure: repeated or concurrent
+recovery calls now serialize WorkManager inspection and enqueue, skip candidates
+with active stable verification tags, and append `fresh preflight -> missing
+candidates` on the existing session/revision lane before awaiting enqueue
+completion. The sequence deadline is still derived from all remaining
+candidates. A relaxed WorkManager test double must return completed tag-query
+and enqueue futures; otherwise coroutine tests appear to hang even though the
+production scheduler is correctly awaiting durability.
+
+Final geometry now distinguishes inset content-viewport edges from true source
+edges and requires explicit direct `FULL_SURFACE` closure for completeness.
+Repeated-row agreement can open a bounded original-resolution remeasurement
+window only for materially inset/crossed-evidence targets; it cannot copy peer
+bounds and accepts only a fresh full-surface measurement containing local
+evidence. Candidate extraction also forbids an accepted offer from consuming
+the exact resolved code: candidate-local Gemma span roles may separate them,
+otherwise the result is typed review. No automatic-save gate was opened.
+
+Physical repeated-grid follow-up: a `FULL_SURFACE` result alone did not repair
+PUMA because original-resolution retry moved the internal rectangle only a few
+pixels while leaving it materially inset from the measured Bombay row peer.
+Peer-inconsistency retry now succeeds only when the fresh measurement both owns
+the required evidence and resolves the triggering vertical inset. Missing,
+invalid, or still-inset results explicitly clear boundary support and become
+unresolved review geometry; the original truncated complete candidate is never
+retained. Bombay/KAPIVA field-Gemma timeout and overlap reviews remain unchanged
+safe failures.
+
+Bounded Gemma layout-recovery correction: proposal-ID classification remains
+the primary VLM path only when deterministic vision has already measured a
+complete outer surface. Missing closure, fragments, mixed parents, sentinel-only
+results, and unrepresentable topology now select a distinct full-image rough
+seed contract. Classification and recovery share one durable
+`LAYOUT_FULL_IMAGE_GEMMA` reservation per session/layout revision; its first
+stage event immutably records the request kind and `maxAttempts=1` makes process
+death consume the allowance. Rough normalized coordinates are mapped through
+the exact inference transform and may flow only into an original-resolution
+pixel boundary scan. Returned candidates carry `VISUAL_SURFACE` direct
+measurement and full-closure evidence, never `GEMMA_LAYOUT` provenance. Flat,
+near-full, duplicate, composite, malformed, or unrefinable seeds remain visible
+review/user-crop cases with zero Coupon writes. Existing legacy coordinate
+parsers and pre-save verification remain compatibility-only and cannot enter
+candidate-first commit proof.
+
+Gemma confidence authority correction: proposal and rough-seed response
+confidence remains recorded for diagnostics, but no longer lowers or raises
+boundary confidence, ownership, modal promotion, candidate selection, or save
+eligibility. Categorical visual role may corroborate a direct pixel measurement;
+the measured closure and configured deterministic boundary threshold remain the
+trust inputs. Focused routing, strict-parser, transform, geometry, lease,
+adjudication, invariant, and compilation checks cover this boundary. The
+41-original physical-device corpus remains a separate final acceptance gate and
+must not be represented as completed by local tests.
+
+Crop semantic authority closure: crop OCR span IDs now include session,
+candidate, layout revision, source-crop bounds, pass, normalized text/bounds,
+and deterministic duplicate identity. Field Gemma may return only categorical
+states and exact supplied span IDs; unknown, duplicated, prefix-collision,
+cross-candidate, and multi-role IDs reject the response. Model-returned exact
+text is always a contract violation, even if it happens to match OCR, and model
+numeric confidence is telemetry only. Primary and bounded alternate OCR passes
+persist the same canonical identities before projection. Contaminated or
+multi-bundle crops stop before field inference. Expiry authority is centralized:
+absolute crop-OCR dates and reliable-timestamp relative days are supported;
+relative hours produce `RELATIVE_HOURS_UNSUPPORTED`, a null date, durable
+review, and zero commit.
+
+## 2026-08-22: Candidate Lifecycle And Extraction-Policy Closure
+
+Files changed:
+
+- `CandidateStageLeaseCoordinator.kt` and its Room regression test.
+- Layout worker, scheduler, proposal engine, and Gemma adjudicator admission plumbing.
+- Rough-seed surface refinement and its authority regression.
+- Candidate field-label parser, field arbitration, expiry resolution, and visual disposition policies.
+- Their focused unit tests and the candidate invariant checker.
+
+Why:
+
+- A failed lease/event settlement could return a passive result while committing mutations made earlier in the same Room transaction.
+- The layout deadline started before queued Gemma inference was actually admitted.
+- Rough Gemma seeds could lend CARD/MODAL/foreground role to later pixel measurements.
+- Field confidence and tolerant compact parsing could affect control state, while store and offer shared one generic shortest-value arbitration rule.
+
+What it solves:
+
+- Lease, event, and owned mutations now roll back together whenever final settlement fails.
+- Runtime admission renews the owned layout lease and atomically replaces its WorkManager deadline with the bounded response deadline.
+- Rough seeds remain search windows only; recovered pixel surfaces start as non-foreground CARD proposals without copied role or model confidence.
+- The active compact field-label contract requires the exact typed state/visibility/span-role schema; confidence is numeric diagnostic metadata only.
+- Expiry signals have typed NONE/ABSOLUTE/RELATIVE/CONFLICTING states, and STORE versus OFFER use separate arbitration priorities.
+- Visual semantic review is typed separately from retryable model/schema execution failure.
+
+How it works:
+
+- A private settlement rejection aborts `withTransaction` and is converted to the existing nullable/boolean passive API only after rollback.
+- `VisionRequestOptions.onAdmitted` is the sole layout inference-start callback. The worker uses it to renew the lease and replace the deadline.
+- Deterministic pixel closure remains the only geometry authority after rough recovery.
+
+How good it is:
+
+Durable for the covered lifecycle and policy boundaries. It follows the candidate-first authority contract without schema migration, merchant branches, timeout tuning, or automatic-save changes.
+
+Remaining risk:
+
+- Candidate OCR/VLM evidence replacement remains the next sequential integration and was intentionally not edited here.
+- The dirty primary worktree prevents exact-commit proof, and physical-device corpus proof remains pending.
+
+Tests/evidence:
+
+- Focused Java 17 unit suite covering lease rollback, scheduler/adjudicator admission, rough recovery, parser consumer, arbitration, expiry, and typed failure policy passed.
+- Candidate invariant and repository diff checks are required after this entry.
+
+Follow-up:
+
+- Implement atomic replacement of candidate-owned OCR/VLM evidence inside the owned verification stage, then run independent Tester exact-tree and device evidence.
+
+Postmortem:
+
+- Incident/failure: current-stage mutations and time budgets could outlive their durable ownership proof, while diagnostic model output could leak into candidate authority.
+- First loss: owned stage settlement and runtime inference admission were not the atomic lifecycle boundaries used by persistence and deadlines.
+- Root cause: passive return paths committed Room work, deadlines used enqueue/preparation time, and shared tolerant policies blurred diagnostic versus authoritative inputs.
+- Why previous process missed it: tests covered successful settlement and inference response, but not failed final settlement, queued admission, or categorical leakage from rough seeds.
+- Prevention added: rollback regressions, runtime-admission callback tests, non-owning seed checks, exact parser schema, typed signal/disposition policies, and static invariants.
+- Remaining prevention gap: exact committed-tree/device corpus proof remains outstanding.
+
+## 2026-08-22: Retry-Safe Candidate Evidence Closure
+
+Candidate crop analysis no longer publishes OCR spans through an `onOcrReady`
+callback. It returns the exact bounded span references, and the verification
+worker replaces candidate OCR spans plus only extraction-owned `OCR` and
+`VLM_VISUAL_STATE` rows inside `CandidateStageLeaseCoordinator.completeOwned`.
+Retry A-to-B replacement, stale-VLM removal, candidate transition, and optional
+commit therefore share the lease settlement transaction; USER evidence is
+preserved. Retryable/failed analysis and lost settlement publish no evidence.
+
+The commit boundary now compares exact store, offer, code, expiry values and
+typed states against one current accepted crop bundle and its current span IDs.
+Counts no longer authorize mutation. Grounded visual expiry absence is typed as
+`EXPIRY/NOT_VISIBLE`; UNKNOWN expiry cannot auto-save. User review atomically
+supersedes accepted extraction rows and inserts USER evidence, including expiry,
+without deleting diagnostic history.
+
+Focused Room, worker, policy, and commit tests cover A-to-B replacement, stale
+VLM removal, USER preservation, rollback, failed-analysis zero writes, exact
+mismatch rejection, grounded NOT_VISIBLE acceptance, UNKNOWN review routing,
+and reviewed-evidence supersession. Physical-device corpus proof remains a
+separate release gate.
+
+## 2026-08-22: Gemma Health Deadline Policy Closure
+
+The cold-process preflight correctly prepared and admitted one 32x32 health
+probe, but the probe still used an independent 30-second response timeout while
+ordinary field Gemma inference used the centralized 130-second
+`VisionRuntimePolicy` budget. On a healthy slower device, health could fail
+before an ordinary request would time out and then safely block the entire
+candidate field lane.
+
+`GemmaVisionRuntime` now receives the ordinary `VisionRuntimePolicy` and uses
+its `fieldLabelResponseTimeoutMs` for normal inference, health, and recovery
+probe response deadlines. The preflight lease is derived from the same policy
+value plus the existing engine-prepare bound and handoff/persistence grace, so
+lease expiry cannot precede the admitted health response budget. Admission
+timing, one bounded attempt, typed recovery/failure, passive candidate gates,
+zero writes, and no retry/bypass behavior remain unchanged.
+
+Focused tests capture a policy above 30 seconds but within the ordinary budget
+without sleeping, prove the runtime passes it to the health request, and prove
+the preflight lease includes the same response budget. Physical-device timing
+remains Tester's separate acceptance evidence.
+
 ## 2026-08-22: Permission-Aware GitHub Delivery Contract
 
 Date: 2026-08-22
@@ -5915,36 +7029,244 @@ Postmortem:
   every real publication must obtain current read-only policy evidence and stop
   when it conflicts with the accepted delivery packet.
 
-## 2026-08-22: Token-Efficient Advisory Specialist Profiles
+## 2026-08-22: Original Corpus Uses the Production Share Boundary
 
-Date: 2026-08-22
+The original screenshot-corpus runner previously installed an Android test APK,
+published fixtures through an exported temporary test receiver/provider, and
+then launched the app. That proved downstream processing, but the first upload
+boundary was test-only and therefore could not prove the production debug app's
+real share-intent ingestion path.
 
-Files changed: 18 read-only `.codex/agents/*.toml` specialist profiles,
-`docs/agents/README.md`, `scripts/check_agent_framework.py`, and this record.
+The runner now builds and installs only the production debug APK. For each
+hash-pinned laptop fixture it records the host SHA-256, copies the bytes through
+ADB into the production package with `run-as`, verifies the package-private
+device SHA-256, exposes the file through the app's existing non-exported
+FileProvider, and launches the real MainActivity with `ACTION_SEND`. Session,
+database, runtime, Gemma, candidate, field-bundle, and oracle evidence remain
+unchanged. Release provenance explicitly records that no test APK is required;
+instrumented runners continue to require and verify their test APK identity.
 
-Why: specialist capabilities were documented but not selectable as repo agents,
-so broad roles repeatedly rediscovered paths and spent tokens at assignment.
+The temporary androidTest receiver/provider/contract/feeder files were not
+removed because the independent metamorphic and temporary end-to-end runners
+still consume them. No production Kotlin or extraction behavior changed.
 
-What it solves: the orchestrator can select bounded advisory specialists while
-preserving Planner -> orchestrator acceptance -> Developer -> Tester. Developer
-remains the sole writer and Tester remains the sole acceptance authority.
+Focused Python and shell tests protect the production-provider route and reject
+stale test-APK identity in production-only reports. Physical-device execution
+from an exact clean task commit remains required for release proof; the strict
+provenance gate intentionally rejects the current dirty shared worktree.
 
-How it works: every profile is read-only, graph-first, defaults to four graph
-calls and no subagents, reuses accepted evidence, and stops after entrypoint,
-path, owner, risk, and proof gap are established. Descriptions carry supported
-spawn recommendations: terra/medium for bounded navigation/UI/visual/dataset/
-evidence/device/release work and sol/high for deeper engineering/audit work;
-xhigh is reserved for Planner-marked HIGH/CRITICAL risk or a named proof gap.
+## 2026-08-22: Foreground Shares Submit Before Navigation
 
-How good it is: Durable for the repo-side control plane. Static validation
-parses the full roster and enforces sandbox, authority, routing, graph-budget,
-fallback, stopping, and concise-output invariants in every specialist profile.
+A single-image `ACTION_SEND` was durably staged by the external-intent owner,
+but the owner returned only a batch ID. Creation of the processing session was
+deferred until Scanner navigation composed and consumed that batch. A second
+foreground share could therefore be accepted by Android yet fail to create its
+own hash-correlated session when the current scanner/review navigation state did
+not run the expected effect.
 
-Remaining risk: profiles are prompt contracts; Tester must still verify future
-task evidence, and model routing effectiveness should be judged from real runs.
+The existing singleton `CouponExternalIntentOwner` now owns the complete
+authoritative single-item external delivery boundary in an application-scoped
+`SupervisorJob`: immediately copy the mutable Android Intent into an immutable
+delivery descriptor, stage the source, submit the durable intake item to the
+shared processing coordinator, and return a typed authoritative session ID.
+`MainActivity.onCreate` and `onNewIntent` submit through that owner and only
+observe its independent result; destroying or cancelling presentation cannot
+cancel source staging or session submission. An authoritative result navigates
+directly to its durable session. Navigation is presentation only and can no
+longer decide whether the session exists. Android recreation may replay the
+launch Intent because coordinator source-hash and intake idempotency reuse the
+existing session rather than creating a second Coupon truth. Operational
+failures become typed results and are logged at the application owner boundary,
+so they remain diagnosable even when no Activity observer survives.
 
-Tests/evidence: stdlib `tomllib` parse of every profile,
-`python3 scripts/check_agent_framework.py`, and `git diff --check`.
+Non-authoritative effective modes leave the staged item READY and retain the
+existing Scanner-owned SHADOW-plus-legacy-writer fallback.
+Multi-item and expanded PDF batches retain their existing batch presentation
+and are not eagerly claimed by this foreground single-item correction. Gallery,
+camera, scanner, share, batch, and PDF still converge through the same durable
+media-intake/coordinator contracts. Extraction, OCR, Gemma, candidate ownership,
+and save policy are unchanged.
 
-Follow-up: measure specialist handoff relevance and graph-call/token use during
-normal orchestration before changing budgets or routing.
+Focused tests reproduce delivery A, foreground delivery B, and replay B: A and
+B reach distinct prepared inputs, while both B deliveries resolve the same
+coordinator-owned session. They also cover the non-authoritative fallback and
+multi-item deferral, presentation cancellation, and typed staging failure.
+
+Postmortem:
+
+- Incident: a foreground share could be accepted without producing a visible
+  processing session.
+- First loss: session submission depended on Scanner composition after intake
+  staging.
+- Root cause: durable ingress ownership and navigation ownership were split.
+- Prevention: the typed application-scoped external-intent owner now settles
+  single-item ingress independently before presentation observes a navigation
+  result; replay idempotency remains at the durable coordinator boundary.
+- Remaining proof: exact-clean-tree physical-device A then B and B replay
+  evidence remains a Tester release gate.
+
+## 2026-08-22: Gemma Generation Budgets Follow Request Schemas
+
+A physical-device multi-card run admitted rough-layout Gemma but timed out after
+153.4 seconds while the native engine used the same 1536-token context for every
+vision task. The safe full-image sentinel and zero-write result were correct,
+but layout recovery had no compact request-specific generation contract.
+
+Vision requests now carry typed budgets for health, measured classification,
+rough layout, and field-span labeling through the runtime, AIDL service, and
+native engine. Because MediaPipe defines `maxTokens` as total input plus output,
+each budget reserves bounded image/prompt context and adds only the maximum
+strict-schema response allowance. The engine is recreated only when that bound
+changes. Timeouts, admission, deterministic geometry refinement, OCR authority,
+and review-only save policy are unchanged. Focused tests pass; the retained
+multi-card screenshot still requires fresh Moto proof under the exact APK.
+
+## 2026-08-22: Layout Session Reaches Cold Gemma Preflight
+
+Device replay proved the installed `NOT_TESTED` admission fix was not reached
+by layout because proposal resolution called the adjudicator's passive
+inference gate, while the durable field-preflight worker is scheduled only
+after layout. `CandidateLayoutProposalEngine` now invokes one explicit
+adjudicator layout-session preflight before route reservation. It can establish
+runtime readiness once or return the existing typed safe fallback. Ordinary
+inference gates, workers, timeouts, geometry, and save policy are unchanged.
+
+## 2026-08-22: Field Gemma Uses One Typed Private Schema Boundary
+
+A device run reached a validated candidate crop and completed field Gemma, but
+the response was rejected as malformed without a stable schema category. At the
+same time, the model adapter logged exact crop OCR anchors. The active field
+prompt now defines one exact 12-key span-ID-only schema with explicit JSON
+types, and the candidate verifier uses a strict parser entry point whose failure
+codes contain no response or OCR content. Exact OCR-anchor logging was removed.
+Retry state and durable stage settlement retain the typed visual failure reason
+instead of reducing it to a generic pending-retry marker. OCR remains the sole
+exact-value authority; geometry, expiry rules, rollout, timeouts, and save gates
+are unchanged. Fresh exact-APK device proof remains required.
+
+## 2026-08-22: Field Schema Safety Does Not Require Prompt Bloat
+
+The first strict field-label correction repeated the same response rules in
+several sentences. With maximum retained OCR anchors, that pushed the request
+beyond the previously successful 1,136-character multimodal prompt envelope
+and added avoidable work to an already slow phone inference. The field prompt
+now states the identical 12 keys, JSON types, enum domains, role mapping,
+diagnostic-only confidence, supplied-ID constraint, and no-text/no-coordinate/
+no-extra-key rules once in a compact form. A model test constructs the maximum
+retained anchor payload and enforces the measured envelope. Parser strictness,
+generation budgets, timeouts, retry behavior, geometry, OCR authority, and save
+policy are unchanged. Fresh exact-APK device latency remains required.
+
+## 2026-08-24: Field Gemma Uses Request-Local OCR Aliases
+
+Device and source review found that field labeling still transported long
+durable OCR evidence IDs through the compact prompt. Character bounding could
+cut a structured row and the model response had no explicit request-local
+identity boundary. Field requests now assign deterministic visual-order
+`S1..Sn` aliases, retain only complete structured rows, and restore validated
+aliases to durable candidate OCR IDs before projection and persistence.
+Unknown, malformed, duplicate, and cross-role aliases route to review with zero
+Coupon writes. The bounded request records explicit overflow metadata; an
+overflowed request can verify only when store, offer, and every present code or
+expiry role resolve from transmitted aliases; crop-OCR-grounded code or expiry
+requires the same role even when the model reports `NOT_VISIBLE`, which is also
+recorded as a deterministic contradiction. Missing required roles route to
+`VLM_ROLE_REQUEST_OVERFLOW_UNRESOLVED` review. Field generation budget counts
+transmitted aliases, and telemetry contains only prompt length and alias count.
+
+The same review also found that a field timeout marked the shared Gemma runtime
+`RECOVERY_REQUIRED` but asked WorkManager to retry immediately. The verifier now
+emits `VLM_TIMEOUT_RECOVERY_REQUIRED` as terminal review disposition for that
+attempt. Timeout values, image sizing, OCR authority, geometry, Room, rollout,
+and save eligibility remain unchanged. Focused JVM proof passes; fresh exact-APK
+device proof remains required.
+
+## 2026-08-24: Field Response Framing Is One Shared Contract
+
+Device evidence showed a conforming 12-key field object wrapped in an
+otherwise-empty `json` fence. Streaming recognized the fence but returned it,
+then strict field parsing rejected it as non-direct JSON. One shared strict
+envelope normalizer now owns both boundaries. Direct objects and otherwise-
+empty `json` or unlabeled fences canonicalize to one direct object with typed
+framing metadata; prose, suffixes, multiple objects, malformed syntax, and
+unsupported fences remain typed content-free failures. Native completion waits
+for done before acceptance so trailing content cannot be hidden. Prompts,
+models, timeouts, retries, OCR authority, geometry, and save gates are
+unchanged. Focused JVM streaming-to-parser proof passes; fresh Moto proof is
+still required.
+
+Tester follow-up proved `org.json` alone was not a strict syntax boundary: it
+accepted unquoted and single-quoted keys. The shared normalizer now validates a
+single root object with a small strict recursive-descent grammar before any
+`JSONObject` construction. It rejects lenient separators/comments/commas,
+invalid strings and escapes, non-JSON numbers, control characters, and
+duplicate keys with content-free `SYNTAX_INVALID` evidence.
+The grammar uses explicit ASCII decimal/hex checks rather than Unicode digit
+helpers and enforces conservative 16 KiB input and 64-level nesting limits.
+
+## 2026-08-24: Exhausted Candidate Vision Attempts Remain Reviewable
+
+- **Files changed:** candidate worker settlement policy, session finalizer,
+  candidate verification worker, durable claim telemetry, and focused tests.
+- **Why:** a Moto field-label run exhausted three typed malformed attempts and
+  safely wrote zero Coupons, but terminalized the owned candidate/session as
+  failed instead of keeping the crop available for review.
+- **What it solves:** transient visual failures retry exactly twice and the
+  third attempt settles `REVIEW_REQUIRED`; a later exhausted-claim delivery is
+  idempotent and cannot overwrite committed peers or hide an unresolved crop.
+- **How it works:** one finalizer Room transaction preserves the last typed
+  rejection reason, reconciles only settled current-revision peers, and keeps
+  all authoritative rollout modes zero-write on the recovery path. Shadow
+  remains diagnostic-only and `OFF` fails safely.
+- **How good it is:** Durable at the source/Room boundary. Focused policy,
+  finalizer, worker, lease, idempotency, peer-pending, committed-preservation,
+  and zero-write tests pass.
+- **Remaining risk:** exact rebuilt APK device replay has not yet shown the
+  final `SUCCESS_REVIEW` lease and visible review recovery on the Moto.
+- **Tests/evidence:** focused Java 17 unit tests for
+  `CandidateWorkerExecutionPolicyTest`, `CandidateSessionFinalizerTest`,
+  `CandidateSessionFinalizerTransactionTest`,
+  `CandidateVerificationWorkerMixedCropTest`, and
+  `CandidateStageLeaseCoordinatorTest`.
+- **Follow-up:** install the exact tested APK and inspect session, candidate,
+  lease, evidence, Coupon rows, and Home/review presentation after a bounded
+  physical-device failure.
+
+## 2026-08-24: Field Roles Use a Generated Exact Alias Allowlist
+
+- **Why:** device field inference passed completion, strict framing, and schema,
+  then failed at role restoration because the returned alias was not an exact
+  member of the seven aliases transmitted from 27 crop OCR spans.
+- **Correction:** each bounded request now emits an `ALIASES` allowlist generated
+  from its transmitted request-local rows. The field prompt requires one exact,
+  individual quoted alias per role item; no trimming, joining, splitting,
+  case-folding, or repair is accepted.
+- **Safe failure:** malformed, unknown, and duplicate/cross-role aliases remain
+  separate zero-write review reasons. Malformed format diagnostics contain only
+  categorical and per-role counts, transmitted/omitted counts, and deterministic
+  coverage booleans/counts—never aliases, OCR text, JSON, values, or hashes.
+- **Scope:** no geometry, OCR authority, timeout, retry, database, rollout, or
+  save-gate behavior changed. The allowlist is included in the existing request
+  bound and is not counted as a generated field item.
+- **Evidence:** focused JVM tests cover generated transport, strict restoration,
+  private diagnostic content, prompt size, and unchanged unknown/duplicate
+  reasons. Fresh exact-APK physical-device proof remains required.
+
+## 2026-08-24: Wrong Field-Role JSON Kinds Review Immediately
+
+- **Why:** device field output reached strict parsing but used a non-array JSON
+  kind for a role selection. The prompt lacked one complete neutral shape, and
+  all role-kind failures collapsed to one code and retried deterministically.
+- **Prompt contract:** one exact safe 12-key object now demonstrates
+  `LOW_CONFIDENCE`, `UNKNOWN`, false visibility, zero diagnostic confidence, and
+  empty `sr`/`dr`/`cr`/`er` arrays. All role selections must remain arrays for
+  zero, one, or many items and may use only generated request `ALIASES`.
+- **Strict evidence:** scalar, null, object, and primitive values are never
+  coerced. A wrong role kind records only its role key and JSON-kind category;
+  no raw response, value, alias, OCR, coupon text, or hash is exposed.
+- **Lifecycle:** completed-response schema violations enter review on attempt
+  one with zero Coupon writes. Transport/native inference exceptions retain the
+  bounded retry policy; timeouts remain recovery-required review.
+- **Evidence:** focused parser, verifier, worker-policy, prompt, and model tests
+  cover every role key/kind, privacy, no coercion, prompt size, immediate review,
+  zero writes, and unchanged inference retry. Device replay remains required.

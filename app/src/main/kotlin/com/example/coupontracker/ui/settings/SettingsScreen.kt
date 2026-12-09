@@ -47,6 +47,7 @@ import com.example.coupontracker.ui.modelsettings.ModelImportViewModel
 import com.example.coupontracker.ui.modelsettings.ModelLicenseGateConfig
 import com.example.coupontracker.ui.modelsettings.ModelSetupTarget
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
+import com.example.coupontracker.llm.gemma.GemmaVisionControlState
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Error
@@ -715,7 +716,16 @@ private fun ModelManagementCard() {
             if (uiState.isGemmaVisionInstalled) {
                 val runtimeReady = uiState.gemmaRuntimeState == GemmaVisionRuntimeState.READY
                 Text(
-                    text = if (runtimeReady) "Ready" else "Installed — runtime check required",
+                    text = when (uiState.gemmaControlState) {
+                        GemmaVisionControlState.ENABLED -> "Ready — verification enabled"
+                        GemmaVisionControlState.DISABLED -> "Ready — verification off"
+                        GemmaVisionControlState.UNAVAILABLE ->
+                            if (uiState.gemmaRuntimeState == GemmaVisionRuntimeState.RECOVERY_REQUIRED) {
+                                "Installed — recovery required"
+                            } else {
+                                "Installed — runtime unavailable"
+                            }
+                    },
                     style = MaterialTheme.typography.bodyMedium,
                     color = if (runtimeReady) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurfaceVariant,
                     fontWeight = FontWeight.Bold
@@ -730,11 +740,32 @@ private fun ModelManagementCard() {
 
                 Spacer(modifier = Modifier.height(8.dp))
 
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Text("Use Gemma for visual ownership", style = MaterialTheme.typography.bodyMedium)
+                    Switch(
+                        checked = uiState.gemmaControlState == GemmaVisionControlState.ENABLED,
+                        onCheckedChange = modelImportViewModel::setGemmaVisionEnabled,
+                        enabled = runtimeReady && !uiState.gemmaRuntimeCheckRunning
+                    )
+                }
+                Text(
+                    text = uiState.gemmaControlReason.name.lowercase().replace('_', ' '),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                Spacer(modifier = Modifier.height(8.dp))
+
                 Text(
                     text = uiState.gemmaRuntimeMessage.ifBlank { "Runtime has not been checked on this device." },
                     style = MaterialTheme.typography.bodySmall,
                     color = if (uiState.gemmaRuntimeState == GemmaVisionRuntimeState.FAILED ||
-                        uiState.gemmaRuntimeState == GemmaVisionRuntimeState.INCOMPATIBLE_RUNTIME
+                        uiState.gemmaRuntimeState == GemmaVisionRuntimeState.INCOMPATIBLE_RUNTIME ||
+                        uiState.gemmaRuntimeState == GemmaVisionRuntimeState.RECOVERY_REQUIRED
                     ) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
                 )
 

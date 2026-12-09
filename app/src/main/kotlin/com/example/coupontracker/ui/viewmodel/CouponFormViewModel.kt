@@ -24,11 +24,14 @@ import com.example.coupontracker.domain.processing.CouponProcessingCoordinator
 import com.example.coupontracker.domain.usecase.FailCandidateSessionDeadlineUseCase
 import com.example.coupontracker.domain.usecase.ResolveCandidateReviewUseCase
 import com.example.coupontracker.domain.usecase.CandidateReviewResult
+import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
+import com.example.coupontracker.domain.usecase.CandidateReviewSaveCommand
 import com.example.coupontracker.util.ExtractionRecommendation
 import com.example.coupontracker.worker.CouponVerificationScheduler
 import com.example.coupontracker.ui.intake.IntakePresentation
 import com.example.coupontracker.ui.intake.IntakePresentationAdapter
 import com.example.coupontracker.ui.intake.PersistedCandidatePresentation
+import com.example.coupontracker.ui.intake.UserCropRecoveryTarget
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -82,6 +85,7 @@ class CouponFormViewModel @Inject constructor(
                 isProcessing = true,
                 candidateStage = CandidateFormStage.PROCESSING,
                 candidateReviewModels = emptyList(),
+                userCropTarget = null,
                 error = null,
                 saveResult = null
             )
@@ -204,6 +208,7 @@ class CouponFormViewModel @Inject constructor(
                     it.copy(
                         isSaving = true,
                         error = null,
+                        reviewSaveError = null,
                         saveResult = null,
                         isSaved = false
                     )
@@ -256,13 +261,16 @@ class CouponFormViewModel @Inject constructor(
                     val reviewResult = resolveCandidateReview.accept(
                         sessionId = reviewSessionId,
                         candidateId = reviewCandidateId,
-                        coupon = coupon
+                        command = CandidateReviewSaveCommand(
+                            coupon = coupon,
+                            codeAbsence = _uiState.value.reviewCodeAbsence
+                        )
                     )
                     val savedCouponId = (reviewResult as? CandidateReviewResult.Accepted)?.couponId
-                        ?: error(
-                            (reviewResult as? CandidateReviewResult.Invalid)?.reason
-                                ?: "Candidate review was already resolved"
-                        )
+                    if (savedCouponId == null) {
+                        updateState { it.withReviewSaveFailure(reviewResult) }
+                        return@launch
+                    }
                     val savedCoupon = couponRepository.getCouponById(savedCouponId)
                         ?: coupon.copy(id = savedCouponId)
                     updateState {
@@ -394,7 +402,11 @@ class CouponFormViewModel @Inject constructor(
         latestCandidateSnapshot = snapshot
         when (val presentation = presentationAdapter.map(snapshot)) {
             is IntakePresentation.Processing -> updateState {
-                it.copy(isProcessing = true, candidateStage = CandidateFormStage.PROCESSING)
+                it.copy(
+                    isProcessing = true,
+                    candidateStage = CandidateFormStage.PROCESSING,
+                    userCropTarget = null
+                )
             }
             is IntakePresentation.SinglePreview -> applyCandidate(presentation.candidate, snapshot.session.sessionId)
             is IntakePresentation.MultiPreview -> updateState {
@@ -406,6 +418,7 @@ class CouponFormViewModel @Inject constructor(
                     couponInfo = null,
                     candidateReviewModels = (presentation.candidates + presentation.diagnostics)
                         .map(PersistedCandidatePresentation::toLegacyReviewModel),
+                    userCropTarget = null,
                     multiPreviewSessionId = presentation.sessionId,
                     extractedCoupon = null,
                     error = null
@@ -421,6 +434,7 @@ class CouponFormViewModel @Inject constructor(
                     persistedImageUri = presentation.candidates.firstOrNull()?.cropUri,
                     candidateReviewModels = presentation.candidates
                         .map(PersistedCandidatePresentation::toLegacyReviewModel),
+                    userCropTarget = presentation.userCropTarget,
                     extractedCoupon = null,
                     error = presentation.reason
                 )
@@ -432,6 +446,7 @@ class CouponFormViewModel @Inject constructor(
                     candidateId = null,
                     couponInfo = null,
                     candidateReviewModels = emptyList(),
+                    userCropTarget = null,
                     extractedCoupon = null,
                     error = presentation.reason
                 )
@@ -443,10 +458,14 @@ class CouponFormViewModel @Inject constructor(
         val snapshot = latestCandidateSnapshot
         val presentation = snapshot?.let { presentationAdapter.candidate(it, candidateId) }
         if (snapshot == null || presentation?.coupon == null) {
-            updateState { it.copy(error = "This candidate does not have saveable crop evidence.") }
+            updateState { it.copy(error = "This candidate does not have safe crop evidence to edit.") }
             return
         }
         applyCandidate(presentation, snapshot.session.sessionId)
+    }
+
+    fun setReviewCodeAbsence(absence: CandidateReviewCodeAbsence?) {
+        updateState { it.withReviewCodeAbsence(absence) }
     }
 
     fun consumeMultiPreviewNavigation() {
@@ -470,7 +489,7 @@ class CouponFormViewModel @Inject constructor(
                                 it.copy(
                                     isProcessing = false,
                                     candidateStage = CandidateFormStage.REVIEW_REQUIRED,
-                                    error = "This candidate does not have supported crop-owned store and offer evidence."
+                                    error = "This candidate does not have safe crop evidence to edit."
                                 )
                             }
                         }
@@ -529,9 +548,16 @@ class CouponFormViewModel @Inject constructor(
                 couponInfo = mapCouponToCouponInfo(coupon),
                 persistedImageUri = coupon.imageUri,
                 candidateReviewModels = emptyList(),
+                userCropTarget = null,
                 multiPreviewSessionId = null,
                 extractedCoupon = coupon,
-                error = candidate.reason
+                error = candidate.reason,
+                reviewCodeAbsence = coupon.redeemCode?.let { null } ?: when (coupon.codeState) {
+                    Coupon.CodeState.NO_CODE_NEEDED -> CandidateReviewCodeAbsence.NO_CODE_NEEDED
+                    Coupon.CodeState.NOT_VISIBLE -> CandidateReviewCodeAbsence.NOT_VISIBLE
+                    else -> null
+                },
+                reviewSaveError = null
             )
         }
     }
@@ -588,8 +614,41 @@ data class CouponFormUiState(
     val candidateSessionId: String? = null,
     val candidateId: String? = null,
     val candidateReviewModels: List<CandidateReviewModel> = emptyList(),
+    val userCropTarget: UserCropRecoveryTarget? = null,
     val multiPreviewSessionId: String? = null,
-    val candidateStage: CandidateFormStage = CandidateFormStage.IDLE
+    val candidateStage: CandidateFormStage = CandidateFormStage.IDLE,
+    val reviewCodeAbsence: CandidateReviewCodeAbsence? = null,
+    val reviewSaveError: String? = null
+)
+
+internal fun CouponFormUiState.withReviewCodeAbsence(
+    absence: CandidateReviewCodeAbsence?
+): CouponFormUiState = if (candidateStage == CandidateFormStage.REVIEW) {
+    copy(reviewCodeAbsence = absence, reviewSaveError = null)
+} else {
+    this
+}
+
+internal fun CouponFormUiState.withReviewSaveFailure(
+    result: CandidateReviewResult
+): CouponFormUiState = copy(
+    isSaving = false,
+    isSaved = false,
+    saveResult = null,
+    candidateStage = CandidateFormStage.REVIEW,
+    reviewSaveError = when (result) {
+        is CandidateReviewResult.Invalid -> when {
+            result.reason.contains("EXPIRY_NOT_CROP_SUPPORTED") ->
+                "Expiry can only be saved when it is supported by this coupon crop."
+            result.reason.contains("CODE_STATE_REQUIRED") ->
+                "Enter a redeem code or confirm why no code is available."
+            else -> result.reason
+        }
+        CandidateReviewResult.AlreadyResolved -> "This candidate was already resolved."
+        CandidateReviewResult.LegacyUnsupported -> "This legacy result cannot be saved here."
+        CandidateReviewResult.Rejected -> "This candidate was rejected."
+        is CandidateReviewResult.Accepted -> null
+    }
 )
 
 enum class CandidateFormStage {

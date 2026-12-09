@@ -38,9 +38,10 @@ object LlmModule {
     fun provideModelDownloadManager(
         @ApplicationContext context: Context,
         securePreferencesManager: SecurePreferencesManager,
-        modelAssetManager: com.example.coupontracker.llm.ModelAssetManager
+        modelAssetManager: com.example.coupontracker.llm.ModelAssetManager,
+        gemmaVisionRuntime: com.example.coupontracker.llm.gemma.GemmaVisionRuntime
     ): ModelDownloadManager {
-        return ModelDownloadManager(context, securePreferencesManager, modelAssetManager)
+        return ModelDownloadManager(context, securePreferencesManager, modelAssetManager, gemmaVisionRuntime)
     }
 
     @Provides

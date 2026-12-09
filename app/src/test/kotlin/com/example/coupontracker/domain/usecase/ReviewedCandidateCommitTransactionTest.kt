@@ -41,6 +41,7 @@ class ReviewedCandidateCommitTransactionTest {
             database.couponProcessingSessionDao(),
             database.couponProcessingCandidateDao(),
             database.couponCandidateFieldEvidenceDao(),
+            database.couponCandidateOcrSpanDao(),
             database.couponCandidateBoundaryEvidenceDao(),
             repository
         )
@@ -54,7 +55,7 @@ class ReviewedCandidateCommitTransactionTest {
                 val sessionId = "review-failure-$index"
                 val candidateId = "candidate-$index"
                 val coupon = coupon(index)
-                insertReviewState(sessionId, candidateId)
+                insertReviewState(sessionId, candidateId, index)
                 val beforeCount = database.couponDao().getAllCoupons().first().size
 
                 val failure = runCatching {
@@ -100,10 +101,17 @@ class ReviewedCandidateCommitTransactionTest {
                     "COMMITTED",
                     database.couponProcessingCandidateDao().get(sessionId, candidateId)?.status
                 )
+                val committedEvidence = database.couponCandidateFieldEvidenceDao()
+                    .getForCandidate(sessionId, candidateId)
+                assertTrue(committedEvidence.any { it.source == "USER" && it.status == "ACCEPTED" })
+                assertTrue(
+                    committedEvidence.filter { it.source in setOf("OCR", "VLM_VISUAL_STATE") }
+                        .none { it.status == "ACCEPTED" }
+                )
             }
         }
 
-    private suspend fun insertReviewState(sessionId: String, candidateId: String) {
+    private suspend fun insertReviewState(sessionId: String, candidateId: String, index: Int) {
         database.couponProcessingSessionDao().insert(
             CouponProcessingSession(
                 sessionId = sessionId,
@@ -115,7 +123,9 @@ class ReviewedCandidateCommitTransactionTest {
                 effectiveMode = "AUTHORITATIVE_SINGLE",
                 rolloutMode = "AUTHORITATIVE_SINGLE",
                 totalItems = 1,
-                reviewCandidateCount = 1
+                reviewCandidateCount = 1,
+                sourceWidth = 100,
+                sourceHeight = 100
             )
         )
         database.couponProcessingCandidateDao().insertAll(
@@ -128,7 +138,15 @@ class ReviewedCandidateCommitTransactionTest {
                     completeness = "COMPLETE",
                     cropArtifactUri = "file://crop",
                     boundaryValidated = true,
-                    ownershipAmbiguous = false
+                    ownershipAmbiguous = false,
+                    pixelLeft = 10,
+                    pixelTop = 10,
+                    pixelRight = 90,
+                    pixelBottom = 90,
+                    cropPixelLeft = 5,
+                    cropPixelTop = 5,
+                    cropPixelRight = 95,
+                    cropPixelBottom = 95
                 )
             )
         )
@@ -159,6 +177,17 @@ class ReviewedCandidateCommitTransactionTest {
                     candidateId = candidateId,
                     fieldType = "RAW_CROP_OCR",
                     proposedValue = "Store Offer CODE$sessionId",
+                    source = "OCR",
+                    confidence = 1.0,
+                    extractionStrategy = "test",
+                    status = "ACCEPTED"
+                ),
+                CouponCandidateFieldEvidence(
+                    evidenceId = "$sessionId:$candidateId:expiry",
+                    sessionId = sessionId,
+                    candidateId = candidateId,
+                    fieldType = "EXPIRY",
+                    proposedValue = (1_900_000_000_000L + index).toString(),
                     source = "OCR",
                     confidence = 1.0,
                     extractionStrategy = "test",

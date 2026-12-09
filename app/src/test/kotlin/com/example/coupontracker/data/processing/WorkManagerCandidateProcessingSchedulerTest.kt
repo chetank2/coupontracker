@@ -52,16 +52,6 @@ class WorkManagerCandidateProcessingSchedulerTest {
                 capture(request)
             )
         } returns mockk<Operation>(relaxed = true)
-        if (mode.isAuthoritative) {
-            every {
-                workManager.enqueueUniqueWork(
-                    ProcessingWorkIdentity.candidateDeadline("session", CANDIDATE_PIPELINE_VERSION),
-                    ExistingWorkPolicy.KEEP,
-                    any<OneTimeWorkRequest>()
-                )
-            } returns mockk<Operation>(relaxed = true)
-        }
-
         WorkManagerCandidateProcessingScheduler(workManager).enqueue("session", mode)
         verify(exactly = 1) {
             workManager.enqueueUniqueWork(
@@ -70,7 +60,8 @@ class WorkManagerCandidateProcessingSchedulerTest {
                 any<OneTimeWorkRequest>()
             )
         }
-        verify(exactly = if (mode.isAuthoritative) 1 else 0) {
+        // Deadlines are scheduled by the owning worker after the stage starts.
+        verify(exactly = 0) {
             workManager.enqueueUniqueWork(
                 ProcessingWorkIdentity.candidateDeadline("session", CANDIDATE_PIPELINE_VERSION),
                 ExistingWorkPolicy.KEEP,

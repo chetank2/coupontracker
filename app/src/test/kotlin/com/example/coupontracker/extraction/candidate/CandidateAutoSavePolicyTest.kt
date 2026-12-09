@@ -52,6 +52,21 @@ class CandidateAutoSavePolicyTest {
     }
 
     @Test
+    fun `unknown expiry routes otherwise trusted candidate to review`() {
+        val decision = CandidateAutoSavePolicy.evaluate(
+            validInput().copy(
+                expiryState = Coupon.ExpiryState.UNKNOWN,
+                expiryGroundedInCrop = false,
+                relativeExpiry = false,
+                timestampConfidence = null
+            )
+        )
+
+        assertFalse(decision.eligible)
+        assertEquals("EXPIRY_STATE_UNTRUSTED", decision.rejectionReason)
+    }
+
+    @Test
     fun `single rollout rejects multiple complete peers`() {
         val decision = CandidateAutoSavePolicy.evaluate(
             validInput().copy(
@@ -98,6 +113,22 @@ class CandidateAutoSavePolicyTest {
         )
         assertFalse(decision.eligible)
         assertEquals("EXPIRY_CROSSES_ACTION_BOUNDARY", decision.rejectionReason)
+    }
+
+    @Test
+    fun `verified code absence validates for review only`() {
+        val input = validInput().copy(
+            codeState = Coupon.CodeState.NOT_VISIBLE,
+            codeHasSingleCropOwnedOcrEvidence = false,
+            visualStateVerified = true
+        )
+
+        assertTrue(CandidateAutoSavePolicy.evaluateReview(input, codeAbsenceGroundedInCrop = true).eligible)
+        assertFalse(CandidateAutoSavePolicy.evaluateReview(input, codeAbsenceGroundedInCrop = false).eligible)
+        assertFalse(CandidateAutoSavePolicy.evaluateReview(
+            input.copy(visualStateVerified = false), codeAbsenceGroundedInCrop = true
+        ).eligible)
+        assertEquals("CODE_STATE_UNTRUSTED", CandidateAutoSavePolicy.evaluate(input).rejectionReason)
     }
 
     private fun validInput() = CandidateBundleValidationInput(

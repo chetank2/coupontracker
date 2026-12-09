@@ -6,7 +6,10 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequest
+import androidx.work.Operation
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
+import androidx.work.WorkContinuation
 import com.example.coupontracker.data.local.CouponDatabase
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponProcessingSession
@@ -15,6 +18,8 @@ import com.example.coupontracker.data.processing.CandidateCropArtifactReconciler
 import com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator
 import io.mockk.every
 import io.mockk.mockk
+import io.mockk.verify
+import com.google.common.util.concurrent.Futures
 import java.io.File
 import kotlinx.coroutines.test.runTest
 import org.junit.After
@@ -32,14 +37,43 @@ class RecoverSelectedCandidateVerificationUseCaseTest {
     private lateinit var database: CouponDatabase
     private val workManager = mockk<WorkManager>(relaxed = true)
     private val enqueuedNames = mutableListOf<String>()
+    private val deadlinePolicies = mutableListOf<ExistingWorkPolicy>()
+    private val laneNames = mutableListOf<String>()
+    private val activeCandidateTags = mutableSetOf<String>()
+    private val chainedRequests = mutableListOf<OneTimeWorkRequest>()
 
     @Before fun setUp() {
         context = ApplicationProvider.getApplicationContext()
         database = Room.inMemoryDatabaseBuilder(context, CouponDatabase::class.java)
             .allowMainThreadQueries().build()
         every {
-            workManager.enqueueUniqueWork(capture(enqueuedNames), any(), any<OneTimeWorkRequest>())
+            workManager.enqueueUniqueWork(
+                capture(enqueuedNames),
+                capture(deadlinePolicies),
+                any<OneTimeWorkRequest>()
+            )
         } returns mockk(relaxed = true)
+        every {
+            workManager.beginUniqueWork(capture(laneNames), any(), any<OneTimeWorkRequest>())
+        } returns mockk<WorkContinuation> {
+            every { then(capture(chainedRequests)) } returns this
+            every { enqueue() } answers {
+                chainedRequests.flatMapTo(activeCandidateTags) { it.tags }
+                mockk<Operation> {
+                    every { result } returns Futures.immediateFuture(Operation.SUCCESS)
+                }
+            }
+        }
+        every { workManager.getWorkInfosByTag(any()) } answers {
+            val tag = firstArg<String>()
+            Futures.immediateFuture(
+                if (tag in activeCandidateTags) {
+                    listOf(mockk<WorkInfo> { every { state } returns WorkInfo.State.ENQUEUED })
+                } else {
+                    emptyList()
+                }
+            )
+        }
     }
     @After fun tearDown() {
         database.close()
@@ -53,6 +87,7 @@ class RecoverSelectedCandidateVerificationUseCaseTest {
                 "recovery-session", sourceType = "GALLERY", status = "EXTRACTING",
                 pipelineVersion = "candidate-v2",
                 effectiveMode = "AUTHORITATIVE_REVIEW_ONLY",
+                lastCompletedStage = "LAYOUT_PERSISTED",
                 layoutRevision = 2
             )
         )
@@ -92,10 +127,18 @@ class RecoverSelectedCandidateVerificationUseCaseTest {
 
         assertEquals(2, useCase()("recovery-session"))
         // A newly constructed recovery object simulates process recreation over the same DB.
-        assertEquals(2, useCase()("recovery-session"))
+        assertEquals(0, useCase()("recovery-session"))
 
-        assertEquals(4, enqueuedNames.size)
-        assertEquals(2, enqueuedNames.toSet().size)
+        assertEquals(1, laneNames.size)
+        assertEquals(1, laneNames.toSet().size)
+        assertEquals(2, enqueuedNames.size)
+        assertEquals(1, enqueuedNames.toSet().size)
+        assertEquals(listOf(ExistingWorkPolicy.KEEP, ExistingWorkPolicy.KEEP), deadlinePolicies)
+        verify(exactly = 1) {
+            workManager.beginUniqueWork(
+                any(), ExistingWorkPolicy.APPEND_OR_REPLACE, any<OneTimeWorkRequest>()
+            )
+        }
     }
 
     @Test fun `review and failed sessions reconcile orphans without enqueuing work`() = runTest {
@@ -190,7 +233,15 @@ class RecoverSelectedCandidateVerificationUseCaseTest {
         database.couponProcessingCandidateDao(),
         database.couponProcessingStageLeaseDao(),
         CandidateCropArtifactReconciler(context, database.couponProcessingCandidateDao()),
-        workManager
+        com.example.coupontracker.worker.CandidateVerificationWorkScheduler(
+            workManager,
+            CandidateStageLeaseCoordinator(
+                database,
+                database.couponProcessingSessionDao(),
+                database.couponProcessingStageLeaseDao(),
+                database.couponProcessingStageEventDao()
+            )
+        )
     )
 
     private suspend fun insertAuthoritativeSession(

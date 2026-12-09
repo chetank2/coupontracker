@@ -18,19 +18,59 @@ class IntakePresentationAdapterTest {
     private val adapter = IntakePresentationAdapter()
 
     @Test
-    fun `missing crop-owned store keeps candidate in review`() {
+    fun `missing crop-owned store still opens an editable crop draft`() {
         val presentation = adapter.map(
             snapshot(
                 candidates = listOf(candidate()),
-                evidence = listOf(evidence("OFFER", value = "25% off"))
+                evidence = listOf(
+                    evidence("OFFER", value = "25% off"),
+                    evidence("RAW_CROP_OCR", value = "25% off")
+                )
             )
         )
 
-        assertTrue(presentation is IntakePresentation.ReviewRequired)
-        val review = presentation as IntakePresentation.ReviewRequired
-        assertEquals("file://crop", review.candidates.single().cropUri)
-        assertEquals("file://source", review.candidates.single().sourceUri)
-        assertTrue(!review.candidates.single().selectable)
+        assertTrue(presentation is IntakePresentation.SinglePreview)
+        val preview = (presentation as IntakePresentation.SinglePreview).candidate
+        assertEquals("file://crop", preview.cropUri)
+        assertEquals("file://source", preview.sourceUri)
+        assertEquals("", preview.coupon?.storeName)
+        assertEquals("25% off", preview.coupon?.description)
+        assertTrue(preview.selectable)
+    }
+
+    @Test
+    fun `missing or conflicting crop offer remains blank in editable draft`() {
+        val missing = adapter.map(
+            snapshot(
+                candidates = listOf(candidate()),
+                evidence = listOf(
+                    evidence("STORE", value = "Merchant"),
+                    evidence("RAW_CROP_OCR", value = "Merchant")
+                )
+            )
+        ) as IntakePresentation.SinglePreview
+        val conflicting = adapter.map(
+            snapshot(
+                candidates = listOf(candidate()),
+                evidence = listOf(
+                    evidence("STORE", value = "Merchant"),
+                    evidence("RAW_CROP_OCR", value = "Merchant offer text"),
+                    evidence(
+                        "OFFER", value = "10% off", status = "REJECTED",
+                        reason = "CONFLICTING_OCR_PROPOSALS"
+                    ),
+                    evidence(
+                        "OFFER", value = "20% off", status = "REJECTED",
+                        reason = "CONFLICTING_OCR_PROPOSALS"
+                    )
+                )
+            )
+        ) as IntakePresentation.SinglePreview
+
+        assertEquals("", missing.candidate.coupon?.description)
+        assertEquals("", conflicting.candidate.coupon?.description)
+        assertTrue(missing.candidate.selectable)
+        assertTrue(conflicting.candidate.selectable)
     }
 
     @Test
@@ -46,6 +86,76 @@ class IntakePresentationAdapterTest {
         assertNull(presentation.candidates.single().cropUri)
         assertNull(presentation.candidates.single().coupon)
         assertFalse(presentation.candidates.single().selectable)
+    }
+
+    @Test
+    fun `missing zero or inverted typed bounds cannot open review draft`() {
+        val invalid = listOf(
+            candidate().copy(pixelLeft = null),
+            candidate().copy(pixelRight = 10),
+            candidate().copy(cropPixelBottom = 5),
+            candidate().copy(cropPixelLeft = 20, cropPixelRight = 15)
+        )
+
+        invalid.forEach { candidate ->
+            val presentation = adapter.map(
+                snapshot(candidates = listOf(candidate), evidence = requiredEvidence())
+            ) as IntakePresentation.ReviewRequired
+            assertFalse(presentation.candidates.single().selectable)
+            assertNull(presentation.candidates.single().coupon)
+        }
+    }
+
+    @Test
+    fun `null or blank raw crop OCR cannot open review draft`() {
+        listOf(null, "", "   ").forEach { raw ->
+            val presentation = adapter.map(
+                snapshot(
+                    candidates = listOf(candidate()),
+                    evidence = listOf(
+                        evidence("STORE", value = "Merchant"),
+                        evidence("RAW_CROP_OCR", value = raw)
+                    )
+                )
+            ) as IntakePresentation.ReviewRequired
+            assertFalse(presentation.candidates.single().selectable)
+        }
+    }
+
+    @Test
+    fun `missing or invalid source dimensions cannot open review draft`() {
+        listOf(
+            null to null,
+            null to 100,
+            100 to null,
+            0 to 100,
+            100 to -1
+        ).forEach { (sourceWidth, sourceHeight) ->
+            val presentation = adapter.map(
+                snapshot(
+                    candidates = listOf(candidate()),
+                    evidence = requiredEvidence(),
+                    sourceWidth = sourceWidth,
+                    sourceHeight = sourceHeight
+                )
+            ) as IntakePresentation.ReviewRequired
+
+            assertFalse(presentation.candidates.single().selectable)
+            assertNull(presentation.candidates.single().coupon)
+        }
+    }
+
+    @Test
+    fun `crop outside source dimensions cannot open review draft`() {
+        val presentation = adapter.map(
+            snapshot(
+                candidates = listOf(candidate().copy(cropPixelBottom = 101)),
+                evidence = requiredEvidence()
+            )
+        ) as IntakePresentation.ReviewRequired
+
+        assertFalse(presentation.candidates.single().selectable)
+        assertNull(presentation.candidates.single().coupon)
     }
 
     @Test
@@ -135,6 +245,67 @@ class IntakePresentationAdapterTest {
     }
 
     @Test
+    fun `unresolved expiry remains editable and preserves accepted visual code not visible`() {
+        val presentation = adapter.map(
+            snapshot(
+                candidates = listOf(candidate(status = "REVIEW_REQUIRED")),
+                evidence = listOf(
+                    evidence("STORE", value = "Merchant"),
+                    evidence("OFFER", value = "25% off"),
+                    evidence(
+                        "CODE",
+                        absence = Coupon.CodeState.NOT_VISIBLE,
+                        source = "VLM_VISUAL_STATE"
+                    ),
+                    evidence(
+                        "EXPIRY",
+                        value = "Expires in 01 hour",
+                        status = "REJECTED",
+                        reason = "RELATIVE_HOURS_UNSUPPORTED"
+                    ),
+                    evidence("RAW_CROP_OCR", value = "Merchant 25% off Expires in 01 hour")
+                )
+            )
+        ) as IntakePresentation.SinglePreview
+
+        assertTrue(presentation.candidate.selectable)
+        assertEquals(Coupon.CodeState.NOT_VISIBLE, presentation.candidate.coupon?.codeState)
+        assertNull(presentation.candidate.coupon?.expiryDate)
+        assertEquals(Coupon.ExpiryState.UNKNOWN, presentation.candidate.coupon?.expiryState)
+    }
+
+    @Test
+    fun `OCR or rejected visual code not visible cannot authorize absence`() {
+        listOf(
+            evidence(
+                "CODE",
+                absence = Coupon.CodeState.NOT_VISIBLE,
+                source = "OCR"
+            ),
+            evidence(
+                "CODE",
+                absence = Coupon.CodeState.NOT_VISIBLE,
+                source = "VLM_VISUAL_STATE",
+                status = "REJECTED"
+            )
+        ).forEach { unsupportedCodeEvidence ->
+            val presentation = adapter.map(
+                snapshot(
+                    candidates = listOf(candidate(status = "REVIEW_REQUIRED")),
+                    evidence = listOf(
+                        evidence("STORE", value = "Merchant"),
+                        evidence("OFFER", value = "25% off"),
+                        unsupportedCodeEvidence,
+                        evidence("RAW_CROP_OCR", value = "Merchant 25% off")
+                    )
+                )
+            ) as IntakePresentation.SinglePreview
+
+            assertEquals(Coupon.CodeState.UNKNOWN, presentation.candidate.coupon?.codeState)
+        }
+    }
+
+    @Test
     fun `full image sentinel never becomes a preview`() {
         val presentation = adapter.map(
             snapshot(
@@ -142,14 +313,75 @@ class IntakePresentationAdapterTest {
                     candidate(
                         regionType = CandidateRegionType.FULL_IMAGE_SENTINEL,
                         boundaryValidated = true
-                    )
+                    ).copy(layoutRevision = 4)
                 ),
-                evidence = requiredEvidence()
+                evidence = requiredEvidence(),
+                layoutRevision = 4
             )
         )
 
         assertTrue(presentation is IntakePresentation.ReviewRequired)
-        assertTrue((presentation as IntakePresentation.ReviewRequired).candidates.isEmpty())
+        presentation as IntakePresentation.ReviewRequired
+        assertTrue(presentation.candidates.isEmpty())
+        assertEquals(SESSION, presentation.userCropTarget?.sessionId)
+        assertEquals(4, presentation.userCropTarget?.layoutRevision)
+    }
+
+    @Test
+    fun `unresolved candidate exposes crop only with durable authoritative source`() {
+        val unresolved = candidate(boundaryValidated = false)
+
+        val recoverable = adapter.map(
+            snapshot(candidates = listOf(unresolved), evidence = requiredEvidence())
+        ) as IntakePresentation.ReviewRequired
+        val missingDurableSource = adapter.map(
+            snapshot(
+                candidates = listOf(unresolved),
+                evidence = requiredEvidence(),
+                normalizedSourceUri = null
+            )
+        ) as IntakePresentation.ReviewRequired
+        val missingHash = adapter.map(
+            snapshot(
+                candidates = listOf(unresolved),
+                evidence = requiredEvidence(),
+                sourceContentHash = null
+            )
+        ) as IntakePresentation.ReviewRequired
+        val missingDimensions = adapter.map(
+            snapshot(
+                candidates = listOf(unresolved),
+                evidence = requiredEvidence(),
+                sourceWidth = null
+            )
+        ) as IntakePresentation.ReviewRequired
+
+        assertEquals(0, recoverable.userCropTarget?.layoutRevision)
+        assertNull(missingDurableSource.userCropTarget)
+        assertNull(missingHash.userCropTarget)
+        assertNull(missingDimensions.userCropTarget)
+    }
+
+    @Test
+    fun `layout timeout keeps the durable source available for manual crop recovery`() {
+        val timedOut = snapshot(
+            candidates = listOf(candidate(boundaryValidated = false)),
+            evidence = requiredEvidence()
+        ).let { snapshot ->
+            snapshot.copy(
+                session = snapshot.session.copy(
+                    failureCode = "VLM_TIMEOUT",
+                    failureReason = "Coupon layout verification timed out"
+                )
+            )
+        }
+
+        val presentation = adapter.map(timedOut) as IntakePresentation.ReviewRequired
+
+        assertEquals("Coupon layout verification timed out", presentation.reason)
+        assertEquals(SESSION, presentation.userCropTarget?.sessionId)
+        assertEquals(0, presentation.userCropTarget?.layoutRevision)
+        assertFalse(presentation.candidates.single().selectable)
     }
 
     @Test
@@ -170,13 +402,29 @@ class IntakePresentationAdapterTest {
 
     private fun snapshot(
         candidates: List<CouponProcessingCandidate>,
-        evidence: List<CouponCandidateFieldEvidence>
+        evidence: List<CouponCandidateFieldEvidence>,
+        sourceUri: String? = "file://source",
+        originalSourceUri: String? = "file://original",
+        normalizedSourceUri: String? = "file://normalized",
+        sourceContentHash: String? = "source-hash",
+        sourceWidth: Int? = 100,
+        sourceHeight: Int? = 100,
+        layoutRevision: Int = 0
     ) = CouponProcessingSnapshot(
         session = CouponProcessingSession(
             sessionId = SESSION,
-            sourceUri = "file://source",
+            sourceUri = sourceUri,
+            originalSourceUri = originalSourceUri,
+            normalizedSourceUri = normalizedSourceUri,
             sourceType = SourceType.GALLERY.name,
-            status = "REVIEW_REQUIRED"
+            status = "REVIEW_REQUIRED",
+            configuredMode = "AUTHORITATIVE_REVIEW_ONLY",
+            effectiveMode = "AUTHORITATIVE_REVIEW_ONLY",
+            rolloutMode = "AUTHORITATIVE_REVIEW_ONLY",
+            sourceWidth = sourceWidth,
+            sourceHeight = sourceHeight,
+            sourceContentHash = sourceContentHash,
+            layoutRevision = layoutRevision
         ),
         candidates = candidates,
         fieldEvidence = evidence,
@@ -185,7 +433,7 @@ class IntakePresentationAdapterTest {
                 evidenceId = "${candidate.candidateId}:boundary",
                 sessionId = SESSION,
                 candidateId = candidate.candidateId,
-                layoutRevision = 0,
+                layoutRevision = candidate.layoutRevision,
                 source = "VISUAL_SURFACE",
                 normalizedLeft = 0.1,
                 normalizedTop = 0.1,
@@ -216,7 +464,15 @@ class IntakePresentationAdapterTest {
         completeness = completeness,
         boundaryValidated = boundaryValidated,
         ownershipAmbiguous = !boundaryValidated,
-        cropArtifactUri = cropUri
+        cropArtifactUri = cropUri,
+        pixelLeft = 10,
+        pixelTop = 10,
+        pixelRight = 90,
+        pixelBottom = 90,
+        cropPixelLeft = 5,
+        cropPixelTop = 5,
+        cropPixelRight = 95,
+        cropPixelBottom = 95
     )
 
     private fun requiredEvidence(candidateId: String = CANDIDATE) = listOf(
@@ -237,7 +493,9 @@ class IntakePresentationAdapterTest {
         value: String? = null,
         absence: String? = null,
         source: String = "OCR",
-        candidateId: String = CANDIDATE
+        candidateId: String = CANDIDATE,
+        status: String = "ACCEPTED",
+        reason: String? = null
     ) = CouponCandidateFieldEvidence(
         evidenceId = "$candidateId:$field:${value ?: absence}",
         sessionId = SESSION,
@@ -248,7 +506,8 @@ class IntakePresentationAdapterTest {
         source = source,
         confidence = 0.9,
         extractionStrategy = "test",
-        status = "ACCEPTED"
+        status = status,
+        reason = reason
     )
 
     private companion object {

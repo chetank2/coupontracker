@@ -1,0 +1,635 @@
+{
+  "schemaVersion": 1,
+  "archivedScreens": [
+    {
+      "id": "flipkart_coupon_list_00",
+      "file": "coupon-training/data/detector-round4-private/flipkart_coupon_list_00.png",
+      "sha256": "f2d2600c0ffd242be6cea257df289dcd44292f06cef39e7f32539328da134576",
+      "split": "train",
+      "family": "flipkart_coupon_list",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.5433333,
+            0.962963,
+            0.6833333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.695,
+            0.962963,
+            0.835
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.037037,
+            0.8466667,
+            0.962963,
+            0.9083333
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flipkart_coupon_list_02",
+      "file": "coupon-training/data/detector-round4-private/flipkart_coupon_list_02.png",
+      "sha256": "c49128d48f664fcf8bf9081e32385c057c85a5a07176a262044bf5f0a8222547",
+      "split": "train",
+      "family": "flipkart_coupon_list",
+      "surfaces": [
+        {
+          "cls": 1,
+          "box": [
+            0.037037,
+            0.1683333,
+            0.962963,
+            0.2083333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.22,
+            0.962963,
+            0.36
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.3716667,
+            0.962963,
+            0.5116667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.5233333,
+            0.962963,
+            0.6633333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.675,
+            0.962963,
+            0.815
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.037037,
+            0.8266667,
+            0.962963,
+            0.9083333
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flipkart_coupon_list_04",
+      "file": "coupon-training/data/detector-round4-private/flipkart_coupon_list_04.png",
+      "sha256": "4644ca922dc1d9686b8bf698fc3137a615414f7317b621540543da605310f1a0",
+      "split": "train",
+      "family": "flipkart_coupon_list",
+      "surfaces": [
+        {
+          "cls": 1,
+          "box": [
+            0.037037,
+            0.1683333,
+            0.962963,
+            0.1883333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.2,
+            0.962963,
+            0.34
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.3516667,
+            0.962963,
+            0.4916667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.5033333,
+            0.962963,
+            0.6433333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.655,
+            0.962963,
+            0.795
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.037037,
+            0.8066667,
+            0.962963,
+            0.9083333
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flipkart_coupon_list_07",
+      "file": "coupon-training/data/detector-round4-private/flipkart_coupon_list_07.png",
+      "sha256": "6fe176df2c843c55f262854f2d7a03407e58c99667b4db382ca07544a5595c9b",
+      "split": "train",
+      "family": "flipkart_coupon_list",
+      "surfaces": [
+        {
+          "cls": 1,
+          "box": [
+            0.037037,
+            0.1683333,
+            0.962963,
+            0.225
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.2366667,
+            0.962963,
+            0.3766667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.3883333,
+            0.962963,
+            0.5283333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.54,
+            0.962963,
+            0.68
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.6916667,
+            0.962963,
+            0.8316667
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.037037,
+            0.8433333,
+            0.962963,
+            0.9083333
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paytm_deals_grid_03",
+      "file": "coupon-training/data/detector-round5-private/paytm_deals_grid_03.png",
+      "sha256": "e87425d0074f5201827ffa2723392f6f3b4d00737a155621317c6d390b87536f",
+      "split": "train",
+      "family": "paytm_deals_grid",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.2366667,
+            0.4814815,
+            0.4366667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.2366667,
+            0.9703704,
+            0.4366667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.48,
+            0.4814815,
+            0.6816667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.48,
+            0.9703704,
+            0.6816667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.7233333,
+            0.4814815,
+            0.925
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.7233333,
+            0.9703704,
+            0.925
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paytm_deals_grid_04",
+      "file": "coupon-training/data/detector-round5-private/paytm_deals_grid_04.png",
+      "sha256": "6bd93db231585da9fb4251899a56d6a5cc379d1462602c78e2912e87f2e1f1d0",
+      "split": "train",
+      "family": "paytm_deals_grid",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.1866667,
+            0.4814815,
+            0.3866667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.1866667,
+            0.9703704,
+            0.3866667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.43,
+            0.4814815,
+            0.63
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.43,
+            0.9703704,
+            0.63
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.6733333,
+            0.4814815,
+            0.875
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.6733333,
+            0.9703704,
+            0.875
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.0259259,
+            0.9166667,
+            0.4814815,
+            0.975
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.5148148,
+            0.9166667,
+            0.9703704,
+            0.975
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paytm_deals_grid_06",
+      "file": "coupon-training/data/detector-round5-private/paytm_deals_grid_06.png",
+      "sha256": "803e6a75ed18c1e88baa92368f79f13642e88b4896e803237020dbc698d06535",
+      "split": "train",
+      "family": "paytm_deals_grid",
+      "surfaces": [
+        {
+          "cls": 1,
+          "box": [
+            0.0259259,
+            0.14,
+            0.4814815,
+            0.29
+          ]
+        },
+        {
+          "cls": 1,
+          "box": [
+            0.5148148,
+            0.14,
+            0.9703704,
+            0.29
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.335,
+            0.4814815,
+            0.535
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.335,
+            0.9703704,
+            0.535
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.5783333,
+            0.4814815,
+            0.7783333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.5783333,
+            0.9703704,
+            0.7783333
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.0259259,
+            0.8216667,
+            0.4814815,
+            0.975
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.5148148,
+            0.8216667,
+            0.9703704,
+            0.975
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fresh_myntra_mail",
+      "file": "coupon-training/data/detector-round6-private/fresh_myntra_mail.png",
+      "sha256": "2c8337ad79a5b3112340cf74eecfbbe7e7d00fcffb885092e97430d877435355",
+      "split": "fresh_real",
+      "family": "myntra_email_offer",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.47,
+            0.962963,
+            0.8783333
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fresh_swiggy_partners",
+      "file": "coupon-training/data/detector-round6-private/fresh_swiggy_partners.png",
+      "sha256": "1e30022463f933dde9bcc4fc7dced1beebf0eb383173e4be9560ba5f4793b76d",
+      "split": "fresh_real",
+      "family": "swiggy_partner_rewards",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0407407,
+            0.29,
+            0.9148148,
+            0.4233333
+          ]
+        }
+      ]
+    },
+    {
+      "id": "flipkart_new_scroll_05",
+      "file": "coupon-training/data/detector-round6-private/flipkart_new_scroll_05.png",
+      "sha256": "58e47150fca886ca7201b5768483d751059479fcf649ff7c11d625bf7e52d86a",
+      "split": "fresh_real",
+      "family": "flipkart_replay_scroll",
+      "surfaces": [
+        {
+          "cls": 1,
+          "box": [
+            0.037037,
+            0.1683333,
+            0.962963,
+            0.2516667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.2633333,
+            0.962963,
+            0.4033333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.415,
+            0.962963,
+            0.555
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.5666667,
+            0.962963,
+            0.7066667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.037037,
+            0.7183333,
+            0.962963,
+            0.8583333
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.037037,
+            0.87,
+            0.962963,
+            0.9083333
+          ]
+        }
+      ]
+    },
+    {
+      "id": "paytm_new_scroll_07",
+      "file": "coupon-training/data/detector-round6-private/paytm_new_scroll_07.png",
+      "sha256": "9b01f5a5c9d9d0ab6aae6585b1d905b91d8140582f7871521c666eee123a4451",
+      "split": "fresh_real",
+      "family": "paytm_replay_scroll",
+      "surfaces": [
+        {
+          "cls": 1,
+          "box": [
+            0.0259259,
+            0.14,
+            0.4814815,
+            0.2433333
+          ]
+        },
+        {
+          "cls": 1,
+          "box": [
+            0.5148148,
+            0.14,
+            0.9703704,
+            0.2433333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.2866667,
+            0.4814815,
+            0.4883333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.2866667,
+            0.9703704,
+            0.4883333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.53,
+            0.4814815,
+            0.7316667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.53,
+            0.9703704,
+            0.7316667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0259259,
+            0.775,
+            0.4814815,
+            0.975
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5148148,
+            0.775,
+            0.9703704,
+            0.975
+          ]
+        }
+      ]
+    }
+  ]
+}

@@ -10,6 +10,9 @@ import com.example.coupontracker.data.preferences.SecureWriteResult
 import com.example.coupontracker.model.*
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
+import com.example.coupontracker.llm.gemma.GemmaVisionControl
+import com.example.coupontracker.llm.gemma.GemmaVisionControlState
+import com.example.coupontracker.llm.gemma.GemmaVisionControlReason
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -40,7 +43,9 @@ data class ModelImportUiState(
     val selfTestResult: SelfTestResult? = null,
     val gemmaRuntimeState: GemmaVisionRuntimeState = GemmaVisionRuntimeState.NOT_INSTALLED,
     val gemmaRuntimeMessage: String = "",
-    val gemmaRuntimeCheckRunning: Boolean = false
+    val gemmaRuntimeCheckRunning: Boolean = false,
+    val gemmaControlState: GemmaVisionControlState = GemmaVisionControlState.UNAVAILABLE,
+    val gemmaControlReason: GemmaVisionControlReason = GemmaVisionControlReason.MODEL_NOT_INSTALLED
 )
 
 internal fun ModelImportUiState.afterGemmaDelete(deleted: Boolean): ModelImportUiState =
@@ -64,7 +69,8 @@ class ModelImportViewModel @Inject constructor(
     private val modelDownloadManager: com.example.coupontracker.llm.ModelDownloadManager,
     private val secureDownloader: com.example.coupontracker.network.SecureModelDownloader,
     private val securePreferencesManager: SecurePreferencesManager,
-    private val gemmaVisionRuntime: GemmaVisionRuntime
+    private val gemmaVisionRuntime: GemmaVisionRuntime,
+    private val gemmaVisionControl: GemmaVisionControl
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(ModelImportUiState())
@@ -82,6 +88,7 @@ class ModelImportViewModel @Inject constructor(
         val sizeMB = if (installed) modelImportManager.getInstalledModelSizeMB() else 0
         val gemmaSizeMB = if (gemmaInstalled) modelImportManager.getGemmaVisionSizeMB() else 0
         val gemmaHealth = gemmaVisionRuntime.currentHealth()
+        val gemmaControl = gemmaVisionControl.current()
         _uiState.value = _uiState.value.copy(
             isModelInstalled = installed,
             isGemmaVisionInstalled = gemmaInstalled,
@@ -90,7 +97,9 @@ class ModelImportViewModel @Inject constructor(
             modelSizeMB = sizeMB,
             gemmaVisionSizeMB = gemmaSizeMB,
             gemmaRuntimeState = gemmaHealth.state,
-            gemmaRuntimeMessage = gemmaHealth.message
+            gemmaRuntimeMessage = gemmaHealth.message,
+            gemmaControlState = gemmaControl.state,
+            gemmaControlReason = gemmaControl.reason
         )
     }
 
@@ -234,6 +243,17 @@ class ModelImportViewModel @Inject constructor(
         }
     }
 
+    fun setGemmaVisionEnabled(enabled: Boolean) {
+        val control = gemmaVisionControl.setEnabled(enabled)
+        _uiState.value = _uiState.value.copy(
+            gemmaControlState = control.state,
+            gemmaControlReason = control.reason,
+            importError = if (enabled && control.state != GemmaVisionControlState.ENABLED) {
+                "Gemma Vision cannot be enabled: ${control.reason.name.lowercase().replace('_', ' ')}"
+            } else null
+        )
+    }
+
     fun runGemmaVisionHealthCheck() {
         if (!_uiState.value.isGemmaVisionInstalled || _uiState.value.gemmaRuntimeCheckRunning) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -254,10 +274,13 @@ class ModelImportViewModel @Inject constructor(
                 }
             }
             withContext(Dispatchers.Main) {
+                val control = gemmaVisionControl.current()
                 _uiState.value = _uiState.value.copy(
                     gemmaRuntimeCheckRunning = false,
                     gemmaRuntimeState = health.state,
-                    gemmaRuntimeMessage = health.message
+                    gemmaRuntimeMessage = health.message,
+                    gemmaControlState = control.state,
+                    gemmaControlReason = control.reason
                 )
             }
         }

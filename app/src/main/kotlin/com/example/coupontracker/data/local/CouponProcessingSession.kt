@@ -153,6 +153,26 @@ data class CandidateRecoveryItem(
     val sourceUri: String?
 )
 
+data class ShadowSessionRetentionRow(
+    @Embedded val session: CouponProcessingSession,
+    val candidateCount: Int,
+    val selectedCouponLinkCount: Int,
+    val liveLeaseCount: Int
+)
+
+data class ShadowSessionArtifacts(
+    val sessionId: String,
+    val sourceUris: List<String>,
+    val cropUris: List<String>
+)
+
+data class ShadowSessionDeletionBatch(
+    val sessionIds: List<String>,
+    val artifacts: List<ShadowSessionArtifacts>
+)
+
+class ShadowRetentionConflictException(message: String) : IllegalStateException(message)
+
 @Entity(
     tableName = "coupon_candidate_field_evidence",
     indices = [
@@ -291,10 +311,77 @@ data class CouponProcessingStageEvent(
     val failureCode: String? = null
 )
 
+data class CandidateSessionInsertOutcome(
+    val session: CouponProcessingSession,
+    val inserted: Boolean
+)
+
 @Dao
 interface CouponProcessingSessionDao {
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(session: CouponProcessingSession)
+
+    @Query(
+        """
+        SELECT * FROM coupon_processing_sessions
+        WHERE sourceContentHash=:sourceContentHash
+          AND pipelineVersion=:pipelineVersion
+          AND effectiveMode=:effectiveMode
+          AND status != 'COMPLETED'
+        ORDER BY updatedAt DESC, createdAt DESC
+        LIMIT 1
+        """
+    )
+    suspend fun latestUnresolvedBySourceIdentity(
+        sourceContentHash: String,
+        pipelineVersion: String,
+        effectiveMode: String
+    ): CouponProcessingSession?
+
+    @Query(
+        """
+        SELECT s.* FROM coupon_processing_sessions s
+        WHERE s.sourceContentHash = :sourceContentHash
+          AND s.effectiveMode = :effectiveMode
+          AND s.status = 'COMPLETED'
+          AND EXISTS (
+              SELECT 1 FROM coupon_processing_candidates c JOIN coupons p ON p.id = c.selectedCouponId
+              WHERE c.sessionId = s.sessionId AND c.layoutRevision = s.layoutRevision
+          )
+          AND NOT EXISTS (
+              SELECT 1 FROM coupon_processing_candidates c
+              WHERE c.sessionId = s.sessionId AND c.layoutRevision = s.layoutRevision
+                AND c.selectedCouponId IS NOT NULL
+                AND NOT EXISTS (SELECT 1 FROM coupons p WHERE p.id = c.selectedCouponId)
+          )
+        ORDER BY s.updatedAt DESC, s.createdAt DESC
+        LIMIT 1
+        """
+    )
+    suspend fun latestSavedBySourceIdentity(
+        sourceContentHash: String,
+        effectiveMode: String
+    ): CouponProcessingSession?
+
+    @Transaction
+    suspend fun insertOrReuseUnresolved(session: CouponProcessingSession): CandidateSessionInsertOutcome {
+        session.intakeItemKey?.let { key ->
+            getByIntakeItemKey(key)?.let { return CandidateSessionInsertOutcome(it, false) }
+        }
+        session.sourceContentHash?.let { hash ->
+            latestUnresolvedBySourceIdentity(
+                hash,
+                session.pipelineVersion,
+                session.effectiveMode
+            )?.let { return CandidateSessionInsertOutcome(it, false) }
+            if (session.effectiveMode.startsWith("AUTHORITATIVE_")) {
+                latestSavedBySourceIdentity(hash, session.effectiveMode)
+                    ?.let { return CandidateSessionInsertOutcome(it, false) }
+            }
+        }
+        insert(session)
+        return CandidateSessionInsertOutcome(session, true)
+    }
 
     @Query(
         """
@@ -459,7 +546,7 @@ interface CouponProcessingSessionDao {
               'AUTHORITATIVE_MULTI'
           )
           AND completedAt IS NULL
-          AND status NOT IN ('COMPLETED', 'FAILED')
+          AND status IN ('ACCEPTED', 'PROPOSING', 'AWAITING_LAYOUT', 'EXTRACTING')
           AND NOT EXISTS (
               SELECT 1 FROM coupon_processing_stage_leases
               WHERE sessionId = :sessionId
@@ -585,12 +672,197 @@ interface CouponProcessingSessionDao {
         """
         SELECT * FROM coupon_processing_sessions
         WHERE pipelineVersion LIKE 'candidate-%'
+          AND effectiveMode IN ('AUTHORITATIVE_REVIEW_ONLY','AUTHORITATIVE_SINGLE','AUTHORITATIVE_MULTI')
           AND homeDismissedAt IS NULL
-          AND status IN ('ACCEPTED', 'PROPOSING', 'AWAITING_LAYOUT', 'EXTRACTING', 'REVIEW_REQUIRED', 'FAILED')
+          AND status IN ('ACCEPTED', 'PROPOSING', 'AWAITING_LAYOUT', 'EXTRACTING')
         ORDER BY updatedAt DESC
         """
     )
-    fun observeVisibleCandidateSessions(): Flow<List<CouponProcessingSession>>
+    fun observeAuthoritativeLiveSessions(): Flow<List<CouponProcessingSession>>
+
+    @Query(
+        """
+        SELECT * FROM coupon_processing_sessions
+        WHERE pipelineVersion LIKE 'candidate-%'
+          AND effectiveMode IN ('AUTHORITATIVE_REVIEW_ONLY','AUTHORITATIVE_SINGLE','AUTHORITATIVE_MULTI')
+          AND homeDismissedAt IS NULL
+          AND status IN ('REVIEW_REQUIRED', 'FAILED')
+        ORDER BY updatedAt DESC
+        """
+    )
+    fun observeAuthoritativeActionRequiredSessions(): Flow<List<CouponProcessingSession>>
+
+    /** Fails only abandoned candidate rows that never obtained durable source identity. */
+    @Query(
+        """
+        UPDATE coupon_processing_sessions
+        SET status = 'FAILED',
+            failureCode = 'PRE_DURABILITY_SESSION_TIMEOUT',
+            failureReason = 'Processing did not obtain durable source identity within 30 minutes',
+            lastCompletedStage = 'PRE_DURABILITY_STALE_RECONCILED',
+            updatedAt = :now,
+            completedAt = :now
+        WHERE pipelineVersion LIKE 'candidate-%'
+          AND status IN ('ACCEPTED', 'PROPOSING', 'AWAITING_LAYOUT', 'EXTRACTING')
+          AND completedAt IS NULL
+          AND updatedAt <= :staleBefore
+          AND (originalSourceUri IS NULL OR normalizedSourceUri IS NULL OR sourceContentHash IS NULL)
+          AND NOT EXISTS (
+              SELECT 1 FROM coupon_processing_stage_leases
+              WHERE sessionId = coupon_processing_sessions.sessionId
+                AND layoutRevision = coupon_processing_sessions.layoutRevision
+                AND state = 'ACTIVE'
+                AND leaseExpiresAt > :now
+          )
+        """
+    )
+    suspend fun reconcileStalePreDurabilitySessions(staleBefore: Long, now: Long): Int
+
+    @Query(
+        """
+        SELECT s.*,
+          (SELECT COUNT(*) FROM coupon_processing_candidates c WHERE c.sessionId=s.sessionId) AS candidateCount,
+          (SELECT COUNT(*) FROM coupon_processing_candidates c WHERE c.sessionId=s.sessionId AND c.selectedCouponId IS NOT NULL) AS selectedCouponLinkCount,
+          (SELECT COUNT(*) FROM coupon_processing_stage_leases l
+             WHERE l.sessionId=s.sessionId AND l.layoutRevision=s.layoutRevision
+               AND l.state='ACTIVE' AND l.leaseExpiresAt>:now) AS liveLeaseCount
+        FROM coupon_processing_sessions s
+        WHERE s.effectiveMode='SHADOW'
+          AND EXISTS (SELECT 1 FROM coupon_processing_candidates c WHERE c.sessionId=s.sessionId)
+        ORDER BY s.updatedAt DESC, s.sessionId DESC
+        """
+    )
+    suspend fun shadowRetentionRows(now: Long): List<ShadowSessionRetentionRow>
+
+    @Query(
+        """
+        SELECT s.*,
+          (SELECT COUNT(*) FROM coupon_processing_candidates c WHERE c.sessionId=s.sessionId) AS candidateCount,
+          (SELECT COUNT(*) FROM coupon_processing_candidates c WHERE c.sessionId=s.sessionId AND c.selectedCouponId IS NOT NULL) AS selectedCouponLinkCount,
+          (SELECT COUNT(*) FROM coupon_processing_stage_leases l
+             WHERE l.sessionId=s.sessionId AND l.layoutRevision=s.layoutRevision
+               AND l.state='ACTIVE' AND l.leaseExpiresAt>:now) AS liveLeaseCount
+        FROM coupon_processing_sessions s
+        WHERE s.sessionId=:sessionId AND s.effectiveMode='SHADOW'
+          AND EXISTS (SELECT 1 FROM coupon_processing_candidates c WHERE c.sessionId=s.sessionId)
+        LIMIT 1
+        """
+    )
+    suspend fun shadowRetentionRow(sessionId: String, now: Long): ShadowSessionRetentionRow?
+
+    @Query("SELECT cropArtifactUri FROM coupon_processing_candidates WHERE sessionId=:sessionId AND cropArtifactUri IS NOT NULL")
+    suspend fun shadowCropUris(sessionId: String): List<String>
+
+    @Query(
+        """
+        SELECT 'session:' || sessionId FROM coupon_processing_sessions
+        WHERE sourceUri=:uri OR originalSourceUri=:uri OR normalizedSourceUri=:uri
+        UNION
+        SELECT 'candidate:' || sessionId FROM coupon_processing_candidates
+        WHERE cropArtifactUri=:uri
+        UNION
+        SELECT 'coupon:' || CAST(id AS TEXT) FROM coupons
+        WHERE imageUri=:uri
+        UNION
+        SELECT 'intake:' || batchId || ':' || itemId FROM coupon_intake_items
+        WHERE originalUri=:uri OR durableUri=:uri
+        """
+    )
+    suspend fun artifactReferenceOwners(uri: String): List<String>
+
+    @Query("DELETE FROM coupon_candidate_field_evidence WHERE sessionId=:sessionId")
+    suspend fun deleteShadowFieldEvidence(sessionId: String): Int
+
+    @Query("DELETE FROM coupon_candidate_ocr_spans WHERE sessionId=:sessionId")
+    suspend fun deleteShadowCandidateOcrSpans(sessionId: String): Int
+
+    @Query("DELETE FROM coupon_candidate_boundary_evidence WHERE sessionId=:sessionId")
+    suspend fun deleteShadowBoundaryEvidence(sessionId: String): Int
+
+    @Query("DELETE FROM coupon_processing_global_ocr_spans WHERE sessionId=:sessionId")
+    suspend fun deleteShadowGlobalOcrSpans(sessionId: String): Int
+
+    @Query("DELETE FROM coupon_processing_layout_snapshots WHERE sessionId=:sessionId")
+    suspend fun deleteShadowLayoutSnapshots(sessionId: String): Int
+
+    @Query("DELETE FROM coupon_processing_stage_events WHERE sessionId=:sessionId")
+    suspend fun deleteShadowStageEvents(sessionId: String): Int
+
+    @Query("DELETE FROM coupon_processing_stage_leases WHERE sessionId=:sessionId")
+    suspend fun deleteShadowStageLeases(sessionId: String): Int
+
+    @Query("DELETE FROM coupon_processing_candidates WHERE sessionId=:sessionId")
+    suspend fun deleteShadowCandidates(sessionId: String): Int
+
+    @Query("UPDATE coupon_intake_items SET sessionId=NULL WHERE sessionId=:sessionId")
+    suspend fun detachShadowIntakeItems(sessionId: String): Int
+
+    @Query("DELETE FROM coupon_processing_sessions WHERE sessionId=:sessionId AND effectiveMode='SHADOW'")
+    suspend fun deleteShadowSession(sessionId: String): Int
+
+    @Transaction
+    suspend fun deleteRetainedShadowSessions(
+        sessionIds: List<String>,
+        terminalCutoff: Long,
+        nonterminalCutoff: Long,
+        now: Long,
+        explicitPurge: Boolean = false,
+        requireExactTargetIdentity: Boolean = false
+    ): ShadowSessionDeletionBatch {
+        val uniqueIds = sessionIds.distinct()
+        if (requireExactTargetIdentity) {
+            val confirmedIds = uniqueIds.sorted()
+            val currentIds = shadowRetentionRows(now)
+                .map { it.session.sessionId }
+                .distinct()
+                .sorted()
+            if (confirmedIds != currentIds) throw ShadowRetentionConflictException(
+                "SHADOW purge target identity changed inside deletion transaction"
+            )
+        }
+        val artifacts = uniqueIds.map { sessionId ->
+            val row = shadowRetentionRow(sessionId, now)
+                ?: throw ShadowRetentionConflictException(
+                    "Shadow retention target changed before deletion"
+                )
+            if (row.selectedCouponLinkCount != 0) throw ShadowRetentionConflictException(
+                "Shadow retention cannot delete a linked coupon candidate"
+            )
+            val terminal = row.session.status in setOf("COMPLETED", "FAILED") ||
+                row.session.completedAt != null
+            val referenceTime = row.session.completedAt ?: row.session.updatedAt
+            val safelyExpired = (terminal && referenceTime < terminalCutoff) ||
+                (!terminal && row.session.updatedAt < nonterminalCutoff && row.liveLeaseCount == 0)
+            if (!(if (explicitPurge) row.liveLeaseCount == 0 else safelyExpired)
+            ) throw ShadowRetentionConflictException(
+                "Shadow retention target is not safely expired"
+            )
+            ShadowSessionArtifacts(
+                sessionId = sessionId,
+                sourceUris = listOfNotNull(
+                    row.session.sourceUri,
+                    row.session.originalSourceUri,
+                    row.session.normalizedSourceUri
+                ).distinct(),
+                cropUris = shadowCropUris(sessionId).distinct()
+            )
+        }
+        uniqueIds.forEach { sessionId ->
+            deleteShadowFieldEvidence(sessionId)
+            deleteShadowCandidateOcrSpans(sessionId)
+            deleteShadowBoundaryEvidence(sessionId)
+            deleteShadowGlobalOcrSpans(sessionId)
+            deleteShadowLayoutSnapshots(sessionId)
+            deleteShadowStageEvents(sessionId)
+            deleteShadowStageLeases(sessionId)
+            deleteShadowCandidates(sessionId)
+            detachShadowIntakeItems(sessionId)
+            if (deleteShadowSession(sessionId) != 1) throw ShadowRetentionConflictException(
+                "Shadow session deletion lost ownership"
+            )
+        }
+        return ShadowSessionDeletionBatch(uniqueIds, artifacts)
+    }
 
     @Query("SELECT * FROM coupon_processing_sessions WHERE sessionId = :sessionId LIMIT 1")
     fun observeById(sessionId: String): Flow<CouponProcessingSession?>
@@ -831,11 +1103,37 @@ interface CouponProcessingStageLeaseDao {
         now: Long
     ): Int
 
+    @Query("SELECT COUNT(*) FROM coupon_processing_stage_leases WHERE sessionId = :sessionId AND candidateId != :candidateId AND layoutRevision = :layoutRevision AND stage = :stage AND state = 'ACTIVE' AND leaseExpiresAt > :now")
+    suspend fun otherLiveCandidateCount(
+        sessionId: String,
+        candidateId: String,
+        layoutRevision: Int,
+        stage: String,
+        now: Long
+    ): Int
+
     @Query("SELECT * FROM coupon_processing_stage_leases WHERE sessionId = :sessionId AND layoutRevision = :layoutRevision AND state = 'ACTIVE'")
     suspend fun activeForRevision(sessionId: String, layoutRevision: Int): List<CouponProcessingStageLease>
 
     @Query("SELECT COUNT(*) FROM coupon_processing_stage_leases WHERE scopeKey=:scopeKey AND layoutRevision=:layoutRevision AND stage=:stage AND ownerId=:ownerId AND state='ACTIVE' AND leaseExpiresAt>:now")
     suspend fun ownedActiveCount(scopeKey: String, layoutRevision: Int, stage: String, ownerId: String, now: Long): Int
+
+    @Query(
+        """
+        UPDATE coupon_processing_stage_leases
+        SET leaseExpiresAt=:leaseExpiresAt, updatedAt=:now
+        WHERE scopeKey=:scopeKey AND layoutRevision=:layoutRevision AND stage=:stage
+          AND ownerId=:ownerId AND state='ACTIVE'
+        """
+    )
+    suspend fun renewOwned(
+        scopeKey: String,
+        layoutRevision: Int,
+        stage: String,
+        ownerId: String,
+        now: Long,
+        leaseExpiresAt: Long
+    ): Int
 
     @Query(
         """
@@ -921,6 +1219,9 @@ interface CouponProcessingStageEventDao {
 
     @Query("SELECT * FROM coupon_processing_stage_events WHERE scopeKey = :scopeKey AND layoutRevision = :layoutRevision AND stage = :stage ORDER BY attempt")
     suspend fun getForStage(scopeKey: String, layoutRevision: Int, stage: String): List<CouponProcessingStageEvent>
+
+    @Query("SELECT MAX(attempt) FROM coupon_processing_stage_events WHERE scopeKey = :scopeKey AND layoutRevision = :layoutRevision AND stage = :stage")
+    suspend fun maxAttempt(scopeKey: String, layoutRevision: Int, stage: String): Int?
 }
 
 @Dao
@@ -1032,6 +1333,38 @@ interface CouponCandidateFieldEvidenceDao {
         candidateId: String
     ): Int
 
+    @Query(
+        """
+        DELETE FROM coupon_candidate_field_evidence
+        WHERE sessionId = :sessionId
+          AND candidateId = :candidateId
+          AND source IN (:sources)
+        """
+    )
+    suspend fun deleteForCandidateAndSources(
+        sessionId: String,
+        candidateId: String,
+        sources: List<String>
+    ): Int
+
+    @Query(
+        """
+        UPDATE coupon_candidate_field_evidence
+        SET status = 'REJECTED',
+            reason = 'SUPERSEDED_BY_USER',
+            updatedAt = :updatedAt
+        WHERE sessionId = :sessionId
+          AND candidateId = :candidateId
+          AND source IN ('OCR', 'VLM_VISUAL_STATE')
+          AND status = 'ACCEPTED'
+        """
+    )
+    suspend fun supersedeAcceptedExtractionEvidence(
+        sessionId: String,
+        candidateId: String,
+        updatedAt: Long
+    ): Int
+
     @Query("DELETE FROM coupon_candidate_field_evidence WHERE sessionId = :sessionId")
     suspend fun deleteForSession(sessionId: String): Int
 }
@@ -1082,6 +1415,14 @@ interface CouponCandidateOcrSpanDao {
         sessionId: String,
         candidateId: String
     ): List<CouponCandidateOcrSpan>
+
+    @Query(
+        """
+        DELETE FROM coupon_candidate_ocr_spans
+        WHERE sessionId = :sessionId AND candidateId = :candidateId
+        """
+    )
+    suspend fun deleteForCandidate(sessionId: String, candidateId: String): Int
 
     @Query("DELETE FROM coupon_candidate_ocr_spans WHERE sessionId = :sessionId")
     suspend fun deleteForSession(sessionId: String): Int

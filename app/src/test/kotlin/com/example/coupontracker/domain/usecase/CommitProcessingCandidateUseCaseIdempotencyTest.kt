@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
+import com.example.coupontracker.data.local.CouponCandidateOcrSpan
 import com.example.coupontracker.data.local.CouponDatabase
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponProcessingSession
@@ -64,6 +65,7 @@ class CommitProcessingCandidateUseCaseIdempotencyTest {
                 sessionDao = database.couponProcessingSessionDao(),
                 candidateDao = database.couponProcessingCandidateDao(),
                 evidenceDao = database.couponCandidateFieldEvidenceDao(),
+                candidateOcrSpanDao = database.couponCandidateOcrSpanDao(),
                 boundaryEvidenceDao = database.couponCandidateBoundaryEvidenceDao(),
                 repository = repository
             )
@@ -101,6 +103,7 @@ class CommitProcessingCandidateUseCaseIdempotencyTest {
                 sessionDao = database.couponProcessingSessionDao(),
                 candidateDao = database.couponProcessingCandidateDao(),
                 evidenceDao = database.couponCandidateFieldEvidenceDao(),
+                candidateOcrSpanDao = database.couponCandidateOcrSpanDao(),
                 boundaryEvidenceDao = database.couponCandidateBoundaryEvidenceDao(),
                 repository = repository
             )
@@ -148,6 +151,7 @@ class CommitProcessingCandidateUseCaseIdempotencyTest {
             sessionDao = database.couponProcessingSessionDao(),
             candidateDao = candidateDao,
             evidenceDao = database.couponCandidateFieldEvidenceDao(),
+            candidateOcrSpanDao = database.couponCandidateOcrSpanDao(),
             boundaryEvidenceDao = database.couponCandidateBoundaryEvidenceDao(),
             repository = repository
         )
@@ -160,10 +164,60 @@ class CommitProcessingCandidateUseCaseIdempotencyTest {
         assertEquals(COUPON_ID, candidateDao.get(SESSION_ID, CANDIDATE_ID)?.selectedCouponId)
     }
 
+    @Test
+    fun `commit rejects a coupon value that differs from current accepted crop evidence`() =
+        runBlocking {
+            insertCommitReadyState()
+
+            val failure = runCatching {
+                newUseCase()(
+                    SESSION_ID,
+                    CANDIDATE_ID,
+                    trustedCoupon().copy(storeName = "Different Store"),
+                    trustedValidation()
+                )
+            }.exceptionOrNull()
+
+            assertEquals(
+                "Coupon store does not match current accepted crop OCR evidence",
+                failure?.message
+            )
+            coVerify(exactly = 0) { repository.saveOrMergeCoupon(any(), any(), any(), any()) }
+        }
+
+    @Test
+    fun `grounded not visible expiry is authorized without an invented date`() = runBlocking {
+        insertCommitReadyState(expiryNotVisible = true)
+        val coupon = trustedCoupon().copy(
+            expiryDate = null,
+            expiryState = Coupon.ExpiryState.NOT_VISIBLE
+        )
+        coEvery { repository.saveOrMergeCoupon(any(), any(), any(), any()) } returns COUPON_ID
+        coEvery { repository.getCouponById(COUPON_ID) } returns coupon.copy(id = COUPON_ID)
+
+        val result = newUseCase()(SESSION_ID, CANDIDATE_ID, coupon, trustedValidation().copy(
+            expiryState = Coupon.ExpiryState.NOT_VISIBLE,
+            expiryGroundedInCrop = true
+        ))
+
+        assertEquals(COUPON_ID, result.couponId)
+    }
+
+    private fun newUseCase() = CommitProcessingCandidateUseCase(
+        database = database,
+        sessionDao = database.couponProcessingSessionDao(),
+        candidateDao = database.couponProcessingCandidateDao(),
+        evidenceDao = database.couponCandidateFieldEvidenceDao(),
+        candidateOcrSpanDao = database.couponCandidateOcrSpanDao(),
+        boundaryEvidenceDao = database.couponCandidateBoundaryEvidenceDao(),
+        repository = repository
+    )
+
     private suspend fun insertCommitReadyState(
         sessionId: String = SESSION_ID,
         candidateId: String = CANDIDATE_ID,
-        idempotencyKey: String = "source:$CANDIDATE_ID:candidate-v2"
+        idempotencyKey: String = "source:$CANDIDATE_ID:candidate-v2",
+        expiryNotVisible: Boolean = false
     ) {
         val now = System.currentTimeMillis()
         database.couponProcessingSessionDao().insert(
@@ -227,23 +281,61 @@ class CommitProcessingCandidateUseCaseIdempotencyTest {
                 )
             )
         )
+        val values = mapOf(
+            "STORE" to "Example Store",
+            "OFFER" to "Twenty percent off",
+            "CODE" to "SAVE20"
+        ) + if (expiryNotVisible) emptyMap() else mapOf("EXPIRY" to "1800000000000")
+        database.couponCandidateOcrSpanDao().insertAll(
+            values.keys.mapIndexed { index, field ->
+                CouponCandidateOcrSpan(
+                    spanId = "$candidateId-span-$field",
+                    sessionId = sessionId,
+                    candidateId = candidateId,
+                    text = values.getValue(field),
+                    cropLeft = index,
+                    cropTop = index,
+                    cropRight = index + 1,
+                    cropBottom = index + 1,
+                    sourceLeft = index,
+                    sourceTop = index,
+                    sourceRight = index + 1,
+                    sourceBottom = index + 1,
+                    confidence = 1.0
+                )
+            }
+        )
         database.couponCandidateFieldEvidenceDao().insertAll(
-            listOf("STORE", "OFFER", "CODE", "EXPIRY").map { field ->
+            values.map { (field, value) ->
                 CouponCandidateFieldEvidence(
                     evidenceId = "evidence-$candidateId-$field",
                     sessionId = sessionId,
                     candidateId = candidateId,
                     fieldType = field,
-                    proposedValue = field,
+                    proposedValue = value,
                     source = "OCR",
-                    ocrSpanIdsJson = "[\"span-$field\"]",
+                    ocrSpanIdsJson = "[\"$candidateId-span-$field\"]",
                     confidence = 1.0,
                     extractionStrategy = "test_crop",
                     status = "ACCEPTED",
                     createdAt = now,
                     updatedAt = now
                 )
-            }
+            } + if (expiryNotVisible) listOf(
+                CouponCandidateFieldEvidence(
+                    evidenceId = "evidence-$candidateId-EXPIRY-NOT-VISIBLE",
+                    sessionId = sessionId,
+                    candidateId = candidateId,
+                    fieldType = "EXPIRY",
+                    absenceState = Coupon.ExpiryState.NOT_VISIBLE,
+                    source = "VLM_VISUAL_STATE",
+                    confidence = 1.0,
+                    extractionStrategy = "test_visual_state",
+                    status = "ACCEPTED",
+                    createdAt = now,
+                    updatedAt = now
+                )
+            ) else emptyList()
         )
         database.couponCandidateBoundaryEvidenceDao().insert(
             com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence(

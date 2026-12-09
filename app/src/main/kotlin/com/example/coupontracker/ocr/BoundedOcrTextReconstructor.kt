@@ -13,9 +13,23 @@ data class BoundedOcrLine(
 /** Reconstructs reading lines from bounded OCR tokens without changing exact text. */
 object BoundedOcrTextReconstructor {
     fun reconstruct(spans: List<OcrTextSpan>): String =
-        lines(spans).joinToString("\n") { it.text }
+        rows(spans).joinToString("\n") { it.readingText() }
 
-    fun lines(spans: List<OcrTextSpan>): List<BoundedOcrLine> {
+    fun lines(spans: List<OcrTextSpan>): List<BoundedOcrLine> =
+        rows(spans).map { sorted ->
+            BoundedOcrLine(
+                text = sorted.readingText(),
+                bounds = Rect(
+                    sorted.minOf { it.value.boundingBox.left },
+                    sorted.minOf { it.value.boundingBox.top },
+                    sorted.maxOf { it.value.boundingBox.right },
+                    sorted.maxOf { it.value.boundingBox.bottom }
+                ),
+                spanIndexes = sorted.map { it.index }
+            )
+        }
+
+    private fun rows(spans: List<OcrTextSpan>): List<List<IndexedValue<OcrTextSpan>>> {
         val valid = spans.withIndex().filter { (_, span) ->
             span.text.isNotBlank() &&
                 span.boundingBox.right > span.boundingBox.left &&
@@ -32,25 +46,16 @@ object BoundedOcrTextReconstructor {
                 val existingTop = existing.minOf { it.value.boundingBox.top }
                 val existingBottom = existing.maxOf { it.value.boundingBox.bottom }
                 val existingCenterY = (existingTop + existingBottom) / 2
-                val tolerance = max(box.height(), existingBottom - existingTop).coerceAtLeast(1)
+                val tolerance = max(box.bottom - box.top, existingBottom - existingTop).coerceAtLeast(1)
                 abs(centerY - existingCenterY) <= tolerance * LINE_CENTER_TOLERANCE
             }
             if (row == null) rows += mutableListOf(indexed) else row += indexed
         }
-        return rows.map { members ->
-            val sorted = members.sortedBy { it.value.boundingBox.left }
-            BoundedOcrLine(
-                text = sorted.joinToString(" ") { it.value.text.trim() },
-                bounds = Rect(
-                    sorted.minOf { it.value.boundingBox.left },
-                    sorted.minOf { it.value.boundingBox.top },
-                    sorted.maxOf { it.value.boundingBox.right },
-                    sorted.maxOf { it.value.boundingBox.bottom }
-                ),
-                spanIndexes = sorted.map { it.index }
-            )
-        }
+        return rows.map { members -> members.sortedBy { it.value.boundingBox.left } }
     }
+
+    private fun List<IndexedValue<OcrTextSpan>>.readingText(): String =
+        joinToString(" ") { it.value.text.trim() }
 
     private const val LINE_CENTER_TOLERANCE = 0.65
 }

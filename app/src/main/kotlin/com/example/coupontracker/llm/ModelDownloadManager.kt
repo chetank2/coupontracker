@@ -36,6 +36,7 @@ class ModelDownloadManager(
     private val context: Context,
     private val securePrefs: SecurePreferencesManager,
     private val modelAssetManager: ModelAssetManager,
+    private val gemmaVisionRuntime: com.example.coupontracker.llm.gemma.GemmaVisionRuntime,
     private val verificationDispatcher: CoroutineDispatcher = Dispatchers.IO
 ) {
     
@@ -782,15 +783,10 @@ class ModelDownloadManager(
                 )
             }
 
-            File(stagingDir, ".vision_verified").writeText(
-                buildString {
-                    appendLine("Gemma Vision verified: $GEMMA_VISION_VERSION")
-                    appendLine("Timestamp: ${System.currentTimeMillis()}")
-                    appendLine("Source: google/gemma-3n-E2B-it-litert-preview/$GEMMA_VISION_REMOTE_FILE")
-                }
-            )
             val sizeMB = downloadedFile.length() / (1024f * 1024f)
             val installed = ModelMutationGuard.locked {
+                gemmaVisionRuntime.validateStagedModel(downloadedFile)
+                File(stagingDir, ".vision_verified").writeText(GEMMA_VISION_VERSION)
                 com.example.coupontracker.model.ModelDirectoryTransactions.install(
                     stagingDir,
                     gemmaDir

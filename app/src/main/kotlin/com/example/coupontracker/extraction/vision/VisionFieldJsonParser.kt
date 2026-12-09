@@ -2,10 +2,48 @@ package com.example.coupontracker.extraction.vision
 
 import android.graphics.Rect
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.llm.gemma.StrictJsonEnvelopeFailure
+import com.example.coupontracker.llm.gemma.StrictJsonEnvelopeNormalizer
+import com.example.coupontracker.llm.gemma.StrictJsonEnvelopeResult
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.Locale
 import javax.inject.Inject
+
+enum class VisionFieldLabelSchemaFailureCode {
+    JSON_OBJECT_INVALID,
+    JSON_FRAMING_INVALID,
+    JSON_SYNTAX_INVALID,
+    ROOT_KEYS_MISMATCH,
+    LAYOUT_STATE_INVALID,
+    CODE_STATE_INVALID,
+    EXPIRY_STATE_INVALID,
+    VISIBILITY_TYPE_INVALID,
+    CONFIDENCE_TYPE_INVALID,
+    CONFIDENCE_RANGE_INVALID,
+    ROLE_ARRAY_KIND_INVALID,
+    ROLE_ID_INVALID
+}
+
+enum class VisionRoleArrayJsonKind {
+    NULL,
+    STRING,
+    NUMBER,
+    BOOLEAN,
+    OBJECT,
+    OTHER
+}
+
+class VisionFieldLabelSchemaException(
+    val failureCode: VisionFieldLabelSchemaFailureCode,
+    val roleKey: String? = null,
+    val roleJsonKind: VisionRoleArrayJsonKind? = null,
+    val rootShape: String? = null
+) : IllegalArgumentException(
+    listOfNotNull(failureCode.name, roleKey, roleJsonKind?.name).joinToString(":")
+) {
+    val diagnosticCode: String get() = listOfNotNull(message, rootShape).joinToString(":")
+}
 
 class VisionFieldJsonParser @Inject constructor() {
 
@@ -121,9 +159,335 @@ class VisionFieldJsonParser @Inject constructor() {
     fun parseFieldLabels(raw: String): VisionFieldLabelResult {
         val root = JSONObject(extractJsonObject(raw, "field-label response"))
         if (root.has("ls") || root.has("s") || root.has("cs") || root.has("es")) {
-            return parseCompactFieldLabels(root, raw)
+            return parseStrictCompactFieldLabels(root, raw)
         }
         return parseFieldLabels(root, raw)
+    }
+
+    private fun strictEnvelope(raw: String): StrictJsonEnvelopeResult.Complete =
+        when (val inspected = StrictJsonEnvelopeNormalizer.inspect(raw)) {
+            is StrictJsonEnvelopeResult.Complete -> inspected
+            StrictJsonEnvelopeResult.Incomplete -> throw VisionFieldLabelSchemaException(
+                VisionFieldLabelSchemaFailureCode.JSON_SYNTAX_INVALID
+            )
+            is StrictJsonEnvelopeResult.Rejected -> throw VisionFieldLabelSchemaException(
+                when (inspected.failure) {
+                    StrictJsonEnvelopeFailure.FRAMING_INVALID ->
+                        VisionFieldLabelSchemaFailureCode.JSON_FRAMING_INVALID
+                    StrictJsonEnvelopeFailure.SYNTAX_INVALID ->
+                        VisionFieldLabelSchemaFailureCode.JSON_SYNTAX_INVALID
+                }
+            )
+        }
+
+    internal fun parseImageOnlyCodeArea(raw: String): VisionCodeObservation {
+        val root = JSONObject(strictEnvelope(raw).canonicalJson)
+        if (root.namesSet() != setOf("codeArea")) {
+            throw VisionFieldLabelSchemaException(VisionFieldLabelSchemaFailureCode.ROOT_KEYS_MISMATCH)
+        }
+        return requireCodeObservation(root.get("codeArea"))
+    }
+
+    internal fun parseImageOnlyExpiry(raw: String): String {
+        val root = JSONObject(strictEnvelope(raw).canonicalJson)
+        if (root.namesSet() != setOf("expiry")) {
+            throw VisionFieldLabelSchemaException(VisionFieldLabelSchemaFailureCode.ROOT_KEYS_MISMATCH)
+        }
+        return root.get("expiry").let { value ->
+            when (value) {
+                Coupon.ExpiryState.PRESENT, Coupon.ExpiryState.NOT_VISIBLE, Coupon.ExpiryState.UNKNOWN -> value as String
+                else -> throw VisionFieldLabelSchemaException(VisionFieldLabelSchemaFailureCode.EXPIRY_STATE_INVALID)
+            }
+        }
+    }
+
+    private fun requireCodeObservation(value: Any): VisionCodeObservation =
+        VisionCodeObservation.entries.firstOrNull { it.name == value }
+            ?: throw VisionFieldLabelSchemaException(VisionFieldLabelSchemaFailureCode.CODE_STATE_INVALID, "codeArea")
+
+    /** Active field-Gemma contract. Legacy schemas remain available only to legacy callers. */
+    fun parseStrictFieldLabels(
+        raw: String,
+        confirmedCodeAlias: String? = null,
+        confirmedCodeText: String? = null,
+        hasUniqueExpiryOcr: Boolean = false,
+        deferCodeRole: Boolean = false,
+        noCodeGrounded: Boolean = false,
+        boundStore: List<String> = emptyList(),
+        boundOffer: List<String> = emptyList(),
+        allowRoleEchoes: Boolean = false,
+        storeGrounded: Boolean = false,
+        printedExpiryEvidence: Set<String> = emptySet(),
+        validateFieldsSeparately: Boolean = false
+    ): VisionFieldLabelResult {
+        val envelope = strictEnvelope(raw)
+        val root = JSONObject(envelope.canonicalJson)
+        if (root.has("codeArea") || root.has("codePrinted") || root.has("expiryPrinted") ||
+            root.has("codeVisible") || root.has("expiryVisible") ||
+            root.opt("expiry").isVisibilityValue() || root.opt("code").isVisibilityValue() ||
+            root.opt("store").isVisibilityValue() || root.opt("offer").isVisibilityValue()
+        ) {
+            return parseCropEvidence(
+                root, envelope.canonicalJson, confirmedCodeAlias, deferCodeRole, noCodeGrounded,
+                boundStore, boundOffer, allowRoleEchoes, storeGrounded,
+                confirmedCodeText, printedExpiryEvidence, validateFieldsSeparately
+            )
+        }
+        if (deferCodeRole) {
+            if (root.namesSet() != NAMED_CROP_FIELD_KEYS - "code") {
+                throw VisionFieldLabelSchemaException(VisionFieldLabelSchemaFailureCode.ROOT_KEYS_MISMATCH)
+            }
+            root.put("code", Coupon.CodeState.UNKNOWN)
+        }
+        return parseStrictCompactFieldLabels(
+            root = if (root.namesSet() == NAMED_CROP_FIELD_KEYS) {
+                expandNamedCropFields(root, confirmedCodeAlias, confirmedCodeText, hasUniqueExpiryOcr)
+            } else root,
+            raw = envelope.canonicalJson
+        )
+    }
+
+    private fun Any?.isVisibilityValue(): Boolean = this is Boolean || this === JSONObject.NULL
+
+    private fun parseCropEvidence(
+        root: JSONObject,
+        raw: String,
+        confirmedCodeAlias: String?,
+        deferCodeRole: Boolean,
+        noCodeGrounded: Boolean,
+        boundStore: List<String>,
+        boundOffer: List<String>,
+        allowRoleEchoes: Boolean,
+        storeGrounded: Boolean,
+        confirmedCodeText: String?,
+        printedExpiryEvidence: Set<String>,
+        validateFieldsSeparately: Boolean
+    ): VisionFieldLabelResult {
+        val expiryKey = listOf("expiryPrinted", "expiryVisible", "expiry").firstOrNull(root::has) ?: "expiry"
+        val codeKey = listOf("codeArea", "codePrinted", "codeVisible", "code").firstOrNull(root::has) ?: "code"
+        val keys = setOf("layout", "offer", expiryKey) +
+            (if (storeGrounded) emptySet() else setOf("store")) +
+            (if (deferCodeRole) emptySet() else setOf(codeKey))
+        if (root.namesSet() != keys) {
+            throw VisionFieldLabelSchemaException(VisionFieldLabelSchemaFailureCode.ROOT_KEYS_MISMATCH)
+        }
+        fun visibility(key: String): Boolean? = when (root.get(key)) {
+            true, "PRESENT", "true" -> true
+            false, "NOT_VISIBLE", "false" -> false
+            JSONObject.NULL, "UNKNOWN", "null" -> null
+            else -> throw VisionFieldLabelSchemaException(VisionFieldLabelSchemaFailureCode.VISIBILITY_TYPE_INVALID, key)
+        }
+        fun selectedAliases(key: String, bound: List<String>): List<String> = when (val value = root.get(key)) {
+            true -> bound.ifEmpty {
+                throw VisionFieldLabelSchemaException(VisionFieldLabelSchemaFailureCode.ROLE_ID_INVALID, key)
+            }
+            false, JSONObject.NULL -> emptyList()
+            else -> {
+                val values = when {
+                    value is String && (value.isAliasList() || allowRoleEchoes) -> listOf(value)
+                    value is JSONArray -> (0 until value.length()).map { index ->
+                        when (val selection = value.get(index)) {
+                            is String -> selection
+                            is Int -> if (selection > 0) "S$selection" else invalidRoleId(key)
+                            else -> invalidRoleId(key)
+                        }
+                    }
+                    else -> root.requiredStrictStringArray(key)
+                }
+                values.flatMap { if (it.isAliasList()) it.split(',').map(String::trim) else listOf(it) }.distinct()
+            }
+        }
+        val failures = mutableMapOf<String, String>()
+        fun <T> readField(field: String, fallback: T, read: () -> T): T = try {
+            read()
+        } catch (error: VisionFieldLabelSchemaException) {
+            if (!validateFieldsSeparately) throw error
+            failures[field] = "VLM_MALFORMED_RESPONSE:${error.diagnosticCode}"
+            fallback
+        }
+        val store = if (storeGrounded) emptyList() else readField("STORE", emptyList()) {
+            selectedAliases("store", boundStore)
+        }
+        val offer = readField("OFFER", emptyList()) { selectedAliases("offer", boundOffer) }
+        if (confirmedCodeAlias != null && (confirmedCodeAlias in store || confirmedCodeAlias in offer)) {
+            readField("CODE", Unit) { invalidRoleId("code") }
+        }
+        val codeObservation = if (codeKey == "codeArea") readField("CODE", null) {
+            requireCodeObservation(root.get(codeKey))
+        } else null
+        val codeVisible = readField("CODE", null) {
+            when {
+                deferCodeRole -> null
+                codeKey == "codeArea" -> when (codeObservation) {
+                    VisionCodeObservation.TOKEN_VISIBLE -> true
+                    VisionCodeObservation.OFFER_ONLY, VisionCodeObservation.READABLE_NO_TOKEN -> false
+                    VisionCodeObservation.UNCLEAR, null -> null
+                }
+                confirmedCodeAlias != null && root.get(codeKey) == confirmedCodeText -> true
+                else -> visibility(codeKey)
+            }
+        }
+        val codeState = when (codeVisible) {
+            true -> Coupon.CodeState.PRESENT
+            false -> if (noCodeGrounded) Coupon.CodeState.NO_CODE_NEEDED else Coupon.CodeState.NOT_VISIBLE
+            null -> Coupon.CodeState.UNKNOWN
+        }
+        val expiryEcho = root.get(expiryKey) as? String
+        val expiryVisible = readField("EXPIRY", null) {
+            if (expiryEcho != null && printedExpiryEvidence.any {
+                    it.equals(expiryEcho.trim(), ignoreCase = true)
+                }) true else visibility(expiryKey)
+        }
+        val expiryState = when (expiryVisible) {
+            true -> Coupon.ExpiryState.PRESENT
+            false -> Coupon.ExpiryState.NOT_VISIBLE
+            null -> Coupon.ExpiryState.UNKNOWN
+        }
+        val compact = JSONObject()
+            .put("ls", root.get("layout"))
+            .put("cs", codeState)
+            .put("es", expiryState)
+            .put("sv", storeGrounded || store.isNotEmpty())
+            .put("dv", offer.isNotEmpty())
+            .put("cv", codeVisible == true || codeState == Coupon.CodeState.NO_CODE_NEEDED)
+            .put("ev", expiryVisible == true)
+            .put("conf", 0.0)
+            .put("sr", JSONArray(store))
+            .put("dr", JSONArray(offer))
+            .put("cr", JSONArray(listOfNotNull(confirmedCodeAlias.takeIf { codeVisible == true })))
+            .put("er", JSONArray())
+        return parseStrictCompactFieldLabels(compact, raw).copy(
+            expiryUsesCropOcr = true, fieldFailures = failures.toMap(), codeObservation = codeObservation
+        )
+    }
+
+    private fun invalidRoleId(key: String): Nothing =
+        throw VisionFieldLabelSchemaException(VisionFieldLabelSchemaFailureCode.ROLE_ID_INVALID, key)
+
+    private fun String.isAliasList(): Boolean =
+        split(',').all { it.trim().matches(Regex("S[1-9][0-9]*")) }
+
+    private fun expandNamedCropFields(
+        root: JSONObject,
+        confirmedCodeAlias: String?,
+        confirmedCodeText: String?,
+        hasUniqueExpiryOcr: Boolean
+    ): JSONObject {
+        val store = root.get("store")
+        val offer = root.get("offer")
+        val code = root.get("code")
+        val expiry = root.get("expiry")
+        // Echoes only confirm the existing crop evidence. They never supply field text.
+        val confirmsCode = confirmedCodeAlias != null && code is String &&
+            (code == Coupon.CodeState.PRESENT || code == confirmedCodeAlias ||
+                (code == confirmedCodeText && code !in VALID_CODE_STATES))
+        val codeState = when {
+            code is JSONArray || confirmsCode -> Coupon.CodeState.PRESENT
+            code in setOf(Coupon.CodeState.UNKNOWN, Coupon.CodeState.NOT_VISIBLE, Coupon.CodeState.NO_CODE_NEEDED) -> code
+            else -> throw VisionFieldLabelSchemaException(
+                VisionFieldLabelSchemaFailureCode.CODE_STATE_INVALID,
+                rootShape = "namedCodeKind=${if (code is String) "STRING" else "NON_STRING"};ocrBinding=${confirmedCodeAlias != null}"
+            )
+        }
+        val expiryState = when {
+            expiry is JSONArray -> Coupon.ExpiryState.PRESENT
+            expiry == Coupon.ExpiryState.PRESENT && !hasUniqueExpiryOcr -> JSONObject.NULL
+            else -> expiry
+        }
+        return JSONObject()
+            .put("ls", root.get("layout"))
+            .put("cs", codeState)
+            .put("es", expiryState)
+            .put("sv", store is JSONArray && store.length() > 0)
+            .put("dv", offer is JSONArray && offer.length() > 0)
+            .put("cv", codeState == Coupon.CodeState.PRESENT || codeState == Coupon.CodeState.NO_CODE_NEEDED)
+            .put("ev", expiryState == Coupon.ExpiryState.PRESENT)
+            .put("conf", 0.0)
+            .put("sr", store)
+            .put("dr", offer)
+            .put("cr", when {
+                code is JSONArray -> code
+                confirmsCode -> JSONArray(listOfNotNull(confirmedCodeAlias))
+                else -> JSONArray()
+            })
+            .put("er", expiry as? JSONArray ?: JSONArray())
+    }
+
+    private fun parseStrictCompactFieldLabels(
+        root: JSONObject,
+        raw: String
+    ): VisionFieldLabelResult {
+        if (root.namesSet() != STRICT_COMPACT_FIELD_LABEL_KEYS) {
+            val keys = root.namesSet()
+            val known = keys.intersect(NAMED_CROP_FIELD_KEYS + STRICT_COMPACT_FIELD_LABEL_KEYS)
+            throw VisionFieldLabelSchemaException(
+                VisionFieldLabelSchemaFailureCode.ROOT_KEYS_MISMATCH,
+                rootShape = "known=${known.sorted().joinToString(",")};other=${keys.size - known.size}"
+            )
+        }
+        val confidence = root.requireStrictDiagnosticConfidence()
+        val layoutState = root.requireStrictState(
+            key = "ls",
+            valid = VALID_LAYOUT_STATES,
+            failureCode = VisionFieldLabelSchemaFailureCode.LAYOUT_STATE_INVALID
+        )
+        val codeState = root.requireStrictState(
+            key = "cs",
+            valid = VALID_CODE_STATES,
+            failureCode = VisionFieldLabelSchemaFailureCode.CODE_STATE_INVALID
+        )
+        val expiryState = root.requireStrictState(
+            key = "es",
+            valid = VALID_EXPIRY_STATES,
+            failureCode = VisionFieldLabelSchemaFailureCode.EXPIRY_STATE_INVALID
+        )
+        val roleSpanIds = VisionRoleSpanIds(
+            store = root.requiredStrictStringArray("sr"),
+            offer = root.requiredStrictStringArray("dr"),
+            code = root.requiredStrictStringArray("cr"),
+            expiry = root.requiredStrictStringArray("er")
+        )
+        val storeVisible = root.requireStrictBoolean("sv")
+        val offerVisible = root.requireStrictBoolean("dv")
+        val codeVisible = root.requireStrictBoolean("cv")
+        val expiryVisible = root.requireStrictBoolean("ev")
+        return VisionFieldLabelResult(
+            fields = VisionCouponFields(
+                store = VisionFieldLabel(
+                    state = if (storeVisible) "PRESENT" else "UNKNOWN",
+                    text = null,
+                    evidence = emptyList(),
+                    confidence = confidence,
+                    visible = storeVisible
+                ),
+                description = VisionFieldLabel(
+                    state = if (offerVisible) "PRESENT" else "UNKNOWN",
+                    text = null,
+                    evidence = emptyList(),
+                    confidence = confidence,
+                    visible = offerVisible
+                ),
+                code = VisionFieldLabel(
+                    state = codeState,
+                    text = null,
+                    evidence = emptyList(),
+                    confidence = confidence,
+                    visible = codeVisible
+                ),
+                expiry = VisionFieldLabel(
+                    state = expiryState,
+                    text = null,
+                    evidence = emptyList(),
+                    confidence = confidence,
+                    visible = expiryVisible
+                )
+            ),
+            noise = emptyList(),
+            layoutState = layoutState,
+            confidence = confidence,
+            rawEvidence = raw,
+            roleSpanIds = roleSpanIds
+        )
     }
 
     private fun parseCompactFieldLabels(root: JSONObject, raw: String): VisionFieldLabelResult {
@@ -207,7 +571,13 @@ class VisionFieldJsonParser @Inject constructor() {
             noise = emptyList(),
             layoutState = layoutState,
             confidence = confidence,
-            rawEvidence = raw
+            rawEvidence = raw,
+            roleSpanIds = VisionRoleSpanIds(
+                store = root.optJSONArray("sr").toStringList(),
+                offer = root.optJSONArray("dr").toStringList(),
+                code = root.optJSONArray("cr").toStringList(),
+                expiry = root.optJSONArray("er").toStringList()
+            )
         )
     }
 
@@ -229,7 +599,13 @@ class VisionFieldJsonParser @Inject constructor() {
             noise = root.optJSONArray("noise").toStringList(),
             layoutState = layoutState,
             confidence = parseConfidence(root, 0.5f),
-            rawEvidence = raw
+            rawEvidence = raw,
+            roleSpanIds = VisionRoleSpanIds(
+                store = root.optJSONArray("storeSpanIds").toStringList(),
+                offer = root.optJSONArray("offerSpanIds").toStringList(),
+                code = root.optJSONArray("codeSpanIds").toStringList(),
+                expiry = root.optJSONArray("expirySpanIds").toStringList()
+            )
         )
     }
 
@@ -468,6 +844,14 @@ class VisionFieldJsonParser @Inject constructor() {
         return value
     }
 
+    private fun parseDiagnosticConfidence(json: JSONObject, key: String): Float {
+        val raw = json.opt(key)
+        require(raw is Number) { "$key must be a numeric diagnostic" }
+        val value = raw.toFloat()
+        require(value.isFinite() && value in 0f..1f) { "Invalid diagnostic confidence: $value" }
+        return value
+    }
+
     private fun confidenceLabelToScore(raw: String): Float {
         return when (raw.trim().normalizeToken()) {
             "HIGH", "HIGH_CONFIDENCE" -> 0.85f
@@ -674,6 +1058,99 @@ class VisionFieldJsonParser @Inject constructor() {
         return optJSONObject(key) ?: throw IllegalArgumentException("Missing field object: $key")
     }
 
+    private fun JSONObject.namesSet(): Set<String> = buildSet {
+        val iterator = keys()
+        while (iterator.hasNext()) add(iterator.next())
+    }
+
+    private fun JSONObject.requireString(key: String): String {
+        require(has(key) && !isNull(key) && opt(key) is String) { "$key must be a string" }
+        return getString(key)
+    }
+
+    private fun JSONObject.requireBoolean(key: String): Boolean {
+        require(has(key) && !isNull(key) && opt(key) is Boolean) { "$key must be a boolean" }
+        return getBoolean(key)
+    }
+
+    private fun JSONObject.requiredStringArray(key: String): List<String> {
+        val array = optJSONArray(key) ?: throw IllegalArgumentException("$key must be an array")
+        return buildList {
+            for (index in 0 until array.length()) {
+                val raw = array.opt(index)
+                require(raw is String && raw.isNotBlank()) {
+                    "$key contains a non-string or blank role ID at index $index"
+                }
+                add(raw)
+            }
+        }
+    }
+
+    private fun JSONObject.requireStrictState(
+        key: String,
+        valid: Set<String>,
+        failureCode: VisionFieldLabelSchemaFailureCode
+    ): String {
+        val raw = opt(key)
+        if (raw !is String) throw VisionFieldLabelSchemaException(failureCode)
+        val normalized = raw.normalizeToken()
+        if (normalized !in valid) throw VisionFieldLabelSchemaException(failureCode)
+        return normalized
+    }
+
+    private fun JSONObject.requireStrictBoolean(key: String): Boolean {
+        val raw = opt(key)
+        if (raw !is Boolean) {
+            throw VisionFieldLabelSchemaException(
+                VisionFieldLabelSchemaFailureCode.VISIBILITY_TYPE_INVALID
+            )
+        }
+        return raw
+    }
+
+    private fun JSONObject.requireStrictDiagnosticConfidence(): Float {
+        val raw = opt("conf")
+        if (raw !is Number) {
+            throw VisionFieldLabelSchemaException(
+                VisionFieldLabelSchemaFailureCode.CONFIDENCE_TYPE_INVALID
+            )
+        }
+        val value = raw.toFloat()
+        if (!value.isFinite() || value !in 0f..1f) {
+            throw VisionFieldLabelSchemaException(
+                VisionFieldLabelSchemaFailureCode.CONFIDENCE_RANGE_INVALID
+            )
+        }
+        return value
+    }
+
+    private fun JSONObject.requiredStrictStringArray(key: String): List<String> {
+        val rawArray = opt(key)
+        val array = rawArray as? JSONArray ?: throw VisionFieldLabelSchemaException(
+            failureCode = VisionFieldLabelSchemaFailureCode.ROLE_ARRAY_KIND_INVALID,
+            roleKey = key,
+            roleJsonKind = when (rawArray) {
+                null, JSONObject.NULL -> VisionRoleArrayJsonKind.NULL
+                is String -> VisionRoleArrayJsonKind.STRING
+                is Number -> VisionRoleArrayJsonKind.NUMBER
+                is Boolean -> VisionRoleArrayJsonKind.BOOLEAN
+                is JSONObject -> VisionRoleArrayJsonKind.OBJECT
+                else -> VisionRoleArrayJsonKind.OTHER
+            }
+        )
+        return buildList {
+            for (index in 0 until array.length()) {
+                val raw = array.opt(index)
+                if (raw !is String || raw.isBlank()) {
+                    throw VisionFieldLabelSchemaException(
+                        VisionFieldLabelSchemaFailureCode.ROLE_ID_INVALID
+                    )
+                }
+                add(raw)
+            }
+        }
+    }
+
     private fun JSONArray?.toStringList(): List<String> {
         if (this == null) return emptyList()
         return buildList {
@@ -721,6 +1198,11 @@ class VisionFieldJsonParser @Inject constructor() {
     }
 
     companion object {
+        private val NAMED_CROP_FIELD_KEYS = setOf("layout", "store", "offer", "code", "expiry")
+        private val STRICT_COMPACT_FIELD_LABEL_KEYS = setOf(
+            "ls", "sv", "dv", "cs", "cv", "es", "ev", "conf",
+            "sr", "dr", "cr", "er"
+        )
         private const val MIN_LAYOUT_CONFIDENCE = 0.35f
         private const val MIN_USABLE_CONFIDENCE = 0f
         private const val NORMALIZED_BOUNDS_DRIFT = 0.02f

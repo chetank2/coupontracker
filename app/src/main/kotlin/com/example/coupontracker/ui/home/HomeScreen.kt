@@ -294,38 +294,12 @@ fun HomeScreen(
             .fillMaxSize()
             .padding(paddingValues)
     ) {
-        homeUiState.startupFatal?.let { fatal ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer
-                )
-            ) {
-                Text(
-                    text = fatal,
-                    modifier = Modifier.padding(BrandSpacing.Medium),
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
-        }
-        homeUiState.startupNotice?.let { notice ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.secondaryContainer
-                )
-            ) {
-                Text(
-                    text = notice,
-                    modifier = Modifier.padding(BrandSpacing.Medium),
-                    style = MaterialTheme.typography.bodyMedium
-                )
-            }
+        homeUiState.banner?.let { banner ->
+            HomeBannerCard(
+                banner = banner,
+                onViewUploads = viewModel::viewUploadsNeedingAttention,
+                onDismiss = viewModel::dismissHomeBanner
+            )
         }
         if (showModelCard) {
             ModelDownloadCard(
@@ -351,9 +325,35 @@ fun HomeScreen(
             onSelected = viewModel::selectTab
         )
 
+        if (homeUiState.hiddenUnsafeCouponCount > 0) {
+            Text(
+                text = "${homeUiState.hiddenUnsafeCouponCount} unsafe extraction result${if (homeUiState.hiddenUnsafeCouponCount == 1) " is" else "s are"} hidden from your coupons.",
+                modifier = Modifier.padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+
         if (homeUiState.selectedTab == HomeLifecycleTab.IN_QUEUE) {
+            if (homeUiState.processingListMode == HomeProcessingListMode.ACTION_REQUIRED) {
+                Row(
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = BrandSpacing.Medium),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "Needs attention (${homeUiState.actionRequiredCount})",
+                        modifier = Modifier.weight(1f),
+                        style = MaterialTheme.typography.titleMedium
+                    )
+                    TextButton(onClick = viewModel::viewLiveQueue) { Text("View queue") }
+                }
+            }
             if (homeUiState.candidateSessions.isEmpty()) {
-                LifecycleEmptyState(HomeLifecycleTab.IN_QUEUE)
+                if (homeUiState.processingListMode == HomeProcessingListMode.ACTION_REQUIRED) {
+                    ProcessingAttentionEmptyState()
+                } else {
+                    LifecycleEmptyState(HomeLifecycleTab.IN_QUEUE)
+                }
             } else {
                 LazyColumn(Modifier.weight(1f)) {
                     items(homeUiState.candidateSessions, key = { it.sessionId }) { session ->
@@ -366,9 +366,13 @@ fun HomeScreen(
                                 viewModel.retryCandidateSession(session.sessionId, session.layoutRevision)
                             },
                             onCrop = {
-                                navController.navigate(Screen.UserCrop.createRoute(session.sessionId))
+                                navController.navigate(
+                                    Screen.UserCrop.createRoute(
+                                        session.sessionId,
+                                        session.layoutRevision
+                                    )
+                                )
                             },
-                            onDismiss = { viewModel.dismissCandidateSession(session.sessionId) }
                         )
                     }
                 }
@@ -510,6 +514,65 @@ fun HomeScreen(
     }
 }
 
+@Composable
+private fun ProcessingAttentionEmptyState() {
+    Box(
+        modifier = Modifier.fillMaxWidth().fillMaxSize(),
+        contentAlignment = Alignment.Center
+    ) {
+        EmptyState(
+            title = "No uploads need attention",
+            message = "Uploads that need review or retry will appear here.",
+            icon = Icons.Outlined.Info,
+            modifier = Modifier.fillMaxWidth(0.9f)
+        )
+    }
+}
+
+@Composable
+internal fun HomeBannerCard(
+    banner: HomeBanner,
+    onViewUploads: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
+        colors = CardDefaults.cardColors(
+            containerColor = if (banner.kind == HomeBannerKind.FATAL_STARTUP) {
+                MaterialTheme.colorScheme.errorContainer
+            } else {
+                MaterialTheme.colorScheme.secondaryContainer
+            }
+        )
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth().padding(BrandSpacing.Small),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = banner.message,
+                modifier = Modifier.weight(1f).padding(BrandSpacing.Small),
+                color = if (banner.kind == HomeBannerKind.FATAL_STARTUP) {
+                    MaterialTheme.colorScheme.onErrorContainer
+                } else {
+                    MaterialTheme.colorScheme.onSecondaryContainer
+                },
+                style = MaterialTheme.typography.bodyMedium
+            )
+            if (banner.kind == HomeBannerKind.PROCESSING_ACTION_REQUIRED) {
+                TextButton(onClick = onViewUploads) { Text("View uploads") }
+            }
+            if (banner.dismissible) {
+                IconButton(onClick = onDismiss) {
+                    Icon(Icons.Default.Close, contentDescription = "Dismiss message")
+                }
+            }
+        }
+    }
+}
+
 private sealed interface HomeCouponAction {
     val coupon: Coupon
     data class MarkUsed(override val coupon: Coupon) : HomeCouponAction
@@ -578,12 +641,11 @@ private fun LifecycleEmptyState(
 }
 
 @Composable
-private fun CandidateSessionCard(
+internal fun CandidateSessionCard(
     session: CandidateSessionUiModel,
     onOpen: () -> Unit,
     onRetry: () -> Unit,
-    onCrop: () -> Unit,
-    onDismiss: () -> Unit
+    onCrop: () -> Unit
 ) {
     val label = when (session.status) {
         "ACCEPTED", "PROPOSING", "EXTRACTING" -> "Extracting coupon"
@@ -595,6 +657,11 @@ private fun CandidateSessionCard(
         }
         else -> "Extraction failed"
     }
+    val actions = ProcessingHomePolicy.actions(
+        status = session.status,
+        readyCandidateCount = session.readyCandidateCount,
+        hasSource = !session.sourceUri.isNullOrBlank()
+    )
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -613,11 +680,14 @@ private fun CandidateSessionCard(
             Column(Modifier.weight(1f)) {
                 Text(label, style = MaterialTheme.typography.titleSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = onOpen) { Text("Open") }
-                    if (session.status in setOf("REVIEW_REQUIRED", "FAILED")) {
+                    if (ProcessingHomeAction.REVIEW in actions) {
+                        TextButton(onClick = onOpen) { Text("Review") }
+                    }
+                    if (ProcessingHomeAction.RETRY in actions) {
                         TextButton(onClick = onRetry) { Text("Retry") }
+                    }
+                    if (ProcessingHomeAction.CROP in actions) {
                         TextButton(onClick = onCrop) { Text("Crop") }
-                        TextButton(onClick = onDismiss) { Text("Dismiss") }
                     }
                 }
             }

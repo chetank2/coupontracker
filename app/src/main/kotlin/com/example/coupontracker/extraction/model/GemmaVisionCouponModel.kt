@@ -3,8 +3,11 @@ package com.example.coupontracker.extraction.model
 import android.graphics.Bitmap
 import android.util.Log
 import com.example.coupontracker.contract.CouponJsonContract
+import com.example.coupontracker.extraction.vision.GemmaVisionPrompts
 import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
+import com.example.coupontracker.llm.gemma.GemmaVisionGenerationBudget
+import com.example.coupontracker.llm.gemma.GemmaVisionGenerationBudgetPolicy
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime.VisionRequestOptions
 import javax.inject.Inject
 import kotlin.system.measureTimeMillis
@@ -55,8 +58,12 @@ class GemmaVisionCouponModel @Inject constructor(
         )
     }
 
-    suspend fun prepareVisionRuntime(stage: String = "vision") {
-        runtime.prepare(stage)
+    suspend fun prepareVisionRuntime(
+        stage: String = "vision",
+        budget: GemmaVisionGenerationBudget =
+            GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(0)
+    ) {
+        runtime.prepare(stage, budget)
     }
 
     suspend fun extractLayoutFromImage(
@@ -74,7 +81,8 @@ class GemmaVisionCouponModel @Inject constructor(
             options = VisionRequestOptions(
                 stage = "layout",
                 maxImageEdge = policy.layoutMaxImageEdge,
-                responseTimeoutMs = policy.layoutResponseTimeoutMs
+                responseTimeoutMs = policy.layoutResponseTimeoutMs,
+                generationBudget = GemmaVisionGenerationBudgetPolicy.legacyLayout()
             )
         )
     }
@@ -89,7 +97,13 @@ class GemmaVisionCouponModel @Inject constructor(
             image = image,
             ocrText = ocrText,
             prompt = prompt,
-            options = responseTimeoutMs?.let { VisionRequestOptions(responseTimeoutMs = it) } ?: VisionRequestOptions()
+            options = VisionRequestOptions(
+                responseTimeoutMs = responseTimeoutMs
+                    ?: VisionRuntimePolicy.default().fieldLabelResponseTimeoutMs,
+                generationBudget = GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(
+                    ocrText.orEmpty().lineSequence().count { it.isNotBlank() }
+                )
+            )
         )
     }
 
@@ -107,13 +121,18 @@ class GemmaVisionCouponModel @Inject constructor(
                 preserveFieldLabelContext = preserveFieldLabelContext
             )
             val multimodalPrompt = buildPromptWithAnchors(prompt, ocrAnchors)
-            Log.d(
-                TAG,
-                "Running Gemma Vision with compact prompt chars=${multimodalPrompt.length} " +
-                    "anchorChars=${ocrAnchors.length} fieldLabelContext=$preserveFieldLabelContext"
-            )
-            if (preserveFieldLabelContext && ocrAnchors.isNotBlank()) {
-                Log.i(TAG, "GEMMA_FIELD_LABEL_OCR_ANCHORS:${ocrAnchors.take(MAX_ANCHOR_LOG_CHARS)}")
+            if (preserveFieldLabelContext) {
+                Log.d(
+                    TAG,
+                    "Running Gemma Vision field request promptChars=${multimodalPrompt.length} " +
+                        "aliasCount=${fieldRoleAliasCount(ocrAnchors)}"
+                )
+            } else {
+                Log.d(
+                    TAG,
+                    "Running Gemma Vision with compact prompt chars=${multimodalPrompt.length} " +
+                        "anchorChars=${ocrAnchors.length}"
+                )
             }
             raw = runtime.runVisionInferenceOrThrow(
                 bitmap = image,
@@ -131,16 +150,11 @@ class GemmaVisionCouponModel @Inject constructor(
     }
 
     companion object {
-        internal fun buildMultimodalPrompt(basePrompt: String, ocrText: String?): String = buildString {
-            append(basePrompt)
-            compactOcrAnchors(
+        internal fun buildMultimodalPrompt(basePrompt: String, ocrText: String?): String =
+            buildPromptWithAnchors(basePrompt, compactOcrAnchors(
                 ocrText = ocrText,
                 preserveFieldLabelContext = isFieldLabelPrompt(basePrompt)
-            ).takeIf { it.isNotBlank() }?.let { anchors ->
-                append("\nOCR:")
-                append(anchors)
-            }
-        }
+            ))
 
         private fun buildPromptWithAnchors(basePrompt: String, compactOcrAnchors: String): String = buildString {
             append(basePrompt)
@@ -155,6 +169,12 @@ class GemmaVisionCouponModel @Inject constructor(
             preserveFieldLabelContext: Boolean = false
         ): String {
             if (ocrText.isNullOrBlank()) return ""
+            if (preserveFieldLabelContext) {
+                val fieldRows = compactFieldRoleRows(ocrText)
+                if (fieldRows.isNotBlank() || ocrText.trimStart().startsWith("ALIASES:")) {
+                    return fieldRows
+                }
+            }
             val normalized = ocrText
                 .replace(Regex("""[ \t]+"""), " ")
                 .lines()
@@ -179,11 +199,38 @@ class GemmaVisionCouponModel @Inject constructor(
                 .take(MAX_ANCHOR_CHARS)
         }
 
+        /** Preserves complete request-local alias rows; never slices an OCR row mid-value. */
+        internal fun compactFieldRoleRows(ocrText: String): String {
+            val lines = ocrText.lineSequence()
+                .map(String::trim)
+                .filter(String::isNotBlank)
+                .toList()
+            val allowlist = lines.firstOrNull()?.takeIf(FIELD_ROLE_ALLOWLIST::matches)
+                ?: return ""
+            val rows = lines.drop(1)
+                .filter(FIELD_ROLE_ROW::matches)
+                .distinctBy { it.substringBefore('|') }
+                .toList()
+            val allowedAliases = REQUEST_ALIAS.findAll(allowlist).map { it.value }.toList()
+            if (allowedAliases != rows.map { it.substringBefore('|') }) return ""
+
+            val completePayload = (listOf(allowlist) + rows).joinToString("\n")
+            return completePayload.takeIf { it.length <= MAX_ANCHOR_CHARS }
+                ?.let { "\n$it" }
+                .orEmpty()
+        }
+
+        internal fun fieldRoleAliasCount(compactRows: String): Int = compactRows
+            .lineSequence()
+            .map(String::trim)
+            .count(FIELD_ROLE_ROW::matches)
+
         internal fun isFieldLabelPrompt(prompt: String): Boolean {
+            if (prompt.startsWith(GemmaVisionPrompts.CROP_EVIDENCE_PREFIX)) return true
+            if (prompt.startsWith(GemmaVisionPrompts.CROP_FIELD_LABELS.substringBefore("Example format:"))) return true
             val normalized = prompt.lowercase()
             return "field" in normalized &&
-                "cs" in normalized &&
-                "es" in normalized &&
+                "cs" in normalized && "es" in normalized &&
                 "no_code_needed" in normalized
         }
 
@@ -242,7 +289,6 @@ class GemmaVisionCouponModel @Inject constructor(
         private const val MIN_ANCHOR_LENGTH = 3
         private const val MAX_ANCHOR_LINES = 8
         private const val MAX_ANCHOR_CHARS = 360
-        private const val MAX_ANCHOR_LOG_CHARS = 500
         private const val MAX_FIELD_LABEL_CONTEXT_LINES = 5
         private const val MAX_FIELD_LABEL_CONTEXT_TOKENS = 5
         private val COUPON_ANCHOR_KEYWORDS = listOf(
@@ -274,6 +320,11 @@ class GemmaVisionCouponModel @Inject constructor(
         )
         private val STATUS_BAR_PATTERN = Regex("""(?i)^\s*(?:\d{1,2}:\d{2}|[45]g|lte|volte|wi-?fi|wifi|\d{1,3}%|[a-z]{1,2})\s*$""")
         private val RATING_ONLY_PATTERN = Regex("""^\s*[★☆]?\s*\d(?:\.\d{1,2})?\s*$""")
+        private val REQUEST_ALIAS = Regex("S[1-9][0-9]*")
+        private val FIELD_ROLE_ALLOWLIST = Regex(
+            """ALIASES:\[(?:"S[1-9][0-9]*"(?:,"S[1-9][0-9]*")*)?]"""
+        )
+        private val FIELD_ROLE_ROW = Regex("""S[1-9][0-9]*\|-?\d+,-?\d+,-?\d+,-?\d+\|[^\r\n]+""")
         private val COUPON_CODE_PATTERN = Regex("""\b(?=[A-Z0-9-]*\d)[A-Z0-9][A-Z0-9-]{5,39}\b""")
         private val MONEY_OR_PERCENT_PATTERN = Regex("""(?:₹|rs\.?|inr|\d+\s*%)""", RegexOption.IGNORE_CASE)
     }

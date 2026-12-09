@@ -60,7 +60,8 @@ class CouponDatabaseMigrationTest {
                 CouponDatabase.MIGRATION_18_19,
                 CouponDatabase.MIGRATION_19_20,
                 CouponDatabase.MIGRATION_20_21,
-                CouponDatabase.MIGRATION_21_22
+                CouponDatabase.MIGRATION_21_22,
+                CouponDatabase.MIGRATION_22_23
             )
             .allowMainThreadQueries()
             .build()
@@ -90,7 +91,8 @@ class CouponDatabaseMigrationTest {
                 CouponDatabase.MIGRATION_18_19,
                 CouponDatabase.MIGRATION_19_20,
                 CouponDatabase.MIGRATION_20_21,
-                CouponDatabase.MIGRATION_21_22
+                CouponDatabase.MIGRATION_21_22,
+                CouponDatabase.MIGRATION_22_23
             )
             .allowMainThreadQueries()
             .build()
@@ -121,7 +123,8 @@ class CouponDatabaseMigrationTest {
                 CouponDatabase.MIGRATION_18_19,
                 CouponDatabase.MIGRATION_19_20,
                 CouponDatabase.MIGRATION_20_21,
-                CouponDatabase.MIGRATION_21_22
+                CouponDatabase.MIGRATION_21_22,
+                CouponDatabase.MIGRATION_22_23
             )
             .allowMainThreadQueries()
             .build()
@@ -154,7 +157,8 @@ class CouponDatabaseMigrationTest {
             CouponDatabase.MIGRATION_18_19,
             CouponDatabase.MIGRATION_19_20,
             CouponDatabase.MIGRATION_20_21,
-            CouponDatabase.MIGRATION_21_22
+            CouponDatabase.MIGRATION_21_22,
+            CouponDatabase.MIGRATION_22_23
         )
     }
 
@@ -164,7 +168,8 @@ class CouponDatabaseMigrationTest {
         migrateCandidateSchema(
             CouponDatabase.MIGRATION_19_20,
             CouponDatabase.MIGRATION_20_21,
-            CouponDatabase.MIGRATION_21_22
+            CouponDatabase.MIGRATION_21_22,
+            CouponDatabase.MIGRATION_22_23
         )
 
     }
@@ -172,7 +177,11 @@ class CouponDatabaseMigrationTest {
     @Test
     fun migration20To21_addsRevisionLineageDismissalAndBoundaryEvidence() {
         createVersionDatabase(20)
-        migrateCandidateSchema(CouponDatabase.MIGRATION_20_21, CouponDatabase.MIGRATION_21_22)
+        migrateCandidateSchema(
+            CouponDatabase.MIGRATION_20_21,
+            CouponDatabase.MIGRATION_21_22,
+            CouponDatabase.MIGRATION_22_23
+        )
     }
 
     private fun migrateCandidateSchema(vararg migrations: androidx.room.migration.Migration) {

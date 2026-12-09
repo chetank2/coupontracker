@@ -5,6 +5,7 @@ import android.util.Log
 import com.example.coupontracker.data.local.CouponProcessingCandidateDao
 import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.data.local.CouponProcessingSessionDao
+import com.example.coupontracker.data.local.CandidateSessionInsertOutcome
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidenceDao
 import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidenceDao
 import com.example.coupontracker.domain.processing.CandidatePipelineMode
@@ -62,14 +63,16 @@ class RoomCouponProcessingCoordinatorTest {
     @Test
     fun `off records disabled session and schedules no candidate work`() = runBlocking {
         every { modeProvider.current() } returns CandidatePipelineMode.OFF
-        coEvery { sessionDao.insert(any()) } returns Unit
+        coEvery { sessionDao.insertOrReuseUnresolved(any()) } answers {
+            CandidateSessionInsertOutcome(firstArg(), true)
+        }
         val coordinator = coordinator()
 
         val result = coordinator.start(request(CandidatePipelineMode.AUTHORITATIVE_MULTI))
 
         assertEquals(SessionStatus.COMPLETED, result.status)
         coVerify {
-            sessionDao.insert(
+            sessionDao.insertOrReuseUnresolved(
                 match {
                     it.rolloutMode == CandidatePipelineMode.OFF.name &&
                         it.configuredMode == CandidatePipelineMode.OFF.name &&
@@ -86,7 +89,9 @@ class RoomCouponProcessingCoordinatorTest {
     fun `shadow returns accepted session immediately and schedules once`() = runBlocking {
         every { modeProvider.current() } returns CandidatePipelineMode.SHADOW
         val inserted = slot<CouponProcessingSession>()
-        coEvery { sessionDao.insert(capture(inserted)) } returns Unit
+        coEvery { sessionDao.insertOrReuseUnresolved(capture(inserted)) } answers {
+            CandidateSessionInsertOutcome(firstArg(), true)
+        }
         val coordinator = coordinator()
 
         val result = coordinator.start(request(CandidatePipelineMode.SHADOW))
@@ -108,6 +113,30 @@ class RoomCouponProcessingCoordinatorTest {
     }
 
     @Test
+    fun `same unresolved source identity reopens one session without duplicate work`() = runBlocking {
+        every { modeProvider.current() } returns CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY
+        val existing = CouponProcessingSession(
+            sessionId = "existing-session",
+            sourceType = "GALLERY",
+            status = "REVIEW_REQUIRED",
+            pipelineVersion = "candidate-v2",
+            effectiveMode = CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name,
+            rolloutMode = CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name,
+            sourceContentHash = "abc123"
+        )
+        coEvery { sessionDao.insertOrReuseUnresolved(any()) } returns
+            CandidateSessionInsertOutcome(existing, false)
+        coEvery { sourceArtifactStore.release(any()) } returns Unit
+
+        val result = coordinator().start(request(CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY))
+
+        assertEquals("existing-session", result.sessionId)
+        assertEquals(SessionStatus.REVIEW_REQUIRED, result.status)
+        coVerify(exactly = 1) { sourceArtifactStore.release(any()) }
+        verify(exactly = 0) { scheduler.enqueue(any(), any()) }
+    }
+
+    @Test
     fun `source staging failure publishes no session or work`() = runBlocking {
         every { modeProvider.current() } returns CandidatePipelineMode.SHADOW
         coEvery { sourceArtifactStore.stage(any(), any(), any()) } throws
@@ -118,14 +147,14 @@ class RoomCouponProcessingCoordinatorTest {
         }.exceptionOrNull()
 
         assertTrue(failure is IllegalStateException)
-        coVerify(exactly = 0) { sessionDao.insert(any()) }
+        coVerify(exactly = 0) { sessionDao.insertOrReuseUnresolved(any()) }
         verify(exactly = 0) { scheduler.enqueue(any(), any()) }
     }
 
     @Test
     fun `session insert failure releases only staged session artifacts`() = runBlocking {
         every { modeProvider.current() } returns CandidatePipelineMode.SHADOW
-        coEvery { sessionDao.insert(any()) } throws IllegalStateException("insert failed")
+        coEvery { sessionDao.insertOrReuseUnresolved(any()) } throws IllegalStateException("insert failed")
         coEvery { sourceArtifactStore.release(any()) } returns Unit
 
         assertTrue(
@@ -141,7 +170,9 @@ class RoomCouponProcessingCoordinatorTest {
         runBlocking {
             every { modeProvider.current() } returns CandidatePipelineMode.AUTHORITATIVE_MULTI
             val inserted = slot<CouponProcessingSession>()
-            coEvery { sessionDao.insert(capture(inserted)) } returns Unit
+            coEvery { sessionDao.insertOrReuseUnresolved(capture(inserted)) } answers {
+                CandidateSessionInsertOutcome(firstArg(), true)
+            }
 
             val result = coordinator().start(request(CandidatePipelineMode.AUTHORITATIVE_MULTI))
 
@@ -176,16 +207,23 @@ class RoomCouponProcessingCoordinatorTest {
     }
 
     @Test
-    fun `durable deadline belongs to every authoritative mode`() {
-        assertTrue(
-            shouldScheduleCandidateDeadline(
-                CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY
-            )
+    fun replayEnqueuesWorkForDurableAcceptedSession() = runBlocking {
+        val existing = CouponProcessingSession(
+            sessionId = "accepted",
+            sourceType = "SHARE_INTENT",
+            status = "ACCEPTED",
+            effectiveMode = CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name
         )
-        assertTrue(shouldScheduleCandidateDeadline(CandidatePipelineMode.AUTHORITATIVE_SINGLE))
-        assertTrue(shouldScheduleCandidateDeadline(CandidatePipelineMode.AUTHORITATIVE_MULTI))
-        assertEquals(false, shouldScheduleCandidateDeadline(CandidatePipelineMode.SHADOW))
-        assertEquals(false, shouldScheduleCandidateDeadline(CandidatePipelineMode.OFF))
+        coEvery { sessionDao.getByIntakeItemKey("item") } returns existing
+        val result = coordinator().start(
+            request(CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY).copy(intakeItemKey = "item")
+        )
+
+        assertEquals(existing.sessionId, result.sessionId)
+        coVerify(exactly = 0) { sourceArtifactStore.stage(any(), any(), any()) }
+        verify(exactly = 1) {
+            scheduler.enqueue(existing.sessionId, CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY)
+        }
     }
 
     private fun coordinator() = RoomCouponProcessingCoordinator(

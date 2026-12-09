@@ -79,7 +79,8 @@ enum class CouponSurfaceComposition {
 data class DirectGeometryMeasurement(
     val source: RegionProposalSource,
     val bounds: PixelBounds,
-    val method: String
+    val method: String,
+    val closure: FullSurfaceClosure = FullSurfaceClosure.UNSUPPORTED
 )
 
 data class RegionProposal(
@@ -97,10 +98,14 @@ data class RegionProposal(
     val backgroundDimmingSupported: Boolean = false,
     /** Visual-role evidence may rank measured geometry, but never changes its bounds. */
     val visualRoleSupported: Boolean = false,
+    /** Generic repeated-grid proof; it adds no detector origin or field authority. */
+    val compositeGridSupported: Boolean = false,
     val visualModalSupported: Boolean = false,
     val visualForegroundSupported: Boolean = false,
     val surfaceComposition: CouponSurfaceComposition = CouponSurfaceComposition.UNRESOLVED,
-    val directMeasurement: DirectGeometryMeasurement? = null
+    val directMeasurement: DirectGeometryMeasurement? = null,
+    /** Structural OCR extent that any fused replacement geometry must retain. */
+    val requiredEnvelope: PixelBounds? = null
 )
 
 data class FusedCandidateRegion(
@@ -116,7 +121,11 @@ data class FusedCandidateRegion(
     val boundaryConfidence: Double,
     val boundaryValidated: Boolean,
     val ownershipAmbiguous: Boolean,
-    val surfaceComposition: CouponSurfaceComposition = CouponSurfaceComposition.UNRESOLVED
+    /** Coupon-role support only; it is never boundary provenance or field evidence. */
+    val visualRoleSupported: Boolean = false,
+    val compositeGridSupported: Boolean = false,
+    val surfaceComposition: CouponSurfaceComposition = CouponSurfaceComposition.UNRESOLVED,
+    val ownershipRejectionReason: String? = null
 )
 
 /**
@@ -161,6 +170,17 @@ class CandidateSceneGraphFuser(
 
         val fused = clusters.mapNotNull { cluster ->
             val strongest = cluster.maxBy { it.confidence }
+            val requiredEnvelope = cluster.mapNotNull { it.requiredEnvelope }
+                .reduceOrNull { first, second ->
+                    PixelBounds(
+                        left = minOf(first.left, second.left),
+                        top = minOf(first.top, second.top),
+                        right = maxOf(first.right, second.right),
+                        bottom = maxOf(first.bottom, second.bottom)
+                    )
+                }
+            fun RegionProposal.retainsRequiredEnvelope(): Boolean =
+                requiredEnvelope == null || bounds.contains(requiredEnvelope)
             val directBoundaryOrigins = cluster
                 .mapNotNull { proposal ->
                     proposal.directMeasurement?.takeIf {
@@ -184,10 +204,21 @@ class CandidateSceneGraphFuser(
                     it.source == RegionProposalSource.FULL_IMAGE_FALLBACK
             }
             val surfaceGeometry = cluster
-                .filter { it.canOwnCandidateGeometry() }
+                .filter { it.canOwnCandidateGeometry() && it.retainsRequiredEnvelope() }
                 .maxByOrNull { it.confidence }
             val mixedGeometry = cluster
-                .filter { it.surfaceComposition == CouponSurfaceComposition.MIXED }
+                .filter {
+                    it.surfaceComposition == CouponSurfaceComposition.MIXED &&
+                        it.retainsRequiredEnvelope()
+                }
+                .maxByOrNull { it.confidence }
+            val unresolvedMeasuredGeometry = cluster
+                .filter {
+                    it.regionType in setOf(CandidateRegionType.CARD, CandidateRegionType.MODAL) &&
+                        it.completeness == CandidateCompleteness.COMPLETE &&
+                        it.surfaceComposition == CouponSurfaceComposition.FRAGMENT &&
+                        it.hasDirectMeasurement() && it.retainsRequiredEnvelope()
+                }
                 .maxByOrNull { it.confidence }
             val partialExclusionGeometry = cluster
                 .filter { it.completeness != CandidateCompleteness.COMPLETE }
@@ -197,8 +228,15 @@ class CandidateSceneGraphFuser(
                 modalProof != null -> modalProof
                 surfaceGeometry != null -> surfaceGeometry
                 mixedGeometry != null -> mixedGeometry
+                unresolvedMeasuredGeometry != null -> unresolvedMeasuredGeometry
                 else -> partialExclusionGeometry
             } ?: return@mapNotNull null
+            val roleSupported = cluster.any {
+                it.bounds == ownedGeometry.bounds && it.visualRoleSupported
+            }
+            val compositeGridSupported = cluster.any {
+                it.bounds == ownedGeometry.bounds && it.compositeGridSupported
+            }
             val resolvedType = if (isSentinel) {
                 CandidateRegionType.FULL_IMAGE_SENTINEL
             } else if (modalProof != null) {
@@ -216,37 +254,25 @@ class CandidateSceneGraphFuser(
                 ocrSpanIds = cluster.flatMapTo(linkedSetOf()) { it.ocrSpanIds },
                 foregroundRank = cluster.maxOf { it.foregroundRank },
                 boundaryConfidence = ownedGeometry.confidence,
-                boundaryValidated = mixedGeometry == null && !isSentinel && (
+                boundaryValidated = ownedGeometry.surfaceComposition ==
+                    CouponSurfaceComposition.OUTER_SURFACE &&
+                    mixedGeometry == null && !isSentinel && (
                     hasIndependentBoundaryAgreement ||
-                        modalProof != null
+                        modalProof != null || compositeGridSupported
                     ),
-                ownershipAmbiguous = mixedGeometry != null || isSentinel || (
+                ownershipAmbiguous = ownedGeometry.surfaceComposition !=
+                    CouponSurfaceComposition.OUTER_SURFACE ||
+                    !roleSupported || mixedGeometry != null || isSentinel || (
                     !hasIndependentBoundaryAgreement &&
-                        modalProof == null
+                        modalProof == null && !compositeGridSupported
                     ),
+                visualRoleSupported = roleSupported,
+                compositeGridSupported = compositeGridSupported,
                 surfaceComposition = ownedGeometry.surfaceComposition
             )
         }
 
-        return suppressNestedOwnership(fused.map { candidate ->
-            val unresolvedOverlap = fused.any { other ->
-                val subordinateToTrustedCandidate =
-                    candidate.boundaryValidated &&
-                        !candidate.ownershipAmbiguous &&
-                        isSubordinateRegion(candidate, other)
-                other.candidateId != candidate.candidateId &&
-                    other.regionType != CandidateRegionType.FULL_IMAGE_SENTINEL &&
-                    candidate.regionType != CandidateRegionType.FULL_IMAGE_SENTINEL &&
-                    other.completeness == CandidateCompleteness.COMPLETE &&
-                    !subordinateToTrustedCandidate &&
-                    candidate.bounds.iou(other.bounds) in 0.15..0.54
-            }
-            if (unresolvedOverlap) {
-                candidate.copy(ownershipAmbiguous = true, boundaryValidated = false)
-            } else {
-                candidate
-            }
-        })
+        return invalidatePeerBoundaryOverlap(suppressNestedOwnership(fused))
     }
 
     private fun stableCandidateId(
@@ -284,7 +310,8 @@ class CandidateSceneGraphFuser(
 
     private fun RegionProposal.hasDirectMeasurement(): Boolean =
         boundarySupported && directMeasurement?.let {
-            it.source in SURFACE_BOUNDARY_SOURCES && it.bounds == bounds
+            it.source in SURFACE_BOUNDARY_SOURCES && it.bounds == bounds &&
+                it.closure != FullSurfaceClosure.RECTANGLE_ONLY
         } == true
 
     /** Derived/fused proposals do not count as another independent detector vote. */
@@ -296,12 +323,47 @@ class CandidateSceneGraphFuser(
     private companion object {
         val SURFACE_BOUNDARY_SOURCES = setOf(
             RegionProposalSource.CONTOUR,
-            RegionProposalSource.VISUAL_SURFACE
+            RegionProposalSource.VISUAL_SURFACE,
+            RegionProposalSource.MODAL_FOREGROUND
         )
         val SURFACE_BOUNDARY_PROVENANCE =
             SURFACE_BOUNDARY_SOURCES.mapTo(linkedSetOf()) { it.name }
     }
 }
+
+internal fun invalidatePeerBoundaryOverlap(
+    candidates: List<FusedCandidateRegion>
+): List<FusedCandidateRegion> = candidates.map { candidate ->
+    val overlapsPeer = candidate.completeness == CandidateCompleteness.COMPLETE &&
+        candidate.regionType != CandidateRegionType.FULL_IMAGE_SENTINEL &&
+        candidates.any { other ->
+            other.candidateId != candidate.candidateId &&
+                other.completeness == CandidateCompleteness.COMPLETE &&
+                other.regionType != CandidateRegionType.FULL_IMAGE_SENTINEL &&
+                other.foregroundRank == candidate.foregroundRank &&
+                candidate.bounds.intersection(other.bounds) != null &&
+                !isProvenForegroundModal(candidate) &&
+                !isProvenForegroundModal(other) &&
+                !isSubordinateRegion(candidate, other) &&
+                !isSubordinateRegion(other, candidate)
+        }
+    if (overlapsPeer) {
+        candidate.copy(
+            boundaryValidated = false,
+            ownershipAmbiguous = true,
+            ownershipRejectionReason = PEER_BOUNDARY_OVERLAP
+        )
+    } else {
+        candidate
+    }
+}
+
+internal fun isProvenForegroundModal(candidate: FusedCandidateRegion): Boolean =
+    candidate.regionType == CandidateRegionType.MODAL &&
+        candidate.foregroundRank > 0 && candidate.boundaryValidated &&
+        !candidate.ownershipAmbiguous
+
+internal const val PEER_BOUNDARY_OVERLAP = "PEER_BOUNDARY_OVERLAP"
 
 internal fun suppressNestedOwnership(
     candidates: List<FusedCandidateRegion>
@@ -348,7 +410,39 @@ internal fun isSubordinateRegion(
         (sharesOwnedSpans || isolatedNonRepeatingControl)
 }
 
+/** Use the same isolation geometry for layout routing and artifact creation. */
+internal fun FusedCandidateRegion.cropExclusionBounds(
+    peers: List<FusedCandidateRegion>
+): List<PixelBounds> = peers.filter { other ->
+    other.candidateId != candidateId &&
+        other.regionType != CandidateRegionType.FULL_IMAGE_SENTINEL &&
+        (!isProvenForegroundModal(this) || other.foregroundRank == foregroundRank)
+}.map { it.bounds }
+
+internal fun FusedCandidateRegion.hasIsolatedBounds(peers: List<FusedCandidateRegion>): Boolean =
+    cropExclusionBounds(peers).none { bounds.intersection(it) != null }
+
 object CropPaddingPolicy {
+    fun paddedOrNull(
+        owned: PixelBounds,
+        sourceWidth: Int,
+        sourceHeight: Int,
+        exclusionZones: List<PixelBounds>,
+        requestedPaddingPx: Int
+    ): PixelBounds? {
+        if (exclusionZones.any { owned.intersection(it) != null }) return null
+        val padded = padded(
+            owned,
+            sourceWidth,
+            sourceHeight,
+            exclusionZones,
+            requestedPaddingPx
+        )
+        return padded.takeIf { candidate ->
+            exclusionZones.none { candidate.intersection(it) != null }
+        }
+    }
+
     fun padded(
         owned: PixelBounds,
         sourceWidth: Int,

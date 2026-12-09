@@ -38,26 +38,37 @@ object CandidateSelectionPolicy {
                         false,
                         "FULL_IMAGE_SENTINEL_NOT_OWNERSHIP_ELIGIBLE"
                     )
-                candidate.completeness != CandidateCompleteness.COMPLETE ->
-                    CandidateSelectionDecision(
-                        candidate.candidateId,
-                        CandidateStatus.PARTIAL_ONLY,
-                        false,
-                        "INCOMPLETE_REGION"
-                    )
-                candidate.surfaceComposition != CouponSurfaceComposition.OUTER_SURFACE ->
-                    CandidateSelectionDecision(
-                        candidate.candidateId,
-                        CandidateStatus.PARTIAL_ONLY,
-                        false,
-                        "OUTER_ENCLOSURE_NOT_PROVEN"
-                    )
                 candidate.regionType == CandidateRegionType.NON_COUPON ->
                     CandidateSelectionDecision(
                         candidate.candidateId,
                         CandidateStatus.REJECTED,
                         false,
                         "NON_COUPON_REGION"
+                    )
+                candidate.regionType == CandidateRegionType.PARTIAL_CARD &&
+                    candidate.completeness in setOf(
+                        CandidateCompleteness.PARTIAL_TOP,
+                        CandidateCompleteness.PARTIAL_BOTTOM
+                    ) ->
+                    CandidateSelectionDecision(
+                        candidate.candidateId,
+                        CandidateStatus.PARTIAL_ONLY,
+                        false,
+                        "INCOMPLETE_REGION"
+                    )
+                candidate.completeness != CandidateCompleteness.COMPLETE ->
+                    CandidateSelectionDecision(
+                        candidate.candidateId,
+                        CandidateStatus.REVIEW_REQUIRED,
+                        false,
+                        "INCOMPLETE_REGION_UNRESOLVED"
+                    )
+                candidate.surfaceComposition != CouponSurfaceComposition.OUTER_SURFACE ->
+                    CandidateSelectionDecision(
+                        candidate.candidateId,
+                        CandidateStatus.REVIEW_REQUIRED,
+                        false,
+                        "OUTER_ENCLOSURE_NOT_PROVEN"
                     )
                 candidate.ownershipAmbiguous || !candidate.boundaryValidated ->
                     CandidateSelectionDecision(

@@ -61,7 +61,7 @@ sealed class Screen(val route: String) {
     object QRScanner : Screen("qr_scanner")
     object ManualEntry : Screen("manual_entry")
     object ManualEntryWithCode : Screen("manual_entry/{code}") {
-        fun createRoute(code: String) = "manual_entry/$code"
+        fun createRoute(code: String) = "manual_entry/${android.net.Uri.encode(code)}"
     }
     object CandidateForm : Screen(
         "candidate_form/{sessionId}/{candidateId}"
@@ -73,9 +73,9 @@ sealed class Screen(val route: String) {
         fun createRoute(sessionId: String): String =
             "candidate_session/${android.net.Uri.encode(sessionId)}"
     }
-    object UserCrop : Screen("candidate_crop/{sessionId}") {
-        fun createRoute(sessionId: String): String =
-            "candidate_crop/${android.net.Uri.encode(sessionId)}"
+    object UserCrop : Screen("candidate_crop/{sessionId}/{expectedRevision}") {
+        fun createRoute(sessionId: String, expectedRevision: Int): String =
+            "candidate_crop/${android.net.Uri.encode(sessionId)}/$expectedRevision"
     }
     object MultiCandidatePreview : Screen("candidate_preview/{sessionId}") {
         fun createRoute(sessionId: String): String =
@@ -285,7 +285,10 @@ fun AppNavigation(
 
         composable(
             route = Screen.UserCrop.route,
-            arguments = listOf(navArgument("sessionId") { type = NavType.StringType })
+            arguments = listOf(
+                navArgument("sessionId") { type = NavType.StringType },
+                navArgument("expectedRevision") { type = NavType.IntType }
+            )
         ) {
             UserCropScreen(
                 onSubmitted = {

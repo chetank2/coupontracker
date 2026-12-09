@@ -58,6 +58,28 @@ class CouponRepositoryTest {
     }
 
     @Test
+    fun `collection snapshot atomically reports visible and hidden unsafe rows`() = runBlocking {
+        val visible = Coupon(
+            id = 1,
+            storeName = "Visible",
+            description = "Offer",
+            redeemCode = null,
+            imageUri = null
+        )
+        val unsafe = visible.copy(
+            id = 2,
+            storeName = "Internal",
+            extractionSource = "UNOWNED_CANDIDATE"
+        )
+        coEvery { couponDao.getAllCoupons() } returns flowOf(listOf(visible, unsafe))
+
+        val snapshot = repository.getCouponCollectionSnapshot().first()
+
+        assertEquals(listOf(1L), snapshot.visible.map { it.id })
+        assertEquals(listOf(2L), snapshot.hiddenUnsafe.map { it.id })
+    }
+
+    @Test
     fun `insertCoupon calls dao insertCoupon`() = runBlocking {
         // Given
         val coupon = Coupon(

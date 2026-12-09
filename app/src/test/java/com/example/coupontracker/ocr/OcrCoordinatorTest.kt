@@ -29,6 +29,26 @@ class OcrCoordinatorTest {
         OcrTextSpan(t, Rect(0, 0, 10, 10), 0.9f)
 
     @Test
+    fun independentReadUsesOnlyTheOtherRecognizer() = runBlocking {
+        val mlkit = mockk<MlKitOcrEngine>()
+        val tesseract = mockk<TesseractOcrEngine>()
+        every { tesseract.isReady() } returns true
+        coEvery { tesseract.recognizeBoxed(bitmap) } returns
+            BoxedOcrResult("Code: SAVE10", listOf(span("Code: SAVE10")), "TESSERACT")
+        val coordinator = OcrCoordinator(mlkit, tesseract, emptyList())
+        val prior = OcrAttempt.success("MLKIT", hasSpans = true)
+
+        val alternate = requireNotNull(coordinator.recognizeIndependentBoxed(bitmap, prior))
+        assertEquals("TESSERACT", alternate.attempt.engineIdentity)
+        assertEquals("Code: SAVE10", alternate.text)
+        assertEquals(null, coordinator.recognizeIndependentBoxed(
+            bitmap, OcrAttempt(prior.engines + alternate.attempt.engines)
+        ))
+        coVerify(exactly = 1) { tesseract.recognizeBoxed(bitmap) }
+        coVerify(exactly = 0) { mlkit.recognizeBoxed(any()) }
+    }
+
+    @Test
     fun `MLKit result passes predicates so Tesseract never runs`() = runBlocking {
         val mlkit = mockk<MlKitOcrEngine>()
         coEvery { mlkit.recognizeBoxed(bitmap) } returns BoxedOcrResult(

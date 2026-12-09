@@ -6,6 +6,8 @@ import androidx.test.core.app.ApplicationProvider
 import com.example.coupontracker.data.local.CouponDatabase
 import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.data.local.CouponProcessingCandidate
+import com.example.coupontracker.extraction.candidate.LayoutGemmaRequestKind
+import com.example.coupontracker.extraction.candidate.LayoutGemmaRequestOutcome
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
 import kotlinx.coroutines.test.runTest
@@ -77,9 +79,74 @@ class CandidateStageLeaseCoordinatorTest {
             val claim = coordinator.claim(scope, "owner-$index", now = index * 20L + 1L, leaseDurationMs = 1L)
             assertEquals(index + 1, claim.attempt)
         }
+        val exhausted = coordinator.claim(scope, "four", now = 100L, leaseDurationMs = 1L)
+        assertEquals(CandidateStageClaimOutcome.ATTEMPTS_EXHAUSTED, exhausted.outcome)
+        assertEquals(3, exhausted.attempt)
+    }
+
+    @Test
+    fun `layout Gemma request kind is immutable and process death consumes one shot`() = runTest {
+        insertStageState(
+            SESSION,
+            StageCase("LAYOUT", null, "AWAITING_LAYOUT", "SOURCE_NORMALIZED")
+        )
+
+        val first = coordinator.claimLayoutGemmaOneShot(
+            SESSION,
+            layoutRevision = 0,
+            ownerId = "classification-owner",
+            kind = LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION,
+            now = 1L
+        )
+        val competing = coordinator.claimLayoutGemmaOneShot(
+            SESSION,
+            layoutRevision = 0,
+            ownerId = "recovery-owner",
+            kind = LayoutGemmaRequestKind.ROUGH_SEED_RECOVERY,
+            now = 2L
+        )
+        val afterProcessDeath = coordinator.claimLayoutGemmaOneShot(
+            SESSION,
+            layoutRevision = 0,
+            ownerId = "restarted-owner",
+            kind = LayoutGemmaRequestKind.ROUGH_SEED_RECOVERY,
+            now = CandidateStageLeaseCoordinator.DEFAULT_LEASE_DURATION_MS + 2L
+        )
+
+        assertEquals(CandidateStageClaimOutcome.ACQUIRED, first.outcome)
+        assertEquals(CandidateStageClaimOutcome.BUSY_LIVE_LEASE, competing.outcome)
+        assertEquals(CandidateStageClaimOutcome.ATTEMPTS_EXHAUSTED, afterProcessDeath.outcome)
+        val event = database.couponProcessingStageEventDao()
+            .getForStage(SESSION, 0, "LAYOUT_FULL_IMAGE_GEMMA")
+            .single()
+        assertEquals(LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION.name,
+            event.inputArtifactIdentity)
+        assertEquals("FAILED_TERMINAL", event.outcome)
+    }
+
+    @Test
+    fun `settled layout Gemma request cannot switch to recovery kind`() = runTest {
+        insertStageState(
+            SESSION,
+            StageCase("LAYOUT", null, "AWAITING_LAYOUT", "SOURCE_NORMALIZED")
+        )
         assertEquals(
-            CandidateStageClaimOutcome.ATTEMPTS_EXHAUSTED,
-            coordinator.claim(scope, "four", now = 100L, leaseDurationMs = 1L).outcome
+            CandidateStageClaimOutcome.ACQUIRED,
+            coordinator.claimLayoutGemmaOneShot(
+                SESSION, 0, "owner", LayoutGemmaRequestKind.ROUGH_SEED_RECOVERY, 1L
+            ).outcome
+        )
+        assertEquals(
+            true,
+            coordinator.settleLayoutGemmaOneShot(
+                SESSION, 0, "owner", LayoutGemmaRequestOutcome.SUCCEEDED, now = 2L
+            )
+        )
+        assertEquals(
+            CandidateStageClaimOutcome.TERMINAL,
+            coordinator.claimLayoutGemmaOneShot(
+                SESSION, 0, "other", LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION, 3L
+            ).outcome
         )
     }
 
@@ -183,6 +250,81 @@ class CandidateStageLeaseCoordinatorTest {
     }
 
     @Test
+    fun `owned completion rolls back mutation when lease settlement loses ownership`() = runTest {
+        val sessionId = "lease-settlement-rollback"
+        insertStageState(sessionId, StageCase("SOURCE_PERSIST", null, "ACCEPTED", "ACCEPTED"))
+        val scope = CandidateStageScope(sessionId, layoutRevision = 0, stage = "SOURCE_PERSIST")
+        coordinator.claim(scope, "owner", now = 1L, leaseDurationMs = 100L)
+
+        val completed = coordinator.completeOwned<Unit>(scope, "owner", now = 2L) {
+            val current = requireNotNull(database.couponProcessingSessionDao().getById(sessionId))
+            database.couponProcessingSessionDao().update(current.copy(metadataJson = "must-roll-back"))
+            database.couponProcessingStageLeaseDao().settleOwned(
+                scope.scopeKey, scope.layoutRevision, scope.stage, "owner",
+                "FAILED", "TEST_INTERFERENCE", "TEST_INTERFERENCE", 2L
+            )
+            OwnedStageMutation(Unit, CandidateStageTerminalOutcome.SUCCEEDED)
+        }
+
+        assertEquals(null, completed)
+        assertEquals("{}", database.couponProcessingSessionDao().getById(sessionId)?.metadataJson)
+        assertEquals(
+            "ACTIVE",
+            database.couponProcessingStageLeaseDao()
+                .get(scope.scopeKey, scope.layoutRevision, scope.stage)?.state
+        )
+    }
+
+    @Test
+    fun `owned completion rolls back mutation and lease when event is already settled`() = runTest {
+        val sessionId = "event-settlement-rollback"
+        insertStageState(sessionId, StageCase("SOURCE_PERSIST", null, "ACCEPTED", "ACCEPTED"))
+        val scope = CandidateStageScope(sessionId, layoutRevision = 0, stage = "SOURCE_PERSIST")
+        coordinator.claim(scope, "owner", now = 1L, leaseDurationMs = 100L)
+        assertEquals(
+            1,
+            database.couponProcessingStageEventDao().complete(
+                "$sessionId:0:SOURCE_PERSIST:1", "PRESET", null, 2L
+            )
+        )
+
+        val completed = coordinator.completeOwned<Unit>(scope, "owner", now = 3L) {
+            val current = requireNotNull(database.couponProcessingSessionDao().getById(sessionId))
+            database.couponProcessingSessionDao().update(current.copy(metadataJson = "must-roll-back"))
+            OwnedStageMutation(Unit, CandidateStageTerminalOutcome.SUCCEEDED)
+        }
+
+        assertEquals(null, completed)
+        assertEquals("{}", database.couponProcessingSessionDao().getById(sessionId)?.metadataJson)
+        assertEquals(
+            "ACTIVE",
+            database.couponProcessingStageLeaseDao()
+                .get(scope.scopeKey, scope.layoutRevision, scope.stage)?.state
+        )
+    }
+
+    @Test
+    fun `direct settlement rolls back lease when event is already settled`() = runTest {
+        val sessionId = "direct-event-settlement-rollback"
+        insertStageState(sessionId, StageCase("SOURCE_PERSIST", null, "ACCEPTED", "ACCEPTED"))
+        val scope = CandidateStageScope(sessionId, layoutRevision = 0, stage = "SOURCE_PERSIST")
+        coordinator.claim(scope, "owner", now = 1L, leaseDurationMs = 100L)
+        database.couponProcessingStageEventDao().complete(
+            "$sessionId:0:SOURCE_PERSIST:1", "PRESET", null, 2L
+        )
+
+        assertEquals(
+            false,
+            coordinator.settle(scope, "owner", CandidateStageTerminalOutcome.SUCCEEDED, now = 3L)
+        )
+        assertEquals(
+            "ACTIVE",
+            database.couponProcessingStageLeaseDao()
+                .get(scope.scopeKey, scope.layoutRevision, scope.stage)?.state
+        )
+    }
+
+    @Test
     fun `final analysis failure settles candidate session lease and event and replay is harmless`() = runTest {
         val sessionId = "terminal-analysis"
         val case = StageCase("CANDIDATE_VERIFICATION", "candidate", "EXTRACTING", "CROPS_PERSISTED")
@@ -212,6 +354,233 @@ class CandidateStageLeaseCoordinatorTest {
         assertEquals("FAILED_TERMINAL", events.last().outcome)
         assertEquals(null, coordinator.completeOwned(scope, "owner-2", now = 43L) {
             error("terminal replay must not execute")
+        })
+    }
+
+    @Test
+    fun `candidate verification permit serializes one session but not different sessions`() = runTest {
+        insertVerificationSession("one", listOf("a", "b"))
+        insertVerificationSession("two", listOf("c"))
+        val a = CandidateStageScope("one", "a", 0, "CANDIDATE_VERIFICATION")
+        val b = CandidateStageScope("one", "b", 0, "CANDIDATE_VERIFICATION")
+        val c = CandidateStageScope("two", "c", 0, "CANDIDATE_VERIFICATION")
+
+        assertEquals(CandidateStageClaimOutcome.ACQUIRED, coordinator.claim(a, "a-owner", 1L).outcome)
+        assertEquals(CandidateStageClaimOutcome.BUSY_LIVE_LEASE, coordinator.claim(b, "b-owner", 2L).outcome)
+        assertEquals(CandidateStageClaimOutcome.ACQUIRED, coordinator.claim(c, "c-owner", 2L).outcome)
+        assertEquals(Unit, coordinator.completeOwned(a, "a-owner", 3L) {
+            OwnedStageMutation(Unit, CandidateStageTerminalOutcome.SUCCEEDED)
+        })
+        assertEquals(CandidateStageClaimOutcome.ACQUIRED, coordinator.claim(b, "b-owner", 4L).outcome)
+    }
+
+    @Test
+    fun `attempt deadline is generation scoped and blocks a late owner mutation`() = runTest {
+        insertVerificationSession("attempt-deadline", listOf("candidate"))
+        val scope = CandidateStageScope(
+            "attempt-deadline", "candidate", 0, "CANDIDATE_VERIFICATION"
+        )
+        val claim = coordinator.claim(scope, "owner", 1L)
+
+        assertEquals(false, coordinator.expireStageAttemptAtDeadline(scope, 2, 2L).applied)
+        assertEquals(true, coordinator.expireStageAttemptAtDeadline(scope, requireNotNull(claim.attempt), 3L).applied)
+        var mutated = false
+        assertEquals(null, coordinator.completeOwned(scope, "owner", 4L) {
+            mutated = true
+            OwnedStageMutation(Unit, CandidateStageTerminalOutcome.SUCCEEDED)
+        })
+        assertEquals(false, mutated)
+        assertEquals("FAILED", database.couponProcessingCandidateDao()
+            .get("attempt-deadline", "candidate")?.status)
+        assertEquals("FAILED", database.couponProcessingSessionDao()
+            .getById("attempt-deadline")?.status)
+        assertEquals(false, coordinator.expireStageAttemptAtDeadline(
+            scope, requireNotNull(claim.attempt), 5L
+        ).applied)
+        assertEquals("FAILED", database.couponProcessingSessionDao()
+            .getById("attempt-deadline")?.status)
+    }
+
+    @Test
+    fun `deadline in one session cannot settle another session or accept its late write`() = runTest {
+        insertVerificationSession("deadline-a", listOf("candidate"))
+        insertVerificationSession("deadline-b", listOf("candidate"))
+        val a = CandidateStageScope("deadline-a", "candidate", 0, "CANDIDATE_VERIFICATION")
+        val b = CandidateStageScope("deadline-b", "candidate", 0, "CANDIDATE_VERIFICATION")
+        val aClaim = coordinator.claim(a, "owner-a", 1L)
+        coordinator.claim(b, "owner-b", 1L)
+
+        assertEquals(true, coordinator.expireStageAttemptAtDeadline(
+            a, requireNotNull(aClaim.attempt), 2L
+        ).applied)
+        assertEquals("ACTIVE", database.couponProcessingStageLeaseDao()
+            .get(b.scopeKey, 0, b.stage)?.state)
+        assertEquals("SELECTED", database.couponProcessingCandidateDao()
+            .get("deadline-b", "candidate")?.status)
+        assertEquals(Unit, coordinator.completeOwned(b, "owner-b", 3L) {
+            OwnedStageMutation(Unit, CandidateStageTerminalOutcome.SUCCEEDED)
+        })
+        assertEquals(null, coordinator.completeOwned(a, "owner-a", 3L) {
+            error("expired owner must not execute")
+        })
+    }
+
+    @Test
+    fun `same count replacement makes the older sequence generation stale`() = runTest {
+        insertVerificationSession("sequence", listOf("a", "b"))
+        val first = requireNotNull(coordinator.nextVerificationSequenceGeneration(
+            "sequence", 0, listOf("a", "b"), 1L
+        ))
+        assertEquals(first, coordinator.nextVerificationSequenceGeneration(
+            "sequence", 0, listOf("a", "b"), 2L
+        ))
+        val candidateDao = database.couponProcessingCandidateDao()
+        candidateDao.update(requireNotNull(candidateDao.get("sequence", "b")).copy(
+            status = "REJECTED",
+            updatedAt = 3L
+        ))
+        candidateDao.insertAll(listOf(
+            CouponProcessingCandidate(
+                sessionId = "sequence",
+                candidateId = "c",
+                status = "SELECTED",
+                cropArtifactUri = "file:///crop-c.jpg",
+                pixelTop = 10,
+                pixelLeft = 10,
+                layoutRevision = 0
+            )
+        ))
+        val replacement = requireNotNull(
+            coordinator.nextVerificationSequenceGeneration(
+                "sequence", 0, listOf("a", "c"), 4L
+            )
+        )
+        assertEquals(
+            VerificationSequenceDeadlineResolution.STALE,
+            coordinator.expireVerificationSequenceAtDeadline("sequence", 0, first, 5L).resolution
+        )
+        assertEquals(listOf("SELECTED", "REJECTED", "SELECTED"),
+            candidateDao.getForRevision("sequence", 0).map { it.status })
+        val expiry = coordinator.expireVerificationSequenceAtDeadline(
+            "sequence", 0, replacement, 6L
+        )
+        assertEquals(VerificationSequenceDeadlineResolution.APPLIED, expiry.resolution)
+        assertEquals(listOf("a", "c"), expiry.candidateIds)
+        assertEquals("FAILED", database.couponProcessingSessionDao().getById("sequence")?.status)
+        assertEquals(
+            VerificationSequenceDeadlineResolution.STALE,
+            coordinator.expireVerificationSequenceAtDeadline(
+                "sequence", 0, replacement, 7L
+            ).resolution
+        )
+    }
+
+    @Test
+    fun `sequence deadline defers without mutation while current candidate attempt is live`() =
+        runTest {
+            insertVerificationSession("sequence-live", listOf("a", "b"))
+            val generation = requireNotNull(coordinator.nextVerificationSequenceGeneration(
+                "sequence-live", 0, listOf("a", "b"), 1L
+            ))
+            val scope = CandidateStageScope(
+                "sequence-live", "a", 0, "CANDIDATE_VERIFICATION"
+            )
+            val claim = coordinator.claim(
+                scope,
+                ownerId = "active-owner",
+                now = 2L,
+                leaseDurationMs = 100L
+            )
+            val eventsBefore = database.couponProcessingStageEventDao()
+                .getForStage(scope.scopeKey, 0, scope.stage)
+
+            val expiry = coordinator.expireVerificationSequenceAtDeadline(
+                "sequence-live", 0, generation, 3L
+            )
+
+            assertEquals(
+                VerificationSequenceDeadlineResolution.DEFERRED_ACTIVE_ATTEMPT,
+                expiry.resolution
+            )
+            assertEquals(listOf("a"), expiry.candidateIds)
+            assertEquals(
+                "EXTRACTING",
+                database.couponProcessingSessionDao().getById("sequence-live")?.status
+            )
+            assertEquals(
+                listOf("SELECTED", "SELECTED"),
+                database.couponProcessingCandidateDao().getForRevision("sequence-live", 0)
+                    .map { it.status }
+            )
+            assertEquals(
+                "ACTIVE",
+                database.couponProcessingStageLeaseDao().get(scope.scopeKey, 0, scope.stage)?.state
+            )
+            assertEquals(eventsBefore, database.couponProcessingStageEventDao()
+                .getForStage(scope.scopeKey, 0, scope.stage))
+            assertEquals(1, claim.attempt)
+        }
+
+    @Test
+    fun `sequence deadline reports no remaining candidates without mutation`() = runTest {
+        insertVerificationSession("sequence-empty", listOf("a"))
+        val generation = requireNotNull(coordinator.nextVerificationSequenceGeneration(
+            "sequence-empty", 0, listOf("a"), 1L
+        ))
+        val candidateDao = database.couponProcessingCandidateDao()
+        candidateDao.update(requireNotNull(candidateDao.get("sequence-empty", "a")).copy(
+            status = "REJECTED",
+            updatedAt = 2L
+        ))
+
+        val expiry = coordinator.expireVerificationSequenceAtDeadline(
+            "sequence-empty", 0, generation, 3L
+        )
+
+        assertEquals(VerificationSequenceDeadlineResolution.NO_REMAINING, expiry.resolution)
+        assertEquals(
+            "EXTRACTING",
+            database.couponProcessingSessionDao().getById("sequence-empty")?.status
+        )
+        assertEquals("REJECTED", candidateDao.get("sequence-empty", "a")?.status)
+    }
+
+    @Test
+    fun `sequence deadline reports stale generation without mutation`() = runTest {
+        insertVerificationSession("sequence-stale", listOf("a"))
+        val generation = requireNotNull(coordinator.nextVerificationSequenceGeneration(
+            "sequence-stale", 0, listOf("a"), 1L
+        ))
+
+        val expiry = coordinator.expireVerificationSequenceAtDeadline(
+            "sequence-stale", 0, generation + 1, 2L
+        )
+
+        assertEquals(VerificationSequenceDeadlineResolution.STALE, expiry.resolution)
+        assertEquals("SELECTED", database.couponProcessingCandidateDao()
+            .get("sequence-stale", "a")?.status)
+        assertEquals("EXTRACTING", database.couponProcessingSessionDao()
+            .getById("sequence-stale")?.status)
+    }
+
+    private suspend fun insertVerificationSession(sessionId: String, candidateIds: List<String>) {
+        database.couponProcessingSessionDao().insert(
+            session().copy(
+                sessionId = sessionId,
+                status = "EXTRACTING",
+                lastCompletedStage = "LAYOUT_PERSISTED"
+            )
+        )
+        database.couponProcessingCandidateDao().insertAll(candidateIds.mapIndexed { index, id ->
+            CouponProcessingCandidate(
+                sessionId = sessionId,
+                candidateId = id,
+                status = "SELECTED",
+                cropArtifactUri = "file:///crop-$id.jpg",
+                pixelTop = index * 10,
+                pixelLeft = index * 10,
+                layoutRevision = 0
+            )
         })
     }
 

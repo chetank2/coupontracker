@@ -2,21 +2,14 @@ package com.example.coupontracker.domain.usecase
 
 import android.content.Context
 import android.net.Uri
-import androidx.work.BackoffPolicy
-import androidx.work.ExistingWorkPolicy
-import androidx.work.OneTimeWorkRequestBuilder
-import androidx.work.WorkManager
-import androidx.work.workDataOf
 import com.example.coupontracker.data.local.CouponProcessingCandidateDao
 import com.example.coupontracker.data.local.CouponProcessingSessionDao
 import com.example.coupontracker.data.local.CouponProcessingStageLeaseDao
 import com.example.coupontracker.data.processing.CandidateCropArtifactReconciler
 import com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator
-import com.example.coupontracker.worker.CandidateVerificationWorker
-import com.example.coupontracker.worker.ProcessingWorkIdentity
+import com.example.coupontracker.worker.CandidateVerificationWorkScheduler
 import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
-import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 /** Reconstructs verification work from the durable SELECTED candidate intent. */
@@ -26,7 +19,7 @@ class RecoverSelectedCandidateVerificationUseCase @Inject constructor(
     private val candidateDao: CouponProcessingCandidateDao,
     private val leaseDao: CouponProcessingStageLeaseDao,
     private val cropReconciler: CandidateCropArtifactReconciler,
-    private val workManager: WorkManager
+    private val verificationScheduler: CandidateVerificationWorkScheduler
 ) {
     suspend operator fun invoke(sessionId: String): Int {
         val session = sessionDao.getById(sessionId) ?: return 0
@@ -51,29 +44,7 @@ class RecoverSelectedCandidateVerificationUseCase @Inject constructor(
                     now
                 ) == 0
         }
-        selected.forEach { candidate ->
-            val request = OneTimeWorkRequestBuilder<CandidateVerificationWorker>()
-                .setInputData(
-                    workDataOf(
-                        CandidateVerificationWorker.KEY_SESSION_ID to sessionId,
-                        CandidateVerificationWorker.KEY_CANDIDATE_ID to candidate.candidateId,
-                        CandidateVerificationWorker.KEY_CROP_ARTIFACT_URI to candidate.cropArtifactUri
-                    )
-                )
-                .setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
-                .build()
-            workManager.enqueueUniqueWork(
-                ProcessingWorkIdentity.candidateVerification(
-                    sessionId,
-                    candidate.candidateId,
-                    session.pipelineVersion,
-                    session.layoutRevision
-                ),
-                ExistingWorkPolicy.KEEP,
-                request
-            )
-        }
-        return selected.size
+        return verificationScheduler.enqueueChain(selected, session.pipelineVersion)
     }
 
     private fun isReadable(value: String): Boolean = runCatching {

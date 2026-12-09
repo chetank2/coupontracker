@@ -7,6 +7,9 @@ object OfferTextQuality {
     private val offerIntentPattern = Regex(
         "(?i)\\b(buy|save|get|flat|up\\s*to|upto|off|cashback|discount|voucher|free|products?|orders?|above|worth\\s+(?:rs\\.?|₹)?\\s*\\d|at\\s+just|for\\s+(?:rs\\.?|₹)?\\s*\\d|interest|emi|membership|subscription|access|upgrade|benefit)\\b"
     )
+    private val awardedPricePattern = Regex(
+        """(?i)\byou(?:['’]ve|\s+have)?\s+won\s+[^\r\n]+\s+at\s+(?:₹|rs\.?\s*)?\d+(?:[.,]\d+)?\b"""
+    )
     private val dateNoisePattern = Regex(
         "(?i)\\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|sept|oct|nov|dec)[a-z]*\\b|\\b(?:am|pm)\\b|\\b20\\d{2}\\b|\\bexpires?\\b|\\bvalid\\b"
     )
@@ -54,7 +57,7 @@ object OfferTextQuality {
         if (isLegalOrSupportNoise(text)) return Int.MIN_VALUE
         var score = 0
         val lower = text.lowercase(Locale.ROOT)
-        if (offerIntentPattern.containsMatchIn(text)) score += 4
+        if (offerIntentPattern.containsMatchIn(text) || awardedPricePattern.containsMatchIn(text)) score += 4
         if (text.any { it.isDigit() }) score += 2
         if (text.contains('₹') || lower.contains("rs") || lower.contains("inr")) score += 2
         if (text.contains('%')) score += 2

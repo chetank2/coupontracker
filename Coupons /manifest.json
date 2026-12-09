@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "notes": "Golden set built from 40 CRED voucher screenshots captured 2025-05-02 IST. Real screenshots routed under images/_local/ per redistribution rule (status bar + CRED account surface may carry PII). storeNameEvidence quotes are exact substrings visible in the screenshot; codes are copied character-for-character preserving case. Relative expiries anchored to capture timestamp, not today.",
+  "notes": "Golden set built from 40 CRED voucher screenshots captured 2025-05-02 IST. Real screenshots routed under images/_local/ per redistribution rule (status bar + CRED account surface may carry PII). storeNameEvidence quotes are exact substrings visible in the screenshot; codes are copied character-for-character preserving case. Relative-day expiries require a reliable screenshot capture timestamp; relative-hour text remains unknown and review-only.",
   "samples": [
     {
       "id": "cred_kapiva_strength_stamina_40off",

@@ -41,7 +41,9 @@ or fall through to a legacy writer after candidate processing accepts intake.
 
 - Geometry detectors may propose measured regions. VLM owns layout,
   foreground/candidate ownership, visual field states, and visually grounded
-  absence. It may adjudicate stable proposal IDs but must not invent bounds.
+  absence. It may adjudicate stable proposal IDs. During unresolved-layout
+  recovery only, a dedicated VLM contract may emit normalized rough search
+  seeds; those values are never candidate bounds or ownership proof.
 - Crop OCR or other candidate-scoped visible evidence owns exact field text.
   Model text cannot invent or independently authorize a redeem code.
 - Rules and normalizers may transform supported evidence deterministically.
@@ -82,6 +84,29 @@ explicit user crop. It must not fabricate a candidate from the full image,
 blend fields across candidates, create a synthetic review Coupon, or hide a
 failed session. Worker `SUCCESS` may mean failure handling completed; product
 presentation must use the typed session/candidate outcome.
+
+### Bounded VLM layout recovery
+
+The normal path remains deterministic proposal generation followed, when
+needed, by Gemma classification of stable proposal IDs. If that path cannot
+represent a trustworthy surface, one durable request may instead ask Gemma for
+rough normalized regions for the whole layout revision.
+
+- Proposal-ID classification and rough-seed recovery are distinct request
+  kinds and share one durable one-request reservation per session and layout
+  revision. A crash after reservation consumes that allowance.
+- A rough seed is transient search input only. It cannot construct or persist a
+  candidate, crop, boundary proof, ownership proof, or field evidence.
+- Model confidence is diagnostic/ranking metadata only.
+- The exact inference bitmap transform is retained, and seeds are mapped back
+  through that transform before original-resolution pixel refinement.
+- Only a newly measured, closed visual surface may enter candidate fusion.
+  Near-full-image, malformed, duplicate, contaminated, or unrefinable seeds
+  route to durable review/user crop with zero Coupon writes.
+- Field Gemma never runs on a crop that fails contamination and single-bundle
+  validation.
+- Candidate-first mutation gates reject debug JSON, legacy normalized model
+  coordinates, and extraction run-path strings as ownership authority.
 
 ## Rollout And Automatic Save
 

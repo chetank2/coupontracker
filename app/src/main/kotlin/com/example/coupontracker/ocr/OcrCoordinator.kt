@@ -8,6 +8,7 @@ import javax.inject.Singleton
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 
 /**
  * Primary OcrEngine. Runs MLKit first; if any fallback predicate fires, also
@@ -98,10 +99,28 @@ class OcrCoordinator(
         }
         val secondarySpans = normalize(secondaryResult.spans)
         val merged = normalize(OcrMerger.merge(primarySpans, secondarySpans))
-        return canonical(merged, listOf(primaryAttempt, completedAttempt("TESSERACT", fallbackStartedAt, secondarySpans)))
+        return canonical(
+            merged, listOf(primaryAttempt, completedAttempt("TESSERACT", fallbackStartedAt, secondarySpans))
+        ).copy(sourceSpans = mapOf("MLKIT" to primarySpans, "TESSERACT" to secondarySpans))
+    }
+
+    override suspend fun recognizeIndependentBoxed(bitmap: Bitmap, prior: OcrAttempt): BoxedOcrResult? {
+        if (prior.engines.isEmpty() || prior.engines.any { it.engineIdentity != "MLKIT" }) return null
+        val startedAt = System.currentTimeMillis()
+        return withTimeoutOrNull(fallbackTimeoutMs) {
+            if (!secondary.isReady() && !secondary.ensureReady()) return@withTimeoutOrNull null
+            val spans = normalize(secondary.recognizeBoxed(bitmap).spans)
+            canonical(spans, listOf(completedAttempt("TESSERACT", startedAt, spans)))
+        }
     }
 
     override fun isReady(): Boolean = primary.isReady()
+
+    override suspend fun recognizeIndependentWord(bitmap: Bitmap, span: OcrTextSpan): String? =
+        withTimeoutOrNull(fallbackTimeoutMs) {
+            if (!secondary.isReady() && !secondary.ensureReady()) return@withTimeoutOrNull null
+            secondary.recognizeWord(bitmap, span.boundingBox, span.angleDegrees)
+        }
 
     override fun release() {
         runCatching { primary.release() }

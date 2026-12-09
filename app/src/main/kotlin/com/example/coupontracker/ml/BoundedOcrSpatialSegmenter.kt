@@ -30,13 +30,43 @@ class BoundedOcrSpatialSegmenter {
     )
 
     fun segment(sourceWidth: Int, sourceHeight: Int, spans: List<Span>): List<Segment> {
+        val clustered = cluster(sourceWidth, sourceHeight, spans) ?: return emptyList()
+        val paddingX = max(sourceWidth / 50, clustered.medianHeight * 2)
+        val paddingY = max(sourceHeight / 100, clustered.medianHeight * 2)
+        return clustered.components.mapNotNull { component ->
+            if (!isCouponLike(component)) return@mapNotNull null
+            component.toSegment(sourceWidth, sourceHeight, paddingX, paddingY)
+        }.sortedWith(compareBy<Segment> { it.top }.thenBy { it.left })
+    }
+
+    /**
+     * Returns geometry-only OCR components without coupon-word filtering or
+     * padding. These bounds may seed pixel inspection; they are never coupon
+     * geometry or ownership proof.
+     */
+    fun rawComponents(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        spans: List<Span>
+    ): List<Segment> {
+        val clustered = cluster(sourceWidth, sourceHeight, spans) ?: return emptyList()
+        return clustered.components.map { component ->
+            component.toSegment(sourceWidth, sourceHeight, paddingX = 0, paddingY = 0)
+        }.sortedWith(compareBy<Segment> { it.top }.thenBy { it.left })
+    }
+
+    private fun cluster(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        spans: List<Span>
+    ): ClusteredComponents? {
         require(sourceWidth > 0 && sourceHeight > 0)
         val valid = spans.filter {
             it.text.isNotBlank() && it.left >= 0 && it.top >= 0 &&
                 it.right > it.left && it.bottom > it.top &&
                 it.left < sourceWidth && it.top < sourceHeight
         }
-        if (valid.isEmpty()) return emptyList()
+        if (valid.isEmpty()) return null
 
         val medianHeight = valid.map { it.height }.sorted().let { it[it.size / 2] }.coerceAtLeast(1)
         val verticalGapLimit = max(medianHeight * 3, sourceHeight / 40)
@@ -79,21 +109,31 @@ class BoundedOcrSpatialSegmenter {
             }
         }
 
-        val components = valid.indices.groupBy(::root).values
-        val paddingX = max(sourceWidth / 50, medianHeight * 2)
-        val paddingY = max(sourceHeight / 100, medianHeight * 2)
-        return components.mapNotNull { indexes ->
-            val component = indexes.map(valid::get)
-            if (!isCouponLike(component)) return@mapNotNull null
-            Segment(
-                left = (component.minOf { it.left } - paddingX).coerceAtLeast(0),
-                top = (component.minOf { it.top } - paddingY).coerceAtLeast(0),
-                right = (component.maxOf { it.right } + paddingX).coerceAtMost(sourceWidth),
-                bottom = (component.maxOf { it.bottom } + paddingY).coerceAtMost(sourceHeight),
-                spanIndexes = component.mapTo(linkedSetOf()) { it.index }
-            ).takeIf { it.right > it.left && it.bottom > it.top }
-        }.sortedWith(compareBy<Segment> { it.top }.thenBy { it.left })
+        return ClusteredComponents(
+            medianHeight = medianHeight,
+            components = valid.indices.groupBy(::root).values.map { indexes ->
+                indexes.map(valid::get)
+            }
+        )
     }
+
+    private fun List<Span>.toSegment(
+        sourceWidth: Int,
+        sourceHeight: Int,
+        paddingX: Int,
+        paddingY: Int
+    ) = Segment(
+        left = (minOf { it.left } - paddingX).coerceAtLeast(0),
+        top = (minOf { it.top } - paddingY).coerceAtLeast(0),
+        right = (maxOf { it.right } + paddingX).coerceAtMost(sourceWidth),
+        bottom = (maxOf { it.bottom } + paddingY).coerceAtMost(sourceHeight),
+        spanIndexes = mapTo(linkedSetOf()) { it.index }
+    )
+
+    private data class ClusteredComponents(
+        val medianHeight: Int,
+        val components: List<List<Span>>
+    )
 
     private fun isCouponLike(spans: List<Span>): Boolean {
         val text = spans.joinToString(" ") { it.text }.lowercase()

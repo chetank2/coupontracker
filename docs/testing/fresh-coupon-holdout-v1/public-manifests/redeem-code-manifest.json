@@ -1,0 +1,7 @@
+{
+  "schema_version": "fresh-coupon-public-manifest-v1",
+  "campaign_id": null,
+  "group": "redeem_code_confusables",
+  "exposure_requirement": "FULLY_UNSEEN",
+  "entries": []
+}

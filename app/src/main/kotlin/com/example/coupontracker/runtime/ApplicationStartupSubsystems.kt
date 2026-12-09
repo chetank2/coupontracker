@@ -12,6 +12,9 @@ import com.example.coupontracker.extraction.model.ModelStrategyConfig
 import com.example.coupontracker.feedback.FeedbackFeatureToggle
 import com.example.coupontracker.domain.processing.CandidatePipelineModeProvider
 import com.example.coupontracker.domain.usecase.ReconcileStaleLegacySessionsUseCase
+import com.example.coupontracker.domain.usecase.ReconcileStalePreDurabilitySessionsUseCase
+import com.example.coupontracker.domain.usecase.ShadowSessionRetentionUseCase
+import com.example.coupontracker.domain.usecase.ShadowRetentionSafetyException
 import com.example.coupontracker.util.ExtractionConfig
 import com.example.coupontracker.util.CouponUriMigrationManager
 import com.example.coupontracker.runtime.DeviceTierPolicy
@@ -118,6 +121,30 @@ class LegacySessionStartupSubsystem @Inject constructor(
         reconcile()
         return StartupSubsystemResult()
     }
+}
+
+class CandidatePreDurabilityStartupSubsystem @Inject constructor(
+    private val reconcile: ReconcileStalePreDurabilitySessionsUseCase
+) : StartupSubsystem {
+    override val id = "candidate_pre_durability_recovery"
+    override val scope = StartupSubsystemScope.OPTIONAL
+    override suspend fun initialize(): StartupSubsystemResult {
+        reconcile()
+        return StartupSubsystemResult()
+    }
+}
+
+class ShadowRetentionStartupSubsystem @Inject constructor(
+    private val retention: ShadowSessionRetentionUseCase
+) : StartupSubsystem {
+    override val id = "shadow_session_retention"
+    override val scope = StartupSubsystemScope.OPTIONAL
+    override suspend fun initialize(): StartupSubsystemResult {
+        retention()
+        return StartupSubsystemResult()
+    }
+    override fun isExpectedOptionalFailure(error: Exception) =
+        error is ShadowRetentionSafetyException
 }
 
 class UriMigrationStartupSubsystem @Inject constructor(

@@ -73,6 +73,22 @@ class BoundedOcrSpatialSegmenterTest {
         assertTrue(result.isEmpty())
     }
 
+    @Test
+    fun `raw components expose geometry without changing legacy lexical filtering`() {
+        val spans = listOf(
+            span(0, "Monthly entertainment", 80, 420, 380, 470),
+            span(1, "First two months", 80, 500, 360, 550)
+        )
+
+        assertTrue(segmenter.segment(1000, 1600, spans).isEmpty())
+        val raw = segmenter.rawComponents(1000, 1600, spans).single()
+        assertEquals(80, raw.left)
+        assertEquals(420, raw.top)
+        assertEquals(380, raw.right)
+        assertEquals(550, raw.bottom)
+        assertEquals(setOf(0, 1), raw.spanIndexes)
+    }
+
     private fun span(
         index: Int,
         text: String,

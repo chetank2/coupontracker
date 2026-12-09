@@ -146,8 +146,7 @@ class CouponMediaIntakeOrchestrator @Inject constructor(
 
     private fun stageImage(batchId: String, input: CouponMediaInput, ordinal: Int, mime: String, now: Long, itemId: String): CouponIntakeItem {
         val target = File(batchDirectory(batchId), "$itemId.${extension(mime)}")
-        copy(input.uri, target)
-        requireImageWithinLimits(target)
+        copyImage(input.uri, target)
         return CouponIntakeItem(batchId, itemId, ordinal, input.uri.toString(), Uri.fromFile(target).toString(), mime, "IMAGE", input.sourceType.name, "READY", createdAt = now)
     }
 
@@ -176,7 +175,15 @@ class CouponMediaIntakeOrchestrator @Inject constructor(
 
     internal fun resolveMime(uri: Uri): String? {
         val header = ByteArray(12)
-        val count = context.contentResolver.openInputStream(uri).use { it?.read(header) ?: 0 }
+        val count = context.contentResolver.openInputStream(uri).use { input ->
+            var length = 0
+            while (input != null && length < header.size) {
+                val read = input.read(header, length, header.size - length)
+                if (read <= 0) break
+                length += read
+            }
+            length
+        }
         return detectMime(header, count)
     }
 
@@ -207,7 +214,30 @@ class CouponMediaIntakeOrchestrator @Inject constructor(
         require(options.outWidth in 1..MAX_PAGE_EDGE && options.outHeight in 1..MAX_PAGE_EDGE && options.outWidth.toLong() * options.outHeight <= MAX_PAGE_PIXELS) { "IMAGE_DIMENSION_LIMIT" }
     }
 
-    private fun copy(uri: Uri, target: File) { target.parentFile?.mkdirs(); val temp = File(target.parentFile, ".${target.name}.tmp"); try { context.contentResolver.openInputStream(uri).use { input -> requireNotNull(input); FileOutputStream(temp).use { output -> input.copyTo(output); output.fd.sync() } }; require(temp.length() > 0 && temp.renameTo(target)) } finally { temp.delete() } }
+    private fun copyImage(uri: Uri, target: File) {
+        val temp = File.createTempFile("intake-", ".tmp", target.parentFile)
+        try {
+            context.contentResolver.openInputStream(uri).use { input ->
+                requireNotNull(input)
+                FileOutputStream(temp).use { output ->
+                    val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+                    var copied = 0L
+                    while (true) {
+                        val read = input.read(buffer)
+                        if (read == -1) break
+                        copied += read
+                        require(copied <= MAX_IMAGE_BYTES) { "IMAGE_OUTPUT_LIMIT" }
+                        output.write(buffer, 0, read)
+                    }
+                    output.fd.sync()
+                }
+            }
+            requireImageWithinLimits(temp)
+            check(temp.renameTo(target)) { "IMAGE_PUBLISH_FAILED" }
+        } finally {
+            temp.delete()
+        }
+    }
     private fun batchDirectory(batchId: String) = File(context.filesDir, "coupon_intake/$batchId").apply { mkdirs() }
     private fun extension(mime: String) = when (mime) { PNG_MIME -> "png"; WEBP_MIME -> "webp"; else -> "jpg" }
     private fun failureCode(error: Throwable) = error.message?.takeIf { it.matches(Regex("[A-Z0-9_]+")) } ?: error.javaClass.simpleName.uppercase()

@@ -21,6 +21,16 @@ sealed interface CandidateReviewResult {
     data class Invalid(val reason: String) : CandidateReviewResult
 }
 
+enum class CandidateReviewCodeAbsence(val persistedState: String) {
+    NO_CODE_NEEDED(Coupon.CodeState.NO_CODE_NEEDED),
+    NOT_VISIBLE(Coupon.CodeState.NOT_VISIBLE)
+}
+
+data class CandidateReviewSaveCommand(
+    val coupon: Coupon,
+    val codeAbsence: CandidateReviewCodeAbsence? = null
+)
+
 /** User-confirmed recovery for a persisted ambiguous candidate. */
 class ResolveCandidateReviewUseCase @Inject constructor(
     private val database: CouponDatabase,
@@ -34,6 +44,16 @@ class ResolveCandidateReviewUseCase @Inject constructor(
         sessionId: String,
         candidateId: String,
         coupon: Coupon
+    ): CandidateReviewResult = accept(
+        sessionId,
+        candidateId,
+        CandidateReviewSaveCommand(coupon)
+    )
+
+    suspend fun accept(
+        sessionId: String,
+        candidateId: String,
+        command: CandidateReviewSaveCommand
     ): CandidateReviewResult {
         val session = sessionDao.getById(sessionId)
             ?: return CandidateReviewResult.Invalid("Session was not found")
@@ -43,19 +63,27 @@ class ResolveCandidateReviewUseCase @Inject constructor(
             return CandidateReviewResult.Accepted(it, alreadyCommitted = true)
         }
         reviewContractIssue(session, candidate)?.let { return it }
+        val coupon = resolveReviewedCoupon(command)
+            ?: return CandidateReviewResult.Invalid(
+                "A missing-field confirmation cannot be used when that field has a value"
+            )
         val persistedEvidence = evidenceDao.getForCandidate(sessionId, candidateId)
+        val acceptedBoundaryEvidenceCount = boundaryEvidenceDao
+            .getForCandidate(sessionId, candidateId)
+            .count { it.layoutRevision == session.layoutRevision && it.status == "ACCEPTED" }
         val saveDecision = CandidateReviewSaveEligibilityPolicy.evaluate(
             CandidateReviewSaveEligibilityInput(
                 activeRevision = session.layoutRevision,
                 candidate = candidate,
-                acceptedBoundaryEvidenceCount = boundaryEvidenceDao.acceptedCount(
-                    sessionId,
-                    candidateId
-                ),
-                hasRawCropEvidence = persistedEvidence.any {
-                    it.fieldType == "RAW_CROP_OCR" && it.source == "OCR"
+                acceptedBoundaryEvidenceCount = acceptedBoundaryEvidenceCount,
+                hasNonBlankRawCropEvidence = persistedEvidence.hasAcceptedNonBlankRawCropOcr(),
+                coupon = coupon,
+                expirySupportedByCropOcr = coupon.expiryDate == null || persistedEvidence.any {
+                    it.fieldType == "EXPIRY" && it.source == "OCR" && it.status == "ACCEPTED" &&
+                        it.proposedValue == coupon.expiryDate.time.toString()
                 },
-                coupon = coupon
+                sourceWidth = session.sourceWidth,
+                sourceHeight = session.sourceHeight
             )
         )
         if (!saveDecision.eligible) {
@@ -154,7 +182,9 @@ class ResolveCandidateReviewUseCase @Inject constructor(
             candidateId,
             "CODE",
             coupon.redeemCode,
-            coupon.redeemCode?.let { null } ?: "NOT_PROVIDED",
+            coupon.redeemCode?.let { null } ?: coupon.codeState.takeIf {
+                it == Coupon.CodeState.NO_CODE_NEEDED || it == Coupon.CodeState.NOT_VISIBLE
+            },
             now
         ),
         evidence(
@@ -162,10 +192,27 @@ class ResolveCandidateReviewUseCase @Inject constructor(
             candidateId,
             "EXPIRY",
             coupon.expiryDate?.time?.toString(),
-            coupon.expiryDate?.let { null } ?: "NOT_PROVIDED",
+            coupon.expiryDate?.let { null } ?: coupon.expiryState,
             now
         )
     )
+
+    private fun resolveReviewedCoupon(command: CandidateReviewSaveCommand): Coupon? {
+        val coupon = command.coupon
+        if (coupon.redeemCode != null && command.codeAbsence != null) return null
+        return coupon.copy(
+            codeState = when {
+                coupon.redeemCode != null -> Coupon.CodeState.PRESENT
+                command.codeAbsence != null -> command.codeAbsence.persistedState
+                else -> coupon.codeState
+            },
+            expiryState = if (coupon.expiryDate != null) {
+                Coupon.ExpiryState.PRESENT
+            } else {
+                Coupon.ExpiryState.UNKNOWN
+            }
+        )
+    }
 
     private fun evidence(
         sessionId: String,

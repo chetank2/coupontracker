@@ -58,7 +58,8 @@ class MlKitOcrEngine @Inject constructor(
                                         boundingBox.right,
                                         boundingBox.bottom
                                     ),
-                                    confidence = element.confidence ?: 0.0f
+                                    confidence = element.confidence,
+                                    angleDegrees = element.angle
                                 )
                             )
                         }

@@ -18,6 +18,12 @@ interface OcrEngine {
             engineIdentity = javaClass.simpleName
         )
     }
+    /** A reading from a recognizer absent from the prior attempt, if available. */
+    suspend fun recognizeIndependentBoxed(bitmap: Bitmap, prior: OcrAttempt): BoxedOcrResult? = null
+
+    /** Independent reading of one word already localized by the primary recognizer. */
+    suspend fun recognizeIndependentWord(bitmap: Bitmap, span: OcrTextSpan): String? = null
+
     /**
      * Recognize text from bitmap
      * @return Recognized text string
@@ -45,7 +51,8 @@ data class BoxedOcrResult(
     val text: String,
     val spans: List<OcrTextSpan>,
     val engineIdentity: String,
-    val attempt: OcrAttempt = OcrAttempt.success(engineIdentity, spans.isNotEmpty())
+    val attempt: OcrAttempt = OcrAttempt.success(engineIdentity, spans.isNotEmpty()),
+    val sourceSpans: Map<String, List<OcrTextSpan>> = emptyMap()
 )
 
 enum class OcrAttemptOutcome { SUCCESS_EMPTY, SUCCESS_WITH_RESULT, TIMEOUT, CANCELLED, FAILED }
@@ -95,5 +102,6 @@ class OcrAttemptCancellationException(
 data class OcrTextSpan(
     val text: String,
     val boundingBox: Rect,
-    val confidence: Float
+    val confidence: Float,
+    val angleDegrees: Float = 0f
 )

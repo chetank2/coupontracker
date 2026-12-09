@@ -61,7 +61,218 @@ class ResolveCandidateReviewUseCaseTest {
                 .filter { it.source == "USER" && it.status == "ACCEPTED" }
                 .mapTo(linkedSetOf()) { it.fieldType }
         )
+        assertTrue(
+            database.couponCandidateFieldEvidenceDao()
+                .getForCandidate(SESSION, CANDIDATE)
+                .filter { it.source == "USER" }
+                .all { it.ocrSpanIdsJson == "[]" }
+        )
         assertEquals("COMPLETED", database.couponProcessingSessionDao().getById(SESSION)?.status)
+    }
+
+    @Test
+    fun `incomplete user draft cannot bypass final save eligibility`() = runBlocking {
+        insertReviewState()
+
+        val result = useCase().accept(SESSION, CANDIDATE, coupon().copy(description = ""))
+
+        assertTrue(result is CandidateReviewResult.Invalid)
+        assertEquals("REVIEW_REQUIRED", database.couponProcessingCandidateDao()
+            .get(SESSION, CANDIDATE)?.status)
+        coVerify(exactly = 0) { repository.saveOrMergeCoupon(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `missing reviewed expiry saves with explicit user state evidence`() = runBlocking {
+        insertReviewState()
+        stubPersistingRepository()
+        val draft = coupon().copy(
+            expiryDate = null,
+            expiryState = Coupon.ExpiryState.UNKNOWN
+        )
+
+        val result = useCase().accept(SESSION, CANDIDATE, CandidateReviewSaveCommand(draft))
+
+        assertTrue(result is CandidateReviewResult.Accepted)
+        assertTrue(database.couponCandidateFieldEvidenceDao()
+            .getForCandidate(SESSION, CANDIDATE)
+            .any {
+                it.fieldType == "EXPIRY" && it.source == "USER" &&
+                    it.absenceState == Coupon.ExpiryState.UNKNOWN
+            })
+        coVerify(exactly = 1) {
+            repository.saveOrMergeCoupon(
+                match { it.expiryDate == null && it.expiryState == Coupon.ExpiryState.UNKNOWN },
+                any(),
+                null,
+                null
+            )
+        }
+    }
+
+    @Test
+    fun `explicit reviewed no code needed commits typed absence evidence`() = runBlocking {
+        insertReviewState()
+        stubPersistingRepository()
+        val draft = coupon().copy(
+            redeemCode = null,
+            codeState = Coupon.CodeState.UNKNOWN
+        )
+
+        val result = useCase().accept(
+            SESSION,
+            CANDIDATE,
+            CandidateReviewSaveCommand(
+                coupon = draft,
+                codeAbsence = CandidateReviewCodeAbsence.NO_CODE_NEEDED
+            )
+        )
+
+        assertTrue(result is CandidateReviewResult.Accepted)
+        val evidence = database.couponCandidateFieldEvidenceDao()
+            .getForCandidate(SESSION, CANDIDATE)
+            .single { it.source == "USER" && it.fieldType == "CODE" }
+        assertEquals(null, evidence.proposedValue)
+        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, evidence.absenceState)
+    }
+
+    @Test
+    fun `explicit reviewed code not visible commits distinct typed absence`() = runBlocking {
+        insertReviewState()
+        stubPersistingRepository()
+
+        val result = useCase().accept(
+            SESSION,
+            CANDIDATE,
+            CandidateReviewSaveCommand(
+                coupon = coupon().copy(
+                    redeemCode = null,
+                    codeState = Coupon.CodeState.UNKNOWN
+                ),
+                codeAbsence = CandidateReviewCodeAbsence.NOT_VISIBLE
+            )
+        )
+
+        assertTrue(result is CandidateReviewResult.Accepted)
+        val evidence = database.couponCandidateFieldEvidenceDao()
+            .getForCandidate(SESSION, CANDIDATE)
+            .single { it.source == "USER" && it.fieldType == "CODE" }
+        assertEquals(Coupon.CodeState.NOT_VISIBLE, evidence.absenceState)
+    }
+
+    @Test
+    fun `blank reviewed fields without confirmation remain rejected with zero write`() = runBlocking {
+        insertReviewState()
+        val draft = coupon().copy(
+            redeemCode = null,
+            expiryDate = null,
+            codeState = Coupon.CodeState.UNKNOWN,
+            expiryState = Coupon.ExpiryState.UNKNOWN
+        )
+
+        val result = useCase().accept(
+            SESSION,
+            CANDIDATE,
+            CandidateReviewSaveCommand(coupon = draft)
+        )
+
+        assertTrue(result is CandidateReviewResult.Invalid)
+        assertTrue((result as CandidateReviewResult.Invalid).reason.contains("CODE_STATE_REQUIRED"))
+        assertTrue(database.couponCandidateFieldEvidenceDao()
+            .getForCandidate(SESSION, CANDIDATE)
+            .none { it.source == "USER" })
+        coVerify(exactly = 0) { repository.saveOrMergeCoupon(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `stale boundary evidence cannot authorize current revision review save`() = runBlocking {
+        insertReviewState()
+        val sessionDao = database.couponProcessingSessionDao()
+        val candidateDao = database.couponProcessingCandidateDao()
+        sessionDao.update(requireNotNull(sessionDao.getById(SESSION)).copy(layoutRevision = 1))
+        candidateDao.update(requireNotNull(candidateDao.get(SESSION, CANDIDATE)).copy(layoutRevision = 1))
+
+        val result = useCase().accept(SESSION, CANDIDATE, coupon())
+
+        assertTrue(result is CandidateReviewResult.Invalid)
+        coVerify(exactly = 0) { repository.saveOrMergeCoupon(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `null zero and inverted typed bounds cannot enter review commit`() = runBlocking {
+        insertReviewState()
+        insertReviewCandidate("zero-bounds")
+        insertReviewCandidate("inverted-bounds")
+        val candidateDao = database.couponProcessingCandidateDao()
+        candidateDao.update(requireNotNull(candidateDao.get(SESSION, CANDIDATE)).copy(pixelLeft = null))
+        candidateDao.update(requireNotNull(candidateDao.get(SESSION, "zero-bounds")).copy(
+            cropPixelRight = 5
+        ))
+        candidateDao.update(requireNotNull(candidateDao.get(SESSION, "inverted-bounds")).copy(
+            pixelLeft = 90,
+            pixelRight = 10
+        ))
+
+        val missing = useCase().accept(SESSION, CANDIDATE, coupon()) as CandidateReviewResult.Invalid
+        val zero = useCase().accept(
+            SESSION, "zero-bounds", coupon().copy(imageUri = "file://crop-two")
+        ) as CandidateReviewResult.Invalid
+        val inverted = useCase().accept(
+            SESSION, "inverted-bounds", coupon().copy(imageUri = "file://crop-two")
+        ) as CandidateReviewResult.Invalid
+
+        assertTrue(missing.reason.contains("CANDIDATE_PIXEL_BOUNDS_MISSING"))
+        assertTrue(zero.reason.contains("CROP_PIXEL_BOUNDS_INVALID"))
+        assertTrue(inverted.reason.contains("CANDIDATE_PIXEL_BOUNDS_INVALID"))
+        coVerify(exactly = 0) { repository.saveOrMergeCoupon(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `null and blank raw crop OCR cannot enter review commit`() = runBlocking {
+        insertReviewState(rawCropOcr = null)
+        insertReviewCandidate("blank-raw", rawCropOcr = "   ")
+
+        val missing = useCase().accept(SESSION, CANDIDATE, coupon()) as CandidateReviewResult.Invalid
+        val blank = useCase().accept(
+            SESSION, "blank-raw", coupon().copy(imageUri = "file://crop-two")
+        ) as CandidateReviewResult.Invalid
+
+        assertTrue(missing.reason.contains("CROP_OCR_EVIDENCE_MISSING"))
+        assertTrue(blank.reason.contains("CROP_OCR_EVIDENCE_MISSING"))
+        coVerify(exactly = 0) { repository.saveOrMergeCoupon(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `missing or invalid source dimensions cannot enter review commit`() = runBlocking {
+        insertReviewState(sourceWidth = null, sourceHeight = null)
+        val sessionDao = database.couponProcessingSessionDao()
+
+        val bothMissing = useCase().accept(SESSION, CANDIDATE, coupon()) as CandidateReviewResult.Invalid
+        assertTrue(bothMissing.reason.contains("SOURCE_DIMENSIONS_INVALID"))
+
+        val session = requireNotNull(sessionDao.getById(SESSION))
+        sessionDao.update(session.copy(sourceWidth = null, sourceHeight = 100))
+        val widthMissing = useCase().accept(SESSION, CANDIDATE, coupon()) as CandidateReviewResult.Invalid
+        assertTrue(widthMissing.reason.contains("SOURCE_DIMENSIONS_INVALID"))
+
+        sessionDao.update(session.copy(sourceWidth = 100, sourceHeight = 0))
+        val zeroHeight = useCase().accept(SESSION, CANDIDATE, coupon()) as CandidateReviewResult.Invalid
+        assertTrue(zeroHeight.reason.contains("SOURCE_DIMENSIONS_INVALID"))
+
+        sessionDao.update(session.copy(sourceWidth = -1, sourceHeight = 100))
+        val negativeWidth = useCase().accept(SESSION, CANDIDATE, coupon()) as CandidateReviewResult.Invalid
+        assertTrue(negativeWidth.reason.contains("SOURCE_DIMENSIONS_INVALID"))
+        coVerify(exactly = 0) { repository.saveOrMergeCoupon(any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `crop outside source dimensions cannot enter review commit`() = runBlocking {
+        insertReviewState(sourceWidth = 90, sourceHeight = 100)
+
+        val result = useCase().accept(SESSION, CANDIDATE, coupon()) as CandidateReviewResult.Invalid
+
+        assertTrue(result.reason.contains("CROP_SOURCE_BOUNDS_MISMATCH"))
+        coVerify(exactly = 0) { repository.saveOrMergeCoupon(any(), any(), any(), any()) }
     }
 
     @Test
@@ -240,12 +451,18 @@ class ResolveCandidateReviewUseCaseTest {
             database.couponProcessingSessionDao(),
             database.couponProcessingCandidateDao(),
             database.couponCandidateFieldEvidenceDao(),
+            database.couponCandidateOcrSpanDao(),
             database.couponCandidateBoundaryEvidenceDao(),
             repository
         )
     )
 
-    private suspend fun insertReviewState(mode: String = "AUTHORITATIVE_SINGLE") {
+    private suspend fun insertReviewState(
+        mode: String = "AUTHORITATIVE_SINGLE",
+        rawCropOcr: String? = "Store Offer ExactCode1",
+        sourceWidth: Int? = 100,
+        sourceHeight: Int? = 100
+    ) {
         database.couponProcessingSessionDao().insert(
             CouponProcessingSession(
                 sessionId = SESSION,
@@ -255,7 +472,9 @@ class ResolveCandidateReviewUseCaseTest {
                 configuredMode = mode,
                 effectiveMode = mode,
                 rolloutMode = mode,
-                totalItems = 1
+                totalItems = 1,
+                sourceWidth = sourceWidth,
+                sourceHeight = sourceHeight
             )
         )
         database.couponProcessingCandidateDao().insertAll(
@@ -268,7 +487,15 @@ class ResolveCandidateReviewUseCaseTest {
                     completeness = "COMPLETE",
                     cropArtifactUri = "file://crop",
                     boundaryValidated = true,
-                    ownershipAmbiguous = false
+                    ownershipAmbiguous = false,
+                    pixelLeft = 10,
+                    pixelTop = 10,
+                    pixelRight = 90,
+                    pixelBottom = 90,
+                    cropPixelLeft = 5,
+                    cropPixelTop = 5,
+                    cropPixelRight = 95,
+                    cropPixelBottom = 95
                 )
             )
         )
@@ -298,7 +525,7 @@ class ResolveCandidateReviewUseCaseTest {
                     sessionId = SESSION,
                     candidateId = CANDIDATE,
                     fieldType = "RAW_CROP_OCR",
-                    proposedValue = "Store Offer ExactCode1",
+                    proposedValue = rawCropOcr,
                     source = "OCR",
                     confidence = 1.0,
                     extractionStrategy = "test",
@@ -308,7 +535,10 @@ class ResolveCandidateReviewUseCaseTest {
         )
     }
 
-    private suspend fun insertReviewCandidate(candidateId: String) {
+    private suspend fun insertReviewCandidate(
+        candidateId: String,
+        rawCropOcr: String? = "Store Offer ExactCode2"
+    ) {
         database.couponProcessingCandidateDao().insertAll(
             listOf(
                 CouponProcessingCandidate(
@@ -319,7 +549,15 @@ class ResolveCandidateReviewUseCaseTest {
                     completeness = "COMPLETE",
                     cropArtifactUri = "file://crop-two",
                     boundaryValidated = true,
-                    ownershipAmbiguous = false
+                    ownershipAmbiguous = false,
+                    pixelLeft = 10,
+                    pixelTop = 10,
+                    pixelRight = 90,
+                    pixelBottom = 90,
+                    cropPixelLeft = 5,
+                    cropPixelTop = 5,
+                    cropPixelRight = 95,
+                    cropPixelBottom = 95
                 )
             )
         )
@@ -349,7 +587,7 @@ class ResolveCandidateReviewUseCaseTest {
                     sessionId = SESSION,
                     candidateId = candidateId,
                     fieldType = "RAW_CROP_OCR",
-                    proposedValue = "Store Offer ExactCode2",
+                    proposedValue = rawCropOcr,
                     source = "OCR",
                     confidence = 1.0,
                     extractionStrategy = "test",
@@ -363,15 +601,24 @@ class ResolveCandidateReviewUseCaseTest {
         storeName = "Store",
         description = "Offer",
         redeemCode = "ExactCode1",
-        expiryDate = Date(1_800_000_000_000L),
+        expiryDate = null,
         imageUri = "file://crop",
         extractionSource = Coupon.ExtractionSource.USER_EDITED,
         codeState = Coupon.CodeState.PRESENT,
-        expiryState = Coupon.ExpiryState.PRESENT
+        expiryState = Coupon.ExpiryState.UNKNOWN
     )
 
     private fun acceptedId(result: CandidateReviewResult): Long =
         (result as CandidateReviewResult.Accepted).couponId
+
+    private fun stubPersistingRepository() {
+        var stored: Coupon? = null
+        coEvery { repository.saveOrMergeCoupon(any(), any(), null, null) } answers {
+            stored = firstArg()
+            42L
+        }
+        coEvery { repository.getCouponById(42L) } answers { stored?.copy(id = 42L) }
+    }
 
     private companion object {
         const val SESSION = "session-review"

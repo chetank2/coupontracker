@@ -60,8 +60,10 @@ def main() -> int:
         "candidate.boundaryValidated",
         "candidate.ownershipAmbiguous",
         "candidate.cropArtifactUri",
-        "evidenceDao.acceptedCount",
-        "acceptedRequiredFieldCountWithAuthority",
+        "requireCurrentAcceptedBundle",
+        "currentOcr(\"STORE\", coupon.storeName)",
+        "currentOcr(\"OFFER\", coupon.description)",
+        "currentVisualAbsence(\"EXPIRY\"",
         "CandidateAutoSavePolicy.evaluate",
         "candidate.bundleValidationDecision",
         "candidate.bundleValidationVersion",
@@ -70,6 +72,18 @@ def main() -> int:
     missing = [guard for guard in required_commit_guards if guard not in commit]
     if missing:
         fail("commit boundary is missing guard(s): " + ", ".join(missing))
+    crop_service = (MAIN / "worker/CandidateCropExtractionService.kt").read_text(
+        encoding="utf-8"
+    )
+    if "onOcrReady" in crop_service or "val spanRefs:" not in crop_service:
+        fail("candidate analysis can persist before owned stage completion")
+    if not all(token in verification for token in (
+        "replaceCurrentExtractionEvidence",
+        "candidateOcrSpanDao.deleteForCandidate",
+        "evidenceDao.deleteForCandidateAndSources",
+        'listOf("OCR", CandidateVisualEvidenceMapper.SOURCE)',
+    )):
+        fail("candidate retry evidence is not atomically replaced by source")
 
     persistence = (MAIN / "data/local/CouponProcessingSession.kt").read_text(
         encoding="utf-8"
@@ -150,12 +164,161 @@ def main() -> int:
     adjudication = (
         MAIN / "extraction/candidate/LayoutAdjudication.kt"
     ).read_text(encoding="utf-8")
-    if 'val ITEM_KEYS = setOf(' not in adjudication:
-        fail("proposal-ID adjudication does not enforce an exact response schema")
-    if '"bounds"' in adjudication.split("val ITEM_KEYS = setOf(", 1)[1].split(")", 1)[0]:
-        fail("proposal adjudication response is allowed to return bounds")
+    if (
+        'require(item.keySet() - "q" == REQUIRED_ITEM_KEYS)' not in adjudication
+        or 'val REQUIRED_ITEM_KEYS = setOf("id", "r", "c", "f", "m")' not in adjudication
+    ):
+        fail("proposal-ID adjudication must enforce exact decision keys and optional diagnostic confidence")
     if "StableAdjudicationProposalId" not in proposal_engine:
         fail("authoritative layout engine lacks stable proposal IDs")
+
+    rough_refinement = (
+        MAIN / "extraction/candidate/RegionProposalGenerators.kt"
+    ).read_text(encoding="utf-8")
+    required_recovery_guards = (
+        "RoughSeedSurfaceRefiner",
+        "transform.normalizedInferenceToSource",
+        "VisualSurfaceBoundaryDetector.detectWithDiagnostics",
+        "RegionProposalSource.VISUAL_SURFACE",
+        "ROUGH_SEED_PIXEL_EDGE_SCAN",
+        "SurfaceProposalRejectionReason.NEAR_FULL_IMAGE",
+    )
+    missing_recovery_guards = [
+        token for token in required_recovery_guards
+        if token not in rough_refinement
+    ]
+    if missing_recovery_guards:
+        fail("rough-seed recovery lacks deterministic guard(s): " +
+             ", ".join(missing_recovery_guards))
+    if "RoughSeedSurfaceRefiner.refine" not in proposal_engine:
+        fail("rough Gemma seeds do not terminate in deterministic surface refinement")
+    if re.search(
+        r"RoughSeedSurfaceRefiner[\s\S]*?source\s*=\s*RegionProposalSource\.GEMMA_LAYOUT",
+        rough_refinement,
+    ):
+        fail("raw Gemma seed is promoted to geometry provenance")
+    rough_refiner_body = rough_refinement.split("object RoughSeedSurfaceRefiner", 1)[-1]
+    rough_refiner_body = rough_refiner_body.split(
+        "object MeasuredRefinementContainmentPolicy", 1
+    )[0]
+    if "roughSeed.kind" in rough_refiner_body or any(
+        token in rough_refiner_body
+        for token in (
+            "visualRoleSupported = true",
+            "visualModalSupported = true",
+            "visualForegroundSupported = true",
+        )
+    ):
+        fail("rough Gemma seed copies categorical role into measured ownership")
+    if "diagnosticConfidence" in proposal_engine:
+        fail("Gemma self-confidence influences authoritative layout orchestration")
+    adjudication_policy = adjudication.split("object ProposalAdjudicationPolicy", 1)[-1]
+    if "result.confidence" in adjudication_policy:
+        fail("Gemma self-confidence influences ownership or boundary validation")
+
+    one_shot = (
+        MAIN / "data/processing/CandidateStageLeaseCoordinator.kt"
+    ).read_text(encoding="utf-8")
+    if not (
+        "claimLayoutGemmaOneShot" in one_shot
+        and 'stage = STAGE_LAYOUT_FULL_IMAGE_GEMMA' in one_shot
+        and "maxAttempts = 1" in one_shot
+        and "inputArtifactIdentity = kind.name" in one_shot
+    ):
+        fail("layout Gemma classification and recovery lack one durable request reservation")
+    if not (
+        "LayoutGemmaOneShot" in layout_worker
+        and "claimLayoutGemmaOneShot" in layout_worker
+        and "settleLayoutGemmaOneShot" in layout_worker
+        and "onGemmaInferenceAdmitted" in layout_worker
+        and "renewOwned" in layout_worker
+        and "refreshLayoutInferenceDeadline" in layout_worker
+    ):
+        fail("layout worker bypasses durable Gemma admission or deadline renewal")
+    forbidden_candidate_coordinate_paths = (
+        "VisionCropPreparer",
+        "VisionFieldJsonParser().parseLayout",
+        ".toPixelRect(",
+        "presave_gemma_layout_owned_crop",
+    )
+    leaked_coordinate_paths = [
+        token for token in forbidden_candidate_coordinate_paths
+        if token in proposal_engine or token in layout_worker or token in commit
+    ]
+    if leaked_coordinate_paths:
+        fail("candidate-first path accepts a legacy model-coordinate authority: " +
+             ", ".join(leaked_coordinate_paths))
+    if "debugVisionEvidence" in commit or "extractionRunPath" in commit:
+        fail("candidate commit accepts diagnostic strings as mutation authority")
+
+    field_verifier = (
+        MAIN / "extraction/candidate/CandidateCropVisualStateVerifier.kt"
+    ).read_text(encoding="utf-8")
+    if "parsed.confidence <" in field_verifier or "parsed.confidence >" in field_verifier:
+        fail("Gemma field confidence influences candidate trust")
+    required_span_role_guards = (
+        "CandidateOcrRoleProjector.project",
+        "VLM_EXACT_TEXT_OUTSIDE_VISUAL_STATE_CONTRACT",
+        "candidateSpanPrefix",
+    )
+    missing_span_role_guards = [
+        token for token in required_span_role_guards if token not in field_verifier
+    ]
+    if missing_span_role_guards:
+        fail("field Gemma lacks strict OCR-span role guard(s): " +
+             ", ".join(missing_span_role_guards))
+    field_parser = (
+        MAIN / "extraction/vision/VisionFieldJsonParser.kt"
+    ).read_text(encoding="utf-8")
+    if not (
+        "STRICT_COMPACT_FIELD_LABEL_KEYS" in field_parser
+        and "parseDiagnosticConfidence" in field_parser
+        and "root.namesSet() != STRICT_COMPACT_FIELD_LABEL_KEYS" in field_parser
+    ):
+        fail("active Gemma field labels lack an exact diagnostic-only schema")
+    vision_model = (
+        MAIN / "extraction/model/GemmaVisionCouponModel.kt"
+    ).read_text(encoding="utf-8")
+    if "GEMMA_FIELD_LABEL_OCR_ANCHORS" in vision_model:
+        fail("field Gemma logs exact candidate OCR anchor content")
+    legacy_field_reader = (
+        MAIN / "worker/VisionFieldLabelReader.kt"
+    ).read_text(encoding="utf-8")
+    if re.search(r"Log\.[diwe]\([\s\S]{0,500}canonicalJson\.take", legacy_field_reader):
+        fail("legacy field reader logs raw Gemma response content")
+    if not (
+        "parseStrictFieldLabels" in field_verifier
+        and "VisionFieldLabelSchemaFailureCode" in field_parser
+        and "ROOT_KEYS_MISMATCH" in field_parser
+        and "StrictJsonEnvelopeNormalizer.inspect" in field_parser
+        and "JSON_FRAMING_INVALID" in field_parser
+        and "JSON_SYNTAX_INVALID" in field_parser
+    ):
+        fail("field Gemma lacks typed content-free strict-schema diagnostics")
+    worker_policy = (
+        MAIN / "worker/CandidateWorkerExecutionPolicy.kt"
+    ).read_text(encoding="utf-8")
+    if not (
+        "CandidateVisualFailureSettlementPolicy.evaluate" in verification
+        and "couponWriteAllowed: Boolean = false" in worker_policy
+        and "bundleValidationReason = settlement.reason" in verification
+        and 'candidateStatus = "REVIEW_REQUIRED"' in worker_policy
+        and "CandidateWorkerFailureAction.FAIL -> CandidateVisualFailureSettlement" in worker_policy
+        and "reason = reason" in worker_policy
+    ):
+        fail("typed field-Gemma failure is not preserved across retry and terminal settlement")
+    expiry_policy = (
+        MAIN / "extraction/candidate/CandidateExpiryResolutionPolicy.kt"
+    ).read_text(encoding="utf-8")
+    if not (
+        "ABSOLUTE_DATE" in expiry_policy
+        and "RELATIVE_DAYS" in expiry_policy
+        and "RELATIVE_HOURS" in expiry_policy
+        and "RELATIVE_EXPIRY_TIMESTAMP_WEAK" in expiry_policy
+        and "MIN_RELIABLE_TIMESTAMP_CONFIDENCE" in expiry_policy
+        and "RELIABLE_TIMESTAMP_SOURCES" in expiry_policy
+    ):
+        fail("candidate expiry policy is missing a reliable capture timestamp gate")
     composition_policy = (
         MAIN / "extraction/candidate/CouponSurfaceCompositionPolicy.kt"
     ).read_text(encoding="utf-8")
@@ -423,7 +586,7 @@ def main() -> int:
     verification_worker = (MAIN / "worker/CandidateVerificationWorker.kt").read_text(
         encoding="utf-8"
     )
-    decision_index = verification_worker.find("val decision = CandidateAutoSavePolicy.evaluate")
+    decision_index = verification_worker.find("CandidateAutoSavePolicy.evaluate(validation)")
     coupon_draft_index = verification_worker.find("val coupon = Coupon(")
     if decision_index < 0 or coupon_draft_index < decision_index:
         fail("candidate worker creates a provisional Coupon before bundle eligibility")
@@ -432,6 +595,9 @@ def main() -> int:
     )
     processing_scheduler = (
         MAIN / "data/processing/RoomCouponProcessingCoordinator.kt"
+    ).read_text(encoding="utf-8")
+    verification_scheduler = (
+        MAIN / "worker/CandidateVerificationWorkScheduler.kt"
     ).read_text(encoding="utf-8")
     layout_worker = (MAIN / "worker/LayoutResolutionWorker.kt").read_text(
         encoding="utf-8"
@@ -466,22 +632,57 @@ def main() -> int:
     presentation_adapter = (MAIN / "ui/intake/IntakePresentationAdapter.kt").read_text(
         encoding="utf-8"
     )
+    review_context_policy = (
+        MAIN / "domain/usecase/CandidateReviewSaveEligibilityPolicy.kt"
+    ).read_text(encoding="utf-8")
     if "Coupon.Defaults.UNKNOWN_STORE" in presentation_adapter or '"Coupon offer"' in presentation_adapter:
         fail("candidate snapshot mapper can synthesize extracted placeholder fields")
     if not (
         "selectable.size == 1" in presentation_adapter
         and "selectable.size > 1" in presentation_adapter
-        and 'it.source == "OCR"' in presentation_adapter
-        and 'evidence.ocrValue("STORE")' in presentation_adapter
-        and 'evidence.ocrValue("OFFER")' in presentation_adapter
+        and "CandidateReviewContextEligibilityPolicy.evaluate" in presentation_adapter
+        and "CandidateReviewContextEligibilityInput" in presentation_adapter
+        and "hasAcceptedNonBlankRawCropOcr" in presentation_adapter
+        and 'candidateEvidence.unconflictedOcrValue("STORE")' in presentation_adapter
+        and 'candidateEvidence.unconflictedOcrValue("OFFER")' in presentation_adapter
         and "PersistedCandidatePresentation" in presentation_adapter
         and "acceptedFields" in presentation_adapter
         and "CandidateRegionType.FULL_IMAGE_SENTINEL.name" in presentation_adapter
-        and "boundaryValidated" in presentation_adapter
-        and "!ownershipAmbiguous" in presentation_adapter
         and "singleOrNull { it.candidateId == candidateId }" in presentation_adapter
     ):
-        fail("candidate presentation is not independently scoped and gated by required crop OCR evidence")
+        fail("candidate presentation does not delegate editable crop authority to the centralized review policy")
+    required_review_context_guards = (
+        "candidate.boundaryValidated",
+        "candidate.ownershipAmbiguous",
+        "candidate.pixelLeft",
+        "candidate.pixelTop",
+        "candidate.pixelRight",
+        "candidate.pixelBottom",
+        "candidate.cropPixelLeft",
+        "candidate.cropPixelTop",
+        "candidate.cropPixelRight",
+        "candidate.cropPixelBottom",
+        "hasPositiveArea()",
+        "cropBounds.contains(candidateBounds)",
+        "sourceWidth == null",
+        "sourceHeight == null",
+        "sourceWidth <= 0",
+        "sourceHeight <= 0",
+        "TypedPixelBounds(0, 0, sourceWidth, sourceHeight).contains(cropBounds)",
+        "acceptedBoundaryEvidenceCount",
+        "hasNonBlankRawCropEvidence",
+        "hasAcceptedNonBlankRawCropOcr",
+        '!it.proposedValue.isNullOrBlank()',
+    )
+    missing_review_context_guards = [
+        guard for guard in required_review_context_guards
+        if guard not in review_context_policy
+    ]
+    if missing_review_context_guards:
+        fail(
+            "centralized candidate review policy is missing typed authority guard(s): "
+            + ", ".join(missing_review_context_guards)
+        )
     if not (
         "BLOCKING_THRESHOLD_MS = 15_000L" in coupon_form_view_model
         and "CandidateFormStage.PROCESSING_CONTINUES" in coupon_form_view_model
@@ -489,11 +690,13 @@ def main() -> int:
     ):
         fail("CouponForm lacks the bounded fifteen-second non-blocking presentation state")
     if not (
-        "CandidateSessionDeadlineWorker" in processing_scheduler
-        and "candidateDeadline(" in processing_scheduler
-        and "FailCandidateSessionDeadlineUseCase.DEADLINE_MS" in processing_scheduler
+        "beginUniqueWork" in verification_scheduler
+        and "candidateVerificationLane" in verification_scheduler
+        and "STAGE_VERIFICATION_SEQUENCE" in verification_scheduler
+        and "nextVerificationSequenceGeneration" in verification_scheduler
+        and "CandidateSessionDeadlineWorker" not in processing_scheduler
     ):
-        fail("review session deadline is not durable after foreground navigation")
+        fail("candidate verification lacks a serialized stage-scoped durable deadline lane")
     if not (
         'sessionDao.getById(sessionId)?.status in setOf("COMPLETED", "FAILED")'
         in layout_worker
@@ -672,8 +875,14 @@ def main() -> int:
         fail("review accept bypasses the shared candidate commit ownership boundary")
     if not (MAIN / "domain/usecase/RecoverSelectedCandidateVerificationUseCase.kt").exists():
         fail("durable selected user crops have no process-death verification recovery")
-    if "hasLiveLease" not in deadline_worker or "mode.isAuthoritative" not in (MAIN / "data/processing/RoomCouponProcessingCoordinator.kt").read_text(encoding="utf-8"):
-        fail("candidate deadlines are not lease-aware across all authoritative modes")
+    if not (
+        "expireStageAttemptAtDeadline" in deadline_worker
+        and "expireVerificationSequenceAtDeadline" in deadline_worker
+        and "KEY_GENERATION" in deadline_worker
+        and "CandidateSessionDeadlineWorker" not in
+            (MAIN / "data/processing/RoomCouponProcessingCoordinator.kt").read_text(encoding="utf-8")
+    ):
+        fail("candidate deadlines are not stage, attempt, and sequence scoped")
     if "legacy-v1" not in compatibility or "isCandidateHomeQueueEligible" not in compatibility:
         fail("legacy lifecycle vocabulary can leak into candidate Home state")
     for tab in ("IN_QUEUE", "ACTIVE", "EXPIRED"):

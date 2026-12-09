@@ -1,5 +1,7 @@
 package com.example.coupontracker.extraction.candidate
 
+import com.example.coupontracker.extraction.rules.CouponTextBlocks
+import com.example.coupontracker.ocr.BoundedOcrTextReconstructor
 import com.example.coupontracker.ocr.OcrTextSpan
 import kotlin.math.abs
 
@@ -53,6 +55,51 @@ object CouponBundleSeedGenerator {
             .mapIndexed { index, seed -> seed.copy(bundleId = "bundle-$index") }
     }
 
+    /** Offer and redemption rows constrain a new pixel search, never an owned crop. */
+    internal fun redemptionSearchSeeds(context: ProposalContext): List<SurfaceSearchSeed> {
+        val spans = context.globalOcrSpans
+        val viewport = context.contentViewport
+        val lines = BoundedOcrTextReconstructor.lines(spans)
+            .filter { it.bounds.top >= viewport.top && it.bounds.bottom <= viewport.bottom }
+        val maxGap = (viewport.height * MAX_ANCHOR_GAP_RATIO).toInt().coerceAtLeast(MIN_GAP_PX)
+        var previousRedemption = -1
+        return lines.mapIndexedNotNull { index, row ->
+            val action = CouponOcrRoleClassifier.redemptionAction(row.text) != null
+            if (!action && !REDEMPTION_ROW.containsMatchIn(row.text)) return@mapIndexedNotNull null
+            val start = previousRedemption + 1
+            previousRedemption = index
+            val codeRow = if (action) (start until index).lastOrNull { candidate ->
+                row.bounds.top - lines[candidate].bounds.bottom in 0..maxGap &&
+                    lines[candidate].spanIndexes.any {
+                        CouponOcrRoleClassifier.isStandaloneCodeToken(spans[it].text)
+                    }
+            } else null
+            val redemptionTop = lines[codeRow ?: index].bounds.top
+            val offer = (start until (codeRow ?: index)).lastOrNull { candidate ->
+                val line = lines[candidate]
+                redemptionTop - line.bounds.bottom in 0..maxGap &&
+                    (OFFER_SIGNAL.containsMatchIn(line.text) ||
+                        CouponOcrRoleClassifier.hasCandidateOffer(line.text)) &&
+                    !CouponTextBlocks.isPhoneStatusBarNoise(line.text) &&
+                    !CouponOcrRoleClassifier.isOfferExcluded(line.text)
+            } ?: return@mapIndexedNotNull null
+            val first = if (action) {
+                (start until offer).lastOrNull { candidate ->
+                    EXPIRY_SIGNAL.containsMatchIn(lines[candidate].text) &&
+                        lines[offer].bounds.top - lines[candidate].bounds.bottom <= maxGap * 2
+                } ?: offer
+            } else offer
+            val members = lines.subList(first, index + 1).flatMap { it.spanIndexes }
+            val envelope = members.envelope(spans)
+            if (!viewport.contains(envelope)) return@mapIndexedNotNull null
+            SurfaceSearchSeed(
+                bounds = envelope,
+                ocrSpanIds = members.mapTo(linkedSetOf(), context::ocrEvidenceId),
+                requiredEnvelope = envelope
+            )
+        }
+    }
+
     private fun isStructuralAnchor(text: String): Boolean =
         OFFER_SIGNAL.containsMatchIn(text) || CODE_SIGNAL.containsMatchIn(text) ||
             EXPIRY_SIGNAL.containsMatchIn(text) || NO_CODE_SIGNAL.containsMatchIn(text)
@@ -98,6 +145,7 @@ object CouponBundleSeedGenerator {
     private const val MIN_GAP_PX = 32
     private const val MAX_ANCHOR_GAP_RATIO = 0.16
     private const val MAX_HORIZONTAL_CENTER_GAP_RATIO = 0.38
+    private val REDEMPTION_ROW = Regex("""(?i)\b(?:copy|redeem\s+now|code\s*:)""")
     private val OFFER_SIGNAL = Regex("""(?i)(?:\b(?:off|discount|cashback|save|free)\b|[%₹$€£])""")
     private val CODE_SIGNAL = Regex("""(?i)\b(?:coupon|promo|voucher|redeem)?\s*code\s*[:#-]?""")
     private val EXPIRY_SIGNAL = Regex("""(?i)\b(?:expir(?:y|es|ed)|valid\s+(?:till|until|through|for|in))\b""")

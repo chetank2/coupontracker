@@ -129,7 +129,7 @@ class CouponBundleSeedGeneratorTest {
     }
 
     @Test
-    fun `unresolved measured windows remain eligible for Gemma classification`() {
+    fun `unresolved measured windows route to geometry recovery not Gemma classification`() {
         val regions = listOf(
             measuredFragment("first", PixelBounds(20, 40, 280, 300)),
             measuredFragment("second", PixelBounds(320, 40, 580, 300))
@@ -137,26 +137,43 @@ class CouponBundleSeedGeneratorTest {
 
         val proposals = regions.toGemmaAdjudicationProposals(600, 800)
 
-        assertEquals(listOf("first", "second"), proposals.map { it.candidateId })
+        assertTrue(proposals.isEmpty())
     }
 
     @Test
-    fun `mixed measured parent is never included in Gemma input`() {
+    fun `unconfirmed crop blocked by mixed geometry selects rough recovery`() {
         val mixed = measuredFragment("mixed", PixelBounds(20, 20, 580, 700)).copy(
             surfaceComposition = CouponSurfaceComposition.MIXED
         )
-        val safe = measuredFragment("safe", PixelBounds(40, 80, 280, 300))
+        val safe = measuredFragment("safe", PixelBounds(40, 80, 280, 300)).copy(
+            surfaceComposition = CouponSurfaceComposition.OUTER_SURFACE
+        )
 
-        val proposals = listOf(mixed, safe).toGemmaAdjudicationProposals(600, 800)
+        assertTrue(listOf(mixed, safe).toGemmaAdjudicationProposals(600, 800).isEmpty())
+        assertTrue(CandidateLayoutResolutionPolicy.isUnresolved(
+            listOf(mixed, safe.copy(boundaryValidated = true, ownershipAmbiguous = false))
+        ))
+        assertEquals(
+            listOf("safe"),
+            listOf(mixed, safe.copy(visualRoleSupported = true))
+                .toGemmaAdjudicationProposals(600, 800).map { it.candidateId }
+        )
+    }
 
-        assertEquals(listOf("safe"), proposals.map { it.candidateId })
+    @Test
+    fun `partial measured fragment is never included in Gemma input`() {
+        val partial = measuredFragment("partial", PixelBounds(20, 0, 280, 300)).copy(
+            completeness = CandidateCompleteness.PARTIAL_TOP
+        )
+
+        assertTrue(listOf(partial).toGemmaAdjudicationProposals(600, 800).isEmpty())
     }
 
     private fun measuredFragment(candidateId: String, bounds: PixelBounds) = FusedCandidateRegion(
         candidateId = candidateId,
         bounds = bounds,
         regionType = CandidateRegionType.CARD,
-        completeness = CandidateCompleteness.OCCLUDED,
+        completeness = CandidateCompleteness.COMPLETE,
         sources = setOf(RegionProposalSource.VISUAL_SURFACE),
         boundaryOrigins = setOf(RegionProposalSource.VISUAL_SURFACE),
         ocrSpanIds = emptySet(),

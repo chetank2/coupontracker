@@ -117,6 +117,36 @@ class CandidateSourceArtifactStore @Inject constructor(
         deleteContainedDirectory(sessionDirectory(sessionId))
     }
 
+    /**
+     * Deletes only persisted source URIs owned by [sessionId]. This supports the current
+     * per-session directory and the legacy flat `<sessionId>-original`/`-normalized` files.
+     */
+    suspend fun releaseOwned(sessionId: String, uris: List<String>): Int =
+        withContext(Dispatchers.IO) {
+            if (!sessionId.matches(PRODUCTION_SESSION_ID)) return@withContext 0
+            val root = sourceDirectory().canonicalFile
+            val sessionRoot = File(root, sessionId).canonicalFile
+            if (sessionRoot.parentFile != root) return@withContext 0
+            val legacyNames = setOf(
+                "$sessionId-original",
+                "$sessionId-normalized"
+            )
+            val deleted = uris.distinct().count { uri ->
+                val file = runCatching {
+                    Uri.parse(uri)
+                        .takeIf { it.scheme == "file" }
+                        ?.path
+                        ?.let(::File)
+                        ?.canonicalFile
+                }.getOrNull() ?: return@count false
+                val currentLayout = file.parentFile == sessionRoot
+                val legacyLayout = file.parentFile == root && file.name in legacyNames
+                file.isFile && (currentLayout || legacyLayout) && file.delete()
+            }
+            if (sessionRoot.listFiles().orEmpty().isEmpty()) sessionRoot.delete()
+            deleted
+        }
+
     private fun artifactFile(uri: String): File? {
         val parsed = Uri.parse(uri)
         if (parsed.scheme != "file") return null
@@ -128,7 +158,7 @@ class CandidateSourceArtifactStore @Inject constructor(
     private fun sourceDirectory(): File = File(context.filesDir, DIRECTORY)
 
     private fun sessionDirectory(sessionId: String): File {
-        require(sessionId.matches(Regex("[A-Za-z0-9._-]+"))) { "Invalid session identity" }
+        require(sessionId.matches(SAFE_ID)) { "Invalid session identity" }
         return File(sourceDirectory(), sessionId)
     }
 
@@ -221,5 +251,10 @@ class CandidateSourceArtifactStore @Inject constructor(
         const val DIRECTORY = "candidate_sources"
         const val ORIGINAL_FILE = "original.source"
         const val NORMALIZED_FILE = "normalized.jpg"
+        val SAFE_ID = Regex("[A-Za-z0-9._-]+")
+        val PRODUCTION_SESSION_ID = Regex(
+            "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-" +
+                "[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"
+        )
     }
 }

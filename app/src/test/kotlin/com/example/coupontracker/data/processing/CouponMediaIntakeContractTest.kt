@@ -86,7 +86,7 @@ class CouponMediaIntakeContractTest {
         assertEquals(1, dao.readyOwned("batch", "one", "file:///new", "image/png", "IMAGE", "GALLERY", "new", 21L))
     }
 
-    @Test fun `session link is idempotent for crash repair and unique across items`() = runTest {
+    @Test fun `session links are idempotent and can share a durable session`() = runTest {
         val dao = database.couponIntakeDao()
         dao.insertBatch(CouponIntakeBatch("batch", "BATCH", "READY", 2, 2, createdAt = 1L))
         dao.insertItem(CouponIntakeItem("batch", "one", 0, "a", "file:///a", "image/png", "IMAGE", "BATCH", "READY", createdAt = 1L))
@@ -94,9 +94,9 @@ class CouponMediaIntakeContractTest {
         assertEquals(1, dao.claimCas("batch", "token", 2L, 20L))
         assertEquals(1, dao.linkSessionOwned("batch", "one", "session", "token", 3L))
         assertEquals(1, dao.linkSessionOwned("batch", "one", "session", "token", 4L))
-        assertThrows(android.database.sqlite.SQLiteConstraintException::class.java) {
-            kotlinx.coroutines.runBlocking { dao.linkSessionOwned("batch", "two", "session", "token", 5L) }
-        }
+        assertEquals(1, dao.linkSessionOwned("batch", "two", "session", "token", 5L))
+        assertEquals(0, dao.linkSessionOwned("batch", "two", "other-session", "token", 6L))
+        assertEquals(listOf("session", "session"), dao.getItems("batch").map { it.sessionId })
     }
 
     @Test fun `new orchestrator recovers expired staging and submits exactly one session`() = runTest {

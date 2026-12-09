@@ -96,6 +96,14 @@ class TwoStageDetector(
         // Always assume initialization is incomplete until the end
         isInitialized = false
 
+        val assetStatus = DetectorAssetInspector.inspect(context)
+        if (!assetStatus.isAvailable) {
+            disabledReason = assetStatus.reasonCode
+            stubMode = assetStatus.state == DetectorAssetState.PLACEHOLDER
+            Log.w(TAG, "Two-stage detector unavailable: ${assetStatus.reasonCode}")
+            return
+        }
+
         // Load model manifest
         loadModelManifest()
 
@@ -257,6 +265,16 @@ class TwoStageDetector(
 
     @Synchronized
     fun isOperational(): Boolean = isInitialized && !stubMode && disabledReason == null
+
+    @Synchronized
+    fun assetStatus(): DetectorAssetStatus = if (isOperational()) {
+        DetectorAssetStatus(DetectorAssetState.AVAILABLE, "ASSETS_VALIDATED")
+    } else {
+        DetectorAssetStatus(
+            if (stubMode) DetectorAssetState.PLACEHOLDER else DetectorAssetState.INVALID,
+            disabledReason ?: "DETECTOR_NOT_INITIALIZED"
+        )
+    }
     
     private fun initializeImageProcessors() {
         stage1Processor = ImageProcessor.Builder()

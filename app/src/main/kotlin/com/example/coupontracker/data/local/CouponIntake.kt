@@ -23,7 +23,7 @@ data class CouponIntakeBatch(
     primaryKeys = ["batchId", "itemId"],
     indices = [
         Index(value = ["batchId", "ordinal"], unique = true),
-        Index(value = ["sessionId"], unique = true),
+        Index(value = ["sessionId"]),
         Index("status")
     ]
 )

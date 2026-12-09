@@ -4,11 +4,13 @@ import android.content.Context
 import android.net.Uri
 import android.util.Log
 import com.example.coupontracker.data.preferences.SecureWriteResult
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
 import com.example.coupontracker.util.SecurePreferencesManager
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.*
 import java.nio.file.Files
@@ -43,7 +45,8 @@ sealed class ImportResult {
 @Singleton
 class ModelImportManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val securePreferences: SecurePreferencesManager
+    private val securePreferences: SecurePreferencesManager,
+    private val gemmaVisionRuntime: GemmaVisionRuntime
 ) {
     companion object {
         private const val TAG = "ModelImportManager"
@@ -289,9 +292,6 @@ class ModelImportManager @Inject constructor(
                 )
             }
 
-            onProgress(ImportResult.Progress(90, "Installing Gemma Vision..."))
-            File(normalizedDir, ".vision_verified").writeText("${System.currentTimeMillis()}")
-
             val manifest = ModelManifest(
                 name = ModelCatalog.GEMMA_VISION_READER_NAME,
                 version = ModelPaths.MODEL_ID_GEMMA_VISION,
@@ -311,6 +311,9 @@ class ModelImportManager @Inject constructor(
             )
             val sizeMB = (calculateDirectorySize(normalizedDir) / 1_000_000).toInt()
             val installed = ModelMutationGuard.locked {
+                onProgress(ImportResult.Progress(90, "Checking Gemma Vision model compatibility..."))
+                gemmaVisionRuntime.validateStagedModel(modelFile)
+                File(normalizedDir, ".vision_verified").writeText("${System.currentTimeMillis()}")
                 ModelDirectoryTransactions.install(normalizedDir, gemmaDir) {
                     SecureWriteResult.SUCCESS
                 }
@@ -322,6 +325,8 @@ class ModelImportManager @Inject constructor(
             }
             onProgress(ImportResult.Progress(100, "Gemma Vision import complete"))
             ImportResult.Success(manifest, sizeMB)
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Gemma Vision import failed", e)
             ImportResult.Failed("Gemma Vision import failed: ${e.message}", e)
