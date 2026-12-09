@@ -7270,3 +7270,61 @@ helpers and enforces conservative 16 KiB input and 64-level nesting limits.
 - **Evidence:** focused parser, verifier, worker-policy, prompt, and model tests
   cover every role key/kind, privacy, no coercion, prompt size, immediate review,
   zero writes, and unchanged inference retry. Device replay remains required.
+
+## 2026-12-09: Review field confidence pilot
+
+Files changed:
+
+- `app/src/main/kotlin/com/example/coupontracker/domain/usecase/CandidateFieldReviewPolicy.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/intake/IntakePresentationAdapter.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/viewmodel/CouponFormViewModel.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/screen/CandidateFieldReviewRow.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/screen/CouponFormScreen.kt`
+- `app/src/main/kotlin/com/example/coupontracker/ui/components/UnifiedCouponForm.kt`
+- tests: `CandidateFieldReviewPolicyTest`, `CandidateSnapshotPresentationTest`
+  (`IntakePresentationAdapterTest`), `ReviewedExpiryInstantTest`,
+  `ResolveCandidateReviewUseCaseTest`, `CandidateReviewSaveUiStateTest`,
+  `CouponFormReviewDraftZeroWriteTest`
+- `docs/superpowers/specs/2026-12-09-review-field-confidence-pilot.md`,
+  `docs/knowledge-base/detailed/review-field-confidence-pilot.md`
+
+Why:
+
+- A correctly cropped, reviewable coupon stayed blocked when one field was
+  uncertain: the adapter dropped the REJECTED crop-OCR code readings and typed
+  reasons, the form gave no per-field signal, and an untouched expiry always
+  failed the exact-ms crop gate because the form round-trips it through
+  `MM/dd/yyyy`.
+
+What it solves:
+
+- Each review field shows "Strong match" / "Check this" / "Couldn't read"
+  (text plus colour), the owned crop sits beside uncertain fields, disputed
+  codes offer the exact persisted readings with none preselected, and an
+  untouched expiry keeps its persisted instant so it saves.
+- Opening, editing, selecting and leaving the draft write nothing; saving is
+  still the explicit button through the unchanged review gates.
+
+How good it is:
+
+- Labels are derived on read from existing typed rows: no schema change, no
+  OCR threshold change, no new mutation path. The expiry fix is narrow (same
+  local day only). Rules and postmortem are in
+  [review-field-confidence-pilot.md](detailed/review-field-confidence-pilot.md).
+
+Remaining risk:
+
+- App evidence may differ from the prototype fixtures (D002 may not reach the
+  disputed state on device); device proof needs explicit user approval because
+  the install migrates the user's database to version 23.
+- Re-screenshot of the same coupon rewrites the existing Coupon via
+  `saveOrMergeCoupon` (open user decision).
+- User-corrected expiry is still blocked (separate follow-up).
+
+Tests/evidence:
+
+- Failing-first per commit (compile red, then green). Full
+  `:app:testDebugUnitTest`: 1422 tests, 1 failed (baseline environmental
+  `ForegroundSurfaceBoundaryDetectorTest`, untracked fixture missing from the
+  snapshot), 6 skipped. `check_candidate_pipeline_invariants.py`,
+  `check_agent_framework.py`, `git diff --check` pass.
