@@ -8,6 +8,8 @@ import com.example.couponprototype.CandidateResult
 import com.example.couponprototype.CouponPipeline
 import com.example.couponprototype.CouponRegionDetector
 import com.example.couponprototype.CropOcr
+import com.example.couponprototype.DisputedAmount
+import com.example.couponprototype.OcrEvidenceRef
 import com.example.couponprototype.FieldAdmission
 import com.example.couponprototype.FieldDiagnostic
 import com.example.couponprototype.CouponFieldHarness
@@ -80,7 +82,9 @@ class HybridCandidateAdapter @Inject constructor(
         var outcome = CandidateStageTerminalOutcome.REVIEWED
         var settled = false
         val analysis = try {
-            project(result, session, prefix, reader) { request ->
+            project(result, session, prefix, reader, provePrice = { slot ->
+                CropOcr(context).confirmedAmount(crop.bitmap, slot)
+            }) { request ->
                 // Claim lazily, after crop and prompt validation. A failed claim also consumes this attempt.
                 if (reserved == null) {
                     reserved = false
@@ -201,6 +205,7 @@ class HybridCandidateAdapter @Inject constructor(
         internal suspend fun project(
             result: CandidateResult, session: CouponProcessingSession, prefix: String,
             reader: FieldReader = FieldReader.GEMMA_VISION,
+            provePrice: suspend (DisputedAmount) -> OcrEvidenceRef? = { null },
             provider: CouponFieldProvider
         ): CandidateCropAnalysis {
             val w = result.proposal.bounds.width()
@@ -253,9 +258,16 @@ class HybridCandidateAdapter @Inject constructor(
                     "EXPIRY".takeIf { printed != null || d.expiryState != null },
                     "CODE".takeIf { code != null || d.redeemCodeState != null }
                 ).flatMap { ids[it].orEmpty() }.toSet()
+                val offerIds = ids["OFFER"].orEmpty().takeIf { CouponFieldHarness.disputedPrice(d.description) }.orEmpty()
+                if (offer == null && offerIds.isNotEmpty() && offerIds.none { it in locked } &&
+                    offerIds.size == d.description.evidence.count { it.kind == OcrEvidenceKind.MLKIT_LINE }) {
+                    CouponFieldHarness.visualOffer(result, provePrice)?.let { verified ->
+                        notes += ReviewReading("OFFER", verified, offerIds, visualAmount = true)
+                    }
+                }
                 CouponFieldHarness.suggest(result, format, provider).forEach { (name, indices) ->
                     val selected = indices.map { byIndex.getValue(it) }
-                    if (selected.any { it.id in locked }) return@forEach
+                    if (selected.any { it.id in locked || it.id in offerIds }) return@forEach
                     notes += ReviewReading(names.getValue(name), selected.joinToString(" ") { it.text }, selected.map { it.id }, reader)
                 }
             }
@@ -276,4 +288,11 @@ class HybridCandidateAdapter @Inject constructor(
 
 enum class FieldReader { GEMMA_VISION, SELECTED_TEXT }
 
-data class ReviewReading(val field: String, val text: String, val spanIds: List<String>, val reader: FieldReader? = null)
+data class ReviewReading(
+    val field: String, val text: String, val spanIds: List<String>,
+    val reader: FieldReader? = null, val visualAmount: Boolean = false
+) {
+    init {
+        require(!visualAmount || (field == "OFFER" && reader == null))
+    }
+}

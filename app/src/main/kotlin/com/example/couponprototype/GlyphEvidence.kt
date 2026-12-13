@@ -22,8 +22,27 @@ internal object GlyphEvidence {
         val nearestAlternativeScore: Float
     )
 
-    private val templates by lazy {
-        "₹17IRF4".associateWith { character ->
+    private val templates by lazy { glyphTemplates("₹17IRF4") }
+
+    /** Compare a segmented mark with foreign currencies as well as digit/letter lookalikes. */
+    private val amountTemplates by lazy { glyphTemplates("₹$£€¥0123456789IRFTZ") }
+
+    fun confirmedRupee(bitmap: Bitmap, slot: DisputedAmount): Rect? {
+        val measured = amountInkBoxes(bitmap, slot.amountBounds, slot.expectedInkRuns) ?: return null
+        if (slot.currencyGlyphBounds != null && slot.currencyGlyphBounds != measured.first()) return null
+        val runs = glyphMasks(bitmap, slot.amountBounds)
+        if (runs.size != slot.expectedInkRuns) return null
+        val mark = runs.first()
+        if (mark.box != measured.first() || mark.box.right >= runs[1].box.left) return null
+        val distances = scores(mark, amountTemplates)
+        val rupee = distances.getValue('₹')
+        val competitor = distances.filterKeys { it != '₹' }.values.minOrNull() ?: return null
+        // Keep the existing currency detector's maximum distance and separation margin.
+        return mark.box.takeIf { rupee < 0.22f && competitor - rupee > 0.08f }
+    }
+
+    private fun glyphTemplates(characters: String) =
+        characters.associateWith { character ->
             listOf(
                 Typeface.create("sans-serif", Typeface.NORMAL),
                 Typeface.create("sans-serif", Typeface.BOLD),
@@ -45,7 +64,6 @@ internal object GlyphEvidence {
                 }
             }
         }
-    }
 
     /**
      * Returns true when the pixels show a currency glyph before a digit that ML Kit did not read as `₹`
@@ -617,8 +635,8 @@ internal object GlyphEvidence {
     private const val TRAILING_INK_CONTRAST = 85
     private const val TRAILING_INK_MIN_PIXELS = 3
 
-    private fun scores(observed: Mask): Map<Char, Float> =
-        templates.mapValues { (_, candidates) ->
+    private fun scores(observed: Mask, alphabet: Map<Char, List<Mask>> = templates): Map<Char, Float> =
+        alphabet.mapValues { (_, candidates) ->
             candidates.minOfOrNull { template ->
                 val difference = observed.pixels.indices.count { observed.pixels[it] != template.pixels[it] }
                 difference.toFloat() / observed.pixels.size +

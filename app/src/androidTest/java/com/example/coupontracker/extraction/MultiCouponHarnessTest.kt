@@ -132,6 +132,13 @@ class MultiCouponHarnessTest {
                         val readings = evidenceDao.getForCandidate(sid, id).filter {
                             it.fieldType in setOf("STORE", "OFFER", "EXPIRY", "EXPIRY_WORDING", "CODE")
                         }.map { field ->
+                            if (field.extractionStrategy == "VISUAL_AMOUNT_REREAD") {
+                                check(field.fieldType == "OFFER" && field.status == "REJECTED" && field.source == "OCR")
+                                check(field.reason == "CONFIRM_CROP_READING" && JSONArray(field.ocrSpanIdsJson).length() > 0)
+                                val offer = requireNotNull(review?.reviewFields?.offer)
+                                check(offer.prefill == null && offer.label.name == "CHECK_THIS")
+                                check(offer.suggestion != null && offer.suggestion == field.proposedValue)
+                            }
                             if (field.extractionStrategy == "MODEL_OCR_POINTER") {
                                 check(field.status == "REJECTED" && field.source == "OCR" && attempts.size == 1)
                                 check(JSONArray(field.ocrSpanIdsJson).length() > 0)

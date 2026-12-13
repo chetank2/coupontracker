@@ -290,6 +290,17 @@ class CandidateFieldReviewPolicyTest {
 
     private var sequence = 0
 
+    @Test fun visualRereadIsOnlyAnUnconfirmedOffer() {
+        val hint = row("OFFER", "Save ₹200", status = "REJECTED", strategy = "VISUAL_AMOUNT_REREAD",
+            reason = "CONFIRM_CROP_READING")
+        val review = CandidateFieldReviewPolicy.derive(listOf(hint))
+        assertEquals("Save ₹200", review.offer.suggestion)
+        assertNull(review.offer.prefill)
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.offer.label)
+        assertNull(CandidateFieldReviewPolicy.derive(listOf(hint.copy(fieldType = "STORE"))).store.suggestion)
+        assertNull(CandidateFieldReviewPolicy.derive(listOf(hint, row("OFFER", "Locked"))).offer.suggestion)
+    }
+
     private fun row(
         field: String,
         value: String? = null,

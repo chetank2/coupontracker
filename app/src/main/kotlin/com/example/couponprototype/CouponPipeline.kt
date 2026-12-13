@@ -117,6 +117,7 @@ internal class CouponPipeline(private val context: Context) {
             diagnostics = CandidateCropFieldParser.amountReviewDescription(
                 mlkit, tesseract, diagnostics, crop.bitmap.width, crop.bitmap.height
             )
+            diagnostics = CandidateCropFieldParser.recoverDisputedOfferIdentity(mlkit, tesseract, diagnostics)
         }
         return CandidateResult(
             proposal,

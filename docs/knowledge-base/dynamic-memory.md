@@ -7521,3 +7521,33 @@ Tests/evidence:
   disposable emulator with five private screenshots. Count eligible siblings
   and genuine suggestions separately from the controlled tests. No automatic
   saves or model accuracy claims follow from these tests.
+
+## 2026-12-14 — Visual amount review in the shared harness
+
+- Incident/failure. The review form could suggest 7500 for a printed ₹500
+  even though crop parsing had withheld the amount. A multiline offer
+  could also lose its independent merchant anchor during a price dispute.
+- First loss. HybridCandidateAdapter projected the selected raw line without
+  checking the description veto. Without a supported merchant or offer the
+  existing ownership check also refused the multiline case.
+- Root cause. CouponFieldHarness checked the selected line's origin but
+  never reconciled its numeric content with the pixel evidence.
+- Why previous process missed it. Tests verified line ownership, blank
+  prefills and zero writes. A wrong suggestion can satisfy all three.
+- Prevention added. CandidateCropFieldParser reuses positioned token pairs
+  and separately checks a repeated identity in a logo, caption and offer.
+  CouponPipeline keeps store recovery separate from offer proof. GlyphEvidence
+  and CropOcr compare the mark against alternative symbols and require
+  digit-only Tesseract agreement at both scales. CandidateCropExtractionService
+  and CandidateFieldReviewPolicy preserve original spans and expose only a
+  rejected VISUAL_AMOUNT_REREAD offer requiring explicit confirmation.
+- Quality and tests. VisualAmountReviewTest exercises real rendered marks,
+  foreign currencies, true digits and damaged glyphs. Harness, adapter and
+  review policy tests cover provider independence, identity, stale geometry,
+  disputes, incomplete proofs and locks. MultiCouponHarnessTest checks
+  provenance and blank prefills. Compare the entire suggested offer against
+  the independent reference separately from its verified fields.
+- Remaining prevention gap. The detector and both OCR engines can still
+  miss or disagree on small or connected glyphs. No general accuracy
+  claim follows from the five development images. Unproven offers stay
+  editable. Revert the revision 5 change to roll back.

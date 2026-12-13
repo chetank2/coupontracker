@@ -33,6 +33,17 @@ class CouponFieldHarnessTest {
         OcrRead("tess", emptyList())
     )
     private val complete = row.copy(diagnostics = row.diagnostics.copy(store = supported("Shop")))
+    @Test fun vetoedOffersNeverFallBackToRawPointers() = runTest {
+        for (reason in listOf(FieldFailureReason.DESCRIPTION_CURRENCY_UNREAD,
+            FieldFailureReason.DESCRIPTION_AMOUNT_DISAGREEMENT)) {
+            val input = complete.copy(diagnostics = complete.diagnostics.copy(description = open.copy(failure = reason)))
+            assertNull(CouponFieldHarness.visualOffer(input) { error("No proof") })
+            for (format in FieldReply.values()) {
+                assertTrue(CouponFieldHarness.suggest(input, format) { fail("Raw disputed offer"); "2" }.isEmpty())
+            }
+        }
+    }
+
     @Test fun lockedAndUnsafeRowsDoNotCallTheModel() = runTest {
         val untrusted = row.copy(proposal = RegionProposal("u", trusted.bounds, "measured"),
             diagnostics = row.diagnostics.copy(expiryState = null))

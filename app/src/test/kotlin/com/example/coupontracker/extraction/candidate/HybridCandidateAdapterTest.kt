@@ -46,6 +46,83 @@ class HybridCandidateAdapterTest {
         RedeemCodeState.NOT_VISIBLE, "Use now"
     ), OcrRead("mlkit", lines), OcrRead("tess", lines))
 
+    @Test fun multilineDisputeNeedsAllPricesAndIndependentIdentity() = runTest {
+        val body = listOf(
+            line("Expires in 5 days", 5),
+            OcrLine("Nova audio worth 4500", Rect(100, 130, 520, 160)),
+            OcrLine("NOVA", Rect(20, 150, 90, 172)),
+            OcrLine("now 7250", Rect(100, 170, 380, 198)),
+            line("Nova ★ 4.31", 220),
+            line("Code: TESTME", 275),
+            line("Use now", 330)
+        )
+        val witnesses = listOf(
+            OcrLine("Nova audio worth", Rect(100, 130, 390, 160)),
+            OcrLine("£6500", Rect(400, 130, 520, 160)),
+            OcrLine("now", Rect(100, 170, 195, 198)),
+            OcrLine("¥250", Rect(208, 170, 380, 198)),
+            OcrLine("Nova", Rect(45, 220, 115, 253))
+        )
+        val unavailable = unknown.copy(failure = FieldFailureReason.STORE_ANCHOR_MISSING)
+        val initial = row.diagnostics.copy(
+            store = unavailable, description = unknown.copy(failure = FieldFailureReason.DESCRIPTION_MISSING),
+            redeemCode = known(1), redeemCodeState = null, redeemCodeEvidenceText = null
+        )
+        val primary = OcrRead("primary", body)
+        val secondary = OcrRead("secondary", witnesses)
+        val disputed = CandidateCropFieldParser.amountReviewDescription(primary, secondary, initial, 600, 500)
+        assertNotNull(disputed.description.amountDispute)
+        fun resolve(read: OcrRead) = CandidateCropFieldParser.recoverDisputedOfferIdentity(primary, read, disputed)
+        val result = resolve(secondary)
+        assertEquals("Nova", result.store.value)
+        assertNull(result.description.value)
+        assertNull(resolve(OcrRead("secondary", witnesses.dropLast(1))).store.value)
+        assertNull(resolve(OcrRead("secondary", witnesses + witnesses.last())).store.value)
+        val input = CandidateResult(proposal, result, primary, secondary)
+        suspend fun offer(second: String?) = CouponFieldHarness.visualOffer(input) { slot ->
+            val text = if (slot.slot == 1) "4500" else second
+            text?.let { OcrEvidenceRef(OcrEvidenceKind.TESSERACT_LINE, it, slot.amountBounds) }
+        }
+        assertEquals("Nova audio worth ₹4500 now ₹250", offer("250"))
+        assertNull(offer(null))
+        assertNull(offer("251"))
+        assertNull(CouponFieldHarness.visualOffer(input) { slot ->
+            OcrEvidenceRef(OcrEvidenceKind.TESSERACT_LINE, "3500", slot.amountBounds)
+        })
+    }
+
+    @Test fun priceSuggestionPreservesRawSpansWithoutCallingEitherModel() = runTest {
+        val raw = line("Save 7200", 100)
+        val ref = OcrEvidenceRef(OcrEvidenceKind.MLKIT_LINE, raw.text, raw.bounds, 1)
+        val dispute = unknown.copy(failure = FieldFailureReason.DESCRIPTION_CURRENCY_UNREAD, evidence = listOf(
+            ref, OcrEvidenceRef(OcrEvidenceKind.PIXEL_CURRENCY_VETO, bounds = raw.bounds)
+        ))
+        val actual = lines.toMutableList().apply { set(1, raw) }
+        val native = listOf(OcrLine("Save", Rect(45,100,150,135)), OcrLine("#200", Rect(180,100,300,135)))
+        val input = row.copy(diagnostics = row.diagnostics.copy(store = known(0), description = dispute),
+            mlkit = OcrRead("mlkit", actual), tesseract = OcrRead("tess", native))
+        val stale = input.copy(mlkit = OcrRead("mlkit", lines))
+        val different = input.copy(tesseract = OcrRead("tess", native.drop(1)))
+        for (invalid in listOf(stale, different)) {
+            assertNull(CouponFieldHarness.visualOffer(invalid) { error("Mismatched source") })
+        }
+        assertNull(CouponFieldHarness.visualOffer(input) {
+            OcrEvidenceRef(OcrEvidenceKind.TESSERACT_LINE, "200", Rect(0, 0, 45, 20))
+        })
+        for (reader in FieldReader.values()) {
+            val result = HybridCandidateAdapter.project(input, session, "visual", reader, provePrice = { slot ->
+                OcrEvidenceRef(OcrEvidenceKind.TESSERACT_LINE, "200", slot.amountBounds)
+            }) { fail("Locked or disputed fields must not reach the model"); null } as CandidateCropReadyAnalysis
+            assertFalse(result.offerSupported)
+            assertTrue(result.offerText.isEmpty())
+            val offer = result.reviewReadings.single { it.visualAmount }
+            assertEquals("Save ₹200", offer.text)
+            assertEquals(listOf(result.ocrSpanIds[1]), offer.spanIds)
+            assertEquals(raw.text, result.spanRefs[1].text)
+            assertNull(offer.reader)
+        }
+    }
+
     @Test fun strongTypedBoundaryAndCurrentRevisionRequired() {
         assertTrue(proposal.fieldStageAuthorized)
         assertEquals(Rect(40, 100, 41, 800), proposal.closure?.left)

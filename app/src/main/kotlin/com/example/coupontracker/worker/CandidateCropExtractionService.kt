@@ -694,6 +694,7 @@ class CandidateCropExtractionService @Inject constructor(
             evidence(reading.field, reading.text, accepted = false, readingIds = reading.spanIds).copy(
                 extractionStrategy = when {
                     printed -> "HYBRID_EXPIRY_WORDING"
+                    reading.visualAmount -> "VISUAL_AMOUNT_REREAD"
                     reading.reader == com.example.coupontracker.extraction.candidate.FieldReader.SELECTED_TEXT -> "MODEL_OCR_POINTER"
                     else -> "GEMMA_OCR_POINTER"
                 },

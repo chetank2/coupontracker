@@ -20,6 +20,47 @@ internal object CouponFieldHarness {
     // Conservative UTF-8 input bound under the runner context, reserving vision and output space.
     const val PROMPT_BYTES = 1536 - 256 - 512
 
+    fun disputedPrice(description: FieldDiagnostic) = with(description) {
+        failure == FieldFailureReason.DESCRIPTION_CURRENCY_UNREAD ||
+            failure == FieldFailureReason.DESCRIPTION_AMOUNT_DISAGREEMENT || amountDispute != null
+    }
+
+    /** Return an editable offer only when all disputed slots have independent crop readings. */
+    suspend fun visualOffer(
+        candidate: CandidateResult,
+        prove: suspend (DisputedAmount) -> OcrEvidenceRef?
+    ): String? {
+        if (candidate.proposal.fieldAdmission != FieldAdmission.TRUSTED ||
+            !disputedPrice(candidate.diagnostics.description) ||
+            candidate.reviewCandidate()?.outcome != CandidateReviewOutcome.NEEDS_REVIEW
+        ) return null
+        val dispute = CandidateCropFieldParser.reviewAmounts(candidate) ?: return null
+        var text = dispute.template
+        for (slot in dispute.amounts) {
+            currentCoroutineContext().ensureActive()
+            val proof = try {
+                prove(slot)
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            } ?: return null
+            val measured = proof.bounds ?: return null
+            if (proof.kind != OcrEvidenceKind.TESSERACT_LINE || measured.isEmpty ||
+                !slot.amountBounds.contains(measured)
+            ) return null
+            val digits = proof.text ?: return null
+            if (digits.length != slot.digitTemplate.length || !digits.all(Char::isDigit) ||
+                digits.indices.any { i ->
+                    val options = slot.positions.singleOrNull { it.index == i }?.candidates
+                    if (options == null) digits[i] != slot.digitTemplate[i] else digits[i].toString() !in options
+                }
+            ) return null
+            text = text.replace("{${slot.slot}}", "₹$digits")
+        }
+        return text
+    }
+
     suspend fun suggest(
         candidate: CandidateResult,
         format: FieldReply = FieldReply.JSON,
@@ -34,7 +75,9 @@ internal object CouponFieldHarness {
         val requested = linkedMapOf(
             "store" to fields.store, "description" to fields.description,
             "expiry" to fields.expiry, "redeem_code" to fields.redeemCode
-        ).filterValues { it.state != ReviewFieldState.VERIFIED && it.state != ReviewFieldState.NOT_PRESENT }.keys
+        ).apply {
+            if (disputedPrice(candidate.diagnostics.description)) remove("description")
+        }.filterValues { it.state != ReviewFieldState.VERIFIED && it.state != ReviewFieldState.NOT_PRESENT }.keys
 
         val lines = candidate.mlkit.lines
         val ids = lines.indices.filter { i ->

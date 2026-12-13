@@ -12,6 +12,8 @@ import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.googlecode.tesseract.android.TessBaseAPI
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import java.io.File
 import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
@@ -42,6 +44,32 @@ internal data class AbsorbedCurrencyGlyph(val bounds: Rect, val amountRange: Int
 internal data class FocusedStoreRead(val mlkit: List<OcrLine>, val tesseract: List<OcrLine>)
 
 internal class CropOcr(private val context: Context) {
+    /** Isolate the digits only after segmenting the mark. Require agreement at both scales with
+     * the crop's original digit sequence (a fused prefix is excluded only by the measured run count). */
+    suspend fun confirmedAmount(bitmap: Bitmap, slot: DisputedAmount): OcrEvidenceRef? {
+        if (maxOf(slot.amountBounds.width(), slot.amountBounds.height()) > 1900 / 3) return null
+        val mark = GlyphEvidence.confirmedRupee(bitmap, slot) ?: return null
+        val bounds = Rect(slot.amountBounds).apply { left = mark.right }
+        val target = slot.reads.first().text.takeLast(slot.digitTemplate.length)
+        if (!target.all(Char::isDigit)) return null
+        if (slot.reads.first().text != target && slot.reads.last().text.drop(1) != target) return null
+        return withOwnedBand(bitmap, bounds) { band ->
+            for (scale in 2..3) {
+                currentCoroutineContext().ensureActive()
+                val scaled = Bitmap.createScaledBitmap(band, band.width * scale, band.height * scale, true)
+                try {
+                    val read = rawConfigurationTesseract(scaled, RawTesseractPageMode.SPARSE_TEXT)
+                    if (read.fullText.trim() != target || read.words.singleOrNull()?.text?.trim() != target) {
+                        return@withOwnedBand null
+                    }
+                } finally {
+                    scaled.recycle()
+                }
+            }
+            OcrEvidenceRef(OcrEvidenceKind.TESSERACT_LINE, target, bounds)
+        }
+    }
+
     fun boundedAmountReread(
         bitmap: Bitmap,
         lineIndex: Int,

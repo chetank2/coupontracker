@@ -618,8 +618,8 @@ internal object CandidateCropFieldParser {
     }
 
     /**
-     * Revision 70 (Amendment 1) review-only template builder. It never feeds an automatic description, a
-     * store or a reread, and it uses no `offerSpan`, R27 wrap, action-uniqueness or ML Kit block id.
+     * Revision 70 (Amendment 1) review-only template builder. It never feeds an automatic description,
+     * and it uses no `offerSpan`, R27 wrap, action-uniqueness or ML Kit block id.
      * 1. Header: exactly one ML Kit line matches [CouponRegionDetector.EXPIRY].
      * 2. Scope: the lines below the header, in reading order, up to the first structural row (a rating
      *    row, a line sharing a row with a rating-only line, a code label, or a line starting with an action
@@ -666,6 +666,44 @@ internal object CandidateCropFieldParser {
         }
         if (block.first().bounds.top < 2 * block.first().bounds.height()) return null
 
+        return pairedAmounts(mlkit, tesseract, cropWidth, cropHeight, block, rows)
+    }
+
+    /** A currency veto already identifies the offer. Never search the rest of the crop for a price. */
+    internal fun reviewAmounts(candidate: CandidateResult): AmountDispute? {
+        val description = candidate.diagnostics.description
+        val lines = description.evidence.filter { it.kind == OcrEvidenceKind.MLKIT_LINE }.map { ref ->
+            candidate.mlkit.lines.getOrNull(ref.lineIndex ?: return null)?.takeIf {
+                it.text == ref.text && it.bounds == ref.bounds
+            } ?: return null
+        }
+        if (lines.isEmpty() || lines.distinctBy { it.bounds }.size != lines.size) return null
+        val crop = candidate.proposal.bounds
+        val paired = try {
+            pairedAmounts(candidate.mlkit, candidate.tesseract, crop.width(), crop.height(), lines,
+                lines.associateWith { amountRow(it, candidate.tesseract) })
+        } catch (_: IllegalArgumentException) {
+            null
+        }?.dispute ?: return null
+        if (description.amountDispute != null) {
+            val recorded = description.amountDispute
+            return recorded.takeIf {
+                recorded.template == paired.template && recorded.amounts.map { amount ->
+                    amount.copy(currencyGlyphBounds = null, positions = amount.positions.map { it.copy(glyphBounds = null) })
+                } == paired.amounts
+            }
+        }
+        val veto = description.evidence.filter { it.kind == OcrEvidenceKind.PIXEL_CURRENCY_VETO }
+        return paired.takeIf {
+            description.failure == FieldFailureReason.DESCRIPTION_CURRENCY_UNREAD &&
+                veto.map { it.bounds }.toSet() == paired.amounts.map { it.lineBounds }.toSet()
+        }
+    }
+
+    private fun pairedAmounts(
+        mlkit: OcrRead, tesseract: OcrRead, cropWidth: Int, cropHeight: Int,
+        block: List<OcrLine>, rows: Map<OcrLine, AmountRow>
+    ): AmountReviewTemplate? {
         val parts = mutableListOf<String>()
         val amounts = mutableListOf<DisputedAmount>()
         val tesseractRefs = mutableListOf<OcrEvidenceRef>()
@@ -2220,6 +2258,46 @@ internal object CandidateCropFieldParser {
             sameRow(it.bounds, continuation.bounds) && horizontallyOverlaps(it.bounds, continuation.bounds) &&
                 containsExactPhrase(it.text, fragment)
         }
+    }
+
+    /** A rating caption alone is not a store. Require the same positioned name in both engines,
+     * a separate logo, and an exact token in the jointly read offer. */
+    internal fun recoverDisputedOfferIdentity(
+        mlkit: OcrRead,
+        tesseract: OcrRead,
+        diagnostics: CandidateFieldDiagnostics
+    ): CandidateFieldDiagnostics {
+        val description = diagnostics.description
+        val dispute = description.amountDispute ?: return diagnostics
+        if (diagnostics.store.failure != FieldFailureReason.STORE_ANCHOR_MISSING ||
+            diagnostics.redeemCode.state != FieldDiagnosticState.SUPPORTED
+        ) return diagnostics
+        val lines = mlkit.lines
+        val action = uniqueActionBounds(lines) ?: return diagnostics
+        val headline = description.evidence.filter { it.kind == OcrEvidenceKind.MLKIT_LINE }
+            .map { ref ->
+                lines.getOrNull(ref.lineIndex ?: return diagnostics)?.takeIf {
+                    it.text == ref.text && it.bounds == ref.bounds
+                } ?: return diagnostics
+            }
+        if (headline.isEmpty() || headline.any { it.bounds.bottom >= action.top }) return diagnostics
+        val rating = lines.singleOrNull { SUPPORTED_RATING_ECHO_SUFFIX.containsMatchIn(it.text) } ?: return diagnostics
+        val suffix = SUPPORTED_RATING_ECHO_SUFFIX.find(rating.text) ?: return diagnostics
+        val identity = rating.text.substring(0, suffix.range.first).trim()
+        if (!isRatingEchoIdentity(identity) || !isAdmissibleStoreIdentity(identity) ||
+            !containsExactToken(dispute.template, identity) ||
+            rating.bounds.top < headline.maxOf { it.bounds.bottom } || rating.bounds.bottom >= action.top
+        ) return diagnostics
+        val native = positionedRatingIdentity(rating, identity, tesseract) ?: return diagnostics
+        val code = lines.singleOrNull { CODE_LABEL.containsMatchIn(it.text) } ?: return diagnostics
+        if (code.bounds.top < rating.bounds.bottom || code.bounds.bottom >= action.top) return diagnostics
+        val logo = lines.singleOrNull {
+            it.bounds.right < headline.minOf { line -> line.bounds.left } &&
+                it.bounds.top >= headline.first().bounds.top && it.bounds.bottom < rating.bounds.top &&
+                it.text.trim().equals(identity, ignoreCase = true)
+        } ?: return diagnostics
+        val caption = supported(identity, mlkitRefs(lines, listOf(rating, logo)) + tesseractRefs(tesseract, listOf(native)))
+        return diagnostics.copy(store = caption)
     }
 
     private fun uniqueActionBounds(lines: List<OcrLine>): Rect? =
