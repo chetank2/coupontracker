@@ -181,6 +181,10 @@ class HybridCandidateReviewTest {
                     check(replay.isPriority)
                     verify(replay)
                     check(couponDao.getAllCoupons().first().size == index + 1)
+                    val settled = requireNotNull(sessionDao.getById(sid))
+                    check(settled.status == "COMPLETED" && settled.completedAt != null)
+                    check(settled.persistedCouponCount == 1 && settled.reviewCandidateCount == 0)
+                    check(sessionDao.observeAuthoritativeActionRequiredSessions().first().none { it.sessionId == sid })
                     Log.i(TAG, "$label exact reviewed save, replay preserved edit")
                 } finally {
                     check(resolver.delete(uri, null, null) == 1)

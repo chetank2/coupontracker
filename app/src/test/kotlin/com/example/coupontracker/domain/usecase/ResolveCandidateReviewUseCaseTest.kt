@@ -524,6 +524,21 @@ class ResolveCandidateReviewUseCaseTest {
         assertTrue(database.couponProcessingCandidateDao().observeRecoverableCandidates().first().isEmpty())
     }
 
+    @Test
+    fun rejectingLastDraftKeepsSavedPeerAndSettlesOnlyDiagnostics() = runBlocking {
+        database.seedHybridReview(SESSION)
+        insertReviewCandidate(CANDIDATE)
+        val reviews = useCase()
+        assertEquals(CandidateReviewResult.Rejected, reviews.reject(SESSION, CANDIDATE))
+        val settled = requireNotNull(database.couponProcessingSessionDao().getById(SESSION))
+        assertEquals("COMPLETED", settled.status)
+        assertEquals(0, settled.reviewCandidateCount)
+        assertEquals(1, settled.persistedCouponCount)
+        assertEquals(1, settled.rejectedCandidateCount)
+        assertEquals(CandidateReviewResult.AlreadyResolved, reviews.reject(SESSION, CANDIDATE))
+        assertEquals(settled, database.couponProcessingSessionDao().getById(SESSION))
+    }
+
     private fun useCase() = ResolveCandidateReviewUseCase(
         database,
         database.couponProcessingSessionDao(),

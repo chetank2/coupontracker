@@ -39,3 +39,22 @@ commit in CouponTracker on codex/hybrid-main-app at the parent above. Revert
 only this UI commit to restore the earlier presentation with the same schema.
 Preserve the branch. Remote policy unknown. No push, publication, PR, CI,
 review request, merge, post-merge operation or cleanup is authorized.
+
+## Revision 2, 13 December 2026 — settle completed reviews
+
+Android domain ownership. The acceptance run at b47747d38 preserved all five
+saves but left two saved uploads in the attention queue. After acceptance or
+rejection, settle the session through its existing transactional comparison
+only when a proven committed hybrid sibling leaves solely unselected,
+identity-denied hybrid companions with observed-only crop diagnostics. Keep
+the diagnostic rows and evidence. Preserve actionable drafts, recovery, lone
+denials, uncertain or active work. No UI filtering or automatic saving.
+
+Before observing the queue, apply the same rule to previously reviewed open
+sessions with prior saves. Recheck the session, revision, graph, evidence
+and leases inside the transaction. Skip stale or mismatched work. Test both
+paths, rollback, upgrade and replay. On the same five cases require intact
+saves and edits, correct counts, completion and no residual attention entry.
+HIGH risk because incorrect completion could hide recovery. Local commit on
+the same branch at b47747d38. Reverting the change restores the previous
+settlement policy while retaining user saves. No schema or remote changes.

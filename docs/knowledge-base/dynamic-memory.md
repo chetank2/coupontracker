@@ -7417,3 +7417,28 @@ Tests/evidence:
   font scaling, source viewer and five reviewed saves. No phone install or
   native model verification in Developer checks. Revert the UI commit to
   restore the previous screens without changing extraction or schema.
+
+## Hybrid review completion, 13 December 2026
+
+- Incident. Two of five saved uploads still needed attention in Vault.
+- First loss and root cause. CommitProcessingCandidateUseCase and
+  ResolveCandidateReviewUseCase counted every review status. A secondary
+  hybrid surface could hold only observed crop OCR after identity denial,
+  with no review form and no available crop recovery.
+- Why the previous process missed it. The five-case test checked saved
+  values, replay and priority edits without reading the final session.
+- Prevention added. CandidateReviewSettlement checks the active graph,
+  owned boundaries, committed sibling, single diagnostic and live leases
+  in the review transaction. Only a qualifying graph can discount those
+  companions. HomeViewModel runs the same check before queue observation
+  for matching previously reviewed sessions. Preserve all evidence and
+  coupon edits. No change to review eligibility or automatic saving.
+- Quality and evidence. Good at the Room boundary. CandidateReviewSettlementTest,
+  ResolveCandidateReviewUseCaseTest and ReviewedCandidateCommitTransactionTest
+  cover startup, rollback, acceptance, rejection, active work, mismatched
+  evidence and replay. HybridCandidateReviewTest now also checks completion,
+  counts and the attention feed. MCP status available with incomplete
+  symbol coverage. Checked exact sources directly.
+- Remaining prevention gap. Independent testing must confirm an in-place
+  upgrade with the two open sessions, restart and the five saved uploads
+  on Android. Other diagnostic shapes remain open for investigation.

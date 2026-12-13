@@ -9,6 +9,7 @@ import com.example.coupontracker.data.SortOrder
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.data.local.CouponProcessingSessionDao
+import com.example.coupontracker.domain.usecase.ReconcileCompletedHybridReviews
 import com.example.coupontracker.domain.usecase.ReconcileStalePreDurabilitySessionsUseCase
 import com.example.coupontracker.domain.usecase.RetryCandidateLayoutUseCase
 import com.example.coupontracker.domain.usecase.CouponLifecycleActions
@@ -140,6 +141,7 @@ class HomeViewModel @Inject constructor(
     private val lifecycleActions: CouponLifecycleActions,
     private val recoverSelectedVerification: RecoverSelectedCandidateVerificationUseCase,
     reconcileStalePreDurabilitySessions: ReconcileStalePreDurabilitySessionsUseCase,
+    reconcileCompletedHybridReviews: ReconcileCompletedHybridReviews,
     startupEvents: StartupEventStore
 ) : ViewModel() {
 
@@ -160,6 +162,7 @@ class HomeViewModel @Inject constructor(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
     private val processingSessions = flow {
         reconcileStalePreDurabilitySessions()
+        reconcileCompletedHybridReviews()
         emitAll(
             combine(
                 sessionDao.observeAuthoritativeLiveSessions(),

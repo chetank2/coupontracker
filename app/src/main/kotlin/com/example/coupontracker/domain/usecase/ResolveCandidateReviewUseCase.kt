@@ -31,6 +31,9 @@ data class CandidateReviewSaveCommand(
     val codeAbsence: CandidateReviewCodeAbsence? = null
 )
 
+internal suspend fun CouponProcessingCandidateDao.activeCandidates(session: CouponProcessingSession) =
+    getForRevision(session.sessionId, session.layoutRevision).filter { it.supersededByCandidateId == null }
+
 /** User-confirmed recovery for a persisted ambiguous candidate. */
 class ResolveCandidateReviewUseCase @Inject constructor(
     private val database: CouponDatabase,
@@ -128,7 +131,7 @@ class ResolveCandidateReviewUseCase @Inject constructor(
         if (candidateDao.rejectReviewCas(sessionId, candidateId, session.layoutRevision, now) != 1) {
             return@withTransaction CandidateReviewResult.AlreadyResolved
         }
-        settleSession(session.sessionId, session.layoutRevision, now)
+        database.settleCandidateReview(session, now)
         CandidateReviewResult.Rejected
     }
 
@@ -149,24 +152,6 @@ class ResolveCandidateReviewUseCase @Inject constructor(
         candidate.status !in RECOVERABLE_STATUSES ->
             CandidateReviewResult.Invalid("Candidate is not awaiting user review")
         else -> null
-    }
-
-    private suspend fun settleSession(sessionId: String, revision: Int, now: Long) {
-        val session = requireNotNull(sessionDao.getById(sessionId))
-        val candidates = candidateDao.getForRevision(sessionId, revision)
-        val activeCandidates = candidates.filter { it.supersededByCandidateId == null }
-        val remainingReview = activeCandidates.count { it.status in RECOVERABLE_STATUSES }
-        val committedCount = activeCandidates.mapNotNull { it.selectedCouponId }.distinct().size
-        check(sessionDao.settleReviewSessionCas(
-            sessionId, revision,
-            if (remainingReview == 0) "COMPLETED" else "REVIEW_REQUIRED",
-            committedCount, remainingReview,
-            activeCandidates.count { it.status == "REJECTED" },
-            if (remainingReview == 0) session.totalItems else session.processedItems,
-            if (remainingReview == 0) null else session.failureCode,
-            if (remainingReview == 0) null else session.failureReason,
-            now, if (remainingReview == 0) now else null
-        ) == 1) { "Review session changed before rejection settlement" }
     }
 
     private fun userEvidence(

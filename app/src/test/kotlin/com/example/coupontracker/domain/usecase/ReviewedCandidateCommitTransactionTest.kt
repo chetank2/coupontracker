@@ -111,6 +111,29 @@ class ReviewedCandidateCommitTransactionTest {
             }
         }
 
+    @Test fun hybridCommitSettlesOnlyAfterSuccessfulSaveAndReplayKeepsResult() = runBlocking {
+        val id = "review"
+        database.seedHybridReview(id, pendingSave = true)
+        val command = coupon(1).copy(expiryDate = null, expiryState = Coupon.ExpiryState.UNKNOWN)
+        val sessions = database.couponProcessingSessionDao()
+        val before = sessions.getById(id)
+        val evidence = userEvidence(id, "saved", 1)
+        val failure = runCatching {
+            commit.commitReviewedForTest(id, "saved", command, evidence, ReviewCommitFailurePoint.AFTER_REPOSITORY_SAVE)
+        }.exceptionOrNull()
+        assertTrue(failure is ReviewCommitInjectedFailure)
+        assertEquals(before, sessions.getById(id))
+        assertTrue(database.couponDao().getAllCoupons().first().isEmpty())
+        commit.commitReviewed(id, "saved", command, evidence)
+        val settled = requireNotNull(sessions.getById(id))
+        assertEquals("COMPLETED", settled.status)
+        assertEquals(0, settled.reviewCandidateCount)
+        assertEquals(1, settled.persistedCouponCount)
+        assertTrue(commit.commitReviewed(id, "saved", command, evidence).alreadyCommitted)
+        assertEquals(settled, sessions.getById(id))
+        assertEquals(1, database.couponDao().getAllCoupons().first().size)
+    }
+
     private suspend fun insertReviewState(sessionId: String, candidateId: String, index: Int) {
         database.couponProcessingSessionDao().insert(
             CouponProcessingSession(

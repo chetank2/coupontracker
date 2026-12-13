@@ -122,7 +122,7 @@ class CommitProcessingCandidateUseCase @Inject constructor(
                 updatedAt = now
             )
         )
-        settleReviewedGraph(sessionId, session.layoutRevision, now)
+        database.settleCandidateReview(session, now)
         CandidateCommitResult(couponId, alreadyCommitted = false)
     }
 
@@ -131,27 +131,6 @@ class CommitProcessingCandidateUseCase @Inject constructor(
         current: ReviewCommitFailurePoint
     ) {
         if (requested == current) throw ReviewCommitInjectedFailure(current)
-    }
-
-    private suspend fun settleReviewedGraph(sessionId: String, revision: Int, now: Long) {
-        val current = requireNotNull(sessionDao.getById(sessionId))
-        val active = candidateDao.getForRevision(sessionId, revision)
-            .filter { it.supersededByCandidateId == null }
-        val remaining = active.count { it.status in setOf("VALIDATED", "REVIEW_REQUIRED") }
-        val committed = active.mapNotNull { it.selectedCouponId }.distinct().size
-        check(sessionDao.settleReviewSessionCas(
-            sessionId,
-            revision,
-            if (remaining == 0) "COMPLETED" else "REVIEW_REQUIRED",
-            committed,
-            remaining,
-            active.count { it.status == "REJECTED" },
-            if (remaining == 0) current.totalItems else current.processedItems,
-            if (remaining == 0) null else current.failureCode,
-            if (remaining == 0) null else current.failureReason,
-            now,
-            if (remaining == 0) now else null
-        ) == 1) { "Review session changed before settlement" }
     }
 
     suspend operator fun invoke(
