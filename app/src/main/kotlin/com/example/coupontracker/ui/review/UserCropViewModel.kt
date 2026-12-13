@@ -12,7 +12,10 @@ import javax.inject.Inject
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+
+internal enum class CropEdge { LEFT, TOP, RIGHT, BOTTOM }
 
 data class UserCropUiState(
     val sourceUri: String? = null,
@@ -57,14 +60,17 @@ class UserCropViewModel @Inject constructor(
         }
     }
 
-    fun update(left: Float, top: Float, right: Float, bottom: Float) {
-        _uiState.value = _uiState.value.copy(
-            left = left.coerceIn(0f, right - MIN_GAP),
-            top = top.coerceIn(0f, bottom - MIN_GAP),
-            right = right.coerceIn(left + MIN_GAP, 1f),
-            bottom = bottom.coerceIn(top + MIN_GAP, 1f),
-            error = if (_uiState.value.routeValid) null else _uiState.value.error
-        )
+    internal fun update(edge: CropEdge, value: Float) {
+        if (!value.isFinite()) return
+        _uiState.update { state ->
+            val adjusted = when (edge) {
+                CropEdge.LEFT -> state.copy(left = value.coerceIn(0f, state.right - MIN_GAP))
+                CropEdge.TOP -> state.copy(top = value.coerceIn(0f, state.bottom - MIN_GAP))
+                CropEdge.RIGHT -> state.copy(right = value.coerceIn(state.left + MIN_GAP, 1f))
+                CropEdge.BOTTOM -> state.copy(bottom = value.coerceIn(state.top + MIN_GAP, 1f))
+            }
+            if (adjusted.routeValid) adjusted.copy(error = null) else adjusted
+        }
     }
 
     fun submit() {

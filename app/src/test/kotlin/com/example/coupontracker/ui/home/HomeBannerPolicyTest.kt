@@ -21,6 +21,11 @@ class HomeBannerPolicyTest {
         val banner = requireNotNull(HomeBannerPolicy.select(null, 2, "notice", emptySet()))
         assertEquals(HomeBannerKind.PROCESSING_ACTION_REQUIRED, banner.kind)
         assertTrue(banner.dismissible)
+        assertEquals("2 coupon uploads need attention.", banner.message)
+        assertEquals(
+            "1 coupon upload needs attention.",
+            HomeBannerPolicy.select(null, 1, "notice", emptySet())?.message
+        )
         assertEquals(
             HomeBannerKind.STARTUP_NOTICE,
             HomeBannerPolicy.select(

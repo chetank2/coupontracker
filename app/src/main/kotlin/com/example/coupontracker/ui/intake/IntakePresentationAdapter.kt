@@ -9,6 +9,8 @@ import com.example.coupontracker.domain.processing.CouponProcessingOutcome
 import com.example.coupontracker.domain.processing.CouponProcessingSnapshot
 import com.example.coupontracker.domain.processing.SessionStatus
 import com.example.coupontracker.domain.processing.durableOutcome
+import com.example.coupontracker.ui.components.CouponCropSelection
+import com.example.coupontracker.ui.components.ReviewSourceImage
 import java.util.Date
 import javax.inject.Inject
 import com.example.coupontracker.domain.usecase.CandidateReviewContextEligibilityInput
@@ -57,7 +59,8 @@ data class PersistedCandidatePresentation(
     val reason: String?,
     val coupon: Coupon?,
     val selectable: Boolean,
-    val reviewFields: CandidateReviewFields? = null
+    val reviewFields: CandidateReviewFields? = null,
+    val reviewSourceImage: ReviewSourceImage? = null
 )
 
 /** Maps durable typed candidate state to UI state. It never starts extraction or writes Coupons. */
@@ -197,7 +200,23 @@ class IntakePresentationAdapter @Inject constructor() {
             reason = rejectionReason ?: bundleValidationReason,
             coupon = coupon,
             selectable = reviewDecision.eligible,
-            reviewFields = reviewFields
+            reviewFields = reviewFields,
+            reviewSourceImage = snapshot.session.normalizedSourceUri
+                ?.takeIf { reviewDecision.eligible && supersededByCandidateId == null && it.isNotBlank() }
+                ?.let { uri ->
+                    ReviewSourceImage(
+                        sessionId = snapshot.session.sessionId,
+                        uri = uri,
+                        selection = CouponCropSelection.validated(
+                            sourceWidth = snapshot.session.sourceWidth,
+                            sourceHeight = snapshot.session.sourceHeight,
+                            left = cropPixelLeft,
+                            top = cropPixelTop,
+                            right = cropPixelRight,
+                            bottom = cropPixelBottom
+                        )
+                    )
+                }
         )
     }
 

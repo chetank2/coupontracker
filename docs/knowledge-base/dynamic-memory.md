@@ -7386,3 +7386,34 @@ Tests/evidence:
   unit tests and debug APK up to date, invariant and whitespace checks passed.
 - Remaining gap and follow-up — The independent emulator run must still prove
   initialization, extraction and reviewed saves. Production code is unchanged.
+
+## Ticket Wallet on hybrid review, 13 December 2026
+
+- Incident and first loss. The hybrid build saved reviewed coupons but
+  MainActivity, navigation and the form still rendered the older UI.
+- Root cause. The hybrid checkout descended from the review snapshot
+  0225ca6f7. Ticket Wallet landed separately on 0a7c7c839.
+- Why the previous process missed it. The headless checks exercised no
+  Android screens. The five Room saves exercised draft values, without
+  confirming their presentation.
+- Solution and files. App theme, launch resources, licensed type, shared
+  components and routes use the Ticket Wallet presentation delta. The
+  review adapter and ViewModel keep the later field labels, OCR hints,
+  code choices, absence and expiry handling. The session DAO and source
+  store add read-only source lookups for Details and Review. The UI state
+  matrix records the display and fallback rules.
+- Prevention added. The source query requires the saved ID and crop URI.
+  Resolve one readable source within its session. Existing recovery,
+  no-write, confidence and exact-expiry tests run beside crop alignment,
+  DAO and source-store tests. A whole-branch replacement would lose the
+  hybrid extraction.
+- Quality and evidence. Good at the source and unit boundaries. 70 focused
+  tests passed. The full Java 17 debug suite passed 1,431 with six skips.
+  App and instrumentation builds, candidate invariants and whitespace passed.
+  MCP status available with missing Compose symbols. Checked the exact Git
+  sources directly.
+- Remaining prevention gap and follow-up. Independent Tester must verify
+  the combined screens, in-place emulator update, retained rows, theme and
+  font scaling, source viewer and five reviewed saves. No phone install or
+  native model verification in Developer checks. Revert the UI commit to
+  restore the previous screens without changing extraction or schema.

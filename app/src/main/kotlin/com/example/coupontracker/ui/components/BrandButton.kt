@@ -22,6 +22,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
@@ -41,11 +42,12 @@ fun BrandButton(
     enabled: Boolean = true,
     leadingIcon: ImageVector? = null,
     compact: Boolean = false,
+    leadingPainter: Painter? = null,
 ) {
     val padding = if (compact) {
-        PaddingValues(horizontal = 14.dp, vertical = 10.dp)
+        PaddingValues(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall)
     } else {
-        PaddingValues(horizontal = 20.dp, vertical = 14.dp)
+        PaddingValues(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ButtonPadding)
     }
     val colors = MaterialTheme.colorScheme
     when (tier) {
@@ -53,29 +55,41 @@ fun BrandButton(
             onClick = onClick,
             modifier = modifier,
             enabled = enabled,
-            shape = BrandShapes.Medium,
+            shape = BrandShapes.ButtonShape,
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.primary,
-            contentColor   = colors.onPrimary,
+                contentColor = colors.onPrimary,
+                disabledContainerColor = colors.onSurface.copy(alpha = 0.12f),
+                disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
             ),
             contentPadding = padding,
-        ) { BrandButtonContent(text = text, leadingIcon = leadingIcon) }
+        ) { BrandButtonContent(text, leadingIcon, leadingPainter) }
         BrandButtonTier.Secondary -> OutlinedButton(
             onClick = onClick,
             modifier = modifier,
             enabled = enabled,
-            shape = BrandShapes.Medium,
-            border = BorderStroke(BrandSpacing.Hairline, colors.outline),
-            colors = ButtonDefaults.outlinedButtonColors(contentColor = colors.onSurface),
+            shape = BrandShapes.ButtonShape,
+            border = BorderStroke(
+                BrandSpacing.Hairline,
+                if (enabled) colors.outline else colors.onSurface.copy(alpha = 0.12f),
+            ),
+            colors = ButtonDefaults.outlinedButtonColors(
+                contentColor = colors.onSurface,
+                disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
+            ),
             contentPadding = padding,
-        ) { BrandButtonContent(text = text, leadingIcon = leadingIcon) }
+        ) { BrandButtonContent(text, leadingIcon, leadingPainter) }
         BrandButtonTier.Tertiary -> TextButton(
             onClick = onClick,
             modifier = modifier,
             enabled = enabled,
-            colors = ButtonDefaults.textButtonColors(contentColor = colors.primary),
+            shape = BrandShapes.ButtonShape,
+            colors = ButtonDefaults.textButtonColors(
+                contentColor = colors.primary,
+                disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
+            ),
             contentPadding = padding,
-        ) { BrandButtonContent(text = text, leadingIcon = leadingIcon) }
+        ) { BrandButtonContent(text, leadingIcon, leadingPainter) }
     }
 }
 
@@ -83,15 +97,19 @@ fun BrandButton(
 private fun BrandButtonContent(
     text: String,
     leadingIcon: ImageVector?,
+    leadingPainter: Painter?,
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
-        if (leadingIcon != null) {
+        if (leadingPainter != null) {
+            Icon(leadingPainter, null, Modifier.size(ButtonDefaults.IconSize))
+            Spacer(modifier = Modifier.width(BrandSpacing.ExtraSmall))
+        } else if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,
-                modifier = Modifier.size(18.dp),
+                modifier = Modifier.size(ButtonDefaults.IconSize),
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.ExtraSmall))
         }
         Text(text, style = BrandTypography.LabelLarge)
     }

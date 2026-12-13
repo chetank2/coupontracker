@@ -3,24 +3,23 @@ package com.example.coupontracker.ui.components
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
@@ -36,34 +35,40 @@ fun WalletStack(
     onMarkUsed: ((Int) -> Unit)? = null,
     onRestore: ((Int) -> Unit)? = null,
     onDelete: ((Int) -> Unit)? = null,
+    ticketWallet: Boolean = false,
+    couponKey: (Int) -> Long = { it.toLong() },
+    afterFeatured: (@Composable () -> Unit)? = null,
+    afterCoupons: (@Composable () -> Unit)? = null,
+    compactVaultRows: Boolean = false,
+    beforeCoupons: (@Composable () -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Medium),
+        verticalArrangement = Arrangement.spacedBy(if (ticketWallet) BrandSpacing.Tiny else BrandSpacing.Medium),
+        contentPadding = PaddingValues(bottom = if (ticketWallet) BrandSpacing.Small else BrandSpacing.Giant + BrandSpacing.Large),
     ) {
-        itemsIndexed(coupons) { index, model ->
+        if (beforeCoupons != null) item(key = "wallet-header") {
+            if (ticketWallet) {
+                Column(Modifier.padding(bottom = BrandSpacing.ExtraSmall)) { beforeCoupons() }
+            } else {
+                beforeCoupons()
+            }
+        }
+        itemsIndexed(coupons, key = { index, _ -> couponKey(index) }) { index, model ->
             var menuExpanded by remember(index, model) { mutableStateOf(false) }
             val markUsedAction = onMarkUsed?.takeIf { model.canMarkUsed }
             val restoreAction = onRestore?.takeIf { model.canRestore }
             val deleteAction = onDelete?.takeIf { model.canDelete }
-            Box {
-                CouponCard(
-                    model = model,
-                    state = model.state,
-                    variant = CouponCardVariant.WalletStack,
-                    isHero = index == activeIndex,
-                    showBorder = index != activeIndex,
-                    onTap = { onCouponTap(index) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-                if (markUsedAction != null || restoreAction != null || deleteAction != null) {
-                    Box(Modifier.align(Alignment.TopEnd)) {
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(
-                                Icons.Default.MoreVert,
-                                contentDescription = "Coupon actions for ${model.brandName.ifBlank { "Coupon" }}"
-                            )
-                        }
+            val headerAction: (@Composable () -> Unit)? = if (
+                markUsedAction != null || restoreAction != null || deleteAction != null
+            ) {
+                {
+                    Box {
+                        BrandIconButton(
+                            imageVector = Icons.Default.MoreVert,
+                            contentDescription = "Coupon actions for ${model.brandName.ifBlank { "Coupon" }}",
+                            onClick = { menuExpanded = true }
+                        )
                         DropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false }
@@ -89,6 +94,28 @@ fun WalletStack(
                         }
                     }
                 }
+            } else null
+            Column {
+                CouponCard(
+                    model = model,
+                    state = model.state,
+                    variant = CouponCardVariant.WalletStack,
+                    isHero = index == activeIndex,
+                    showBorder = index != activeIndex,
+                    onTap = { onCouponTap(index) },
+                    modifier = Modifier.fillMaxWidth(),
+                    headerAction = headerAction,
+                    ticketWallet = ticketWallet,
+                    compactVaultRow = compactVaultRows,
+                )
+                if (index == activeIndex) afterFeatured?.invoke()
+            }
+        }
+        if (afterCoupons != null) item(key = "wallet-footer") {
+            if (ticketWallet) {
+                Column(Modifier.padding(top = BrandSpacing.Small)) { afterCoupons() }
+            } else {
+                afterCoupons()
             }
         }
     }

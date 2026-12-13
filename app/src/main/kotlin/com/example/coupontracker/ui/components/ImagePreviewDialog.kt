@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import android.os.Build
+import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -10,15 +12,16 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -32,9 +35,9 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -43,16 +46,18 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
-import coil.compose.AsyncImage
+import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 
@@ -63,49 +68,44 @@ import coil.request.ImageRequest
 fun ImagePreviewDialog(
     imageUri: String,
     onDismiss: () -> Unit,
-    onShare: (() -> Unit)? = null
+    onShare: (() -> Unit)? = null,
+    reviewLabel: String? = null,
+    selection: CouponCropSelection? = null,
 ) {
     val context = LocalContext.current
+    val reviewLayout = reviewLabel != null
 
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(
             dismissOnBackPress = true,
             dismissOnClickOutside = true,
-            usePlatformDefaultWidth = false
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = !reviewLayout,
         )
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.95f))
-        ) {
-            // Image with zoom and pan
-            var scale by remember { mutableFloatStateOf(1f) }
-            var offsetX by remember { mutableFloatStateOf(0f) }
-            var offsetY by remember { mutableFloatStateOf(0f) }
-            var doubleTapScale by remember { mutableStateOf(false) }
-
-            SubcomposeAsyncImage(
-                model = ImageRequest.Builder(context)
-                    .data(imageUri)
-                    .crossfade(true)
-                    .build(),
-                contentDescription = "Coupon Image Preview",
-                loading = {
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        CircularProgressIndicator(
-                            color = Color.White
-                        )
+        if (reviewLayout && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            val dialogWindow = (LocalView.current.parent as? DialogWindowProvider)?.window
+            SideEffect {
+                dialogWindow?.let { window ->
+                    val attributes = window.attributes
+                    val cutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+                    if (attributes.fitInsetsTypes != 0 || attributes.layoutInDisplayCutoutMode != cutoutMode) {
+                        attributes.setFitInsetsTypes(0)
+                        attributes.layoutInDisplayCutoutMode = cutoutMode
+                        window.attributes = attributes
                     }
-                },
-                contentScale = ContentScale.Fit,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RectangleShape)
+                }
+            }
+        }
+        // Image with zoom and pan
+        var scale by remember { mutableFloatStateOf(1f) }
+        var offsetX by remember { mutableFloatStateOf(0f) }
+        var offsetY by remember { mutableFloatStateOf(0f) }
+        var doubleTapScale by remember { mutableStateOf(false) }
+
+        val previewImage: @Composable (Modifier) -> Unit = { viewport ->
+            val zoomModifier = Modifier.fillMaxSize().then(viewport)
                     .graphicsLayer(
                         scaleX = scale,
                         scaleY = scale,
@@ -149,13 +149,29 @@ fun ImagePreviewDialog(
                             }
                         )
                     }
-            )
+            if (reviewLabel != null) {
+                FittedCouponSourceImage(imageUri, reviewLabel, selection, zoomModifier, Color.White, Color.White)
+            } else {
+                SubcomposeAsyncImage(
+                    model = ImageRequest.Builder(context).data(imageUri).crossfade(true).build(),
+                    contentDescription = "Coupon Image Preview",
+                    loading = {
+                        Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = Color.White)
+                        }
+                    },
+                    contentScale = ContentScale.Fit,
+                    modifier = zoomModifier,
+                )
+            }
+        }
 
+        val topActions: @Composable () -> Unit = {
             // Top action bar
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .statusBarsPadding()
+                    .then(if (reviewLayout) Modifier else Modifier.statusBarsPadding())
                     .padding(horizontal = 8.dp, vertical = 8.dp),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -191,13 +207,11 @@ fun ImagePreviewDialog(
                 }
             }
 
+        }
+        val zoomControls: @Composable (Modifier) -> Unit = { controlsModifier ->
             // Bottom control bar
             Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .align(Alignment.BottomCenter)
-                    .navigationBarsPadding()
-                    .padding(bottom = 16.dp)
+                modifier = controlsModifier.fillMaxWidth().padding(bottom = if (reviewLayout) 8.dp else 16.dp)
             ) {
                 // Zoom indicator
                 LinearProgressIndicator(
@@ -277,13 +291,14 @@ fun ImagePreviewDialog(
                     }
                 }
             }
-
+        }
+        val zoomHint: @Composable (Modifier) -> Unit = { hintModifier ->
             // Hint text for double tap
             AnimatedVisibility(
-                visible = !doubleTapScale && scale == 1f,
+                visible = selection == null && !doubleTapScale && scale == 1f,
                 enter = fadeIn(),
                 exit = fadeOut(),
-                modifier = Modifier.align(Alignment.Center)
+                modifier = hintModifier
             ) {
                 Text(
                     text = "Double-tap to zoom",
@@ -293,6 +308,23 @@ fun ImagePreviewDialog(
                         .background(Color.Black.copy(alpha = 0.5f), shape = RoundedCornerShape(16.dp))
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
+            }
+        }
+        if (reviewLayout) {
+            Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
+                topActions()
+                Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
+                    previewImage(Modifier)
+                    zoomHint(Modifier.align(Alignment.Center))
+                }
+                zoomControls(Modifier)
+            }
+        } else {
+            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.95f))) {
+                previewImage(Modifier.clip(RectangleShape))
+                topActions()
+                zoomControls(Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                zoomHint(Modifier.align(Alignment.Center))
             }
         }
     }

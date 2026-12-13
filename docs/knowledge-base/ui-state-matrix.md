@@ -53,3 +53,13 @@ coupon.
 
 User-confirmed values must not be downgraded by later OCR, Gemma, cleanup, or
 fallback passes.
+
+## Ticket Wallet hybrid review, 13 December 2026
+
+| State | Display and action | Authority |
+|---|---|---|
+| Reviewing a selected crop | Show the session source and highlight its validated crop when dimensions and orientation align. The expand action opens the viewer. | Save retains the candidate crop URI. |
+| Strong reading | Show the field and its strong-match label. Keep the original expiry instant if the displayed day is unchanged. | The existing candidate review policy controls prefill. |
+| Disputed or missing reading | Show field-specific guidance near the input. Show a suggested OCR reading only as a hint. Typing another code clears the selected alternative. | A suggestion neither prefills nor saves a value. The user must confirm missing code when required. |
+| Saved coupon | Offer the original only when a single saved session matches the coupon ID and crop URI and its file is readable. Fall back to the saved crop. | The viewer is read-only and never replaces the saved image. |
+| Manual or Edit form | Keep the task-specific save bar. Edit requires the requested saved record to be loaded. | Saving follows the existing form action. |

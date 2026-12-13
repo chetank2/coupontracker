@@ -92,6 +92,7 @@ fun ExtractionDebugPanel(
     }
 }
 
+@Composable
 private fun statusColor(status: StageStatus): Color = when (status) {
     StageStatus.HEALTHY -> BrandColors.Success
     StageStatus.DEGRADED -> BrandColors.Warning

@@ -8,18 +8,22 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
 import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withStarted
 import com.example.coupontracker.ui.navigation.AppNavigation
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import com.example.coupontracker.util.ThemeManager
 import com.example.coupontracker.util.ThemeMode
 import dagger.hilt.android.AndroidEntryPoint
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
 import com.example.coupontracker.extraction.capture.CouponExternalIntentOwner
@@ -30,8 +34,7 @@ class MainActivity : ComponentActivity() {
 
     private val TAG = "MainActivity"
 
-    // Reference to the NavController for navigation from non-composable functions
-    private var navControllerRef: NavController? = null
+    private val navigationReady = CompletableDeferred<NavController>()
 
     @Inject
     lateinit var themeManager: ThemeManager
@@ -40,6 +43,7 @@ class MainActivity : ComponentActivity() {
     lateinit var externalIntentOwner: CouponExternalIntentOwner
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
         super.onCreate(savedInstanceState)
         Log.d(TAG, "MainActivity onCreate started")
         setContent {
@@ -53,10 +57,11 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val navController = rememberNavController()
 
-                    // Store the NavController for use in handleSharedContent
-                    navControllerRef = navController
-
                     AppNavigation(navController = navController)
+                    LaunchedEffect(navController) {
+                        navController.currentBackStackEntryFlow.first()
+                        navigationReady.complete(navController)
+                    }
                 }
             }
         }
@@ -79,15 +84,12 @@ class MainActivity : ComponentActivity() {
         val submission = externalIntentOwner.submit(intent)
         lifecycleScope.launch {
             when (val accepted = submission.await()) {
-                is ExternalCouponIntent.CouponDeepLink ->
-                    navControllerRef?.navigate(Screen.CouponDetail.createRoute(accepted.couponId)) {
-                        launchSingleTop = true
-                    }
-                is ExternalCouponIntent.SharedText -> {
-                    navControllerRef?.navigate(
-                        Screen.ManualEntryWithCode.createRoute(accepted.text)
-                    )
-                }
+                is ExternalCouponIntent.CouponDeepLink -> navigateWhenReady(
+                    Screen.CouponDetail.createRoute(accepted.couponId), singleTop = true
+                )
+                is ExternalCouponIntent.SharedText -> navigateWhenReady(
+                    Screen.ManualEntryWithCode.createRoute(accepted.text)
+                )
                 is ExternalCouponIntent.MediaBatch -> {
                     val route = accepted.processingSessionId?.let {
                         Screen.CandidateSession.createRoute(it)
@@ -96,12 +98,19 @@ class MainActivity : ComponentActivity() {
                     } else {
                         Screen.BatchScanner.createRoute(accepted.batchId)
                     }
-                    navControllerRef?.navigate(route) { launchSingleTop = true }
+                    navigateWhenReady(route, singleTop = true)
                 }
                 is ExternalCouponIntent.Failed ->
                     Log.e(TAG, "External coupon delivery failed code=${accepted.code}")
                 ExternalCouponIntent.None -> Unit
             }
+        }
+    }
+
+    private suspend fun navigateWhenReady(route: String, singleTop: Boolean = false) {
+        val controller = navigationReady.await()
+        lifecycle.withStarted {
+            controller.navigate(route) { launchSingleTop = singleTop }
         }
     }
 

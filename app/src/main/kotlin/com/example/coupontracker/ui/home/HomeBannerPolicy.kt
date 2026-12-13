@@ -47,7 +47,11 @@ object HomeBannerPolicy {
         ) {
             return HomeBanner(
                 HomeBannerKind.PROCESSING_ACTION_REQUIRED,
-                "$actionRequiredCount coupon upload${if (actionRequiredCount == 1) "" else "s"} need attention.",
+                if (actionRequiredCount == 1) {
+                    "1 coupon upload needs attention."
+                } else {
+                    "$actionRequiredCount coupon uploads need attention."
+                },
                 dismissible = true
             )
         }

@@ -12,6 +12,11 @@ import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import com.example.coupontracker.ui.settings.PrivacyAndDataScreen
+import com.example.coupontracker.ui.settings.OfflineReaderSettingsScreen
+import com.example.coupontracker.ui.settings.BackupSettingsScreen
+import com.example.coupontracker.ui.settings.AdvancedSettingsScreen
+import androidx.navigation.navigation
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.coupontracker.ui.screen.AnalyticsScreen
 import com.example.coupontracker.ui.screen.BatchScannerScreen
@@ -33,6 +38,8 @@ import com.example.coupontracker.ui.viewmodel.ScannerViewModel
 import com.example.coupontracker.ui.review.MultiCouponPreviewScreen
 import com.example.coupontracker.ui.review.UserCropScreen
 import com.example.coupontracker.domain.processing.SourceType
+
+private const val SETTINGS_GRAPH_ROUTE = "settings_graph"
 
 sealed class Screen(val route: String) {
     object Onboarding : Screen("onboarding")
@@ -82,6 +89,10 @@ sealed class Screen(val route: String) {
             "candidate_preview/${android.net.Uri.encode(sessionId)}"
     }
     object Settings : Screen("settings")
+    object PrivacyAndData : Screen("privacy_and_data")
+    object OfflineReaderSettings : Screen("settings_offline_reader")
+    object BackupSettings : Screen("settings_backup")
+    object AdvancedSettings : Screen("settings_advanced")
     object PrivacyPolicy : Screen("privacy_policy")
 
     object Analytics : Screen("analytics")
@@ -206,8 +217,26 @@ fun AppNavigation(
             )
         }
 
-        composable(Screen.Settings.route) {
-            SettingsScreen(navController = navController)
+        navigation(startDestination = Screen.Settings.route, route = SETTINGS_GRAPH_ROUTE) {
+            composable(Screen.Settings.route) { entry ->
+                val owner = remember(entry) { navController.getBackStackEntry(SETTINGS_GRAPH_ROUTE) }
+                SettingsScreen(navController, viewModel = hiltViewModel(owner))
+            }
+            composable(Screen.PrivacyAndData.route) {
+                PrivacyAndDataScreen(navController)
+            }
+            composable(Screen.OfflineReaderSettings.route) { entry ->
+                val owner = remember(entry) { navController.getBackStackEntry(SETTINGS_GRAPH_ROUTE) }
+                OfflineReaderSettingsScreen(navController, viewModel = hiltViewModel(owner))
+            }
+            composable(Screen.BackupSettings.route) { entry ->
+                val owner = remember(entry) { navController.getBackStackEntry(SETTINGS_GRAPH_ROUTE) }
+                BackupSettingsScreen(navController, viewModel = hiltViewModel(owner))
+            }
+            composable(Screen.AdvancedSettings.route) { entry ->
+                val owner = remember(entry) { navController.getBackStackEntry(SETTINGS_GRAPH_ROUTE) }
+                AdvancedSettingsScreen(navController, viewModel = hiltViewModel(owner))
+            }
         }
 
 
@@ -291,9 +320,8 @@ fun AppNavigation(
             )
         ) {
             UserCropScreen(
-                onSubmitted = {
-                    navController.popBackStack()
-                }
+                onSubmitted = { navController.popBackStack() },
+                onBack = { navController.popBackStack() },
             )
         }
 

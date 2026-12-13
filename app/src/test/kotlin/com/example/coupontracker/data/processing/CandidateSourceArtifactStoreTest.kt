@@ -10,6 +10,7 @@ import java.nio.file.Files
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assume.assumeTrue
 import org.junit.Test
@@ -37,9 +38,20 @@ class CandidateSourceArtifactStoreTest {
         assertEquals(17, first.width)
         assertEquals(23, first.height)
 
+        val canonicalOriginal = File(requireNotNull(Uri.parse(first.originalUri).path)).canonicalFile
+        assertEquals(
+            Uri.fromFile(canonicalOriginal).toString(),
+            store.readableSourceUri("source-session", first.originalUri)
+        )
+        assertNull(store.readableSourceUri("other-session", first.originalUri))
+        assertNull(store.readableSourceUri("source-session", Uri.fromFile(source).toString()))
+        assertTrue(store.canAlignCrop(first.normalizedUri, 17, 23))
+        assertFalse(store.canAlignCrop(first.normalizedUri, 23, 17))
+
         assertTrue(source.delete())
         assertTrue(store.isValid(first))
         store.release("source-session")
+        assertNull(store.readableSourceUri("source-session", first.originalUri))
         assertTrue(store.isValid(otherSession))
         val durable = File(requireNotNull(Uri.parse(first.normalizedUri).path))
         assertTrue(!durable.exists())

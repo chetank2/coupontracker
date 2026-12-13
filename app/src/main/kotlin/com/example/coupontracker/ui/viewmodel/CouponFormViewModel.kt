@@ -7,6 +7,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.local.CouponProcessingCandidate
+import com.example.coupontracker.data.processing.CandidateSourceArtifactStore
 import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.data.util.CouponDedupUtils
 import com.example.coupontracker.data.util.DescriptionUtils
@@ -30,6 +31,7 @@ import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
 import com.example.coupontracker.domain.usecase.CandidateReviewFields
 import com.example.coupontracker.util.ExtractionRecommendation
 import com.example.coupontracker.worker.CouponVerificationScheduler
+import com.example.coupontracker.ui.components.ReviewSourceImage
 import com.example.coupontracker.ui.intake.IntakePresentation
 import com.example.coupontracker.ui.intake.IntakePresentationAdapter
 import com.example.coupontracker.ui.intake.PersistedCandidatePresentation
@@ -57,7 +59,8 @@ class CouponFormViewModel @Inject constructor(
     private val resolveCandidateReview: ResolveCandidateReviewUseCase,
     private val failCandidateSessionDeadline: FailCandidateSessionDeadlineUseCase,
     private val processingCoordinator: CouponProcessingCoordinator,
-    private val presentationAdapter: IntakePresentationAdapter
+    private val presentationAdapter: IntakePresentationAdapter,
+    private val sourceArtifactStore: CandidateSourceArtifactStore
 ) : AndroidViewModel(application) {
 
     private val _uiState = MutableStateFlow(CouponFormUiState())
@@ -552,6 +555,14 @@ class CouponFormViewModel @Inject constructor(
         }
     }
 
+    suspend fun resolveReviewSource(source: ReviewSourceImage): ReviewSourceImage? {
+        val uri = sourceArtifactStore.readableSourceUri(source.sessionId, source.uri) ?: return null
+        val selection = source.selection?.takeIf {
+            sourceArtifactStore.canAlignCrop(uri, it.sourceWidth, it.sourceHeight)
+        }
+        return source.copy(uri = uri, selection = selection)
+    }
+
     private fun applyCandidate(candidate: PersistedCandidatePresentation, sessionId: String) {
         val coupon = candidate.coupon ?: return
         updateState {
@@ -560,6 +571,7 @@ class CouponFormViewModel @Inject constructor(
                 candidateStage = CandidateFormStage.REVIEW,
                 candidateSessionId = sessionId,
                 candidateId = candidate.candidateId,
+                reviewSourceImage = candidate.reviewSourceImage,
                 couponInfo = mapCouponToCouponInfo(coupon),
                 persistedImageUri = coupon.imageUri,
                 candidateReviewModels = emptyList(),
@@ -633,7 +645,8 @@ data class CouponFormUiState(
     val reviewCodeAbsence: CandidateReviewCodeAbsence? = null,
     val reviewSaveError: String? = null,
     val reviewFields: CandidateReviewFields? = null,
-    val selectedCodeAlternative: String? = null
+    val selectedCodeAlternative: String? = null,
+    val reviewSourceImage: ReviewSourceImage? = null
 )
 
 /** Preselects only a positively persisted code absence; disputed or unreadable codes preselect nothing. */

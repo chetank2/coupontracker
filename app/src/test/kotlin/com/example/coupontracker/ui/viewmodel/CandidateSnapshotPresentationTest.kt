@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.intake
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.unit.LayoutDirection
+
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
 import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence
 import com.example.coupontracker.data.local.CouponProcessingCandidate
@@ -450,6 +454,40 @@ class IntakePresentationAdapterTest {
 
         assertFalse(presentation.candidates.single().selectable)
         assertNull(presentation.candidates.single().reviewFields)
+    }
+
+    @Test
+    fun `full source review fits each current crop and keeps the saved crop URI`() {
+        val left = candidate().copy(
+            pixelLeft = 15, pixelTop = 15, pixelRight = 35, pixelBottom = 35,
+            cropPixelLeft = 10, cropPixelTop = 10, cropPixelRight = 40, cropPixelBottom = 40
+        )
+        val right = candidate(id = "second", cropUri = "file://second").copy(
+            pixelLeft = 65, pixelTop = 15, pixelRight = 85, pixelBottom = 35,
+            cropPixelLeft = 60, cropPixelTop = 10, cropPixelRight = 90, cropPixelBottom = 40
+        )
+        val current = snapshot(
+            candidates = listOf(left, right),
+            evidence = requiredEvidence() + requiredEvidence("second"),
+        )
+        val leftReview = requireNotNull(adapter.candidate(current, CANDIDATE))
+        val rightReview = requireNotNull(adapter.candidate(current, "second"))
+        assertEquals("file://crop", leftReview.coupon?.imageUri)
+        assertEquals("file://second", rightReview.coupon?.imageUri)
+
+        val drawable = Size(100f, 100f)
+        val viewport = Size(200f, 100f)
+        val leftSource = requireNotNull(leftReview.reviewSourceImage)
+        val rightSource = requireNotNull(rightReview.reviewSourceImage)
+        assertEquals("file://normalized", leftSource.uri)
+        assertEquals(leftSource.uri, rightSource.uri)
+        assertEquals(Rect(60f, 10f, 90f, 40f), leftSource.selection?.fit(drawable, viewport, LayoutDirection.Ltr))
+        assertEquals(Rect(110f, 10f, 140f, 40f), rightSource.selection?.fit(drawable, viewport, LayoutDirection.Ltr))
+
+        val noSource = current.copy(session = current.session.copy(normalizedSourceUri = null))
+        val fallback = requireNotNull(adapter.candidate(noSource, CANDIDATE))
+        assertNull(fallback.reviewSourceImage)
+        assertEquals("file://crop", fallback.coupon?.imageUri)
     }
 
     private fun snapshot(

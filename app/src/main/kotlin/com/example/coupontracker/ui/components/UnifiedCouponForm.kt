@@ -1,42 +1,53 @@
 package com.example.coupontracker.ui.components
 
 import android.net.Uri
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ColumnScope
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.Save
 import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.rememberDatePickerState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.coupontracker.R
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandTypography
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -69,9 +80,11 @@ fun UnifiedCouponForm(
     descriptionSupport: (@Composable ColumnScope.() -> Unit)? = null,
     codeSupport: (@Composable ColumnScope.() -> Unit)? = null,
     expirySupport: (@Composable ColumnScope.() -> Unit)? = null,
+    reviewContent: (@Composable () -> Unit)? = null,
+    stackedFields: Boolean = false,
+    introText: String? = null,
+    optionsContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
-    val context = LocalContext.current
-    
     // Date picker state
     var showDatePicker by remember { mutableStateOf(false) }
     val datePickerState = rememberDatePickerState()
@@ -80,93 +93,135 @@ fun UnifiedCouponForm(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(if (stackedFields) BrandSpacing.Small else BrandSpacing.Medium)
     ) {
-        // Image preview if available
-        imageUri?.let { uri ->
-            Card(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(200.dp)
-                    .padding(bottom = 8.dp),
-                shape = RoundedCornerShape(12.dp)
-            ) {
-                AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(uri)
-                        .crossfade(true)
-                        .build(),
-                    contentDescription = "Coupon Image",
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier.fillMaxSize()
+        introText?.let {
+            Text(it, style = BrandTypography.BodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (reviewContent != null) {
+            reviewContent()
+        } else if (!stackedFields && imageUri != null) {
+            CouponFormImage(imageUri)
+        }
+
+        CouponFormSection(title = stringResource(R.string.coupon_details_title), panel = reviewContent == null && !stackedFields) {
+            BrandTextField(
+                value = storeName,
+                onValueChange = onStoreNameChange,
+                label = if (stackedFields) stringResource(R.string.ticket_wallet_form_store) else "Store name",
+                placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_store_placeholder) else null,
+                modifier = Modifier.fillMaxWidth(),
+                contained = stackedFields,
+            )
+            storeSupport?.invoke(this)
+            BrandTextField(
+                value = description,
+                onValueChange = onDescriptionChange,
+                label = if (stackedFields) stringResource(R.string.ticket_wallet_form_offer) else "Description",
+                placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_offer_placeholder) else null,
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = false,
+                contained = stackedFields,
+            )
+            descriptionSupport?.invoke(this)
+        }
+
+        CouponFormSection(title = stringResource(R.string.ticket_wallet_form_redemption_section), panel = reviewContent == null && !stackedFields) {
+            val codeField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                Column(fieldModifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+                    BrandTextField(
+                        value = code,
+                        onValueChange = onCodeChange,
+                        label = if (stackedFields) stringResource(R.string.ticket_wallet_form_code) else "Redeem code",
+                        placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_optional) else null,
+                        modifier = Modifier.fillMaxWidth(),
+                        contained = stackedFields,
+                    )
+                    codeSupport?.invoke(this)
+                }
+            }
+            val expiryField: @Composable (Modifier) -> Unit = { fieldModifier ->
+                Column(fieldModifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+                    if (stackedFields) {
+                        CouponExpiryPanel(expiryDateString, Modifier.fillMaxWidth(), onClick = { showDatePicker = true })
+                    } else {
+                        BrandTextField(
+                            value = expiryDateString,
+                            onValueChange = onExpiryDateStringChange,
+                            label = if (reviewContent != null) "Expiry date" else "Expiry date (MM/DD/YYYY)",
+                            modifier = Modifier.fillMaxWidth(),
+                            readOnly = true,
+                        )
+                    }
+                    expirySupport?.invoke(this)
+                }
+            }
+            if (reviewContent != null) {
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 420.dp && LocalDensity.current.fontScale <= 1.15f) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+                            codeField(Modifier.weight(1f))
+                            expiryField(Modifier.weight(1f))
+                        }
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+                            codeField(Modifier.fillMaxWidth())
+                            expiryField(Modifier.fillMaxWidth())
+                        }
+                    }
+                }
+            } else {
+                codeField(Modifier.fillMaxWidth())
+                expiryField(Modifier.fillMaxWidth())
+            }
+            if (!stackedFields) {
+                BrandButton(
+                    text = "Select expiry date",
+                    onClick = { showDatePicker = true },
+                    modifier = Modifier.fillMaxWidth(),
+                    tier = BrandButtonTier.Secondary,
                 )
             }
         }
-        
-        BrandTextField(
-            value = storeName,
-            onValueChange = onStoreNameChange,
-            label = "Store name",
-            modifier = Modifier.fillMaxWidth()
-        )
-        storeSupport?.invoke(this)
-        
-        BrandTextField(
-            value = description,
-            onValueChange = onDescriptionChange,
-            label = "Description",
-            modifier = Modifier.fillMaxWidth(),
-            singleLine = false,
-        )
-        descriptionSupport?.invoke(this)
-        
-        BrandTextField(
-            value = code,
-            onValueChange = onCodeChange,
-            label = "Redeem code",
-            modifier = Modifier.fillMaxWidth()
-        )
-        codeSupport?.invoke(this)
-        
-        BrandTextField(
-            value = expiryDateString,
-            onValueChange = onExpiryDateStringChange,
-            label = "Expiry date (MM/DD/YYYY)",
-            modifier = Modifier.fillMaxWidth(),
-            readOnly = true
-        )
-        expirySupport?.invoke(this)
-        BrandButton(
-            text = "Select expiry date",
-            onClick = { showDatePicker = true },
-            modifier = Modifier.fillMaxWidth(),
-            tier = BrandButtonTier.Secondary,
-        )
-        
+
         BrandTextField(
             value = category,
             onValueChange = onCategoryChange,
-            label = "Category (optional)",
-            modifier = Modifier.fillMaxWidth()
+            label = if (stackedFields) stringResource(R.string.category) else "Category (optional)",
+            placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_optional) else null,
+            modifier = Modifier.fillMaxWidth(),
+            contained = stackedFields,
         )
 
         extraContentBeforeActions?.invoke(this)
-        
-        BrandButton(
-            text = if (isSaving) "Saving..." else "Save coupon",
-            onClick = onSave,
-            modifier = Modifier.fillMaxWidth(),
-            enabled = storeName.isNotBlank() && !isSaving
-        )
 
-        BrandButton(
-            text = "Copy diagnostic data",
-            onClick = onCopyLogs,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(top = 12.dp),
-            tier = BrandButtonTier.Secondary,
-        )
+        if (stackedFields) {
+            var showOptions by rememberSaveable { mutableStateOf(false) }
+            BrandButton(
+                text = stringResource(
+                    if (showOptions) R.string.ticket_wallet_form_hide_options else R.string.ticket_wallet_form_more_options
+                ),
+                onClick = { showOptions = !showOptions },
+                compact = true,
+                tier = BrandButtonTier.Tertiary,
+                modifier = Modifier.heightIn(min = 48.dp),
+            )
+            if (showOptions) {
+                imageUri?.let { CouponFormImage(it) }
+                optionsContent?.invoke(this)
+                CopyCouponDiagnostics(onCopyLogs)
+            }
+        } else {
+            if (reviewContent == null) {
+                BrandButton(
+                    text = if (isSaving) "Saving..." else "Save coupon",
+                    onClick = onSave,
+                    modifier = Modifier.fillMaxWidth(),
+                    enabled = storeName.isNotBlank() && !isSaving
+                )
+            }
+            CopyCouponDiagnostics(onCopyLogs)
+        }
         
         // Error message
         error?.let { errorMsg ->
@@ -204,6 +259,114 @@ fun UnifiedCouponForm(
             ) {
                 DatePicker(state = datePickerState)
             }
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun CouponTaskFormTopBar(title: String, onBack: () -> Unit) {
+    TopAppBar(
+        title = { Text(title, style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold)) },
+        navigationIcon = {
+            BrandIconButton(
+                painterResource(R.drawable.ticket_wallet_back),
+                stringResource(R.string.content_back),
+                onClick = onBack,
+                modifier = Modifier.padding(start = BrandSpacing.Small),
+            )
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
+    )
+}
+
+@Composable
+internal fun CouponTaskFormSaveBar(text: String, isSaving: Boolean, enabled: Boolean, onSave: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surface) {
+        BrandButton(
+            text = if (isSaving) stringResource(R.string.ticket_wallet_saving) else text,
+            onClick = onSave,
+            enabled = enabled,
+            leadingPainter = painterResource(R.drawable.ticket_wallet_check),
+            modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
+                .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ExtraSmall)
+                .heightIn(min = 52.dp),
+        )
+    }
+}
+
+@Composable
+private fun CouponExpiryPanel(date: String, modifier: Modifier, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 62.dp),
+        shape = BrandShapes.InputShape,
+        color = colors.surface,
+        contentColor = colors.onSurface,
+        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+    ) {
+        Column(Modifier.padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall)) {
+            Text(
+                stringResource(R.string.ticket_wallet_form_expiry),
+                style = BrandTypography.BodySmall,
+                color = colors.onSurfaceVariant,
+                modifier = Modifier.padding(bottom = BrandSpacing.Micro),
+            )
+            Text(date.ifBlank { stringResource(R.string.ticket_wallet_form_select_date) }, style = BrandTypography.BodyLarge)
+        }
+    }
+}
+
+@Composable
+private fun CouponFormImage(uri: Uri) {
+    Card(
+        modifier = Modifier.fillMaxWidth().height(200.dp).padding(bottom = BrandSpacing.ExtraSmall),
+        shape = BrandShapes.CardShapeSmall,
+    ) {
+        AsyncImage(
+            model = ImageRequest.Builder(LocalContext.current).data(uri).crossfade(true).build(),
+            contentDescription = "Coupon Image",
+            contentScale = ContentScale.Crop,
+            modifier = Modifier.fillMaxSize(),
+        )
+    }
+}
+
+@Composable
+private fun CopyCouponDiagnostics(onCopyLogs: () -> Unit) {
+    BrandButton(
+        text = "Copy diagnostic data",
+        onClick = onCopyLogs,
+        modifier = Modifier.fillMaxWidth(),
+        tier = BrandButtonTier.Secondary,
+    )
+}
+
+@Composable
+private fun CouponFormSection(title: String, panel: Boolean, content: @Composable ColumnScope.() -> Unit) {
+    if (!panel) {
+        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small), content = content)
+        return
+    }
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = BrandShapes.CardShape,
+        color = colors.surface,
+        contentColor = colors.onSurface,
+        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+    ) {
+        Column(
+            modifier = Modifier.padding(BrandSpacing.Medium),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+        ) {
+            Text(
+                text = title,
+                style = BrandTypography.TitleMedium,
+                modifier = Modifier.semantics { heading() },
+            )
+            content()
         }
     }
 }

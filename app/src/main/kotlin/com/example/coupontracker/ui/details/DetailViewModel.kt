@@ -6,7 +6,9 @@ import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.LiveData
+import com.example.coupontracker.data.local.CouponProcessingSessionDao
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.processing.CandidateSourceArtifactStore
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
 import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.debug.ExtractionDebugRepository
@@ -24,7 +26,9 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.mapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
@@ -41,7 +45,9 @@ class DetailViewModel @Inject constructor(
     private val notificationManager: CouponNotificationManager,
     private val debugRepository: ExtractionDebugRepository,
     private val securePreferencesManager: SecurePreferencesManager,
-    private val verificationScheduler: CouponVerificationScheduler
+    private val verificationScheduler: CouponVerificationScheduler,
+    private val processingSessionDao: CouponProcessingSessionDao,
+    private val sourceArtifactStore: CandidateSourceArtifactStore
 ) : ViewModel() {
 
     companion object {
@@ -50,6 +56,27 @@ class DetailViewModel @Inject constructor(
 
     private val _coupon = MutableStateFlow<Coupon?>(null)
     val coupon: StateFlow<Coupon?> = _coupon.asStateFlow()
+
+    internal data class OriginalScreenshot(val couponId: Long, val savedImageUri: String, val uri: String?)
+
+    internal val originalScreenshot: StateFlow<OriginalScreenshot?> = coupon
+        .map { saved -> saved?.imageUri?.takeIf(String::isNotBlank)?.let { saved.id to it } }
+        .distinctUntilChanged()
+        .flatMapLatest { key ->
+            if (key == null) {
+                flowOf(null)
+            } else {
+                val (id, imageUri) = key
+                processingSessionDao.observeSavedCouponSources(id, imageUri).mapLatest { sources ->
+                    val uri = sources.singleOrNull()?.let { source ->
+                        sourceArtifactStore.readableSourceUri(source.sessionId, source.originalSourceUri)
+                            ?: sourceArtifactStore.readableSourceUri(source.sessionId, source.normalizedSourceUri)
+                    }
+                    OriginalScreenshot(id, imageUri, uri)
+                }
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     private val _verificationQueueState = MutableStateFlow(CouponVerificationQueueState.IDLE)
     val verificationQueueState: StateFlow<CouponVerificationQueueState> = _verificationQueueState.asStateFlow()

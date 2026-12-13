@@ -1,25 +1,29 @@
 package com.example.coupontracker.ui.theme
 
+import android.os.Build
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
-import androidx.compose.ui.text.font.FontStyle
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.coupontracker.R
 
-/**
- * Vault Brand Style Guide — see docs/superpowers/specs/2026-06-13-vault-redesign-design.md
- */
+/** Shared Ticket Wallet palette and compatibility aliases. */
 object BrandColors {
+    @Immutable
     data class Palette(
         val Background: Color,
         val Surface: Color,
@@ -39,6 +43,9 @@ object BrandColors {
         val Success: Color,
         val Warning: Color,
         val Error: Color,
+        val OnError: Color,
+        val ErrorContainer: Color,
+        val OnErrorContainer: Color,
         val Info: Color,
     ) {
         // Legacy aliases for any consumer that still references "Primary".
@@ -53,101 +60,117 @@ object BrandColors {
     }
 
     val Dark = Palette(
-        Background       = Color(0xFF0D0C10),
-        Surface          = Color(0xFF16151B),
-        SurfaceVariant   = Color(0xFF22212A),
-        SurfaceElevated  = Color(0xFF1E1D24),
-        OnBackground     = Color(0xFFF7F4EE),
-        OnSurface        = Color(0xFFE6E2D9),
-        OnSurfaceVariant = Color(0xFF9C988F),
-        Muted            = Color(0xFF6B6859),
-        Stroke           = Color(0xFF2A2832),
-        Divider          = Color(0xFF1F1E27),
-        Highlight        = Color(0xFF1A1922),
-        Accent           = Color(0xFF00D69E),
-        AccentVariant    = Color(0xFF00B488),
-        OnAccent         = Color(0xFF0D0C10),
-        AccentContainer  = Color(0xFF0E2A22),
-        Success          = Color(0xFF00D69E),
-        Warning          = Color(0xFFF2C84B),
-        Error            = Color(0xFFFF4D6D),
-        Info             = Color(0xFF7BB9F2),
+        Background = Color(0xFF141414),
+        Surface = Color(0xFF1F1F1F),
+        SurfaceVariant = Color(0xFF292929),
+        SurfaceElevated = Color(0xFF242424),
+        OnBackground = Color(0xFFF7F7F7),
+        OnSurface = Color(0xFFF7F7F7),
+        OnSurfaceVariant = Color(0xFFB8B8B8),
+        Muted = Color(0xFFA4A4A4),
+        Stroke = Color(0xFFA4A4A4),
+        Divider = Color(0xFF383838),
+        Highlight = Color(0xFF343434),
+        Accent = Color(0xFFFFFFFF),
+        AccentVariant = Color(0xFFD4D4D4),
+        OnAccent = Color(0xFF141414),
+        AccentContainer = Color(0xFF292929),
+        Success = Color(0xFF00D69E),
+        Warning = Color(0xFFF2C84B),
+        Error = Color(0xFFFF7890),
+        OnError = Color(0xFF141414),
+        ErrorContainer = Color(0xFF5C2630),
+        OnErrorContainer = Color(0xFFFFCAD3),
+        Info = Color(0xFF7BB9F2),
     )
 
     val Light = Palette(
-        Background       = Color(0xFFF2EDE4),
-        Surface           = Color(0xFFFFFCF5),
-        SurfaceVariant   = Color(0xFFEAE4D9),
-        SurfaceElevated  = Color(0xFFFFFFFF),
-        OnBackground     = Color(0xFF0D0C10),
-        OnSurface        = Color(0xFF1B1A1F),
-        OnSurfaceVariant = Color(0xFF6E6A60),
-        Muted            = Color(0xFFA39E92),
-        Stroke           = Color(0xFFD9D2C5),
-        Divider          = Color(0xFFE6E1D5),
-        Highlight        = Color(0xFFFAF6EC),
-        Accent           = Color(0xFF00D69E),
-        AccentVariant    = Color(0xFF00B488),
-        OnAccent         = Color(0xFF0D0C10),
-        AccentContainer  = Color(0xFFD6F5EA),
-        Success          = Color(0xFF00D69E),
-        Warning          = Color(0xFFD9A800),
-        Error            = Color(0xFFDC3553),
-        Info             = Color(0xFF3B82F6),
+        Background = Color(0xFFF6F6F6),
+        Surface = Color(0xFFFFFFFF),
+        SurfaceVariant = Color(0xFFF0F0F0),
+        SurfaceElevated = Color(0xFFFFFFFF),
+        OnBackground = Color(0xFF171717),
+        OnSurface = Color(0xFF171717),
+        OnSurfaceVariant = Color(0xFF555555),
+        Muted = Color(0xFF656565),
+        Stroke = Color(0xFF6A6A6A),
+        Divider = Color(0xFFDCDCDC),
+        Highlight = Color(0xFFE7E7E7),
+        Accent = Color(0xFF171717),
+        AccentVariant = Color(0xFF414141),
+        OnAccent = Color(0xFFFFFFFF),
+        AccentContainer = Color(0xFFE9E9E9),
+        Success = Color(0xFF006B46),
+        Warning = Color(0xFF775200),
+        Error = Color(0xFFB4233C),
+        OnError = Color(0xFFFFFFFF),
+        ErrorContainer = Color(0xFFFCE5E8),
+        OnErrorContainer = Color(0xFF76172A),
+        Info = Color(0xFF225EA8),
     )
 
-    /** Sunset gradient — celebratory single-use only. */
+    /** Neutral highlight for the existing featured-card border and halo. */
     val SunsetGradient: Brush = Brush.linearGradient(
-        0.0f to Color(0xFFF58529),
-        0.5f to Color(0xFFDD2A7B),
-        1.0f to Color(0xFF8134AF),
+        0.0f to Color(0xFF737373),
+        0.5f to Color(0xFF828282),
+        1.0f to Color(0xFF737373),
     )
 
-    // Legacy top-level aliases default to Dark for any code that still
-    // imports BrandColors.X directly without going through Dark/Light.
-    val Background        get() = Dark.Background
-    val Surface           get() = Dark.Surface
-    val SurfaceVariant    get() = Dark.SurfaceVariant
-    val SurfaceElevated   get() = Dark.SurfaceElevated
-    val OnBackground      get() = Dark.OnBackground
-    val OnSurface         get() = Dark.OnSurface
-    val OnSurfaceVariant  get() = Dark.OnSurfaceVariant
-    val Muted             get() = Dark.Muted
-    val Stroke            get() = Dark.Stroke
-    val Divider           get() = Dark.Divider
-    val Highlight         get() = Dark.Highlight
-    val Accent            get() = Dark.Accent
-    val AccentVariant     get() = Dark.AccentVariant
-    val OnAccent          get() = Dark.OnAccent
-    val AccentContainer   get() = Dark.AccentContainer
-    val Success           get() = Dark.Success
-    val Warning           get() = Dark.Warning
-    val Error             get() = Dark.Error
-    val Info              get() = Dark.Info
-    val Primary           get() = Dark.Accent
-    val PrimaryVariant    get() = Dark.AccentVariant
-    val OnPrimary         get() = Dark.OnAccent
-    val PrimaryButton     get() = Dark.Accent
-    val SecondaryButton   get() = Dark.SurfaceVariant
-    val OnSecondaryButton get() = Dark.OnSurface
-    val TertiaryButton    get() = Color.Transparent
-    val OnTertiaryButton  get() = Dark.Accent
+    private val current: Palette @Composable get() = LocalBrandPalette.current
+
+    val Background: Color @Composable get() = current.Background
+    val Surface: Color @Composable get() = current.Surface
+    val SurfaceVariant: Color @Composable get() = current.SurfaceVariant
+    val SurfaceElevated: Color @Composable get() = current.SurfaceElevated
+    val OnBackground: Color @Composable get() = current.OnBackground
+    val OnSurface: Color @Composable get() = current.OnSurface
+    val OnSurfaceVariant: Color @Composable get() = current.OnSurfaceVariant
+    val Muted: Color @Composable get() = current.Muted
+    val Stroke: Color @Composable get() = current.Stroke
+    val Divider: Color @Composable get() = current.Divider
+    val Highlight: Color @Composable get() = current.Highlight
+    val Accent: Color @Composable get() = current.Accent
+    val AccentVariant: Color @Composable get() = current.AccentVariant
+    val OnAccent: Color @Composable get() = current.OnAccent
+    val AccentContainer: Color @Composable get() = current.AccentContainer
+    val Success: Color @Composable get() = current.Success
+    val Warning: Color @Composable get() = current.Warning
+    val Error: Color @Composable get() = current.Error
+    val Info: Color @Composable get() = current.Info
+    val Primary: Color @Composable get() = current.Primary
+    val PrimaryVariant: Color @Composable get() = current.PrimaryVariant
+    val OnPrimary: Color @Composable get() = current.OnPrimary
+    val PrimaryButton: Color @Composable get() = current.PrimaryButton
+    val SecondaryButton: Color @Composable get() = current.SecondaryButton
+    val OnSecondaryButton: Color @Composable get() = current.OnSecondaryButton
+    val TertiaryButton: Color @Composable get() = current.TertiaryButton
+    val OnTertiaryButton: Color @Composable get() = current.OnTertiaryButton
 }
 
-/**
- * Vault font families bundled in res/font.
- */
-val DisplayFamily: FontFamily = FontFamily(
-    Font(R.font.instrument_serif_regular, FontWeight.Normal),
-    Font(R.font.instrument_serif_italic, FontWeight.Normal, FontStyle.Italic),
+internal val LocalBrandPalette = staticCompositionLocalOf { BrandColors.Dark }
+
+@OptIn(ExperimentalTextApi::class)
+private fun variableFont(resourceId: Int, weight: FontWeight) = Font(
+    resourceId,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
 )
 
-val BodyFamily: FontFamily = FontFamily(
-    Font(R.font.plus_jakarta_sans_variable, FontWeight.Normal),
-    Font(R.font.plus_jakarta_sans_variable, FontWeight.Medium),
-    Font(R.font.plus_jakarta_sans_variable, FontWeight.SemiBold),
-    Font(R.font.plus_jakarta_sans_variable, FontWeight.Bold),
+val DisplayFamily: FontFamily = FontFamily(
+    variableFont(R.font.playfair_display_variable, FontWeight.Normal),
 )
+
+val BodyFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    FontFamily(
+        variableFont(R.font.dm_sans_variable, FontWeight.Normal),
+        variableFont(R.font.dm_sans_variable, FontWeight.Medium),
+        variableFont(R.font.dm_sans_variable, FontWeight.SemiBold),
+        variableFont(R.font.dm_sans_variable, FontWeight.Bold),
+    )
+} else {
+    // Earlier Android ignores variation settings. Let Compose synthesize bold from the regular face.
+    FontFamily(Font(R.font.dm_sans_variable))
+}
 
 /** Apply tabular figures to any numeric body / title / label style. */
 fun TextStyle.tabularNumerals(): TextStyle = copy(fontFeatureSettings = "tnum")
@@ -156,33 +179,32 @@ object BrandTypography {
     val DisplayHero = TextStyle(
         fontFamily = DisplayFamily,
         fontWeight = FontWeight.Normal,
-        fontStyle = FontStyle.Italic,
         fontSize = 72.sp,
         lineHeight = 76.sp,
         letterSpacing = (-2.0).sp,
     )
     val DisplayLarge = TextStyle(
-        fontFamily = DisplayFamily, fontWeight = FontWeight.Normal,
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
         fontSize = 56.sp, lineHeight = 60.sp, letterSpacing = (-1.5).sp,
     )
     val DisplayMedium = TextStyle(
-        fontFamily = DisplayFamily, fontWeight = FontWeight.Normal,
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
         fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-1.0).sp,
     )
     val DisplaySmall = TextStyle(
-        fontFamily = DisplayFamily, fontWeight = FontWeight.Normal,
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
         fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.75).sp,
     )
     val HeadlineLarge = TextStyle(
-        fontFamily = DisplayFamily, fontWeight = FontWeight.Normal,
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
         fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.5).sp,
     )
     val HeadlineMedium = TextStyle(
-        fontFamily = DisplayFamily, fontWeight = FontWeight.Normal,
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
         fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.25).sp,
     )
     val HeadlineSmall = TextStyle(
-        fontFamily = DisplayFamily, fontWeight = FontWeight.Normal,
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
         fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.sp,
     )
     val TitleLarge = TextStyle(

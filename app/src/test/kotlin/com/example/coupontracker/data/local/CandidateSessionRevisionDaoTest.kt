@@ -224,6 +224,49 @@ class CandidateSessionRevisionDaoTest {
         assertEquals(CandidateSessionInsertOutcome(replay, true), sessionDao.insertOrReuseUnresolved(replay))
     }
 
+    @Test
+    fun `saved source lookup binds exact coupon and crop and exposes ambiguous sessions`() = runBlocking {
+        val sessionDao = database.couponProcessingSessionDao()
+        val candidateDao = database.couponProcessingCandidateDao()
+        val savedCrop = "file:///saved-crop.jpg"
+        sessionDao.insert(session().copy(originalSourceUri = "file:///original.source"))
+        sessionDao.insert(session().copy(sessionId = "other-session"))
+        candidateDao.insertAll(
+            listOf(
+                CouponProcessingCandidate(
+                    SESSION, "matched", "COMMITTED", cropArtifactUri = savedCrop, selectedCouponId = 9L
+                ),
+                CouponProcessingCandidate(
+                    "other-session", "different-crop", "AUTO_SAVED",
+                    cropArtifactUri = "file:///another.jpg", selectedCouponId = 9L
+                ),
+                CouponProcessingCandidate(
+                    "other-session", "different-coupon", "COMMITTED",
+                    cropArtifactUri = savedCrop, selectedCouponId = 10L
+                ),
+                CouponProcessingCandidate(
+                    "other-session", "uncommitted", "REVIEW_REQUIRED",
+                    cropArtifactUri = savedCrop, selectedCouponId = 9L
+                )
+            )
+        )
+
+        val selected = sessionDao.observeSavedCouponSources(9L, savedCrop).first().single()
+        assertEquals(SESSION, selected.sessionId)
+        assertEquals("file:///original.source", selected.originalSourceUri)
+        assertTrue(sessionDao.observeSavedCouponSources(99L, savedCrop).first().isEmpty())
+
+        candidateDao.insertAll(
+            listOf(
+                CouponProcessingCandidate(
+                    "other-session", "ambiguous", "AUTO_SAVED",
+                    cropArtifactUri = savedCrop, selectedCouponId = 9L
+                )
+            )
+        )
+        assertEquals(2, sessionDao.observeSavedCouponSources(9L, savedCrop).first().size)
+    }
+
     private fun session() = CouponProcessingSession(
         sessionId = SESSION,
         sourceType = "GALLERY",

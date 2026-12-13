@@ -1,6 +1,7 @@
 package com.example.coupontracker.ui.settings
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
@@ -8,14 +9,15 @@ import android.os.Build
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
 import androidx.compose.ui.text.font.FontWeight
@@ -24,24 +26,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavController
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
 import com.example.coupontracker.data.preferences.SecureWriteResult
 import com.example.coupontracker.ui.navigation.Screen
-import com.example.coupontracker.util.ModelMetadataReader
 import kotlinx.coroutines.launch
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.sp
-import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.components.ThemeSelector
-import com.example.coupontracker.ui.components.DataSafetyDialog
 import com.example.coupontracker.ui.modelsettings.LicenseGateScreen
 import com.example.coupontracker.ui.modelsettings.ModelImportViewModel
 import com.example.coupontracker.ui.modelsettings.ModelLicenseGateConfig
@@ -64,79 +67,146 @@ import com.example.coupontracker.ui.theme.BrandTypography
 // Using keys from SecurePreferencesManager
 private const val GEMMA_MODEL_PAGE_URL = "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview"
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun SettingsScreen(
-    navController: NavController,
-    viewModel: SettingsViewModel = hiltViewModel()
-) {
+fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
     val context = LocalContext.current
-    var showDataSafety by remember { mutableStateOf(false) }
-    var showAdvanced by remember { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
     val settings by viewModel.settings.collectAsState()
-    val cleanupState by viewModel.cleanupState.collectAsState()
-    val notificationPermissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestPermission()
+    val themeMode by viewModel.themeMode.collectAsState()
+    var permissionGranted by remember(context) { mutableStateOf(hasNotificationPermission(context)) }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
     ) { granted ->
+        permissionGranted = hasNotificationPermission(context)
         viewModel.updateNotificationsEnabled(granted)
         Toast.makeText(
             context,
-            if (granted) "Notifications enabled" else "Notifications permission denied",
-            Toast.LENGTH_SHORT
+            if (granted) R.string.settings_reminders_enabled else R.string.settings_reminders_denied,
+            Toast.LENGTH_SHORT,
         ).show()
     }
 
-    if (showDataSafety) {
-        DataSafetyDialog(
-            onDismiss = { showDataSafety = false },
-            onLearnMore = {
-                showDataSafety = false
-                navController.navigate(Screen.PrivacyPolicy.route)
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionGranted = hasNotificationPermission(context)
             }
-        )
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    // Use a lazy initialization to avoid ANR
-    val securePreferencesManager = remember {
-        SecurePreferencesManager(context)
-    }
+    SettingsPage(stringResource(R.string.settings), onBack = { navController.popBackStack() }) {
+        SettingsSection(stringResource(R.string.settings_privacy_section)) {
+            SettingsPanel {
+                SettingsLinkRow(
+                    title = stringResource(R.string.settings_privacy_and_data),
+                    subtitle = stringResource(R.string.settings_privacy_and_data_hint),
+                    icon = R.drawable.ticket_wallet_settings_shield,
+                    onClick = { navController.navigate(Screen.PrivacyAndData.route) },
+                )
+            }
+        }
 
-    // Get model version in background to avoid ANR
-    var modelVersion by remember { mutableStateOf("Loading...") }
-    var numPatterns by remember { mutableStateOf(0) }
-
-    LaunchedEffect(Unit) {
-        // Move expensive operations to background thread
-        kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
-            try {
-                // Initialize SecurePreferencesManager in background
-                securePreferencesManager.initialize()
-
-                val modelMetadataReader = ModelMetadataReader(context)
-                val (version, patterns) = modelMetadataReader.getModelVersion()
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    modelVersion = version
-                    numPatterns = patterns
-                }
-            } catch (e: Exception) {
-                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                    modelVersion = "1.0.1"
-                    numPatterns = 25
+        SettingsSection(stringResource(R.string.settings_reminders_section)) {
+            SettingsPanel {
+                val checked = settings.notificationsEnabled && permissionGranted
+                Row(
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                        .toggleable(checked, role = Role.Switch, onValueChange = { enabled ->
+                            permissionGranted = hasNotificationPermission(context)
+                            if (enabled && !permissionGranted) {
+                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                viewModel.updateNotificationsEnabled(enabled)
+                            }
+                        })
+                        .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
+                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    SettingsRowText(
+                        title = stringResource(R.string.settings_expiry_reminders),
+                        subtitle = stringResource(R.string.settings_expiry_reminders_hint),
+                        modifier = Modifier.weight(1f),
+                    )
+                    Switch(checked = checked, onCheckedChange = null)
                 }
             }
         }
+
+        SettingsSection(stringResource(R.string.appearance)) {
+            ThemeSelector(
+                selectedThemeMode = themeMode,
+                onThemeModeSelected = viewModel::setThemeMode,
+            )
+        }
+
+        SettingsSection(stringResource(R.string.settings_tools_section)) {
+            SettingsPanel {
+                SettingsLinkRow(
+                    title = stringResource(R.string.settings_offline_reader),
+                    subtitle = stringResource(R.string.settings_offline_reader_hint),
+                    icon = R.drawable.ticket_wallet_add_scan,
+                    onClick = { navController.navigate(Screen.OfflineReaderSettings.route) },
+                )
+                SettingsDivider()
+                SettingsLinkRow(
+                    title = stringResource(R.string.settings_backup_restore),
+                    subtitle = stringResource(R.string.settings_backup_restore_hint),
+                    icon = R.drawable.ticket_wallet_add_image,
+                    onClick = { navController.navigate(Screen.BackupSettings.route) },
+                )
+                SettingsDivider()
+                SettingsLinkRow(
+                    title = stringResource(R.string.settings_advanced),
+                    subtitle = stringResource(R.string.settings_advanced_hint),
+                    icon = R.drawable.ticket_wallet_vault_gear,
+                    onClick = { navController.navigate(Screen.AdvancedSettings.route) },
+                )
+            }
+        }
     }
+}
 
-    // Get theme mode
-    val themeMode by viewModel.themeMode.collectAsState()
+private fun hasNotificationPermission(context: Context): Boolean =
+    Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+        PackageManager.PERMISSION_GRANTED
 
+@Composable
+fun OfflineReaderSettingsScreen(navController: NavController, viewModel: ModelImportViewModel) {
+    SettingsPage(stringResource(R.string.settings_offline_reader), onBack = { navController.popBackStack() }) {
+        SettingsPanel { ModelManagementCard(viewModel) }
+    }
+}
+
+@Composable
+fun BackupSettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
+    val scrollState = rememberScrollState()
+    val scope = rememberCoroutineScope()
+    SettingsPage(
+        title = stringResource(R.string.settings_backup_restore),
+        onBack = { navController.popBackStack() },
+        scrollState = scrollState,
+    ) {
+        SettingsPanel {
+            BackupRestoreCard(viewModel, onPickerReturn = { scope.launch { scrollState.animateScrollTo(0) } })
+        }
+    }
+}
+
+@Composable
+fun AdvancedSettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
+    val context = LocalContext.current
+    val cleanupState by viewModel.cleanupState.collectAsState()
     LaunchedEffect(cleanupState) {
         when (val state = cleanupState) {
             is SettingsViewModel.CleanupState.Success -> {
                 Toast.makeText(
                     context,
                     if (state.removedCount == 0) "No duplicates found" else "Removed ${state.removedCount} duplicate coupon${if (state.removedCount == 1) "" else "s"}",
-                    Toast.LENGTH_SHORT
+                    Toast.LENGTH_SHORT,
                 ).show()
             }
             is SettingsViewModel.CleanupState.Error -> {
@@ -149,198 +219,166 @@ fun SettingsScreen(
         }
     }
 
-    // UI states
-    val scrollState = rememberScrollState()
-    val coroutineScope = rememberCoroutineScope()
-
-    LaunchedEffect(Unit) {
-        scrollState.scrollTo(0)
-    }
-
-    Scaffold(
-        topBar = {
-            BrandTopBar(
-                title = "Settings",
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Default.ArrowBack, contentDescription = "Back")
-                    }
-                }
+    SettingsPage(stringResource(R.string.settings_advanced), onBack = { navController.popBackStack() }) {
+        SettingsPanel {
+            SettingsRow(
+                title = "Diagnostics",
+                subtitle = "Analytics dashboard for troubleshooting.",
+                onClick = { navController.navigate(Screen.Analytics.route) },
             )
-        }
-    ) { paddingValues ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(MaterialTheme.colorScheme.background)
-                .padding(paddingValues)
-                .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Medium)
-                .verticalScroll(scrollState),
-            horizontalAlignment = Alignment.Start,
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.SectionSpacing)
-        ) {
-            SettingsSection(title = "PRIVACY") {
-                SettingsRow(
-                    title = "Private by design",
-                    subtitle = "Coupon recognition runs on this device. Your saved coupons stay on your phone.",
-                    trailing = { CompactValue("On-device") },
-                )
-                SettingsDivider()
-                SettingsRow(
-                    title = stringResource(id = R.string.settings_data_safety_title),
-                    subtitle = stringResource(id = R.string.settings_data_safety_summary),
-                    onClick = { showDataSafety = true },
-                )
-                SettingsDivider()
-                SettingsRow(
-                    title = "Privacy policy",
-                    subtitle = "Read how Coupon Tracker handles your data.",
-                    onClick = { navController.navigate(Screen.PrivacyPolicy.route) },
-                )
+            SettingsDivider()
+            SettingsRow(
+                title = "Reader learning",
+                subtitle = "Review extraction learning signals.",
+                onClick = { navController.navigate(Screen.ExtractionDashboard.route) },
+            )
+            SettingsDivider()
+            SettingsRow(
+                title = "Clean duplicate coupons",
+                subtitle = when (val state = cleanupState) {
+                    SettingsViewModel.CleanupState.Running -> "Checking saved coupons..."
+                    is SettingsViewModel.CleanupState.Success -> "Last cleanup removed ${state.removedCount} duplicate coupons."
+                    SettingsViewModel.CleanupState.MetadataReset -> "Stale extraction metadata was cleared."
+                    else -> "Merge repeated scans of the same coupon."
+                },
+                onClick = { viewModel.cleanupDuplicateCoupons() },
+            )
+            SettingsDivider()
+            SettingsRow(
+                title = "Reset extraction metadata",
+                subtitle = "Clear OCR/debug/verification state without deleting saved coupons.",
+                onClick = { viewModel.resetExtractionMetadata() },
+            )
+            SettingsDivider()
+            val commitHash = remember(BuildConfig.APP_VERSION) {
+                BuildConfig.APP_VERSION.split("-").firstOrNull { it.startsWith("g") }?.removePrefix("g")
             }
-
-            SettingsSection(title = "MODEL") {
-                ModelManagementCard()
-            }
-
-            SettingsSection(title = "BACKUP") {
-                BackupRestoreCard(
-                    viewModel = viewModel,
-                    onPickerReturn = {
-                        coroutineScope.launch { scrollState.animateScrollTo(0) }
-                    },
-                )
-            }
-
-            SettingsSection(title = "NOTIFICATIONS") {
-                SettingsRow(
-                    title = "Expiry reminders",
-                    subtitle = if (settings.notificationsEnabled) {
-                        "Reminder notifications are enabled."
-                    } else {
-                        "Turn on notifications for saved coupon reminders."
-                    },
-                    trailing = {
-                        Switch(
-                            checked = settings.notificationsEnabled,
-                            onCheckedChange = { enabled ->
-                                if (enabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-                                ) {
-                                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                                } else {
-                                    viewModel.updateNotificationsEnabled(enabled)
-                                }
-                            }
-                        )
-                    },
-                )
-            }
-
-            SettingsSection(title = "APPEARANCE") {
-                ThemeSelector(
-                    selectedThemeMode = themeMode,
-                    onThemeModeSelected = { newThemeMode ->
-                        viewModel.setThemeMode(newThemeMode)
-                    },
-                    modifier = Modifier.padding(vertical = BrandSpacing.ExtraSmall),
-                )
-            }
-
-            SettingsSection(title = "ADVANCED") {
-                SettingsRow(
-                    title = "Advanced",
-                    subtitle = "Diagnostics and internal tools.",
-                    onClick = { showAdvanced = !showAdvanced },
-                    trailing = {
-                        Icon(
-                            imageVector = if (showAdvanced) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    },
-                )
-
-                if (showAdvanced) {
-                    SettingsDivider()
-                    SettingsRow(
-                        title = "Diagnostics",
-                        subtitle = "Analytics dashboard for troubleshooting.",
-                        onClick = { navController.navigate(Screen.Analytics.route) },
-                    )
-                    SettingsDivider()
-                    SettingsRow(
-                        title = "Reader learning",
-                        subtitle = "Review extraction learning signals.",
-                        onClick = { navController.navigate(Screen.ExtractionDashboard.route) },
-                    )
-                    SettingsDivider()
-                    SettingsRow(
-                        title = "Clean duplicate coupons",
-                        subtitle = when (cleanupState) {
-                            SettingsViewModel.CleanupState.Running -> "Checking saved coupons..."
-                            is SettingsViewModel.CleanupState.Success -> "Last cleanup removed ${(cleanupState as SettingsViewModel.CleanupState.Success).removedCount} duplicate coupons."
-                            SettingsViewModel.CleanupState.MetadataReset -> "Stale extraction metadata was cleared."
-                            else -> "Merge repeated scans of the same coupon."
-                        },
-                        onClick = { viewModel.cleanupDuplicateCoupons() },
-                    )
-                    SettingsDivider()
-                    SettingsRow(
-                        title = "Reset extraction metadata",
-                        subtitle = "Clear OCR/debug/verification state without deleting saved coupons.",
-                        onClick = { viewModel.resetExtractionMetadata() },
-                    )
-
-                    val commitHash = remember(BuildConfig.APP_VERSION) {
-                        BuildConfig.APP_VERSION.split("-").firstOrNull { it.startsWith("g") }?.removePrefix("g")
+            SettingsRow(
+                title = "App version",
+                subtitle = buildString {
+                    append("A private wallet for coupon codes and expiry dates.")
+                    if (commitHash != null) {
+                        append(" ")
+                        append(stringResource(R.string.settings_build_commit, commitHash))
                     }
-                    SettingsDivider()
-                    SettingsRow(
-                        title = "App version",
-                        subtitle = buildString {
-                            append("A private wallet for coupon codes and expiry dates.")
-                            if (commitHash != null) {
-                                append(" ")
-                                append(stringResource(id = R.string.settings_build_commit, commitHash))
-                            }
-                        },
-                        trailing = { CompactValue(BuildConfig.APP_VERSION) },
-                    )
-                }
-            }
+                },
+                trailing = { CompactValue(BuildConfig.APP_VERSION) },
+            )
         }
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun SettingsSection(
+internal fun SettingsPage(
     title: String,
+    onBack: () -> Unit,
+    scrollState: ScrollState = rememberScrollState(),
+    actions: @Composable RowScope.() -> Unit = {},
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val colors = MaterialTheme.colorScheme
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = {
+                    Text(
+                        title,
+                        style = BrandTypography.HeadlineSmall.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                        modifier = Modifier.semantics { heading() },
+                    )
+                },
+                navigationIcon = {
+                    FilledTonalIconButton(
+                        onClick = onBack,
+                        modifier = Modifier.padding(start = BrandSpacing.Medium),
+                        colors = IconButtonDefaults.filledTonalIconButtonColors(
+                            containerColor = colors.surface,
+                            contentColor = colors.onSurface,
+                        ),
+                        shape = BrandShapes.PillShape,
+                    ) {
+                        Icon(
+                            painterResource(R.drawable.ticket_wallet_back),
+                            contentDescription = stringResource(R.string.content_back),
+                            modifier = Modifier.size(19.dp),
+                        )
+                    }
+                },
+                actions = actions,
+                colors = TopAppBarDefaults.topAppBarColors(
+                    containerColor = colors.background,
+                    scrolledContainerColor = colors.background,
+                ),
+            )
+        },
+        containerColor = colors.background,
+    ) { insets ->
+        Column(
+            modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(scrollState)
+                .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.Small),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+            content = content,
+        )
+    }
+}
+
+@Composable
+private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
         Text(
-            text = title,
-            style = BrandTypography.LabelMedium.copy(
-                letterSpacing = 1.8.sp,
-            ),
+            title,
+            style = BrandTypography.TitleSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.semantics { heading() },
         )
-        Surface(
-            modifier = Modifier
-                .fillMaxWidth()
-                .border(
-                    width = BrandSpacing.Hairline,
-                    color = MaterialTheme.colorScheme.outline,
-                    shape = BrandShapes.Large,
-                ),
-            shape = BrandShapes.Large,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 0.dp,
-            shadowElevation = 0.dp,
+        content()
+    }
+}
+
+@Composable
+private fun SettingsPanel(content: @Composable ColumnScope.() -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = BrandShapes.CardShape,
+        color = colors.surface,
+        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+    ) {
+        Column(content = content)
+    }
+}
+
+@Composable
+private fun SettingsLinkRow(title: String, subtitle: String, icon: Int, onClick: () -> Unit) {
+    val colors = MaterialTheme.colorScheme
+    Row(
+        modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick)
+            .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Box(
+            modifier = Modifier.size(32.dp).background(colors.secondaryContainer, BrandShapes.Small),
+            contentAlignment = Alignment.Center,
         ) {
-            Column(content = content)
+            Icon(painterResource(icon), null, Modifier.size(19.dp), tint = colors.onSecondaryContainer)
         }
+        SettingsRowText(title, subtitle, Modifier.weight(1f))
+        Icon(
+            painterResource(R.drawable.ticket_wallet_settings_right),
+            contentDescription = null,
+            modifier = Modifier.size(15.dp),
+            tint = colors.onSurfaceVariant,
+        )
+    }
+}
+
+@Composable
+private fun SettingsRowText(title: String, subtitle: String, modifier: Modifier = Modifier) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Micro)) {
+        Text(title, style = BrandTypography.TitleSmall)
+        Text(subtitle, style = BrandTypography.BodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -414,9 +452,8 @@ private fun CompactValue(text: String) {
 
 
 @Composable
-private fun ModelManagementCard() {
+private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
     val context = LocalContext.current
-    val modelImportViewModel: ModelImportViewModel = hiltViewModel()
     val uiState by modelImportViewModel.uiState.collectAsState()
 
     val securePrefsManager = remember { SecurePreferencesManager(context) }

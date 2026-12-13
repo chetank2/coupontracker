@@ -70,7 +70,8 @@ class CouponFormReviewDraftZeroWriteTest {
             resolveCandidateReview,
             failDeadline,
             coordinator,
-            IntakePresentationAdapter()
+            IntakePresentationAdapter(),
+            mockk()
         )
         val store = ViewModelStore()
         ViewModelProvider(store, object : ViewModelProvider.Factory {

@@ -6,6 +6,7 @@ import com.example.coupontracker.data.local.CouponProcessingSessionDao
 import com.example.coupontracker.domain.usecase.SubmitUserCropOutcome
 import com.example.coupontracker.domain.usecase.SubmitUserCropResult
 import com.example.coupontracker.domain.usecase.SubmitUserCropUseCase
+import com.example.coupontracker.extraction.candidate.PixelBounds
 import io.mockk.coEvery
 import io.mockk.coVerify
 import io.mockk.mockk
@@ -17,6 +18,7 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.After
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
@@ -45,7 +47,7 @@ class UserCropViewModelTest {
         advanceUntilIdle()
 
         val originalError = viewModel.uiState.value.error
-        viewModel.update(0.1f, 0.1f, 0.8f, 0.8f)
+        viewModel.update(CropEdge.BOTTOM, 0f)
         viewModel.submit()
         advanceUntilIdle()
 
@@ -54,6 +56,72 @@ class UserCropViewModelTest {
         assertTrue(viewModel.uiState.value.error == originalError)
         coVerify(exactly = 0) { submitUserCrop(any(), any(), any(), any()) }
     }
+
+    @Test
+    fun `moving bottom to zero clamps bottom and leaves top in place`() = runTest(dispatcher) {
+        coEvery { sessionDao.getById(SESSION_ID) } returns session()
+        val viewModel = viewModel()
+        advanceUntilIdle()
+        val before = viewModel.uiState.value
+
+        viewModel.update(CropEdge.BOTTOM, 0f)
+
+        val after = viewModel.uiState.value
+        assertEquals(before.copy(bottom = before.top + 0.05f), after)
+    }
+
+    @Test
+    fun `alternating slider extremes preserve opposing edges and submit bounded pixels`() =
+        runTest(dispatcher) {
+            coEvery { sessionDao.getById(SESSION_ID) } returns session()
+            coEvery { submitUserCrop(any(), any(), any(), any()) } returns
+                SubmitUserCropResult("candidate", SubmitUserCropOutcome.CREATED)
+            val viewModel = viewModel()
+            advanceUntilIdle()
+
+            val extremes = listOf(
+                CropEdge.LEFT to 1f,
+                CropEdge.RIGHT to 0f,
+                CropEdge.TOP to 1f,
+                CropEdge.BOTTOM to 0f,
+                CropEdge.RIGHT to 1f,
+                CropEdge.LEFT to 0f,
+                CropEdge.BOTTOM to 1f,
+                CropEdge.TOP to 0f,
+            )
+            for ((edge, value) in extremes) {
+                val before = viewModel.uiState.value
+                viewModel.update(edge, value)
+                val after = viewModel.uiState.value
+                val changedEdgeOnly = when (edge) {
+                    CropEdge.LEFT -> before.copy(left = after.left)
+                    CropEdge.TOP -> before.copy(top = after.top)
+                    CropEdge.RIGHT -> before.copy(right = after.right)
+                    CropEdge.BOTTOM -> before.copy(bottom = after.bottom)
+                }
+                assertEquals(changedEdgeOnly, after)
+                assertTrue(after.left >= 0f && after.right <= 1f && after.right - after.left >= 0.049999f)
+                assertTrue(after.top >= 0f && after.bottom <= 1f && after.bottom - after.top >= 0.049999f)
+            }
+
+            viewModel.update(CropEdge.LEFT, 0.25f)
+            viewModel.update(CropEdge.TOP, 0.20f)
+            viewModel.update(CropEdge.RIGHT, 0.75f)
+            viewModel.update(CropEdge.BOTTOM, 0.80f)
+            val beforeNonFinite = viewModel.uiState.value
+            viewModel.update(CropEdge.LEFT, Float.NaN)
+            viewModel.update(CropEdge.TOP, Float.NEGATIVE_INFINITY)
+            viewModel.update(CropEdge.RIGHT, Float.POSITIVE_INFINITY)
+            assertEquals(beforeNonFinite, viewModel.uiState.value)
+
+            viewModel.submit()
+            advanceUntilIdle()
+
+            coVerify(exactly = 1) {
+                submitUserCrop(SESSION_ID, REVISION, PixelBounds(25, 20, 75, 80), null)
+            }
+            assertTrue(viewModel.uiState.value.submitted)
+        }
 
     @Test
     fun `only created and existing outcomes navigate`() = runTest(dispatcher) {

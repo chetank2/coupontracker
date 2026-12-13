@@ -1,5 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
+    <style name="Theme.CouponTracker.TicketWalletLaunchBase" parent="Theme.AppCompat.NoActionBar">
+        <item name="android:statusBarColor">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:windowLightStatusBar">false</item>
+        <item name="android:windowLightNavigationBar">false</item>
+    </style>
+
+    <style name="Theme.CouponTracker.TicketWalletLaunch" parent="Theme.CouponTracker.TicketWalletLaunchBase">
+        <item name="android:windowBackground">@drawable/ticket_wallet_launch_background</item>
+    </style>
+
     <!-- Base application theme. -->
     <style name="Theme.CouponTracker" parent="Theme.MaterialComponents.Light.NoActionBar">
         <!-- Primary brand colors -->

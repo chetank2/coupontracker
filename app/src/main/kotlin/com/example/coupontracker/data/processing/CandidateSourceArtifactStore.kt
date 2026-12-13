@@ -113,6 +113,36 @@ class CandidateSourceArtifactStore @Inject constructor(
             sha256(original) == artifact.contentHash
     }
 
+    /** Read only the complete, readable source file owned by this exact session. */
+    suspend fun readableSourceUri(sessionId: String, uri: String?): String? =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val file = uri?.let(::artifactFile) ?: return@runCatching null
+                val expectedDirectory = File(sourceDirectory().canonicalFile, sessionDirectory(sessionId).name)
+                if (file.parentFile != expectedDirectory ||
+                    file.name !in setOf(ORIGINAL_FILE, NORMALIZED_FILE) ||
+                    !file.isFile || !file.canRead() || file.length() == 0L
+                ) return@runCatching null
+                decodeBounds(file)
+                Uri.fromFile(file).toString()
+            }.getOrNull()
+        }
+
+    /** Crop coordinates use the stored, untransformed pixels of the normalized file. */
+    suspend fun canAlignCrop(uri: String, width: Int, height: Int): Boolean =
+        withContext(Dispatchers.IO) {
+            runCatching {
+                val file = artifactFile(uri) ?: return@runCatching false
+                val orientation = ExifInterface(file).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_UNDEFINED
+                )
+                val untransformed = orientation == ExifInterface.ORIENTATION_NORMAL ||
+                    orientation == ExifInterface.ORIENTATION_UNDEFINED
+                untransformed && decodeBounds(file) == (width to height)
+            }.getOrDefault(false)
+        }
+
     suspend fun release(sessionId: String) = withContext(Dispatchers.IO) {
         deleteContainedDirectory(sessionDirectory(sessionId))
     }

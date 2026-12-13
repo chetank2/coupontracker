@@ -316,8 +316,27 @@ data class CandidateSessionInsertOutcome(
     val inserted: Boolean
 )
 
+data class SavedCouponSource(
+    val sessionId: String,
+    val originalSourceUri: String?,
+    val normalizedSourceUri: String?
+)
+
 @Dao
 interface CouponProcessingSessionDao {
+    @Query(
+        """
+        SELECT DISTINCT session.sessionId, session.originalSourceUri, session.normalizedSourceUri
+        FROM coupon_processing_candidates AS candidate
+        JOIN coupon_processing_sessions AS session ON session.sessionId = candidate.sessionId
+        WHERE candidate.selectedCouponId = :couponId
+          AND candidate.cropArtifactUri = :savedCropUri
+          AND candidate.status IN ('COMMITTED', 'AUTO_SAVED')
+        LIMIT 2
+        """
+    )
+    fun observeSavedCouponSources(couponId: Long, savedCropUri: String): Flow<List<SavedCouponSource>>
+
     @Insert(onConflict = OnConflictStrategy.ABORT)
     suspend fun insert(session: CouponProcessingSession)
 
