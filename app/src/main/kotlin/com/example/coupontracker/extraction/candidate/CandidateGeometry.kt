@@ -108,6 +108,21 @@ data class RegionProposal(
     val requiredEnvelope: PixelBounds? = null
 )
 
+/** Coordinates observed on the source, retained with the layout for audit. */
+data class MeasuredClosure(
+    val basis: String, val left: PixelBounds, val right: PixelBounds, val top: PixelBounds, val bottom: PixelBounds
+) {
+    fun json() = org.json.JSONObject().put("basis", basis).also { out ->
+        fun side(key: String, edge: PixelBounds) {
+            out.put(key, org.json.JSONArray(listOf(edge.left, edge.top, edge.right, edge.bottom)))
+        }
+        side("left", left)
+        side("right", right)
+        side("top", top)
+        side("bottom", bottom)
+    }
+}
+
 data class FusedCandidateRegion(
     val candidateId: String,
     val bounds: PixelBounds,
@@ -125,7 +140,8 @@ data class FusedCandidateRegion(
     val visualRoleSupported: Boolean = false,
     val compositeGridSupported: Boolean = false,
     val surfaceComposition: CouponSurfaceComposition = CouponSurfaceComposition.UNRESOLVED,
-    val ownershipRejectionReason: String? = null
+    val ownershipRejectionReason: String? = null,
+    val measuredClosure: MeasuredClosure? = null
 )
 
 /**

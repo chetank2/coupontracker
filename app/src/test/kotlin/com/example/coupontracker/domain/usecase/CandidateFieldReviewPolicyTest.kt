@@ -254,6 +254,25 @@ class CandidateFieldReviewPolicyTest {
         assertEquals("ABC123", review.code.prefill)
     }
 
+    @Test
+    fun pointersNeedUserConfirmationAndNeverReplaceAcceptedValues() {
+        val reading = row("STORE", "Sample", status = "REJECTED", strategy = "GEMMA_OCR_POINTER",
+            reason = "CONFIRM_CROP_READING")
+        val code = reading.copy(fieldType = "CODE")
+        val hints = CandidateFieldReviewPolicy.derive(listOf(reading, code))
+        assertNull(hints.store.prefill)
+        assertEquals(FieldReviewLabel.CHECK_THIS, hints.store.label)
+        assertEquals("Sample", hints.store.suggestion)
+        assertNull(hints.code.prefill)
+        assertEquals(CandidateCodeReviewClass.Unreadable, hints.codeClass)
+        assertEquals("Sample", hints.code.suggestion)
+        val accepted = CandidateFieldReviewPolicy.derive(listOf(reading, row("STORE", "Verified")))
+        assertEquals("Verified", accepted.store.prefill)
+        assertNull(accepted.store.suggestion)
+        assertNull(CandidateFieldReviewPolicy.derive(listOf(reading, reading)).store.suggestion)
+        assertNull(CandidateFieldReviewPolicy.derive(listOf(reading.copy(source = "MODEL"))).store.suggestion)
+    }
+
     private var sequence = 0
 
     private fun row(

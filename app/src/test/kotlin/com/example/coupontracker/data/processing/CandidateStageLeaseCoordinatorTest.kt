@@ -563,6 +563,51 @@ class CandidateStageLeaseCoordinatorTest {
             .getById("sequence-stale")?.status)
     }
 
+    private val field = CandidateStageScope(SESSION, layoutRevision = 0, stage = "HYBRID_FIELD_GEMMA")
+
+    private suspend fun addMeasuredCandidates() {
+        database.couponProcessingCandidateDao().insertAll(listOf("a", "b").map {
+            CouponProcessingCandidate(SESSION, it, "EXTRACTING",
+                ownershipSource = com.example.coupontracker.extraction.candidate.HybridCandidateAdapter.SOURCE,
+                ownershipAmbiguous = false, boundaryValidated = true)
+        })
+    }
+
+    @Test
+    fun oneFieldReservationEvenAcrossCandidatesAndAfterProcessDeath() = runTest {
+        database.couponProcessingSessionDao().insert(session().copy(status = "EXTRACTING"))
+        assertEquals(false, coordinator.claim(field, "none").acquired)
+        addMeasuredCandidates()
+        assertEquals(false, coordinator.claim(field.copy(candidateId = "a"), "scoped").acquired)
+        assertEquals(false, coordinator.claim(field.copy(layoutRevision = 2), "stale").acquired)
+        val first = coordinator.claim(field, "a", now = 1, leaseDurationMs = 10, maxAttempts = 1)
+        assertEquals(CandidateStageClaimOutcome.ACQUIRED, first.outcome)
+        assertEquals(1, first.attempt)
+        assertEquals(false, coordinator.claim(field, "a", now = 2).acquired)
+        assertEquals(false, coordinator.claim(field, "b", now = 5).acquired)
+        assertEquals(false, coordinator.claim(field, "b", now = 99).acquired)
+        assertEquals(1, database.couponProcessingStageEventDao().getForStage(SESSION, 0, field.stage).size)
+    }
+
+    @Test
+    fun failedLayoutInferenceConsumesTheOnlyReservation() = runTest {
+        val initial = session().copy(status = "AWAITING_LAYOUT", lastCompletedStage = "SOURCE_NORMALIZED")
+        database.couponProcessingSessionDao().insert(initial)
+        val layout = field.copy(stage = "LAYOUT_FULL_IMAGE_GEMMA")
+        assertEquals(true, coordinator.claim(layout, "layout").acquired)
+        assertEquals(true, coordinator.settle(layout, "layout", CandidateStageTerminalOutcome.FAILED_TERMINAL))
+        database.couponProcessingSessionDao().update(initial.copy(status = "EXTRACTING"))
+        addMeasuredCandidates()
+        assertEquals(false, coordinator.claim(field, "a").acquired)
+    }
+
+    @Test
+    fun shadowCannotReserveFieldGemma() = runTest {
+        database.couponProcessingSessionDao().insert(session().copy(status = "EXTRACTING", rolloutMode = "SHADOW"))
+        addMeasuredCandidates()
+        assertEquals(false, coordinator.claim(field, "a").acquired)
+    }
+
     private suspend fun insertVerificationSession(sessionId: String, candidateIds: List<String>) {
         database.couponProcessingSessionDao().insert(
             session().copy(

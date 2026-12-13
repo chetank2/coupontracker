@@ -11,6 +11,16 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class CandidateCropArtifactPathsTest {
     @Test
+    fun losslessCropsStayInsideTheRevisionThatOwnsThem() {
+        val files = createTempDir(prefix = "lossless-owner-")
+        val path = CandidateCropArtifactPaths.ownerFile(files, "session", 9, "c1", "a", lossless = true)
+        assertTrue(path.extension == "png")
+        assertTrue(CandidateCropArtifactPaths.resolveOwned(files, "session", 9, path.toURI().toString()) == path.canonicalFile)
+        assertTrue(CandidateCropArtifactPaths.resolveOwned(files, "session", 8, path.toURI().toString()) == null)
+        assertTrue(CandidateCropArtifactPaths.resolveOwned(files, "other", 9, path.toURI().toString()) == null)
+    }
+
+    @Test
     fun `losing owner cleanup cannot delete replacement owner crop or outside file`() {
         val filesDir = createTempDir(prefix = "crop-owner-")
         val losing = CandidateCropArtifactPaths.ownerFile(

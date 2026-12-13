@@ -12,6 +12,7 @@ import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator
 import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
+import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -109,15 +110,18 @@ class CandidateVerificationWorkScheduler @Inject constructor(
                 revision
             )
             val requests = missing.map { request(it, pipelineVersion) }
+            val measured = missing.all { it.ownershipSource == HybridCandidateAdapter.SOURCE }
             var continuation = workManager.beginUniqueWork(
                 lane,
                 ExistingWorkPolicy.APPEND_OR_REPLACE,
-                preflightRequest(sessionId, pipelineVersion, revision)
-            ).then(requests.first())
+                if (measured) requests.first() else preflightRequest(sessionId, pipelineVersion, revision)
+            )
+            if (!measured) continuation = continuation.then(requests.first())
             requests.drop(1).forEach { request ->
-                continuation = continuation
-                    .then(preflightRequest(sessionId, pipelineVersion, revision, recovery = true))
-                    .then(request)
+                if (!measured) {
+                    continuation = continuation.then(preflightRequest(sessionId, pipelineVersion, revision, recovery = true))
+                }
+                continuation = continuation.then(request)
             }
             continuation.enqueue().await()
         }

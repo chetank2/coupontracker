@@ -147,10 +147,19 @@ class CandidateLayoutProposalEngine @Inject constructor(
         sessionId: String,
         sourceUri: String,
         layoutRevision: Int = 0,
+        hybridReview: Boolean = false,
         gemmaOneShot: LayoutGemmaOneShot = DenyLayoutGemmaOneShot,
         onGemmaInferenceAdmitted: suspend () -> Unit = {}
     ): CandidateLayoutResolution {
         val bitmap = decode(sourceUri)
+        if (hybridReview) {
+            try {
+                HybridCandidateAdapter.measure(context, bitmap, sessionId, layoutRevision)?.let { return it }
+            } catch (failure: Throwable) {
+                bitmap.recycle()
+                throw failure
+            }
+        }
         val contentViewport = PixelContentViewportPolicy.derive(bitmap)
         val boxedOcr = ocrEngine.recognizeBoxed(bitmap)
         val ocrSpans = boxedOcr.spans

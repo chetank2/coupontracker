@@ -72,6 +72,8 @@ fun CandidateFieldReviewRow(
         )
     }
     val help: String? = when {
+        review.label == FieldReviewLabel.CHECK_THIS && review.suggestion != null ->
+            "Check this reading against the crop. " + review.suggestion
         review.label == FieldReviewLabel.STRONG_MATCH -> null
         review.field == ReviewField.EXPIRY -> "Leave blank to save without an expiry."
         review.label == FieldReviewLabel.CHECK_THIS -> "Compare with the coupon crop."

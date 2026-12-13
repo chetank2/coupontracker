@@ -24,6 +24,8 @@ import com.example.coupontracker.data.processing.CandidateStageScope
 import com.example.coupontracker.data.processing.CandidateStageTerminalOutcome
 import com.example.coupontracker.data.processing.OwnedStageMutation
 import com.example.coupontracker.domain.processing.CandidateStatus
+import com.example.coupontracker.domain.processing.CandidatePipelineMode
+import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
 import com.example.coupontracker.extraction.candidate.CandidateLayoutProposalEngine
 import com.example.coupontracker.extraction.candidate.CandidateLayoutCancellationException
 import com.example.coupontracker.extraction.candidate.CandidateSelectionPolicy
@@ -148,6 +150,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 sessionId = sessionId,
                 sourceUri = requireNotNull(session.sourceUri),
                 layoutRevision = requestedRevision,
+                hybridReview = session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name,
                 gemmaOneShot = object : LayoutGemmaOneShot {
                     override suspend fun reserve(kind: LayoutGemmaRequestKind): Boolean =
                         stageLeaseCoordinator.claimLayoutGemmaOneShot(
@@ -210,7 +213,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                             sourceWidth = resolution.bitmap.width,
                             sourceHeight = resolution.bitmap.height,
                             exclusionZones = region.cropExclusionBounds(resolution.regions),
-                            requestedPaddingPx = DEFAULT_PADDING_PX
+                            requestedPaddingPx = if (region.measuredClosure != null) 0 else DEFAULT_PADDING_PX
                         )
                         padded?.let { isolatedBounds ->
                             persistCrop(
@@ -219,7 +222,8 @@ class LayoutResolutionWorker @AssistedInject constructor(
                                 ownerId = ownerId,
                                 candidateId = revisedCandidateId,
                                 source = resolution.bitmap,
-                                bounds = isolatedBounds
+                                bounds = isolatedBounds,
+                                lossless = region.measuredClosure != null
                             ).also(stagedCrops::add)
                         }
                     } else null
@@ -304,7 +308,8 @@ class LayoutResolutionWorker @AssistedInject constructor(
                         pixelBottom = region.bounds.bottom,
                         foregroundRank = region.foregroundRank,
                         boundaryConfidence = region.boundaryConfidence,
-                        ownershipSource = region.sources.joinToString("+") { it.name },
+                        ownershipSource = if (region.measuredClosure != null) HybridCandidateAdapter.SOURCE
+                            else region.sources.joinToString("+") { it.name },
                         ownershipConfidence = region.boundaryConfidence,
                         ownershipAmbiguous = region.ownershipAmbiguous,
                         boundaryValidated = region.boundaryValidated,
@@ -321,7 +326,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                         normalizedBoundsJson =
                             """{"left":${normalized.left},"top":${normalized.top},"right":${normalized.right},"bottom":${normalized.bottom}}""",
                         ownershipProofJson =
-                            """{"sources":"${region.sources.joinToString("+")}","surfaceComposition":"${region.surfaceComposition.name}","compositeGridSupported":${region.compositeGridSupported},"ambiguous":${region.ownershipAmbiguous},"boundaryValidated":${region.boundaryValidated},"ocrSpanIds":$ownedSpanIdsJson,"merchantCaptionBottom":$captionBottom}""",
+                            """{"sources":"${region.sources.joinToString("+")}","surfaceComposition":"${region.surfaceComposition.name}","compositeGridSupported":${region.compositeGridSupported},"ambiguous":${region.ownershipAmbiguous},"boundaryValidated":${region.boundaryValidated},"ocrSpanIds":$ownedSpanIdsJson,"merchantCaptionBottom":$captionBottom,"measurement":${region.measuredClosure?.json()}}""",
                         createdAt = now,
                         updatedAt = now
                     )
@@ -614,7 +619,8 @@ class LayoutResolutionWorker @AssistedInject constructor(
         ownerId: String,
         candidateId: String,
         source: Bitmap,
-        bounds: com.example.coupontracker.extraction.candidate.PixelBounds
+        bounds: com.example.coupontracker.extraction.candidate.PixelBounds,
+        lossless: Boolean
     ): PersistedCrop = withContext(Dispatchers.IO) {
         require(sessionId.matches(SAFE_ID) && candidateId.matches(SAFE_ID))
         val directory = CandidateCropArtifactPaths.revisionRoot(
@@ -629,13 +635,14 @@ class LayoutResolutionWorker @AssistedInject constructor(
             sessionId,
             layoutRevision,
             candidateId,
-            ownerId
+            ownerId,
+            lossless
         )
         val temp = File(directory, ".${target.name}-${java.util.UUID.randomUUID()}.tmp")
         val crop = Bitmap.createBitmap(source, bounds.left, bounds.top, bounds.width, bounds.height)
         try {
             FileOutputStream(temp).use { output ->
-                check(crop.compress(Bitmap.CompressFormat.JPEG, 96, output)) {
+                check(crop.compress(if (lossless) Bitmap.CompressFormat.PNG else Bitmap.CompressFormat.JPEG, 96, output)) {
                     "Candidate crop could not be persisted"
                 }
                 output.fd.sync()
@@ -682,7 +689,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
 
 internal object CandidateCropArtifactPaths {
     private val SAFE_ID = Regex("[A-Za-z0-9._-]+")
-    private val OWNER_FILE = Regex("[A-Za-z0-9._-]+-[A-Za-z0-9._-]+\\.jpg")
+    private val OWNER_FILE = Regex("[A-Za-z0-9._-]+-[A-Za-z0-9._-]+\\.(?:jpg|png)")
 
     fun revisionRoot(filesDir: File, sessionId: String, layoutRevision: Int): File {
         require(sessionId.matches(SAFE_ID) && layoutRevision >= 0)
@@ -694,14 +701,15 @@ internal object CandidateCropArtifactPaths {
         sessionId: String,
         layoutRevision: Int,
         candidateId: String,
-        ownerId: String
+        ownerId: String,
+        lossless: Boolean = false
     ): File {
         require(candidateId.matches(SAFE_ID))
         val safeOwner = ownerId.replace(Regex("[^A-Za-z0-9._-]"), "_")
         require(safeOwner.isNotBlank())
         return File(
             revisionRoot(filesDir, sessionId, layoutRevision),
-            "$candidateId-$safeOwner.jpg"
+            "$candidateId-$safeOwner." + if (lossless) "png" else "jpg"
         )
     }
 

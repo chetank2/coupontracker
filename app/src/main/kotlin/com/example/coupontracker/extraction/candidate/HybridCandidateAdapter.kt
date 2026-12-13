@@ -1,0 +1,244 @@
+package com.example.coupontracker.extraction.candidate
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Rect
+import com.example.couponprototype.AdmissionBasis
+import com.example.couponprototype.CandidateResult
+import com.example.couponprototype.CouponPipeline
+import com.example.couponprototype.CouponRegionDetector
+import com.example.couponprototype.CropOcr
+import com.example.couponprototype.FieldAdmission
+import com.example.couponprototype.FieldDiagnostic
+import com.example.couponprototype.GemmaFieldFallback
+import com.example.couponprototype.OcrEvidenceKind
+import com.example.couponprototype.OcrLine
+import com.example.couponprototype.OwnedCrop
+import com.example.couponprototype.RedeemCodeState
+import com.example.couponprototype.RegionProposal as MeasuredRegion
+import com.example.couponprototype.SurfaceClosureEvidence
+import com.example.couponprototype.TRUSTED_ADMISSION_BASES
+import com.example.couponprototype.isUsable
+import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence
+import com.example.coupontracker.data.local.CouponProcessingCandidate
+import com.example.coupontracker.data.local.CouponProcessingSession
+import com.example.coupontracker.data.processing.CandidateStageClaimOutcome
+import com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator
+import com.example.coupontracker.data.processing.CandidateStageScope
+import com.example.coupontracker.data.processing.CandidateStageTerminalOutcome
+import com.example.coupontracker.domain.processing.CandidateCompleteness
+import com.example.coupontracker.domain.processing.CandidatePipelineMode
+import com.example.coupontracker.domain.processing.CandidateRegionType
+import com.example.coupontracker.extraction.rules.CouponInfo
+import com.example.coupontracker.extraction.rules.TextExtractor
+import com.example.coupontracker.llm.gemma.GemmaVisionControl
+import com.example.coupontracker.llm.gemma.GemmaVisionGenerationBudgetPolicy
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
+import com.example.coupontracker.ocr.OcrAttempt
+import com.example.coupontracker.ocr.OcrTextSpan
+import com.example.coupontracker.worker.CandidateCropAnalysis
+import com.example.coupontracker.worker.CandidateCropReadyAnalysis
+import com.example.coupontracker.worker.CandidateCropReviewAnalysis
+import dagger.hilt.android.qualifiers.ApplicationContext
+import java.util.Date
+import javax.inject.Inject
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+
+/** Android keeps the source, boundary record, crop, stage leases and review transaction. */
+class HybridCandidateAdapter @Inject constructor(
+    @ApplicationContext private val context: Context,
+    private val control: GemmaVisionControl,
+    private val runtime: GemmaVisionRuntime,
+    private val leases: CandidateStageLeaseCoordinator
+) {
+    suspend fun analyze(
+        bitmap: Bitmap,
+        candidate: CouponProcessingCandidate,
+        session: CouponProcessingSession,
+        boundary: CouponCandidateBoundaryEvidence,
+        prefix: String,
+        owner: String,
+        onAdmitted: suspend () -> Unit
+    ): CandidateCropAnalysis = withContext(Dispatchers.Default) {
+        val proposal = persistedProposal(candidate, session, boundary)
+        val crop = OwnedCrop.fromPersisted(bitmap, requireNotNull(session.sourceContentHash), proposal)
+        val result = CouponPipeline(context).analyze(crop)
+        project(result, session, prefix) { prompt ->
+            val stage = CandidateStageScope(session.sessionId, layoutRevision = session.layoutRevision,
+                stage = "HYBRID_FIELD_GEMMA")
+            val verification = CandidateStageScope(session.sessionId, candidate.candidateId,
+                session.layoutRevision, "CANDIDATE_VERIFICATION")
+            if (!leases.stillOwns(verification, owner)) return@project null
+            val claim = leases.claim(stage, owner, maxAttempts = 1, inputArtifactIdentity = candidate.candidateId)
+            if (claim.outcome != CandidateStageClaimOutcome.ACQUIRED || claim.attempt != 1) return@project null
+            var outcome = CandidateStageTerminalOutcome.REVIEWED
+            try {
+                if (!control.prepareSessionInference().allowed) return@project null
+                val reply = runtime.runVisionInferenceOrThrow(bitmap, prompt,
+                    GemmaVisionRuntime.VisionRequestOptions(
+                        stage = "field_labels",
+                        generationBudget = GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(result.mlkit.lines.size),
+                        onAdmitted = onAdmitted
+                    )
+                )
+                outcome = CandidateStageTerminalOutcome.SUCCEEDED
+                reply
+            } finally {
+                leases.settle(stage, owner, outcome)
+            }
+        }
+    }
+
+    companion object {
+        const val SOURCE = "HYBRID_CLOSED_SURFACE"
+        private const val ENGINE = "MLKIT_TESSERACT_HYBRID"
+
+        private fun OcrLine.span() = OcrTextSpan(text, Rect(bounds), confidence ?: 0f)
+        private fun Rect.pixels() = PixelBounds(left, top, right, bottom)
+
+        /** A null result leaves the existing unresolved-layout recovery in charge. */
+        internal suspend fun measure(
+            context: Context, source: Bitmap, sessionId: String, revision: Int
+        ): CandidateLayoutResolution? = withContext(Dispatchers.Default) {
+            if (maxOf(source.width, source.height) > 8192 ||
+                source.width.toLong() * source.height > 16_000_000L) return@withContext null
+            val global = CropOcr(context).mlkit(source)
+            val regions = CouponRegionDetector(source).measured(global.lines)
+            if (regions.isEmpty()) return@withContext null
+            val spans = global.lines.filterNot { it.bounds.isEmpty }.map { it.span() }
+            CandidateLayoutResolution(
+                source, global.fullText, spans, global.engine, OcrAttempt.success(global.engine, spans.isNotEmpty()),
+                regions.map { proposal ->
+                    val b = proposal.bounds.pixels()
+                    val edges = proposal.closure
+                    val trusted = proposal.fieldAdmission == FieldAdmission.TRUSTED &&
+                        proposal.admissionBasis in TRUSTED_ADMISSION_BASES && edges != null &&
+                        proposal.bounds.isUsable(source.width, source.height) &&
+                        !b.isNearFullImage(source.width, source.height)
+                    val modal = proposal.admissionBasis == AdmissionBasis.FOREGROUND_DIMMED_SURROUND
+                    val origin = setOf(RegionProposalSource.VISUAL_SURFACE)
+                    FusedCandidateRegion(
+                        candidateId = proposal.id, bounds = b,
+                        regionType = if (modal) CandidateRegionType.MODAL else CandidateRegionType.CARD,
+                        completeness = if (trusted) CandidateCompleteness.COMPLETE else CandidateCompleteness.OCCLUDED,
+                        sources = origin, boundaryOrigins = origin,
+                        ocrSpanIds = spans.indices.filter { proposal.bounds.contains(spans[it].boundingBox) }
+                            .mapTo(linkedSetOf()) { OcrEvidenceId.global(sessionId, revision, it) },
+                        foregroundRank = if (modal) 1 else 0,
+                        boundaryConfidence = if (trusted) 1.0 else 0.0,
+                        boundaryValidated = trusted, ownershipAmbiguous = !trusted,
+                        surfaceComposition = if (trusted) CouponSurfaceComposition.OUTER_SURFACE
+                            else CouponSurfaceComposition.UNRESOLVED,
+                        ownershipRejectionReason = if (trusted) null else "MEASURE_ONLY",
+                        measuredClosure = edges?.takeIf { trusted }?.let {
+                            MeasuredClosure(proposal.admissionBasis.name, it.left.pixels(), it.right.pixels(),
+                                it.top.pixels(), it.bottom.pixels())
+                        }
+                    )
+                }, gemmaAttempted = false, gemmaDiagnostic = VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED),
+                diagnostics = listOf(SOURCE)
+            )
+        }
+
+        /** Validate typed records first. Never manufacture four edge measurements from the recut bitmap. */
+        internal fun persistedProposal(
+            candidate: CouponProcessingCandidate, session: CouponProcessingSession,
+            edge: CouponCandidateBoundaryEvidence
+        ): MeasuredRegion {
+            require(session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name)
+            require(candidate.ownershipSource == SOURCE && candidate.boundaryValidated &&
+                !candidate.ownershipAmbiguous && candidate.completeness == CandidateCompleteness.COMPLETE.name &&
+                candidate.regionType in setOf(CandidateRegionType.CARD.name, CandidateRegionType.MODAL.name))
+            require(candidate.sessionId == session.sessionId && candidate.layoutRevision == session.layoutRevision &&
+                edge.sessionId == session.sessionId && edge.layoutRevision == session.layoutRevision &&
+                edge.candidateId == candidate.candidateId && edge.status == "ACCEPTED" &&
+                edge.source == RegionProposalSource.VISUAL_SURFACE.name)
+            val bounds = Rect(edge.pixelLeft, edge.pixelTop, edge.pixelRight, edge.pixelBottom)
+            require(candidate.pixelLeft == bounds.left && candidate.pixelTop == bounds.top &&
+                candidate.pixelRight == bounds.right && candidate.pixelBottom == bounds.bottom &&
+                candidate.cropPixelLeft == bounds.left && candidate.cropPixelTop == bounds.top &&
+                candidate.cropPixelRight == bounds.right && candidate.cropPixelBottom == bounds.bottom)
+            val width = requireNotNull(session.sourceWidth)
+            val height = requireNotNull(session.sourceHeight)
+            require(bounds.isUsable(width, height) && !bounds.pixels().isNearFullImage(width, height))
+            val proof = JSONObject(candidate.ownershipProofJson).getJSONObject("measurement")
+            fun side(name: String): Rect {
+                val a = proof.getJSONArray(name)
+                return Rect(a.getInt(0), a.getInt(1), a.getInt(2), a.getInt(3)).also {
+                    require(!it.isEmpty && Rect(0, 0, width, height).contains(it))
+                }
+            }
+            return MeasuredRegion(candidate.candidateId.removePrefix("r${session.layoutRevision}-"), bounds, SOURCE,
+                fieldAdmission = FieldAdmission.TRUSTED,
+                closure = SurfaceClosureEvidence(side("left"), side("right"), side("top"), side("bottom")),
+                admissionBasis = AdmissionBasis.valueOf(proof.getString("basis")))
+        }
+
+        internal suspend fun project(
+            result: CandidateResult, session: CouponProcessingSession, prefix: String,
+            generate: suspend (String) -> String?
+        ): CandidateCropAnalysis {
+            val w = result.proposal.bounds.width()
+            val h = result.proposal.bounds.height()
+            val indexed = result.mlkit.lines.withIndex().filter {
+                val b = it.value.bounds
+                !b.isEmpty && Rect(0, 0, w, h).contains(b)
+            }
+            val spans = indexed.map { it.value.span() }
+            val text = spans.joinToString("\n") { it.text }
+            val refs = CandidateOcrSpanRefFactory.create(prefix, "primary", spans)
+            val byIndex = indexed.mapIndexed { i, line -> line.index to refs[i] }.toMap()
+            val boundary = CandidateCropBoundaryValidator.validate(spans, w, h)
+            val count = CandidateRepeatedSectionCounter.count(spans, w, h)
+            fun refuse(reason: String, n: Int) = CandidateCropReviewAnalysis(
+                spans, text, CandidateCropBoundaryDecision.ReviewRequired(reason, n), refs, ENGINE
+            )
+            if (boundary is CandidateCropBoundaryDecision.ReviewRequired) return refuse(boundary.reason, boundary.bundleCount)
+            if (count > 1) return refuse(CandidateCropBoundaryValidator.MIXED_CANDIDATE_CROP, count)
+            val row = result.reviewCandidate() ?: return refuse("NO_CROP_IDENTITY", count)
+            val fields = row.fields
+            val d = result.diagnostics
+            fun refsFor(diag: FieldDiagnostic) = diag.evidence.filter { it.kind == OcrEvidenceKind.MLKIT_LINE }
+                .mapNotNull { evidence -> evidence.lineIndex?.let { byIndex[it]?.id } }.distinct()
+            val ids = mapOf("STORE" to refsFor(d.store), "OFFER" to refsFor(d.description),
+                "EXPIRY" to refsFor(d.expiry), "CODE" to refsFor(d.redeemCode)).filterValues { it.isNotEmpty() }
+            val store = fields.store.rawValue?.takeIf { "STORE" in ids }
+            val offer = fields.description.rawValue?.takeIf { "OFFER" in ids }
+            val code = fields.redeemCode.rawValue?.takeIf { "CODE" in ids }
+            val printed = fields.expiry.rawValue?.takeIf { "EXPIRY" in ids }
+            val ownership = CandidateFieldOwnershipPolicy.evaluate(spans, listOfNotNull(store, offer), code, printed != null)
+            if (!ownership.primaryFieldsOwned) return refuse(CandidateCropBoundaryValidator.MIXED_CANDIDATE_CROP, count)
+            val capture = session.captureTimestamp?.let(::Date)
+            val expiry = CandidateExpiryResolutionPolicy.resolve(
+                printed.orEmpty(), printed?.let { TextExtractor().extractCouponInfo(it, capture).expiryDate },
+                capture, session.timestampSource, session.timestampConfidence
+            )
+            val notes = mutableListOf<ReviewReading>()
+            if (printed != null && ownership.expiryOwned) {
+                notes += ReviewReading("EXPIRY_WORDING", printed, ids.getValue("EXPIRY"))
+            }
+            if (ownership.codeOwned && ownership.expiryOwned) {
+                val names = mapOf("store" to "STORE", "description" to "OFFER", "expiry" to "EXPIRY", "redeem_code" to "CODE")
+                GemmaFieldFallback.suggest(result, generate).forEach { (name, indices) ->
+                    val selected = indices.map { byIndex.getValue(it) }
+                    notes += ReviewReading(names.getValue(name), selected.joinToString(" ") { it.text }, selected.map { it.id })
+                }
+            }
+            return CandidateCropReadyAnalysis(
+                spans, text, boundary as CandidateCropBoundaryDecision.Clean,
+                CouponInfo(store.orEmpty(), offer.orEmpty(), expiry.date),
+                noCodeGrounded = fields.redeemCode.absenceReason == RedeemCodeState.NO_CODE_NEEDED && "CODE" in ids,
+                code = code, codeSupported = code != null, storeSupported = store != null,
+                offerText = offer.orEmpty(), offerSupported = offer != null,
+                relativeExpiry = expiry.relative, expirySupported = expiry.date != null,
+                expiryReviewReason = expiry.reviewReason, visualStateRequired = false, visualVerification = null,
+                ocrSpanIdPrefix = prefix, acceptedSpanIdsByField = ids, ocrSpanIds = refs.map { it.id },
+                spanRefs = refs, ocrEngineIdentity = ENGINE, reviewReadings = notes
+            )
+        }
+    }
+}
+
+data class ReviewReading(val field: String, val text: String, val spanIds: List<String>)

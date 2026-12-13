@@ -1,5 +1,7 @@
 package com.example.coupontracker.worker
 
+import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
+import com.example.coupontracker.extraction.candidate.ReviewReading
 import android.graphics.Bitmap
 import android.graphics.Matrix
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
@@ -59,6 +61,8 @@ class CandidateCropExtractionService @Inject constructor(
     private val ocrEngine: OcrEngine,
     private val visualStateVerifier: CandidateCropVisualStateVerifier
 ) {
+    @Inject lateinit var hybrid: HybridCandidateAdapter
+
     suspend fun analyze(
         bitmap: Bitmap,
         baseDate: Date?,
@@ -566,7 +570,8 @@ class CandidateCropExtractionService @Inject constructor(
         ocrSpanIdPrefix: String = "$sessionId-$candidateId-crop",
         acceptedSpanIdsByField: Map<String, List<String>> = emptyMap(),
         ocrSpanIds: List<String> = spans.indices.map { "$ocrSpanIdPrefix-$it" },
-        expiryReviewReason: String? = null
+        expiryReviewReason: String? = null,
+        reviewReadings: List<ReviewReading> = emptyList()
     ): List<CouponCandidateFieldEvidence> {
         require(ocrSpanIds.size == spans.size && ocrSpanIds.toSet().size == ocrSpanIds.size) {
             "Crop OCR evidence IDs must match the exact bounded snapshot"
@@ -578,9 +583,10 @@ class CandidateCropExtractionService @Inject constructor(
             field: String,
             value: String?,
             absence: String? = null,
-            accepted: Boolean
+            accepted: Boolean,
+            readingIds: List<String>? = null
         ): CouponCandidateFieldEvidence {
-            val selectedIds = acceptedSpanIdsByField[field].takeIf {
+            val selectedIds = readingIds ?: acceptedSpanIdsByField[field].takeIf {
                 accepted || field == "EXPIRY" && expiryReviewReason != null
             }
             val matchingIndexes = when {
@@ -682,7 +688,15 @@ class CandidateCropExtractionService @Inject constructor(
                     evidence("EXPIRY", null, accepted = false).copy(reason = expiryReviewReason)
                 else -> null
             }
-        )
+        ) + reviewReadings.map { reading ->
+            require(reading.spanIds.isNotEmpty() && reading.spanIds.all { it in ocrSpanIds })
+            val printed = reading.field == "EXPIRY_WORDING"
+            evidence(reading.field, reading.text, accepted = false, readingIds = reading.spanIds).copy(
+                extractionStrategy = if (printed) "HYBRID_EXPIRY_WORDING" else "GEMMA_OCR_POINTER",
+                status = if (printed) "OBSERVED" else "REJECTED",
+                reason = if (printed) null else "CONFIRM_CROP_READING"
+            )
+        }
     }
 
     fun labeledCodeCandidates(text: String): Set<String> =
@@ -832,5 +846,6 @@ data class CandidateCropReadyAnalysis(
     val ocrSpanIds: List<String> = spans.indices.map { "$ocrSpanIdPrefix-$it" },
     override val spanRefs: List<CandidateOcrSpanRef> = emptyList(),
     override val ocrEngineIdentity: String = "UNKNOWN",
-    override val ocrAttempt: OcrAttempt = OcrAttempt.success(ocrEngineIdentity, spans.isNotEmpty())
+    override val ocrAttempt: OcrAttempt = OcrAttempt.success(ocrEngineIdentity, spans.isNotEmpty()),
+    val reviewReadings: List<ReviewReading> = emptyList()
 ) : CandidateCropAnalysis

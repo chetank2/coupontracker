@@ -7328,3 +7328,46 @@ Tests/evidence:
   `ForegroundSurfaceBoundaryDetectorTest`, untracked fixture missing from the
   snapshot), 6 skipped. `check_candidate_pipeline_invariants.py`,
   `check_agent_framework.py`, `git diff --check` pass.
+
+## Android hybrid review integration, 2026-12-13
+
+- Date and scope — 13 December 2026. Local review-only Android integration.
+  See [product spec and amendments](../superpowers/specs/2026-12-13-hybrid-main-app.md).
+- Files changed — The runtime subset under `couponprototype` comes from
+  453736cbf. Candidate layout, geometry, crop persistence and reconciliation
+  retain the measured edges and lossless crop. HybridCandidateAdapter,
+  verification, scheduling and stage leases connect OCR and bounded fallback
+  to persisted review evidence. Field policy and the review row present hints.
+  Focused tests cover these boundaries. The prior foreground-modal test has
+  its unchanged input files from 0a7c7c839 again.
+- Why and incident — Headless extraction could produce verified fields while
+  Android review had no way to use the same output.
+- First loss — CandidateLayoutProposalEngine chose a separate layout before
+  a candidate reached the crop field reader.
+- Root cause — Two executables had independent detector and OCR paths.
+  The app also padded and JPEG-encoded crops, changing their pixels.
+- Why previous process missed it — The headless five-image proof did not
+  exercise Android WorkManager, persisted review or repository readback.
+- What it solves and how — Gallery and Share use the existing candidate path.
+  In review mode, measured surfaces get lossless crops and the same parser.
+  Only owned, eligible evidence reaches the editable review. Dates still use
+  the app's capture policy. A single Gemma request per revision may point to
+  uncertain crop OCR lines. The review label shows those lines as hints, with
+  no model prefill. Explicit confirmation remains the sole save authority.
+- Prevention added — Tests cover ownership, mixed crops, stale revisions,
+  failed layout reservations, unavailable models, malformed and cross-crop
+  responses, weak date anchors and isolation of rejected suggestions.
+  An opt-in instrumentation test checks five digest-pinned inputs through
+  WorkManager, presentation, user-confirmed save, readback and replay.
+- How good it is — Good at the unit boundary. No release or device claim.
+- Tests and evidence — Focused suite and normal debug suite using Java 17.
+  1,427 passed, zero failed, six migration tests skipped. Both debug APKs,
+  candidate invariants and whitespace checks passed. The full run initially
+  lacked the base modal fixture. It passed after restoring the original pair.
+  MCP status available, with insufficient Kotlin graph coverage. Source
+  confirmed the worker paths.
+- Remaining risk and prevention gap — The runtime subset and prototype can
+  drift. Real mobile inference, new layouts, user review and current five
+  device outcomes require separate evidence. No database migration here.
+- Follow-up — Independent Tester verifies the exact commit on an isolated
+  target. Revert this integration to restore the prior Android readers.

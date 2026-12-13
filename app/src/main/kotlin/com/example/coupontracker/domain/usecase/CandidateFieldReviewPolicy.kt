@@ -28,7 +28,8 @@ data class CandidateFieldReview(
     /** STORE/OFFER/CODE text; EXPIRY epoch-ms string. */
     val prefill: String?,
     /** First typed REJECTED reason for the field; diagnostics only. */
-    val reviewReason: String?
+    val reviewReason: String?,
+    val suggestion: String? = null
 )
 
 data class CandidateReviewFields(
@@ -85,12 +86,14 @@ object CandidateFieldReviewPolicy {
             }
         }
         val codeClass = rows.codeClass()
+        val codeSuggestion = rows.pointer("CODE").takeIf { codeClass == CandidateCodeReviewClass.Unreadable }
         val codeLabel = when (codeClass) {
             is CandidateCodeReviewClass.Value,
             CandidateCodeReviewClass.ConfirmedNoCode,
             CandidateCodeReviewClass.HiddenNotVisible -> FieldReviewLabel.STRONG_MATCH
             is CandidateCodeReviewClass.Disputed -> FieldReviewLabel.CHECK_THIS
-            CandidateCodeReviewClass.Unreadable -> FieldReviewLabel.COULDNT_READ
+            CandidateCodeReviewClass.Unreadable ->
+                if (codeSuggestion != null) FieldReviewLabel.CHECK_THIS else FieldReviewLabel.COULDNT_READ
         }
         return CandidateReviewFields(
             store = rows.textField(ReviewField.STORE, "STORE"),
@@ -100,7 +103,8 @@ object CandidateFieldReviewPolicy {
                 field = ReviewField.CODE,
                 label = codeLabel,
                 prefill = (codeClass as? CandidateCodeReviewClass.Value)?.code,
-                reviewReason = rows.firstRejectedReason("CODE")
+                reviewReason = rows.firstRejectedReason("CODE"),
+                suggestion = codeSuggestion
             ),
             codeClass = codeClass,
             expiryNotVisible = expiryNotVisible
@@ -123,8 +127,16 @@ object CandidateFieldReviewPolicy {
             needsCheck -> FieldReviewLabel.CHECK_THIS
             else -> FieldReviewLabel.COULDNT_READ
         }
-        return CandidateFieldReview(field, label, prefill, firstRejectedReason(fieldType))
+        return CandidateFieldReview(field, label, prefill, firstRejectedReason(fieldType),
+            pointer(fieldType).takeIf { label == FieldReviewLabel.CHECK_THIS })
     }
+
+    private fun List<CouponCandidateFieldEvidence>.pointer(field: String): String? =
+        singleOrNull {
+            it.fieldType == field && it.source == "OCR" && it.status == "REJECTED" &&
+                it.extractionStrategy == "GEMMA_OCR_POINTER" && it.reason == "CONFIRM_CROP_READING" &&
+                !it.proposedValue.isNullOrBlank()
+        }?.proposedValue
 
     private fun List<CouponCandidateFieldEvidence>.firstRejectedReason(fieldType: String): String? =
         firstOrNull { it.fieldType == fieldType && it.status == "REJECTED" && it.reason != null }?.reason

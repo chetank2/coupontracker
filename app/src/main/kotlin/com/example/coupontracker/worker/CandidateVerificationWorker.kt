@@ -1,6 +1,7 @@
 package com.example.coupontracker.worker
 
 import android.content.Context
+import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
 import android.graphics.BitmapFactory
 import android.net.Uri
 import android.util.Log
@@ -186,34 +187,49 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 cropBottom = candidate.cropPixelBottom ?: cropTop + cropHeight
             )
             val captionBounds = candidate.merchantCaptionBounds(cropLeft, cropTop, cropWidth, cropHeight)
-            val analysis = try {
-                cropExtractionService.analyze(
-                    bitmap = bitmap,
-                    baseDate = session.captureTimestamp?.let(::Date),
-                    timestampSource = session.timestampSource,
-                    timestampConfidence = session.timestampConfidence,
-                    boundaryValidated = candidate.boundaryValidated,
-                    ownershipAmbiguous = candidate.ownershipAmbiguous,
-                    spanIdPrefix = cropSpanIdPrefix,
-                    merchantCaptionBounds = captionBounds,
-                    onVisualInferenceAdmitted = {
-                        check(
-                            stageLeaseCoordinator.renewOwned(
-                                scope = scope,
-                                ownerId = ownerId,
-                                leaseDurationMs = CandidateStageDeadlinePolicy
-                                    .candidateInferenceBudgetMs()
-                            )
-                        ) { "Candidate verification ownership expired before Gemma admission" }
-                        verificationScheduler.refreshCandidateInferenceDeadline(
-                            sessionId,
-                            candidateId,
-                            session.pipelineVersion,
-                            candidate.layoutRevision,
-                            requireNotNull(claim.attempt)
-                        )
-                    }
+            val onAdmitted: suspend () -> Unit = {
+                check(
+                    stageLeaseCoordinator.renewOwned(
+                        scope = scope,
+                        ownerId = ownerId,
+                        leaseDurationMs = CandidateStageDeadlinePolicy
+                            .candidateInferenceBudgetMs()
+                    )
+                ) { "Candidate verification ownership expired before Gemma admission" }
+                verificationScheduler.refreshCandidateInferenceDeadline(
+                    sessionId,
+                    candidateId,
+                    session.pipelineVersion,
+                    candidate.layoutRevision,
+                    requireNotNull(claim.attempt)
                 )
+            }
+            val analysis = try {
+                if (candidate.ownershipSource == HybridCandidateAdapter.SOURCE) {
+                    require(rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY)
+                    val edge = boundaryEvidenceDao.getForCandidate(sessionId, candidateId).single {
+                        it.layoutRevision == candidate.layoutRevision && it.status == "ACCEPTED"
+                    }
+                    val file = CandidateCropArtifactPaths.resolveOwned(
+                        applicationContext.filesDir, sessionId, candidate.layoutRevision, cropUri
+                    )
+                    require(file != null && file.extension == "png" && file.name.startsWith("$candidateId-"))
+                    cropExtractionService.hybrid.analyze(
+                        bitmap, candidate, session, edge, cropSpanIdPrefix, ownerId, onAdmitted
+                    )
+                } else {
+                    cropExtractionService.analyze(
+                        bitmap = bitmap,
+                        baseDate = session.captureTimestamp?.let(::Date),
+                        timestampSource = session.timestampSource,
+                        timestampConfidence = session.timestampConfidence,
+                        boundaryValidated = candidate.boundaryValidated,
+                        ownershipAmbiguous = candidate.ownershipAmbiguous,
+                        spanIdPrefix = cropSpanIdPrefix,
+                        merchantCaptionBounds = captionBounds,
+                        onVisualInferenceAdmitted = onAdmitted
+                    )
+                }
             } finally {
                 if (!bitmap.isRecycled) bitmap.recycle()
             }
@@ -412,7 +428,8 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 ocrSpanIdPrefix = analysis.ocrSpanIdPrefix,
                 acceptedSpanIdsByField = analysis.acceptedSpanIdsByField,
                 ocrSpanIds = analysis.ocrSpanIds,
-                expiryReviewReason = analysis.expiryReviewReason
+                expiryReviewReason = analysis.expiryReviewReason,
+                reviewReadings = analysis.reviewReadings
             )
             val visualEvidence = analysis.visualVerification?.let {
                 CandidateVisualEvidenceMapper.toEvidence(

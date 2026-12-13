@@ -682,6 +682,15 @@ class CandidateStageLeaseCoordinator @Inject constructor(
                 candidate.supersededByCandidateId == null &&
                 candidate.status in setOf("SELECTED", "EXTRACTING", "VALIDATED")
         }
+        "HYBRID_FIELD_GEMMA" -> scope.candidateId == null &&
+            sessionDao.getById(scope.sessionId)?.rolloutMode == "AUTHORITATIVE_REVIEW_ONLY" &&
+            leaseDao.get(scope.sessionId, scope.layoutRevision, STAGE_LAYOUT_FULL_IMAGE_GEMMA) == null &&
+            leaseDao.get(scope.sessionId, scope.layoutRevision, scope.stage) == null &&
+            database.couponProcessingCandidateDao().getForRevision(scope.sessionId, scope.layoutRevision).any {
+                it.ownershipSource == com.example.coupontracker.extraction.candidate.HybridCandidateAdapter.SOURCE &&
+                    it.supersededByCandidateId == null && it.selectedCouponId == null &&
+                    it.status in ACTIVE_CANDIDATE_STATES && it.boundaryValidated && !it.ownershipAmbiguous
+            }
         "GEMMA_FIELD_PREFLIGHT", "GEMMA_FIELD_RECOVERY" ->
             database.couponProcessingCandidateDao()
                 .getForRevision(scope.sessionId, scope.layoutRevision)

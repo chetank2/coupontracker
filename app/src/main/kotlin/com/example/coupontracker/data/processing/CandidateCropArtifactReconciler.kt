@@ -30,7 +30,7 @@ class CandidateCropArtifactReconciler @Inject constructor(
             .filter { it.parentFile == canonicalRoot }
             .toSet()
         canonicalRoot.listFiles().orEmpty().count { file ->
-            file.isFile && file.extension.equals("jpg", ignoreCase = true) &&
+            file.isFile && file.extension.lowercase() in setOf("jpg", "png") &&
                 file.canonicalFile !in referenced && now - file.lastModified() >= graceMs &&
                 file.delete()
         }
