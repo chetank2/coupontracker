@@ -56,7 +56,6 @@
     <string name="code_copied">Code copied to clipboard</string>
     <string name="content_back">Back</string>
     <string name="content_clean_coupon">Verify coupon</string>
-    <string name="content_clean_offer">Clean offer text</string>
     <string name="content_share_coupon">Share coupon</string>
     <string name="content_delete">Delete</string>
     <string name="coupon_status_queued">Queued</string>
@@ -95,9 +94,9 @@
     <string name="ticket_wallet_reminder_fewer_options">Fewer options</string>
     <string name="ticket_wallet_remove_reminder">Remove reminder</string>
     <string name="coupon_clean">Verify</string>
-    <string name="coupon_clean_offer">Clean offer</string>
     <string name="coupon_cleaning_queued_title">Gemma Vision verification queued</string>
     <string name="coupon_cleaning_running_title">Gemma Vision is running</string>
+    <string name="coupon_checked_title">Coupon checked</string>
     <string name="coupon_cleaning_done_title">Checked with %1$s</string>
     <string name="coupon_cleaning_failed_title">Check details</string>
     <string name="coupon_cleaning_default_title">Check coupon details</string>
@@ -142,13 +141,11 @@
     <string name="ticket_wallet_onboarding_example_minimum">On orders above ₹1,499</string>
     <string name="ticket_wallet_onboarding_example_copy">Copy</string>
     <string name="onboarding_privacy_cta">How we keep data private</string>
-    <string name="onboarding_download_model">Set up offline reader (~940 MB)</string>
     <string name="onboarding_maybe_later">Maybe later</string>
     <string name="onboarding_scan_camera">Scan with camera</string>
     <string name="onboarding_upload_screenshot">Upload screenshot</string>
     <string name="onboarding_enter_app">Enter app</string>
     <string name="onboarding_open_settings">Open settings to download later</string>
-    <string name="onboarding_model_summary">Set up once (~940 MB). Works offline and keeps screenshots on this device.</string>
     <string name="onboarding_model_downloading_button">Downloading…</string>
     <string name="onboarding_model_downloading">Setting up offline reader</string>
     <string name="onboarding_model_progress_percent">%1$d%% complete</string>
@@ -186,8 +183,8 @@
     <string name="settings_reminders_enabled">Notifications enabled</string>
     <string name="settings_reminders_denied">Notifications permission denied</string>
     <string name="settings_tools_section">Tools</string>
-    <string name="settings_offline_reader">Offline reader</string>
-    <string name="settings_offline_reader_hint">Set up local coupon recognition</string>
+    <string name="settings_offline_reader">Gemma Vision</string>
+    <string name="settings_offline_reader_hint">Manage on-device coupon verification</string>
     <string name="settings_backup_restore">Backup and restore</string>
     <string name="settings_backup_restore_hint">Export or restore your coupons</string>
     <string name="settings_advanced">Advanced</string>

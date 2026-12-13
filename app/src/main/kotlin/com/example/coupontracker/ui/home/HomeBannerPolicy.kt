@@ -12,27 +12,8 @@ data class HomeBanner(
     val dismissible: Boolean
 )
 
-data class HomeAdvisoryDecision(
-    val banner: HomeBanner?,
-    val showModelSetup: Boolean
-)
-
 /** Selects at most one global Home alert in descending severity. */
 object HomeBannerPolicy {
-    fun decide(
-        fatalStartup: String?,
-        actionRequiredCount: Int,
-        startupNotice: String?,
-        dismissed: Set<HomeBannerKind>,
-        modelSetupRequired: Boolean
-    ): HomeAdvisoryDecision {
-        val banner = select(fatalStartup, actionRequiredCount, startupNotice, dismissed)
-        return HomeAdvisoryDecision(
-            banner = banner,
-            showModelSetup = modelSetupRequired && banner == null
-        )
-    }
-
     fun select(
         fatalStartup: String?,
         actionRequiredCount: Int,

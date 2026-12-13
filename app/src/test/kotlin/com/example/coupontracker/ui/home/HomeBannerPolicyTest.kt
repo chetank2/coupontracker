@@ -45,30 +45,14 @@ class HomeBannerPolicyTest {
     }
 
     @Test
-    fun `higher priority banner suppresses model setup advisory`() {
-        val decision = HomeBannerPolicy.decide(
-            fatalStartup = null,
-            actionRequiredCount = 8,
-            startupNotice = null,
-            dismissed = emptySet(),
-            modelSetupRequired = true
-        )
-
-        assertEquals(HomeBannerKind.PROCESSING_ACTION_REQUIRED, decision.banner?.kind)
-        assertFalse(decision.showModelSetup)
+    fun `healthy startup leaves Vault free of banners`() {
+        assertNull(HomeBannerPolicy.select(null, 0, null, emptySet()))
     }
 
     @Test
-    fun `model setup advisory appears after nonfatal banner dismissal`() {
-        val decision = HomeBannerPolicy.decide(
-            fatalStartup = null,
-            actionRequiredCount = 8,
-            startupNotice = null,
-            dismissed = setOf(HomeBannerKind.PROCESSING_ACTION_REQUIRED),
-            modelSetupRequired = true
+    fun `dismissing the only upload alert leaves no advisory`() {
+        assertNull(
+            HomeBannerPolicy.select(null, 8, null, setOf(HomeBannerKind.PROCESSING_ACTION_REQUIRED))
         )
-
-        assertNull(decision.banner)
-        assertTrue(decision.showModelSetup)
     }
 }

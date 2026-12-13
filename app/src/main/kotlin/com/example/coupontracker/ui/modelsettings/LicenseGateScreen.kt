@@ -25,7 +25,6 @@ import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
 import com.example.coupontracker.data.preferences.SecureWriteResult
 
-private const val QWEN_MODEL_PAGE_URL = "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF"
 private const val GEMMA_MODEL_PAGE_URL = "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview"
 
 data class ModelLicenseGateConfig(
@@ -37,19 +36,6 @@ data class ModelLicenseGateConfig(
     val markAccepted: (SecurePreferencesManager) -> SecureWriteResult
 ) {
     companion object {
-        val Qwen = ModelLicenseGateConfig(
-            title = "Offline reader license",
-            checklistTitle = "Before downloading the Qwen2.5 offline reader",
-            modelPageUrl = QWEN_MODEL_PAGE_URL,
-            checklistItems = listOf(
-                "Review the model provider page",
-                "The download is about 940 MB",
-                "Coupon cleaning runs on this device"
-            ),
-            alreadyAccepted = { it.isMiniCpmLicenseAccepted() },
-            markAccepted = { it.setMiniCpmLicenseAccepted(true) }
-        )
-
         val GemmaVision = ModelLicenseGateConfig(
             title = "Gemma Vision access",
             checklistTitle = "Before downloading Gemma Vision",
@@ -70,7 +56,7 @@ data class ModelLicenseGateConfig(
 fun LicenseGateScreen(
     onLicenseAccepted: () -> Unit,
     securePreferencesManager: SecurePreferencesManager,
-    config: ModelLicenseGateConfig = ModelLicenseGateConfig.Qwen
+    config: ModelLicenseGateConfig = ModelLicenseGateConfig.GemmaVision
 ) {
     val context = LocalContext.current
     var agreedToTerms by remember { mutableStateOf(false) }

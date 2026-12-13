@@ -37,7 +37,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavController
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
-import com.example.coupontracker.data.preferences.SecureWriteResult
 import com.example.coupontracker.ui.navigation.Screen
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Lock
@@ -47,8 +46,6 @@ import androidx.compose.ui.unit.sp
 import com.example.coupontracker.ui.components.ThemeSelector
 import com.example.coupontracker.ui.modelsettings.LicenseGateScreen
 import com.example.coupontracker.ui.modelsettings.ModelImportViewModel
-import com.example.coupontracker.ui.modelsettings.ModelLicenseGateConfig
-import com.example.coupontracker.ui.modelsettings.ModelSetupTarget
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
 import com.example.coupontracker.llm.gemma.GemmaVisionControlState
 import androidx.compose.material.icons.filled.CloudDownload
@@ -458,18 +455,6 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
 
     val securePrefsManager = remember { SecurePreferencesManager(context) }
     var showLicenseGate by remember { mutableStateOf(false) }
-    var licenseGateConfig by remember { mutableStateOf(ModelLicenseGateConfig.Qwen) }
-    var pendingLicenseAction by remember { mutableStateOf<(() -> Unit)?>(null) }
-    var licenseAccepted by remember { mutableStateOf(securePrefsManager.isMiniCpmLicenseAccepted()) }
-    var gemmaLicenseAccepted by remember { mutableStateOf(securePrefsManager.isGemmaVisionLicenseAccepted()) }
-    var qwenCleanerEnabled by remember { mutableStateOf(securePrefsManager.isQwenTextCleanerEnabled()) }
-
-    val filePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let { modelImportViewModel.importModel(it) }
-    }
-
     val gemmaVisionFilePicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -478,12 +463,7 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
 
     // License Gate Dialog
     if (showLicenseGate) {
-        androidx.compose.ui.window.Dialog(
-            onDismissRequest = {
-                showLicenseGate = false
-                pendingLicenseAction = null
-            }
-        ) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = { showLicenseGate = false }) {
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = MaterialTheme.shapes.large,
@@ -491,14 +471,10 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
             ) {
                 LicenseGateScreen(
                     onLicenseAccepted = {
-                        licenseAccepted = securePrefsManager.isMiniCpmLicenseAccepted()
-                        gemmaLicenseAccepted = securePrefsManager.isGemmaVisionLicenseAccepted()
                         showLicenseGate = false
-                        pendingLicenseAction?.invoke()
-                        pendingLicenseAction = null
+                        modelImportViewModel.downloadGemmaVisionModel()
                     },
                     securePreferencesManager = securePrefsManager,
-                    config = licenseGateConfig
                 )
             }
         }
@@ -509,231 +485,6 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
             .fillMaxWidth()
             .padding(BrandSpacing.Medium),
     ) {
-            // Header
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.CloudDownload,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Qwen offline coupon reader",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Model Status
-            if (uiState.isModelInstalled) {
-                // Installed status
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Ready",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = Color(0xFF4CAF50),
-                            fontWeight = FontWeight.Bold
-                        )
-                        val modelName = uiState.modelInfo?.name ?: "Qwen2.5 offline reader"
-                        val sizeText = uiState.modelSizeMB.takeIf { it > 0 }?.let { " • $it MB" }.orEmpty()
-                        Text(
-                            text = "$modelName installed$sizeText",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                SettingsRow(
-                    title = "Qwen text cleaner",
-                    subtitle = "Clean offer text only. It cannot overwrite code, expiry, or store.",
-                    trailing = {
-                        Switch(
-                            checked = qwenCleanerEnabled,
-                            onCheckedChange = { enabled ->
-                                if (securePrefsManager.setQwenTextCleanerEnabled(enabled) ==
-                                    SecureWriteResult.SUCCESS
-                                ) {
-                                    qwenCleanerEnabled = enabled
-                                } else {
-                                    Toast.makeText(
-                                        context,
-                                        "Could not save this setting. Please retry.",
-                                        Toast.LENGTH_SHORT
-                                    ).show()
-                                }
-                            },
-                            enabled = uiState.isModelInstalled && !uiState.isImporting
-                        )
-                    },
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                uiState.selfTestResult?.let { result ->
-                    when (result) {
-                        is com.example.coupontracker.model.SelfTestResult.Success -> {
-                            Text(
-                                text = "Reader check passed",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF4CAF50)
-                            )
-                        }
-                        is com.example.coupontracker.model.SelfTestResult.Failed -> {
-                            Text(
-                                text = "Reader check failed",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                        }
-                    }
-                }
-            } else {
-                Text(
-                    text = "Set up the Qwen model to read coupon screenshots privately on this device.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Qwen setup status
-            if (uiState.activeSetupTarget == ModelSetupTarget.QWEN && uiState.isImporting) {
-                LinearProgressIndicator(
-                    progress = uiState.importProgress / 100f,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = uiState.importMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-            }
-
-            if (uiState.activeSetupTarget == ModelSetupTarget.QWEN) {
-                uiState.importError?.let { error ->
-                    Text(
-                        text = "Error: $error",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                        modifier = Modifier.padding(top = 8.dp)
-                    )
-                }
-            }
-
-            if (uiState.activeSetupTarget == ModelSetupTarget.QWEN &&
-                !uiState.isImporting &&
-                uiState.importError == null &&
-                uiState.importMessage.isNotBlank()
-            ) {
-                Text(
-                    text = uiState.importMessage,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            // Action Buttons
-            if (!uiState.isModelInstalled) {
-                // Import/Download options when model not installed
-                Column(modifier = Modifier.fillMaxWidth()) {
-                    Button(
-                        onClick = {
-                            if (licenseAccepted) {
-                                modelImportViewModel.downloadModel()
-                            } else {
-                                licenseGateConfig = ModelLicenseGateConfig.Qwen
-                                pendingLicenseAction = { modelImportViewModel.downloadModel() }
-                                showLicenseGate = true
-                            }
-                        },
-                        enabled = !uiState.isImporting,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(imageVector = Icons.Default.CloudDownload, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Set up Qwen model")
-                    }
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    OutlinedButton(
-                        onClick = {
-                            filePicker.launch(arrayOf("application/zip", "application/octet-stream"))
-                        },
-                        enabled = !uiState.isImporting,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Icon(imageVector = Icons.Default.Memory, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Import setup file")
-                    }
-                }
-            } else {
-                // Test/Delete buttons when model is installed
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    // Test Button
-                    OutlinedButton(
-                        onClick = { modelImportViewModel.runSelfTest() },
-                        enabled = !uiState.selfTestRunning && !uiState.isImporting,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (uiState.selfTestRunning) {
-                            CircularProgressIndicator(
-                                modifier = Modifier.size(16.dp),
-                                strokeWidth = 2.dp
-                            )
-                        } else {
-                            Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null)
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Check")
-                    }
-
-                    // Delete Button
-                    OutlinedButton(
-                        onClick = { modelImportViewModel.deleteModel() },
-                        enabled = !uiState.isImporting && !uiState.selfTestRunning,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(imageVector = Icons.Default.Error, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Remove")
-                    }
-                }
-            }
-
-            Spacer(modifier = Modifier.height(16.dp))
-
-            HorizontalDivider(
-                color = MaterialTheme.colorScheme.outline.copy(alpha = 0.35f),
-                thickness = BrandSpacing.Hairline
-            )
-
-            Spacer(modifier = Modifier.height(16.dp))
-
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.CheckCircle,
@@ -749,6 +500,15 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
             }
 
             Spacer(modifier = Modifier.height(8.dp))
+
+            uiState.importError?.let { error ->
+                Text(
+                    text = error,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+            }
 
             if (uiState.isGemmaVisionInstalled) {
                 val runtimeReady = uiState.gemmaRuntimeState == GemmaVisionRuntimeState.READY
@@ -868,7 +628,7 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                if (uiState.activeSetupTarget == ModelSetupTarget.GEMMA_VISION && uiState.isImporting) {
+                if (uiState.isImporting) {
                     LinearProgressIndicator(
                         progress = uiState.importProgress / 100f,
                         modifier = Modifier.fillMaxWidth()
@@ -881,24 +641,11 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
                     Spacer(modifier = Modifier.height(8.dp))
                 }
 
-                if (uiState.activeSetupTarget == ModelSetupTarget.GEMMA_VISION) {
-                    uiState.importError?.let { error ->
-                        Text(
-                            text = "Error: $error",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.padding(bottom = 8.dp)
-                        )
-                    }
-                }
-
                 Button(
                     onClick = {
-                        if (gemmaLicenseAccepted) {
+                        if (securePrefsManager.isGemmaVisionLicenseAccepted()) {
                             modelImportViewModel.downloadGemmaVisionModel()
                         } else {
-                            licenseGateConfig = ModelLicenseGateConfig.GemmaVision
-                            pendingLicenseAction = { modelImportViewModel.downloadGemmaVisionModel() }
                             showLicenseGate = true
                         }
                     },

@@ -35,7 +35,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.FilterList
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
@@ -50,7 +49,6 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -94,7 +92,6 @@ import coil.compose.AsyncImage
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.ui.components.BrandButton
-import com.example.coupontracker.ui.components.BrandButtonTier
 import com.example.coupontracker.ui.components.BrandIconButton
 import com.example.coupontracker.ui.components.EmptyState
 import com.example.coupontracker.ui.components.FilterSortBottomSheet
@@ -121,7 +118,6 @@ fun HomeScreen(
 ) {
     val homeUiState by viewModel.uiState.collectAsState()
     val coupons = homeUiState.coupons
-    val showModelCard = homeUiState.showModelCard
     val context = LocalContext.current
     val sharedPreferences = remember {
         context.getSharedPreferences("coupon_tracker_prefs", Context.MODE_PRIVATE)
@@ -325,32 +321,8 @@ fun HomeScreen(
                 )
             }
         }
-        val modelCard: (@Composable () -> Unit)? = if (showModelCard) {
-            {
-                ModelDownloadCard(
-                    status = homeUiState.modelStatus,
-                    progress = homeUiState.modelProgress,
-                    message = homeUiState.modelMessage,
-                    onDownloadClick = { navController.navigate(Screen.OfflineReaderSettings.route) },
-                    onOpenSettings = { navController.navigate(Screen.OfflineReaderSettings.route) },
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(
-                            start = BrandSpacing.Medium,
-                            end = BrandSpacing.Medium,
-                            top = BrandSpacing.Small,
-                            bottom = BrandSpacing.Small
-                        )
-                )
-            }
-        } else null
-        val secondaryNotices: @Composable () -> Unit = {
-            statusCards()
-            modelCard?.invoke()
-        }
         if (showActive) {
             statusCards()
-            if (coupons.isEmpty()) modelCard?.invoke()
         }
 
         val hasActiveFilters = filters.filterState.hasActiveFilters()
@@ -430,7 +402,7 @@ fun HomeScreen(
                         },
                     )
                 }
-                item(key = "queue-notices") { secondaryNotices() }
+                item(key = "queue-notices") { statusCards() }
             }
         } else {
             if (!searching && selectedTab == HomeLifecycleTab.EXPIRED) {
@@ -481,7 +453,7 @@ fun HomeScreen(
                     LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
                         if (hasActiveFilters) item(key = "saved-filters") { filterHighlights() }
                         item(key = "saved-empty") { emptyContent() }
-                        item(key = "saved-notices") { secondaryNotices() }
+                        item(key = "saved-notices") { statusCards() }
                     }
                 }
             } else {
@@ -523,7 +495,7 @@ fun HomeScreen(
                             )
                         }
                     },
-                    afterCoupons = if (showActive) modelCard else secondaryNotices,
+                    afterCoupons = if (showActive) null else statusCards,
                     onCouponTap = { index ->
                         coupons.getOrNull(index)?.let { coupon ->
                             if (searching) focusManager.clearFocus()
@@ -931,125 +903,6 @@ private fun VaultReviewCallout(count: Int, onClick: () -> Unit) {
                 modifier = Modifier.weight(1f),
             )
             Icon(painterResource(R.drawable.ticket_wallet_vault_right), null, Modifier.size(17.dp))
-        }
-    }
-}
-
-@Composable
-private fun ModelDownloadCard(
-    status: ModelAvailabilityStatus,
-    progress: Int,
-    message: String,
-    onDownloadClick: () -> Unit,
-    onOpenSettings: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val description = remember(status, message) {
-        when (status) {
-            ModelAvailabilityStatus.ERROR -> "We couldn't verify the offline model. Try downloading again to use cleaning."
-            else -> if (message.isNotBlank()) {
-                message
-            } else {
-                when (status) {
-                    ModelAvailabilityStatus.NOT_INSTALLED -> "Set up the private cleaner to improve saved coupon details on this device."
-                    ModelAvailabilityStatus.DOWNLOADING -> "Offline cleaning setup is in progress. Keep the app open until it finishes."
-                    ModelAvailabilityStatus.INSTALLED -> "Offline cleaning is ready."
-                    ModelAvailabilityStatus.ERROR -> ""
-                }
-            }
-        }
-    }
-
-    val errorMessage = remember(status, message) {
-        if (status == ModelAvailabilityStatus.ERROR && message.isNotBlank()) message else null
-    }
-
-    val primaryLabel = when (status) {
-        ModelAvailabilityStatus.NOT_INSTALLED -> "Set up cleaner"
-        ModelAvailabilityStatus.DOWNLOADING -> "View Progress"
-        ModelAvailabilityStatus.ERROR -> "Retry setup"
-        ModelAvailabilityStatus.INSTALLED -> "Manage"
-    }
-
-    Card(
-        modifier = modifier,
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(
-            modifier = Modifier.padding(BrandSpacing.Medium),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
-        ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(
-                    modifier = Modifier
-                        .size(44.dp)
-                        .background(
-                            color = MaterialTheme.colorScheme.primary.copy(alpha = 0.15f),
-                            shape = CircleShape
-                        ),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CloudDownload,
-                        contentDescription = null,
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-                }
-                Spacer(modifier = Modifier.width(BrandSpacing.Small))
-                Column {
-                    Text(
-                        text = "Set up offline cleaning",
-                        style = MaterialTheme.typography.titleMedium
-                    )
-                    Text(
-                        text = "Coupon cleanup happens privately on your phone.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
-                }
-            }
-
-            Text(
-                text = description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-
-            if (status == ModelAvailabilityStatus.DOWNLOADING) {
-                val progressFraction = (progress / 100f).coerceIn(0f, 1f)
-                LinearProgressIndicator(
-                    progress = progressFraction,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Text(
-                    text = "${progress.coerceIn(0, 100)}%",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            errorMessage?.let {
-                Text(
-                    text = it,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error
-                )
-            }
-
-            BrandButton(
-                text = primaryLabel,
-                onClick = onDownloadClick,
-                leadingIcon = Icons.Default.CloudDownload,
-                tier = BrandButtonTier.Primary,
-                modifier = Modifier.fillMaxWidth()
-            )
-
-            TextButton(
-                onClick = onOpenSettings,
-                modifier = Modifier.align(Alignment.End)
-            ) {
-                Text("More options")
-            }
         }
     }
 }

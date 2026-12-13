@@ -7442,3 +7442,20 @@ Tests/evidence:
 - Remaining prevention gap. Independent testing must confirm an in-place
   upgrade with the two open sessions, restart and the five saved uploads
   on Android. Other diagnostic shapes remain open for investigation.
+
+## 2026-12-13 — Ticket Wallet model setup
+
+- HomeScreen, HomeViewModel and HomeBannerPolicy used the legacy Qwen
+  download flag to advertise a second setup even on a Gemma device.
+  The Vault now shows only startup and upload alerts. SettingsScreen,
+  ModelImportViewModel and LicenseGateScreen manage Gemma Vision only.
+- CouponDetailScreen and DetailViewModel retire the separate offer cleaner.
+  Details attributes known Gemma and OCR results, gives other completed
+  checks a neutral title, and hides old Qwen setup errors. Strings and
+  visible actions changed. Stored coupons and model files keep their data.
+- Coverage is good for the Compose routes. HomeBannerPolicyTest checks
+  healthy, dismissed and competing alerts. CouponCleanupPresentationTest
+  checks attribution and old errors. ModelImportViewModelGemmaDeleteTest
+  checks Gemma state. MCP was available but missed Kotlin symbols, so the
+  paths were checked in source. Follow up on the phone after upgrade.
+  Legacy adapters and the unmounted AddFragment are outside this UI change.

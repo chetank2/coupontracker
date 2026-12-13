@@ -134,11 +134,6 @@ fun CouponDetailScreen(
                                 onClick = { menuExpanded = false; viewModel.verifyCoupon() },
                             )
                             DropdownMenuItem(
-                                text = { Text(stringResource(R.string.content_clean_offer)) },
-                                enabled = shareEnabled,
-                                onClick = { menuExpanded = false; viewModel.cleanOfferText() },
-                            )
-                            DropdownMenuItem(
                                 text = { Text(stringResource(R.string.content_share_coupon)) },
                                 enabled = shareEnabled,
                                 onClick = { menuExpanded = false; coupon?.let { shareCoupon(context, it) } },
@@ -723,10 +718,9 @@ private fun CleanupStatusCard(
                         Coupon.CleanupStatus.CLEANED -> if (needsReview) {
                             stringResource(R.string.coupon_cleaning_failed_title)
                         } else {
-                            stringResource(
-                                R.string.coupon_cleaning_done_title,
-                                coupon.lastCleanedBy ?: ModelCatalog.COUPON_READER_NAME
-                            )
+                            cleanupAttribution(coupon.lastCleanedBy)?.let {
+                                stringResource(R.string.coupon_cleaning_done_title, it)
+                            } ?: stringResource(R.string.coupon_checked_title)
                         }
                         Coupon.CleanupStatus.FAILED -> stringResource(R.string.coupon_cleaning_failed_title)
                         else -> stringResource(R.string.coupon_cleaning_default_title)
@@ -808,9 +802,15 @@ private fun CouponVerificationQueueState.bodyText(): String {
     }
 }
 
-private fun String.asCustomerMessage(): String {
+internal fun cleanupAttribution(source: String?): String? = when (source) {
+    ModelCatalog.GEMMA_VISION_READER_NAME, "OCR rules" -> source
+    else -> null
+}
+
+internal fun String.asCustomerMessage(): String {
     val normalized = lowercase(Locale.ROOT)
     return when {
+        "qwen" in normalized -> "Some fields could not be checked."
         listOf("needs", "review").all { it in normalized } -> "Some fields could not be checked."
         "ocr result" in normalized -> "Scanned text was incomplete."
         "field trust" in normalized -> "Some saved fields need checking."

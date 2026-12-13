@@ -14,7 +14,6 @@ import com.example.coupontracker.domain.usecase.ReconcileStalePreDurabilitySessi
 import com.example.coupontracker.domain.usecase.RetryCandidateLayoutUseCase
 import com.example.coupontracker.domain.usecase.CouponLifecycleActions
 import com.example.coupontracker.domain.usecase.RecoverSelectedCandidateVerificationUseCase
-import com.example.coupontracker.data.preferences.SecurePreferencesManager
 import com.example.coupontracker.data.repository.CouponCollectionSnapshot
 import com.example.coupontracker.data.repository.CouponRepository
 import com.example.coupontracker.debug.ExtractionDebugRepository
@@ -22,9 +21,6 @@ import com.example.coupontracker.debug.ExtractionDebugSnapshot
 import com.example.coupontracker.ui.model.CouponStatusFilter
 import com.example.coupontracker.ui.model.ExpiryRange
 import com.example.coupontracker.ui.model.FilterState
-import com.example.coupontracker.ui.theme.BrandSpacing
-import com.example.coupontracker.ui.modelsettings.ModelImportUiState
-import com.example.coupontracker.ui.modelsettings.ModelImportViewModel
 import com.example.coupontracker.worker.CouponVerificationQueueState
 import com.example.coupontracker.worker.CouponVerificationScheduler
 import com.example.coupontracker.runtime.StartupEventStore
@@ -45,7 +41,6 @@ import java.util.Calendar
 import java.util.Date
 import java.util.Locale
 import javax.inject.Inject
-import kotlinx.coroutines.runBlocking
 
 /**
  * Data class for coupon filters
@@ -56,23 +51,11 @@ data class CouponFilters(
     val searchQuery: String = ""
 )
 
-enum class ModelAvailabilityStatus {
-    NOT_INSTALLED,
-    DOWNLOADING,
-    INSTALLED,
-    ERROR
-}
-
 data class HomeUiState(
     val coupons: List<Coupon> = emptyList(),
     val selectedTab: HomeLifecycleTab = HomeLifecycleTab.ACTIVE,
     val tabCounts: HomeTabCounts = HomeTabCounts(),
     val filters: CouponFilters = CouponFilters(),
-    val modelStatus: ModelAvailabilityStatus = ModelAvailabilityStatus.NOT_INSTALLED,
-    val modelProgress: Int = 0,
-    val modelMessage: String = "",
-    val showModelCard: Boolean = false,
-    val modelError: String? = null,
     val extractionDebug: Map<Long, ExtractionDebugSnapshot> = emptyMap(),
     val verificationQueueStates: Map<Long, CouponVerificationQueueState> = emptyMap(),
     val candidateSessions: List<CandidateSessionUiModel> = emptyList(),
@@ -132,8 +115,6 @@ internal fun processingHomeDisplay(
 class HomeViewModel @Inject constructor(
     private val savedStateHandle: SavedStateHandle,
     private val couponRepository: CouponRepository,
-    private val modelImportManager: com.example.coupontracker.model.ModelImportManager,
-    private val securePreferencesManager: SecurePreferencesManager,
     private val debugRepository: ExtractionDebugRepository,
     private val verificationScheduler: CouponVerificationScheduler,
     sessionDao: CouponProcessingSessionDao,
@@ -171,9 +152,6 @@ class HomeViewModel @Inject constructor(
         )
     }
 
-    private val modelStatusFlow = MutableStateFlow(ModelAvailabilityStatus.NOT_INSTALLED)
-    private val modelProgressFlow = MutableStateFlow(0)
-    private val modelMessageFlow = MutableStateFlow("")
     private val verificationQueueStatesFlow =
         MutableStateFlow<Map<Long, CouponVerificationQueueState>>(emptyMap())
     private val dismissedBanners = MutableStateFlow<Set<HomeBannerKind>>(emptySet())
@@ -192,26 +170,12 @@ class HomeViewModel @Inject constructor(
     )
 
     init {
-        observeModelStatus()
         observeCoupons(startupEvents)
-    }
-
-    private fun observeModelStatus() {
-        viewModelScope.launch {
-            modelStatusFlow.value = determineModelStatus()
-            _uiState.value = _uiState.value.copy(
-                modelStatus = modelStatusFlow.value,
-                modelProgress = modelProgressFlow.value,
-                modelMessage = modelMessageFlow.value,
-                modelError = if (modelStatusFlow.value == ModelAvailabilityStatus.ERROR) modelMessageFlow.value else null
-            )
-        }
     }
 
     private fun observeCoupons(startupEvents: StartupEventStore) {
         combine(
             couponCollectionFlow,
-            modelStatusFlow,
             _filters,
             selectedTab,
             debugRepository.snapshots,
@@ -223,17 +187,16 @@ class HomeViewModel @Inject constructor(
         ) { values ->
             val collection = values[0] as CouponCollectionSnapshot
             val coupons = collection.visible
-            val modelStatus = values[1] as ModelAvailabilityStatus
-            val filters = values[2] as CouponFilters
-            val tab = values[3] as HomeLifecycleTab
+            val filters = values[1] as CouponFilters
+            val tab = values[2] as HomeLifecycleTab
             @Suppress("UNCHECKED_CAST")
-            val debugSnapshots = values[4] as Map<Long, ExtractionDebugSnapshot>
+            val debugSnapshots = values[3] as Map<Long, ExtractionDebugSnapshot>
             @Suppress("UNCHECKED_CAST")
-            val verificationQueueStates = values[5] as Map<Long, CouponVerificationQueueState>
-            val sessions = values[6] as ProcessingHomeSessions
+            val verificationQueueStates = values[4] as Map<Long, CouponVerificationQueueState>
+            val sessions = values[5] as ProcessingHomeSessions
             @Suppress("UNCHECKED_CAST")
-            val dismissed = values[8] as Set<HomeBannerKind>
-            val listMode = values[9] as HomeProcessingListMode
+            val dismissed = values[7] as Set<HomeBannerKind>
+            val listMode = values[8] as HomeProcessingListMode
             val partition = HomeCouponLifecyclePolicy.partition(coupons, System.currentTimeMillis())
             val lifecycleCoupons = HomeCouponLifecyclePolicy.couponsFor(partition, tab)
             val filteredCoupons = applyCouponFilters(lifecycleCoupons, filters, tab)
@@ -243,22 +206,16 @@ class HomeViewModel @Inject constructor(
                 sessions.live,
                 sessions.actionRequired
             )
-            val advisory = HomeBannerPolicy.decide(
+            val banner = HomeBannerPolicy.select(
                 fatalStartup = startupEvents.fatalNotice(),
                 actionRequiredCount = processingDisplay.actionRequiredCount,
                 startupNotice = startupEvents.recoverableNotice(),
-                dismissed = dismissed,
-                modelSetupRequired = shouldShowModelCard(modelStatus)
+                dismissed = dismissed
             )
             _uiState.value.copy(
                 coupons = filteredCoupons,
                 selectedTab = tab,
                 filters = filters,
-                modelStatus = modelStatus,
-                modelProgress = modelProgressFlow.value,
-                modelMessage = modelMessageFlow.value,
-                modelError = if (modelStatus == ModelAvailabilityStatus.ERROR) modelMessageFlow.value else null,
-                showModelCard = advisory.showModelSetup,
                 extractionDebug = debugSnapshots,
                 verificationQueueStates = verificationQueueStates.filterKeys { it in visibleCouponIds },
                 candidateSessions = processingDisplay.sessions(listMode)
@@ -267,7 +224,7 @@ class HomeViewModel @Inject constructor(
                 actionRequiredCount = processingDisplay.actionRequiredCount,
                 hiddenUnsafeCouponCount = collection.hiddenUnsafe.size,
                 tabCounts = HomeCouponLifecyclePolicy.counts(partition, processingDisplay.liveCount),
-                banner = advisory.banner
+                banner = banner
             )
         }.onEach { updated ->
             updated.candidateSessions.forEach { recoverSelectedVerification(it.sessionId) }
@@ -342,19 +299,6 @@ class HomeViewModel @Inject constructor(
     private fun removeVerificationQueueObserver(couponId: Long) {
         val observer = verificationQueueObservers.remove(couponId) ?: return
         verificationQueueLiveDataByCouponId.remove(couponId)?.removeObserver(observer)
-    }
-
-    fun refreshModelStatus() {
-        viewModelScope.launch {
-            val status = determineModelStatus()
-            modelStatusFlow.value = status
-            _uiState.value = _uiState.value.copy(
-                modelStatus = status,
-                modelProgress = modelProgressFlow.value,
-                modelMessage = modelMessageFlow.value,
-                modelError = if (status == ModelAvailabilityStatus.ERROR) modelMessageFlow.value else null
-            )
-        }
     }
 
     val availableStores: StateFlow<List<String>> = allCouponsFlow
@@ -550,18 +494,6 @@ class HomeViewModel @Inject constructor(
             val expiry = coupon.expiryDate ?: return@filter false
             expiry.after(now) && expiry.before(windowEnd)
         }
-    }
-
-    private fun determineModelStatus(): ModelAvailabilityStatus {
-        return if (securePreferencesManager.getLlmModelDownloaded()) {
-            ModelAvailabilityStatus.INSTALLED
-        } else {
-            ModelAvailabilityStatus.NOT_INSTALLED
-        }
-    }
-
-    private fun shouldShowModelCard(status: ModelAvailabilityStatus): Boolean {
-        return status != ModelAvailabilityStatus.INSTALLED
     }
 
     override fun onCleared() {
