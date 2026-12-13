@@ -7371,3 +7371,18 @@ Tests/evidence:
   device outcomes require separate evidence. No database migration here.
 - Follow-up — Independent Tester verifies the exact commit on an isolated
   target. Revert this integration to restore the prior Android readers.
+
+## Android hybrid instrumentation setup, 2026-12-13
+
+- Files changed — HybridCandidateReviewTest, the integration spec and this record.
+- Incident and first loss — The isolated run stopped at Hilt injection before
+  any screenshot reached the Android pipeline.
+- Root cause — Eager review use case and repository injection transitively
+  requested WorkManager before the harness installed its worker factory.
+- Why missed — APK assembly verifies bindings without creating the test graph.
+- Prevention and solution — Inject providers and resolve them only after
+  WorkManager initialization. Keep fixture hashes and all assertions intact.
+- Quality and evidence — Good at compilation. Debug instrumentation rebuilt,
+  unit tests and debug APK up to date, invariant and whitespace checks passed.
+- Remaining gap and follow-up — The independent emulator run must still prove
+  initialization, extraction and reviewed saves. Production code is unchanged.

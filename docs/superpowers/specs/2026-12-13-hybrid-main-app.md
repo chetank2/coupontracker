@@ -52,3 +52,9 @@ Restore the Android foreground modal test's missing input pair unchanged from
 and the annotation is blob 20765c3e2fb8cfef2f1d0583a8962a9bb646c94f.
 Keep the original test assertions. This pair is independent of the five
 private review fixtures, which are never packaged or committed.
+
+### Test setup addendum
+The isolated Android harness must first initialize WorkManager with the
+Hilt worker factory. Resolve the review use case and repository through
+providers only after that initialization. Keep all fixture digests, input
+counts, ownership checks, expected fields, save and replay checks unchanged.

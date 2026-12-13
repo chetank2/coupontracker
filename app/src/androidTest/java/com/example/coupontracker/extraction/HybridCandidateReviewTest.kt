@@ -36,6 +36,7 @@ import dagger.hilt.android.testing.HiltAndroidTest
 import java.io.File
 import java.util.UUID
 import javax.inject.Inject
+import javax.inject.Provider
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Rule
@@ -55,8 +56,8 @@ class HybridCandidateReviewTest {
     @Inject lateinit var boundaryEvidenceDao: CouponCandidateBoundaryEvidenceDao
     @Inject lateinit var couponDao: CouponDao
     @Inject lateinit var hiltWorkerFactory: HiltWorkerFactory
-    @Inject lateinit var save: ResolveCandidateReviewUseCase
-    @Inject lateinit var repository: CouponRepository
+    @Inject lateinit var saveProvider: Provider<ResolveCandidateReviewUseCase>
+    @Inject lateinit var repositoryProvider: Provider<CouponRepository>
 
     /** Opt in only on an empty isolated debug install. No reference value is fed into a field. */
     @Test
@@ -77,6 +78,8 @@ class HybridCandidateReviewTest {
             targetContext,
             hiltWorkerFactory
         )
+        val save = saveProvider.get()
+        val repository = repositoryProvider.get()
         val coordinator = RoomCouponProcessingCoordinator(
             sessionDao = sessionDao,
             candidateDao = candidateDao,
