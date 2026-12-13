@@ -1,5 +1,7 @@
 package com.example.coupontracker.llm.gemma
 
+import com.example.couponprototype.CouponFieldRequest
+import com.example.couponprototype.FieldReply
 import android.content.Context
 import androidx.test.core.app.ApplicationProvider
 import com.example.coupontracker.model.ModelPaths
@@ -402,6 +404,28 @@ class GemmaVisionRuntimeTest {
 
         coVerify(exactly = 1) { gateway.prepare(any(), any(), any(), any()) }
         coVerify(exactly = 1) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `text admission invalidates warm vision engine even after text failure`() = runBlocking {
+        val gateway = readyGateway()
+        coEvery { gateway.infer(any(), any(), any(), any(), any(), any()) } coAnswers {
+            arg<() -> Unit>(4).invoke()
+            "READY"
+        }
+        coEvery { gateway.inferText(any(), any(), any(), any()) } coAnswers {
+            arg<suspend () -> Unit>(3).invoke()
+            throw java.util.concurrent.TimeoutException()
+        }
+        markReady()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        runtime.ensureCurrentProcessReady()
+        var admitted = 0
+        val failure = runCatching { runtime.labelText("sample.task", CouponFieldRequest(FieldReply.NUMBER, "prompt")) { admitted++ } }
+        assertTrue(failure.exceptionOrNull() is java.util.concurrent.TimeoutException)
+        assertEquals(1, admitted)
+        assertEquals(GemmaVisionRuntimeState.READY, runtime.ensureCurrentProcessReady().state)
+        coVerify(exactly = 2) { gateway.infer(any(), any(), any(), any(), any(), any()) }
     }
 
     @Test

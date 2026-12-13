@@ -1,5 +1,7 @@
 package com.example.coupontracker.llm.gemma
 
+import com.example.couponprototype.CouponFieldRequest
+import com.example.couponprototype.FieldReply
 import android.app.Service
 import android.content.Intent
 import android.graphics.BitmapFactory
@@ -49,6 +51,18 @@ class GemmaVisionService : Service() {
                 respond(requestId, safeCallback) {
                     engine.validateModel(requireNotNull(stagedModelPath), contextCapacityTokens)
                     "READY"
+                }
+            }
+        }
+
+        override fun inferText(
+            requestId: Long, filename: String?, format: String?, prompt: String?, callback: IGemmaVisionCallback?
+        ) {
+            val target = callback ?: return
+            executor.execute {
+                respond(requestId, target) {
+                    require(format == FieldReply.NUMBER.name)
+                    engine.inferText(requireNotNull(filename), CouponFieldRequest(FieldReply.NUMBER, requireNotNull(prompt)))
                 }
             }
         }

@@ -7459,3 +7459,41 @@ Tests/evidence:
   checks Gemma state. MCP was available but missed Kotlin symbols, so the
   paths were checked in source. Follow up on the phone after upgrade.
   Legacy adapters and the unmounted AddFragment are outside this UI change.
+
+## 2026-12-13 — Selectable coupon models
+
+- Why. SettingsScreen and ModelImportViewModel only installed Gemma Vision.
+  HybridCandidateAdapter had no way to send an uncertain coupon field to
+  another compatible model.
+- Files and behavior. CouponModelPicker uses Files or public HTTPS through
+  SecureModelDownloader. CouponModelStore stages a bounded MediaPipe file
+  privately, hashes it and keeps the previous selection through cancellation
+  or failure. IGemmaVisionService, GemmaVisionService, GemmaVisionRuntime,
+  GemmaVisionRemoteGateway and GemmaVisionNativeEngine reuse the existing
+  process, deadline and admission controls for text inference.
+- Guardrails. CouponFieldHarness prepares an explicit CouponFieldRequest
+  for each CouponFieldProvider. The selected text reader suggests one line
+  for the first uncertain field. Other gaps remain for review. Two reordered
+  sample prompts must both pass before selection. GemmaVisionStreamingCompletion
+  rejects malformed and oversized output. Gemma Vision keeps multi-field JSON. CandidateCropExtractionService
+  and CandidateFieldReviewPolicy expose model pointers for confirmation
+  only. The deterministic readings and save rules retain authority.
+- Failure evidence. Android ZipFile rejected MediaPipe’s four-byte prefix.
+  The store checks bounded, aligned STORED headers without unpacking.
+  SmolLM 135M and TinyLlama loaded on the emulator but gave prose, echoed
+  the prompt or repeated a choice across swapped inputs. Remove examples
+  from the live prompt. Reject ambiguous replies even if they contain a
+  plausible number.
+- Quality. Good coverage of the boundary in CouponModelStoreTest,
+  SecureModelDownloaderTest, CouponFieldHarnessTest, GemmaVisionStreamingCompletionTest,
+  GemmaVisionRuntimeTest, HybridCandidateAdapterTest and CandidateFieldReviewPolicyTest.
+  SelectableCouponModelTest is opt-in with a private model and synthetic crop.
+  Developer checks passed 53 focused tests and 1,450 of 1,456 app tests with
+  six skipped. Debug and instrumentation builds and candidate invariants
+  passed. Real-model checks established safe refusal only. A successful
+  end-to-end selection remains unverified. MCP was available but missed
+  Kotlin symbols. Checked the paths in source.
+- Risk and follow-up. A successful synthetic probe does not establish field
+  accuracy, multilingual support or performance on a particular phone.
+  Validate each intended model and device, including low space, cancellation
+  and switching back to vision. See the revision 3 selectable models spec.

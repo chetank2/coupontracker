@@ -1,5 +1,6 @@
 package com.example.coupontracker.llm.gemma
 
+import com.example.couponprototype.CouponFieldRequest
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -64,6 +65,18 @@ internal class GemmaVisionRemoteGateway(
                 callback
             )
         }
+    }
+
+    suspend fun inferText(
+        filename: String,
+        request: CouponFieldRequest,
+        timeoutMs: Long,
+        onAdmitted: suspend () -> Unit
+    ): String = execute("text_labels", timeoutMs, onAdmitted = {
+        onAdmitted()
+        ready = false
+    }) { service, id, callback, _ ->
+        service.inferText(id, filename, request.format.name, request.prompt, callback)
     }
 
     suspend fun infer(

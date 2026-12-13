@@ -1,5 +1,7 @@
 package com.example.coupontracker.llm.gemma
 
+import com.example.couponprototype.CouponFieldHarness
+import com.example.couponprototype.FieldReply
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -46,12 +48,28 @@ private fun GemmaVisionGenerationFailureCode.outcome(): GemmaVisionGenerationFai
     }
 
 internal class GemmaVisionStreamingCompletion(
-    private val requestKind: GemmaVisionRequestKind
+    private val requestKind: GemmaVisionRequestKind,
+    private val textReply: FieldReply? = null
 ) {
     private val response = StringBuilder()
 
+    fun snapshot() = response.toString()
+
     fun accept(chunk: String, done: Boolean): Decision {
+        if (textReply != null && chunk.length > textReply.maxChars - response.length) {
+            return Decision.Fail(GemmaVisionGenerationFailureCode.OUTPUT_LIMIT)
+        }
         response.append(chunk)
+        if (textReply == FieldReply.NUMBER) {
+            val raw = response.toString()
+            if (!done && raw.all { it == ' ' || it == '\t' }) return Decision.Continue
+            // A CR can be the first half of a split CRLF.
+            val partial = if (done) raw else raw.removeSuffix("\r")
+            val number = CouponFieldHarness.choiceNumber(partial)
+                ?: return Decision.Fail(GemmaVisionGenerationFailureCode.FRAMING_INVALID)
+            if (!done && !raw.endsWith('\n')) return Decision.Continue
+            return Decision.Complete(number.toString(), framing = null, early = !done)
+        }
         if (requestKind != GemmaVisionRequestKind.HEALTH) {
             val accumulated = response.toString()
             val trimmed = accumulated.trim()
@@ -101,9 +119,8 @@ internal class GemmaVisionStreamingCompletion(
 }
 
 /** JNI callback boundary: structural accumulation and signalling only; never calls native APIs. */
-internal class GemmaVisionProgressState(requestKind: GemmaVisionRequestKind) {
-    private val completion = GemmaVisionStreamingCompletion(requestKind)
-    private val response = StringBuilder()
+internal class GemmaVisionProgressState(requestKind: GemmaVisionRequestKind, textReply: FieldReply? = null) {
+    private val completion = GemmaVisionStreamingCompletion(requestKind, textReply)
     private val signal = CountDownLatch(1)
     private val lock = Any()
     private var terminal: GemmaVisionStreamingCompletion.Decision? = null
@@ -113,7 +130,6 @@ internal class GemmaVisionProgressState(requestKind: GemmaVisionRequestKind) {
             synchronized(lock) {
                 if (terminal != null) return
                 val safeChunk = chunk as? String ?: ""
-                response.append(safeChunk)
                 val decision = completion.accept(safeChunk, done as? Boolean ?: false)
                 if (decision != GemmaVisionStreamingCompletion.Decision.Continue) {
                     terminal = decision
@@ -135,7 +151,7 @@ internal class GemmaVisionProgressState(requestKind: GemmaVisionRequestKind) {
     fun awaitSignal(timeoutMs: Long): Boolean = signal.await(timeoutMs, TimeUnit.MILLISECONDS)
 
     fun snapshot(): Snapshot = synchronized(lock) {
-        Snapshot(response.toString(), terminal)
+        Snapshot(completion.snapshot(), terminal)
     }
 
     data class Snapshot(

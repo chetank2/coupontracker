@@ -183,8 +183,8 @@
     <string name="settings_reminders_enabled">Notifications enabled</string>
     <string name="settings_reminders_denied">Notifications permission denied</string>
     <string name="settings_tools_section">Tools</string>
-    <string name="settings_offline_reader">Gemma Vision</string>
-    <string name="settings_offline_reader_hint">Manage on-device coupon verification</string>
+    <string name="settings_offline_reader">Coupon models</string>
+    <string name="settings_offline_reader_hint">Choose on-device models for extraction and verification</string>
     <string name="settings_backup_restore">Backup and restore</string>
     <string name="settings_backup_restore_hint">Export or restore your coupons</string>
     <string name="settings_advanced">Advanced</string>

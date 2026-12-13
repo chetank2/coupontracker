@@ -10,7 +10,9 @@ import com.example.couponprototype.CouponRegionDetector
 import com.example.couponprototype.CropOcr
 import com.example.couponprototype.FieldAdmission
 import com.example.couponprototype.FieldDiagnostic
-import com.example.couponprototype.GemmaFieldFallback
+import com.example.couponprototype.CouponFieldHarness
+import com.example.couponprototype.CouponFieldProvider
+import com.example.couponprototype.FieldReply
 import com.example.couponprototype.OcrEvidenceKind
 import com.example.couponprototype.OcrLine
 import com.example.couponprototype.OwnedCrop
@@ -40,6 +42,7 @@ import com.example.coupontracker.worker.CandidateCropAnalysis
 import com.example.coupontracker.worker.CandidateCropReadyAnalysis
 import com.example.coupontracker.worker.CandidateCropReviewAnalysis
 import dagger.hilt.android.qualifiers.ApplicationContext
+import com.example.coupontracker.model.CouponModelStore
 import java.util.Date
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
@@ -51,6 +54,7 @@ class HybridCandidateAdapter @Inject constructor(
     @ApplicationContext private val context: Context,
     private val control: GemmaVisionControl,
     private val runtime: GemmaVisionRuntime,
+    private val models: CouponModelStore,
     private val leases: CandidateStageLeaseCoordinator
 ) {
     suspend fun analyze(
@@ -65,7 +69,9 @@ class HybridCandidateAdapter @Inject constructor(
         val proposal = persistedProposal(candidate, session, boundary)
         val crop = OwnedCrop.fromPersisted(bitmap, requireNotNull(session.sourceContentHash), proposal)
         val result = CouponPipeline(context).analyze(crop)
-        project(result, session, prefix) { prompt ->
+        val custom = models.installed?.takeIf { it.selected }
+        val reader = if (custom == null) FieldReader.GEMMA_VISION else FieldReader.SELECTED_TEXT
+        project(result, session, prefix, reader) { request ->
             val stage = CandidateStageScope(session.sessionId, layoutRevision = session.layoutRevision,
                 stage = "HYBRID_FIELD_GEMMA")
             val verification = CandidateStageScope(session.sessionId, candidate.candidateId,
@@ -75,14 +81,18 @@ class HybridCandidateAdapter @Inject constructor(
             if (claim.outcome != CandidateStageClaimOutcome.ACQUIRED || claim.attempt != 1) return@project null
             var outcome = CandidateStageTerminalOutcome.REVIEWED
             try {
-                if (!control.prepareSessionInference().allowed) return@project null
-                val reply = runtime.runVisionInferenceOrThrow(bitmap, prompt,
-                    GemmaVisionRuntime.VisionRequestOptions(
-                        stage = "field_labels",
-                        generationBudget = GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(result.mlkit.lines.size),
-                        onAdmitted = onAdmitted
+                val reply = if (custom != null) {
+                    models.suggest(custom, request, onAdmitted) ?: return@project null
+                } else {
+                    if (!control.prepareSessionInference().allowed) return@project null
+                    runtime.runVisionInferenceOrThrow(bitmap, request.prompt,
+                        GemmaVisionRuntime.VisionRequestOptions(
+                            stage = "field_labels",
+                            generationBudget = GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(result.mlkit.lines.size),
+                            onAdmitted = onAdmitted
+                        )
                     )
-                )
+                }
                 outcome = CandidateStageTerminalOutcome.SUCCEEDED
                 reply
             } finally {
@@ -178,7 +188,8 @@ class HybridCandidateAdapter @Inject constructor(
 
         internal suspend fun project(
             result: CandidateResult, session: CouponProcessingSession, prefix: String,
-            generate: suspend (String) -> String?
+            reader: FieldReader = FieldReader.GEMMA_VISION,
+            provider: CouponFieldProvider
         ): CandidateCropAnalysis {
             val w = result.proposal.bounds.width()
             val h = result.proposal.bounds.height()
@@ -221,9 +232,13 @@ class HybridCandidateAdapter @Inject constructor(
             }
             if (ownership.codeOwned && ownership.expiryOwned) {
                 val names = mapOf("store" to "STORE", "description" to "OFFER", "expiry" to "EXPIRY", "redeem_code" to "CODE")
-                GemmaFieldFallback.suggest(result, generate).forEach { (name, indices) ->
+                val format = when (reader) {
+                    FieldReader.GEMMA_VISION -> FieldReply.JSON
+                    FieldReader.SELECTED_TEXT -> FieldReply.NUMBER
+                }
+                CouponFieldHarness.suggest(result, format, provider).forEach { (name, indices) ->
                     val selected = indices.map { byIndex.getValue(it) }
-                    notes += ReviewReading(names.getValue(name), selected.joinToString(" ") { it.text }, selected.map { it.id })
+                    notes += ReviewReading(names.getValue(name), selected.joinToString(" ") { it.text }, selected.map { it.id }, reader)
                 }
             }
             return CandidateCropReadyAnalysis(
@@ -241,4 +256,6 @@ class HybridCandidateAdapter @Inject constructor(
     }
 }
 
-data class ReviewReading(val field: String, val text: String, val spanIds: List<String>)
+enum class FieldReader { GEMMA_VISION, SELECTED_TEXT }
+
+data class ReviewReading(val field: String, val text: String, val spanIds: List<String>, val reader: FieldReader? = null)

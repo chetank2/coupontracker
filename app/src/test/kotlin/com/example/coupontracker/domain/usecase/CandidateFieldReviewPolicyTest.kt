@@ -273,6 +273,21 @@ class CandidateFieldReviewPolicyTest {
         assertNull(CandidateFieldReviewPolicy.derive(listOf(reading.copy(source = "MODEL"))).store.suggestion)
     }
 
+    @Test fun textModelRequiresRejectedCropOcrAndConfirmation() {
+        val pointer = row("CODE", "T7", status = "REJECTED", strategy = "MODEL_OCR_POINTER",
+            reason = "CONFIRM_CROP_READING")
+        val suggested = CandidateFieldReviewPolicy.derive(listOf(pointer)).code
+        assertNull(suggested.prefill)
+        assertEquals("T7", suggested.suggestion)
+        for (wrong in listOf(pointer.copy(source = "MODEL"), pointer.copy(reason = null),
+            pointer.copy(status = "OBSERVED"))) {
+            assertNull(CandidateFieldReviewPolicy.derive(listOf(wrong)).code.suggestion)
+        }
+        val accepted = CandidateFieldReviewPolicy.derive(listOf(pointer, row("CODE", "ABC123")))
+        assertEquals("ABC123", accepted.code.prefill)
+        assertNull(accepted.code.suggestion)
+    }
+
     private var sequence = 0
 
     private fun row(

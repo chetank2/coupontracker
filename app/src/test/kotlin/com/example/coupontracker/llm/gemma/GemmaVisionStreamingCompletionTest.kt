@@ -1,5 +1,6 @@
 package com.example.coupontracker.llm.gemma
 
+import com.example.couponprototype.FieldReply
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -7,6 +8,31 @@ import org.junit.Test
 import com.example.coupontracker.extraction.vision.VisionFieldJsonParser
 
 class GemmaVisionStreamingCompletionTest {
+    @Test fun customReplyWaitsForSettlementOrCleanTerminatorAndStopsInvalidStreams() {
+        val kind = GemmaVisionRequestKind.FIELD_SPAN_LABELING
+        val stream = GemmaVisionProgressState(kind, FieldReply.NUMBER)
+        stream.onProgress(" 1", false)
+        assertEquals(null, stream.snapshot().decision)
+        stream.onProgress("2\n", false)
+        assertEquals(GemmaVisionStreamingCompletion.Decision.Complete("12", null, true), stream.snapshot().decision)
+        assertEquals(GemmaVisionStreamingCompletion.Decision.Complete("2", null, false),
+            GemmaVisionStreamingCompletion(kind, FieldReply.NUMBER).accept("2", done = true))
+        for (bad in listOf("-1", "1. ", "Answer:", "2\n1", "0".repeat(17), "01")) {
+            val invalid = GemmaVisionProgressState(kind, FieldReply.NUMBER)
+            invalid.onProgress(bad, false)
+            assertTrue(invalid.snapshot().decision is GemmaVisionStreamingCompletion.Decision.Fail)
+        }
+        val tooLong = GemmaVisionProgressState(kind, FieldReply.JSON)
+        tooLong.onProgress(" ".repeat(512), false)
+        tooLong.onProgress("{}", true)
+        assertEquals(512, tooLong.snapshot().response.length)
+        assertEquals(GemmaVisionStreamingCompletion.Decision.Fail(GemmaVisionGenerationFailureCode.OUTPUT_LIMIT),
+            tooLong.snapshot().decision)
+        val split = GemmaVisionStreamingCompletion(kind, FieldReply.NUMBER)
+        assertEquals(GemmaVisionStreamingCompletion.Decision.Continue, split.accept("2\r", false))
+        assertEquals(GemmaVisionStreamingCompletion.Decision.Complete("2", null, true), split.accept("\n", false))
+    }
+
     @Test
     fun `json request waits for native completion before accepting exact envelope`() {
         val completion = GemmaVisionStreamingCompletion(

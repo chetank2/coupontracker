@@ -1,5 +1,6 @@
 package com.example.coupontracker.llm.gemma
 
+import com.example.couponprototype.CouponFieldRequest
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Color
@@ -240,6 +241,19 @@ class GemmaVisionRuntime internal constructor(
         } else {
             error.recoveryIncidentOrNull()?.let(::recordRecoveryRequired)
                 ?: recordFailureHealth(error, message)
+        }
+    }
+
+    internal suspend fun labelText(
+        filename: String,
+        request: CouponFieldRequest,
+        onAdmitted: suspend () -> Unit = {}
+    ): String = withContext(Dispatchers.IO) {
+        readinessMutex.withLock {
+            gateway.inferText(filename, request, runtimePolicy.fieldLabelResponseTimeoutMs) {
+                onAdmitted()
+                currentProcessVerified = false
+            }
         }
     }
 

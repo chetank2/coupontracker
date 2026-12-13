@@ -4,6 +4,10 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.os.Build
 import android.util.Log
+import com.example.couponprototype.CouponFieldHarness
+import com.example.couponprototype.CouponFieldRequest
+import com.example.couponprototype.FieldReply
+import com.example.coupontracker.model.CouponModelStore
 import com.example.coupontracker.model.ModelPaths
 import kotlinx.coroutines.runBlocking
 import java.io.File
@@ -49,6 +53,38 @@ internal class GemmaVisionNativeEngine(private val context: Context) {
     }
 
     fun release() = runBlocking { owner.release() }
+
+    /** Called on the same single-thread executor as image requests. */
+    fun inferText(filename: String, request: CouponFieldRequest): String {
+        require(request.format == FieldReply.NUMBER)
+        val prompt = request.prompt
+        val file = CouponModelStore.modelFile(context.noBackupFilesDir, filename)
+        require(file.isFile && prompt.isNotBlank() && prompt.toByteArray().size <= CouponFieldHarness.PROMPT_BYTES)
+        release()
+        val options = GemmaRuntime.buildInferenceOptions(
+            modelPath = file.absolutePath,
+            maxTokens = 1024,
+            maxImages = 0,
+            visionOptions = null,
+            preferredBackendName = "CPU"
+        )
+        val engine = GemmaRuntime.createInference(options)
+        return (engine as AutoCloseable).use {
+            val sessionClass = Class.forName(GemmaRuntime.LLM_SESSION_CLASS)
+            val session = sessionClass.getMethod(
+                "createFromOptions", Class.forName(GemmaRuntime.LLM_INFERENCE_CLASS),
+                Class.forName(GemmaRuntime.LLM_SESSION_OPTIONS_CLASS)
+            ).invoke(null, engine, GemmaRuntime.buildSessionOptions(enableVision = false))
+            (session as AutoCloseable).use {
+                val kind = GemmaVisionRequestKind.FIELD_SPAN_LABELING
+                val outputLimit = request.format.maxChars
+                val input = sizeInTokens(sessionClass, session, prompt, kind, outputLimit)
+                require(input in 1..(1024 - outputLimit))
+                sessionClass.getMethod("addQueryChunk", String::class.java).invoke(session, prompt)
+                generateStreaming(sessionClass, session, kind, input, 1024, outputLimit, request.format).response
+            }
+        }
+    }
 
     fun validateModel(path: String, contextCapacityTokens: Int) {
         val model = File(path).canonicalFile
@@ -182,12 +218,13 @@ internal class GemmaVisionNativeEngine(private val context: Context) {
         requestKind: GemmaVisionRequestKind,
         promptTokens: Int,
         contextCapacityTokens: Int,
-        maxOutputTokens: Int
+        maxOutputTokens: Int,
+        textReply: FieldReply? = null
     ): StreamResult {
         val listenerClass = runCatching { Class.forName(PROGRESS_LISTENER_CLASS) }.getOrElse {
             throw unavailable(requestKind, promptTokens, maxOutputTokens, contextCapacityTokens)
         }
-        val progress = GemmaVisionProgressState(requestKind)
+        val progress = GemmaVisionProgressState(requestKind, textReply)
         val listener = Proxy.newProxyInstance(
             listenerClass.classLoader,
             arrayOf(listenerClass)
@@ -248,8 +285,13 @@ internal class GemmaVisionNativeEngine(private val context: Context) {
             }
             snapshot.response
         }
+        if (textReply != null && preSettlementDecision is GemmaVisionStreamingCompletion.Decision.Fail) {
+            // Cancellation may settle with a shorter, valid-looking prefix. Never reinterpret it.
+            throw GemmaVisionGenerationException(preSettlementDecision.code, requestKind, promptTokens,
+                maxOutputTokens = maxOutputTokens, contextCapacityTokens = contextCapacityTokens)
+        }
         val decision = if (settled.isSuccess) {
-            GemmaVisionStreamingCompletion(requestKind).accept(response, done = true)
+            GemmaVisionStreamingCompletion(requestKind, textReply).accept(response, done = true)
         } else {
             preSettlementDecision
         }

@@ -174,6 +174,7 @@ private fun hasNotificationPermission(context: Context): Boolean =
 @Composable
 fun OfflineReaderSettingsScreen(navController: NavController, viewModel: ModelImportViewModel) {
     SettingsPage(stringResource(R.string.settings_offline_reader), onBack = { navController.popBackStack() }) {
+        SettingsPanel { com.example.coupontracker.ui.modelsettings.CouponModelPicker(viewModel) }
         SettingsPanel { ModelManagementCard(viewModel) }
     }
 }

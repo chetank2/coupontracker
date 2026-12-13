@@ -1,11 +1,18 @@
 package com.example.coupontracker.network
 
 import android.content.Context
+import com.example.coupontracker.model.ModelInputException
+import com.example.coupontracker.model.checkModelInput
 import android.util.Log
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.Interceptor
+import java.io.InputStream
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.Response
@@ -57,6 +64,43 @@ class SecureModelDownloader @Inject constructor(
         private val SHA256_REGEX = Regex("^[A-Fa-f0-9]{64}$")
     }
     
+    /**
+     * Dedicated, credential-free stream for user-selected public models.
+     * Redirects can have signed query parameters, so never log the URL.
+     */
+    internal suspend fun streamCouponModel(
+        address: String,
+        consume: suspend (InputStream, Long, String) -> Unit
+    ) {
+        val client = OkHttpClient.Builder()
+            .followRedirects(false)
+            .followSslRedirects(false)
+            .retryOnConnectionFailure(false)
+            .connectTimeout(CONNECT_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .readTimeout(READ_TIMEOUT_SEC, TimeUnit.SECONDS)
+            .callTimeout(30, TimeUnit.MINUTES)
+            .build()
+        var url = couponModelUrl(address)
+        val filename = url.pathSegments.last()
+        repeat(6) {
+            currentCoroutineContext().ensureActive()
+            val request = Request.Builder().url(url).get().build()
+            client.newCall(request).execute().use { response ->
+                if (response.isRedirect) {
+                    val target = response.header("Location")?.let(url::resolve)
+                        ?: throw IOException("Invalid redirect")
+                    url = couponModelUrl(target.toString(), redirect = true)
+                } else {
+                    if (response.code != 200) throw IOException("Download failed")
+                    val body = response.body ?: throw IOException("Empty response")
+                    consume(body.byteStream(), body.contentLength(), filename)
+                    return
+                }
+            }
+        }
+        throw IOException("Too many redirects")
+    }
+
     /**
      * Allowlist interceptor - blocks any request not to approved model hosts
      */
@@ -303,4 +347,19 @@ class SecureModelDownloader @Inject constructor(
         Log.d(TAG, "Storage check: ${available / 1_000_000_000} GB available, ${requiredBytes / 1_000_000_000} GB required")
         return available >= requiredBytes
     }
+}
+
+internal fun couponModelUrl(value: String, redirect: Boolean = false): HttpUrl {
+    val url = value.toHttpUrlOrNull() ?: throw ModelInputException("Enter a valid HTTPS model link.")
+    checkModelInput(url.isHttps && url.port == 443 && url.username.isEmpty() && url.password.isEmpty() &&
+        url.fragment == null && (redirect || url.query == null || url.query == "download=true")
+    ) { "Use a public HTTPS link without credentials or tokens." }
+    val source = url.host in setOf("huggingface.co", "github.com", "raw.githubusercontent.com")
+    val cdn = url.host in setOf(
+        "cdn-lfs.huggingface.co", "cdn-lfs.hf.co", "cdn-lfs-us-1.hf.co", "cdn-lfs-eu-1.hf.co",
+        "cas-bridge.xethub.hf.co", "us.aws.cdn.hf.co", "eu.aws.cdn.hf.co",
+        "objects.githubusercontent.com", "release-assets.githubusercontent.com"
+    )
+    checkModelInput(source || (redirect && cdn)) { "Use a Hugging Face or GitHub link, or import a file." }
+    return url
 }

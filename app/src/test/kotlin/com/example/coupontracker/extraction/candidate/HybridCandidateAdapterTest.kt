@@ -85,6 +85,25 @@ class HybridCandidateAdapterTest {
         assertEquals("Expires in 2 hours", weak.reviewReadings.single().text)
     }
 
+    @Test fun customModelProposesOnlyInCropIdsForUncertainFields() = runTest {
+        for (reply in listOf("""{"store":["foreign:0"]}""", """{"store":["invented"]}""",
+            """{"description":["test:1"]}""", "not JSON", null)) {
+            val result = HybridCandidateAdapter.project(row, session, "id", FieldReader.SELECTED_TEXT) { reply }
+                as CandidateCropReadyAnalysis
+            assertTrue(result.reviewReadings.none { it.reader == FieldReader.SELECTED_TEXT })
+            assertFalse(result.storeSupported)
+            assertEquals("20% off", result.offerText)
+        }
+        val result = HybridCandidateAdapter.project(row, session, "id", FieldReader.SELECTED_TEXT) {
+            assertTrue(it.prompt.contains("1. \"Sample Shop\""))
+            "1"
+        } as CandidateCropReadyAnalysis
+        assertEquals("Sample Shop", result.reviewReadings.single { it.reader == FieldReader.SELECTED_TEXT }.text)
+        assertFalse(result.storeSupported)
+        HybridCandidateAdapter.project(row.copy(diagnostics = row.diagnostics.copy(store = known(0))),
+            session, "id", FieldReader.SELECTED_TEXT) { error("Resolved crop must skip text inference") }
+    }
+
     @Test fun noIdentityAndMultipleOffersAreRejectedBeforeModel() = runTest {
         val mixed = row.copy(mlkit = OcrRead("mlkit", listOf(
             line("Save 20% today", 80), line("Code: FIRST20", 120),

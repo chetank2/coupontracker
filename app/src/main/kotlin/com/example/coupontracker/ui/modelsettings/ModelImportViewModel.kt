@@ -9,16 +9,26 @@ import com.example.coupontracker.model.*
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
 import com.example.coupontracker.llm.gemma.GemmaVisionControl
+import com.example.coupontracker.llm.gemma.GemmaVisionGenerationException
 import com.example.coupontracker.llm.gemma.GemmaVisionControlState
 import com.example.coupontracker.llm.gemma.GemmaVisionControlReason
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
+
+data class ModelChoiceState(
+    val model: CouponTextModel?,
+    val progress: String? = null,
+    val error: String? = null
+)
 
 data class ModelImportUiState(
     val isGemmaVisionInstalled: Boolean = false,
@@ -53,11 +63,50 @@ class ModelImportViewModel @Inject constructor(
     private val modelDownloadManager: com.example.coupontracker.llm.ModelDownloadManager,
     private val securePreferencesManager: SecurePreferencesManager,
     private val gemmaVisionRuntime: GemmaVisionRuntime,
+    private val couponModels: CouponModelStore,
     private val gemmaVisionControl: GemmaVisionControl
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ModelImportUiState())
     val uiState: StateFlow<ModelImportUiState> = _uiState.asStateFlow()
+
+    private var installJob: Job? = null
+    private val _choice = MutableStateFlow(ModelChoiceState(couponModels.installed))
+    val choice = _choice.asStateFlow()
+
+    fun addModel(url: String, checksum: String, uri: Uri? = null) = changeModel { progress ->
+        if (uri == null) couponModels.download(url, checksum, progress)
+        else couponModels.importFile(uri, checksum, progress)
+    }
+
+    fun cancelInstall() = installJob?.cancel()
+
+    fun selectModel(custom: Boolean) = changeModel { couponModels.select(custom) }
+
+    fun removeModel() = changeModel { couponModels.remove() }
+
+    private fun changeModel(action: suspend ((String) -> Unit) -> Unit) {
+        if (installJob?.isActive == true) return
+        installJob = viewModelScope.launch {
+            _choice.value = ModelChoiceState(couponModels.installed, progress = "Preparing…")
+            var failure: String? = null
+            try {
+                action { status -> _choice.update { it.copy(progress = status) } }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: ModelInputException) {
+                failure = error.message
+            } catch (_: GemmaVisionGenerationException) {
+                failure = "Compatibility check failed. The model couldn’t return a valid coupon line number. Try another instruction model."
+            } catch (_: java.io.IOException) {
+                failure = "Check the link, file access and free space. For gated models, use Files."
+            } catch (_: Exception) {
+                failure = "Couldn’t run this model. Check device support or try a smaller model."
+            } finally {
+                _choice.value = ModelChoiceState(couponModels.installed, error = failure)
+            }
+        }
+    }
 
     init {
         checkInstalledModel()

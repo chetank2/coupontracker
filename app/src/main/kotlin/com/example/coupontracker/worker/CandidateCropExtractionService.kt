@@ -692,7 +692,11 @@ class CandidateCropExtractionService @Inject constructor(
             require(reading.spanIds.isNotEmpty() && reading.spanIds.all { it in ocrSpanIds })
             val printed = reading.field == "EXPIRY_WORDING"
             evidence(reading.field, reading.text, accepted = false, readingIds = reading.spanIds).copy(
-                extractionStrategy = if (printed) "HYBRID_EXPIRY_WORDING" else "GEMMA_OCR_POINTER",
+                extractionStrategy = when {
+                    printed -> "HYBRID_EXPIRY_WORDING"
+                    reading.reader == com.example.coupontracker.extraction.candidate.FieldReader.SELECTED_TEXT -> "MODEL_OCR_POINTER"
+                    else -> "GEMMA_OCR_POINTER"
+                },
                 status = if (printed) "OBSERVED" else "REJECTED",
                 reason = if (printed) null else "CONFIRM_CROP_READING"
             )

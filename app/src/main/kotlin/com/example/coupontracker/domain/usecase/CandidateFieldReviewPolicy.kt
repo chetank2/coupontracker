@@ -134,7 +134,7 @@ object CandidateFieldReviewPolicy {
     private fun List<CouponCandidateFieldEvidence>.pointer(field: String): String? =
         singleOrNull {
             it.fieldType == field && it.source == "OCR" && it.status == "REJECTED" &&
-                it.extractionStrategy == "GEMMA_OCR_POINTER" && it.reason == "CONFIRM_CROP_READING" &&
+                it.extractionStrategy in setOf("GEMMA_OCR_POINTER", "MODEL_OCR_POINTER") && it.reason == "CONFIRM_CROP_READING" &&
                 !it.proposedValue.isNullOrBlank()
         }?.proposedValue
 

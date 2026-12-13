@@ -7,6 +7,7 @@ interface IGemmaVisionService {
     int getProcessId();
     void prepare(long requestId, String stage, String requestKind, int contextCapacityTokens, IGemmaVisionCallback callback);
     void validateModel(long requestId, String stagedModelPath, int contextCapacityTokens, IGemmaVisionCallback callback);
+    void inferText(long requestId, String filename, String format, String prompt, IGemmaVisionCallback callback);
     void infer(
         long requestId,
         in ParcelFileDescriptor image,
