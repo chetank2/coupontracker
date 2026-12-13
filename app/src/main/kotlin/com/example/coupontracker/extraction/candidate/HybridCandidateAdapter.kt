@@ -46,6 +46,7 @@ import com.example.coupontracker.model.CouponModelStore
 import java.util.Date
 import javax.inject.Inject
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
@@ -71,18 +72,24 @@ class HybridCandidateAdapter @Inject constructor(
         val result = CouponPipeline(context).analyze(crop)
         val custom = models.installed?.takeIf { it.selected }
         val reader = if (custom == null) FieldReader.GEMMA_VISION else FieldReader.SELECTED_TEXT
-        project(result, session, prefix, reader) { request ->
-            val stage = CandidateStageScope(session.sessionId, layoutRevision = session.layoutRevision,
-                stage = "HYBRID_FIELD_GEMMA")
-            val verification = CandidateStageScope(session.sessionId, candidate.candidateId,
-                session.layoutRevision, "CANDIDATE_VERIFICATION")
-            if (!leases.stillOwns(verification, owner)) return@project null
-            val claim = leases.claim(stage, owner, maxAttempts = 1, inputArtifactIdentity = candidate.candidateId)
-            if (claim.outcome != CandidateStageClaimOutcome.ACQUIRED || claim.attempt != 1) return@project null
-            var outcome = CandidateStageTerminalOutcome.REVIEWED
-            try {
+        val stage = CandidateStageScope(session.sessionId, candidate.candidateId,
+            session.layoutRevision, "HYBRID_FIELD_GEMMA")
+        val verification = stage.copy(stage = "CANDIDATE_VERIFICATION")
+        suspend fun ownsBatch() = leases.stillOwns(verification, owner) && leases.stillOwns(stage, owner)
+        var reserved: Boolean? = null
+        var outcome = CandidateStageTerminalOutcome.REVIEWED
+        var settled = false
+        val analysis = try {
+            project(result, session, prefix, reader) { request ->
+                // Claim lazily, after crop and prompt validation. A failed claim also consumes this attempt.
+                if (reserved == null) {
+                    reserved = false
+                    val claim = leases.claim(stage, owner, maxAttempts = 1, inputArtifactIdentity = candidate.candidateId)
+                    reserved = claim.outcome == CandidateStageClaimOutcome.ACQUIRED && claim.attempt == 1
+                }
+                if (reserved != true || !ownsBatch()) return@project null
                 val reply = if (custom != null) {
-                    models.suggest(custom, request, onAdmitted) ?: return@project null
+                    models.suggest(custom, request, onAdmitted)
                 } else {
                     if (!control.prepareSessionInference().allowed) return@project null
                     runtime.runVisionInferenceOrThrow(bitmap, request.prompt,
@@ -93,12 +100,17 @@ class HybridCandidateAdapter @Inject constructor(
                         )
                     )
                 }
-                outcome = CandidateStageTerminalOutcome.SUCCEEDED
-                reply
-            } finally {
-                leases.settle(stage, owner, outcome)
+                if (ownsBatch()) reply else null
+            }.also { projected ->
+                if (projected is CandidateCropReadyAnalysis && projected.reviewReadings.any { it.reader != null } &&
+                    ownsBatch()) outcome = CandidateStageTerminalOutcome.SUCCEEDED
             }
+        } finally {
+            if (reserved == true) settled = withContext(NonCancellable) { leases.settle(stage, owner, outcome) }
         }
+        if (analysis is CandidateCropReadyAnalysis && (!settled || outcome != CandidateStageTerminalOutcome.SUCCEEDED)) {
+            analysis.copy(reviewReadings = analysis.reviewReadings.filter { it.reader == null })
+        } else analysis
     }
 
     companion object {
@@ -236,8 +248,14 @@ class HybridCandidateAdapter @Inject constructor(
                     FieldReader.GEMMA_VISION -> FieldReply.JSON
                     FieldReader.SELECTED_TEXT -> FieldReply.NUMBER
                 }
+                val locked = listOfNotNull(
+                    store?.let { "STORE" }, offer?.let { "OFFER" },
+                    "EXPIRY".takeIf { printed != null || d.expiryState != null },
+                    "CODE".takeIf { code != null || d.redeemCodeState != null }
+                ).flatMap { ids[it].orEmpty() }.toSet()
                 CouponFieldHarness.suggest(result, format, provider).forEach { (name, indices) ->
                     val selected = indices.map { byIndex.getValue(it) }
+                    if (selected.any { it.id in locked }) return@forEach
                     notes += ReviewReading(names.getValue(name), selected.joinToString(" ") { it.text }, selected.map { it.id }, reader)
                 }
             }

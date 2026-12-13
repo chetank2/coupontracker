@@ -1,4 +1,4 @@
-# Selectable coupon models, revision 3
+# Selectable coupon models, revision 4
 
 The CouponTracker Android team owns this December 13, 2026 change. The user
 requested downloading an LLM that their phone supports and using it to
@@ -47,7 +47,32 @@ stay in review. The Gemma Vision provider keeps multi-field JSON. The
 private text service rejects unsupported formats before opening a model.
 No provider can change admission or write a coupon.
 
-## Acceptance and delivery
+## Revision 4 — each uncertain field on each eligible coupon
+
+The user requested multi-field and multi-coupon suggestions for Gallery and
+Share. This replaces the single-field cap in revisions 2 and 3 and the
+session-wide field reservation in Amendment 1 of 2026-12-13-hybrid-main-app.md.
+The layout reservation, crop checks, deterministic field locks, review-only
+mode and save policy stay unchanged. This is a high-risk expansion of on-device
+work, scoped to local debug on codex/hybrid-main-app at e77e820985745cca64b130212c283003026bbe00.
+
+Reserve one batch per active verified crop and revision under the verification
+owner. A prior layout request, legacy session reservation or spent crop
+reservation blocks the batch even after a crash. Text providers may choose
+one line per uncertain field in order, once each. JSON providers keep a
+single multi-field reply. Share the existing field response budget across
+the crop. Withhold conflicting choices. Missing or invalid replies leave
+the affected field editable. Discard stale suggestions. Never copy evidence
+across crops or let suggestions authorize writes.
+
+Verify sibling independence, multiple fields, failures and lease replay in
+focused tests. Measure five real screenshots on a disposable emulator,
+reporting suggestions, locked readings, refused crops and zero Coupon writes.
+Keep real coverage distinct from controlled sibling tests. No phone, provider
+tuning, automatic save, admission changes or new schema. Revert this commit
+to restore the earlier limits while retaining session history.
+
+## Acceptance and delivery (revisions 1–3)
 
 Test download rejection, interrupted replacement, restart, switching,
 bounded remote admission, wrong IDs, unsupported crops and zero writes.

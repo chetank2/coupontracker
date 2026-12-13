@@ -73,7 +73,7 @@ class CouponFieldHarnessTest {
         val number = CouponFieldProvider { request ->
             assertEquals(FieldReply.NUMBER, request.format)
             assertTrue(request.prompt.contains("2. \"Shop\""))
-            "2"
+            if ("store name" in request.prompt) "2" else "0"
         }
         val json = CouponFieldProvider { request ->
             assertEquals(FieldReply.JSON, request.format)
@@ -84,6 +84,53 @@ class CouponFieldHarnessTest {
         assertEquals(expected, CouponFieldHarness.suggest(multi, FieldReply.NUMBER, number))
         assertEquals(expected, CouponFieldHarness.suggest(multi, FieldReply.JSON, json))
         assertTrue(CouponFieldHarness.suggest(complete, FieldReply.NUMBER) { error("Locked") }.isEmpty())
+    }
+
+    private val threeOpen = row.copy(
+        diagnostics = row.diagnostics.copy(expiryState = null, redeemCodeState = null, redeemCodeEvidenceText = null),
+        mlkit = OcrRead("mlkit", row.mlkit.lines + listOf(
+            OcrLine("Tomorrow", bounds), OcrLine("ABC123", bounds)
+        ))
+    )
+
+    @Test fun eachOpenFieldGetsOneTurnAndDuplicateLineClaimsAreWithheld() = runTest {
+        for (bad in listOf("0", "1", "2 3", "7", "3".repeat(17), null)) {
+            val replies = listOf("1", bad, "4")
+            var calls = 0
+            val picks = CouponFieldHarness.suggest(threeOpen, FieldReply.NUMBER) {
+                replies[calls++]
+            }
+            assertEquals(3, calls)
+            assertEquals(listOf(3), picks["redeem_code"])
+            assertEquals(if (bad == "1") null else listOf(0), picks["store"])
+            assertNull(picks["expiry"])
+        }
+        var calls = 0
+        val accepted = CouponFieldHarness.suggest(threeOpen, FieldReply.NUMBER) {
+            when (++calls) {
+                1 -> error("One provider failure")
+                2 -> "3"
+                else -> "4"
+            }
+        }
+        assertEquals(mapOf("expiry" to listOf(2), "redeem_code" to listOf(3)), accepted)
+        var jsonCalls = 0
+        assertEquals(accepted, CouponFieldHarness.suggest(threeOpen) {
+            jsonCalls++
+            """{"store":[],"expiry":["a:2"],"redeem_code":["a:3"]}"""
+        })
+        assertEquals(1, jsonCalls)
+    }
+
+    @Test fun oneSharedBudgetKeepsOnlyCompletedPicks() = runTest {
+        var calls = 0
+        val picks = CouponFieldHarness.suggest(threeOpen, FieldReply.NUMBER) {
+            calls++
+            kotlinx.coroutines.delay(80_000)
+            if (calls == 1) "1" else "3"
+        }
+        assertEquals(2, calls)
+        assertEquals(mapOf("store" to listOf(0)), picks)
     }
 
     @Test fun exactPointersAndUniqueEchoesOnly() = runTest {

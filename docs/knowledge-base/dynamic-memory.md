@@ -7497,3 +7497,27 @@ Tests/evidence:
   accuracy, multilingual support or performance on a particular phone.
   Validate each intended model and device, including low space, cancellation
   and switching back to vision. See the revision 3 selectable models spec.
+
+## 2026-12-13 — Multiple field suggestions across eligible coupons
+
+- Files and reason. CouponFieldHarness previously stopped after the first
+  uncertain field for text readers. HybridCandidateAdapter and
+  CandidateStageLeaseCoordinator then spent the entire screenshot's field
+  allowance. Revision 4 of the selectable coupon models spec updates both
+  limits for Gallery and Share.
+- Behavior. Each eligible owned crop can reserve one field batch under its
+  live verification lease. A legacy session reservation, previous layout
+  call or consumed crop still blocks reuse. Numbered choices run serially
+  under the original shared response budget. JSON stays one request.
+  Keep verified and absent fields locked, discard conflicting pointers and
+  preserve earlier valid choices on timeout. Review remains explicit.
+- Quality. Good controlled coverage. CouponFieldHarnessTest,
+  HybridCandidateAdapterTest and CandidateStageLeaseCoordinatorTest cover
+  field failures, distinct sibling results, lock preservation, lease expiry,
+  concurrent owners and replay. These and CandidateFieldReviewPolicyTest
+  passed 48 focused checks. The candidate invariant script passed.
+- Risk and follow-up. Real OCR may omit a field or offer the wrong line,
+  and serial requests can cost time. Run MultiCouponHarnessTest only on a
+  disposable emulator with five private screenshots. Count eligible siblings
+  and genuine suggestions separately from the controlled tests. No automatic
+  saves or model accuracy claims follow from these tests.

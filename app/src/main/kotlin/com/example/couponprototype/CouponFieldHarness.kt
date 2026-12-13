@@ -1,5 +1,9 @@
 package com.example.couponprototype
 
+import com.example.coupontracker.extraction.vision.VisionVerificationConfig
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.CancellationException
 
@@ -43,23 +47,36 @@ internal object CouponFieldHarness {
 
         val offered = ids.mapValues { (_, i) -> lines[i].text }
         if (requested.isEmpty()) return emptyMap()
-        val single = requested.first().takeIf { format == FieldReply.NUMBER }
-        val prompt = if (single != null) choicePrompt(single, offered.values) else prompt(requested, offered)
-        if (prompt.toByteArray().size > PROMPT_BYTES) return emptyMap()
-        val reply = try {
-            provider.generate(CouponFieldRequest(format, prompt)) ?: return emptyMap()
-        } catch (cancel: CancellationException) {
-            throw cancel
-        } catch (_: Exception) {
-            return emptyMap()
-        } catch (_: LinkageError) {
-            return emptyMap()
+        suspend fun ask(prompt: String): String? {
+            if (prompt.toByteArray().size > PROMPT_BYTES) return null
+            currentCoroutineContext().ensureActive()
+            val reply = try {
+                provider.generate(CouponFieldRequest(format, prompt))
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                null
+            } catch (_: LinkageError) {
+                null
+            }
+            currentCoroutineContext().ensureActive()
+            return reply?.takeIf { it.length <= format.maxChars }
         }
-        if (reply.length > format.maxChars) return emptyMap()
-        if (single != null) {
-            val index = choice(reply, ids.values) ?: return emptyMap()
-            return mapOf(single to listOf(index))
+
+        val budget = VisionVerificationConfig.FIELD_LABEL_RESPONSE_TIMEOUT_MS
+        if (format == FieldReply.NUMBER) {
+            // Keep completed picks on timeout. If two roles claim a line, neither wins by order.
+            val picks = linkedMapOf<String, Int>()
+            withTimeoutOrNull(budget) {
+                for (field in requested) {
+                    val reply = ask(choicePrompt(field, offered.values)) ?: continue
+                    picks[field] = choice(reply, ids.values) ?: continue
+                }
+            }
+            return picks.filterValues { pick -> picks.values.count { it == pick } == 1 }
+                .mapValues { listOf(it.value) }
         }
+        val reply = withTimeoutOrNull(budget) { ask(prompt(requested, offered)) } ?: return emptyMap()
         val raw = reply.trim(' ', '\t', '\r', '\n')
         val body = if ((raw.startsWith("```json\n") || raw.startsWith("```json\r\n")) && raw.endsWith("\n```")) {
             raw.substringAfter('\n').removeSuffix("```").trim(' ', '\t', '\r', '\n')

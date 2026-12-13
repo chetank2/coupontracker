@@ -104,6 +104,43 @@ class HybridCandidateAdapterTest {
             session, "id", FieldReader.SELECTED_TEXT) { error("Resolved crop must skip text inference") }
     }
 
+    @Test fun lockedOfferAndExpiryCannotBeReusedAsMerchant() = runTest {
+        for (choice in listOf("2", "3", "4")) {
+            val result = HybridCandidateAdapter.project(row, session, "local", FieldReader.SELECTED_TEXT) {
+                choice
+            } as CandidateCropReadyAnalysis
+            assertTrue(result.reviewReadings.none { it.field == "STORE" })
+            assertEquals("20% off", result.offerText)
+        }
+    }
+
+    @Test fun siblingCropsKeepDistinctPointersAfterAFieldFails() = runTest {
+        for ((i, name) in listOf("First Shop", "Second Shop").withIndex()) {
+            val local = listOf(line(name, 40)) + lines.drop(1)
+            val input = row.copy(
+                proposal = proposal.copy(id = "crop$i"),
+                diagnostics = row.diagnostics.copy(expiry = unknown),
+                mlkit = OcrRead("mlkit", local), tesseract = OcrRead("tess", local)
+            )
+            var calls = 0
+            val result = HybridCandidateAdapter.project(input, session, "crop$i", FieldReader.SELECTED_TEXT) {
+                assertTrue(it.prompt.contains(name))
+                calls++
+                if ("store name" in it.prompt) {
+                    if (i == 0) error("First crop store failed")
+                    "1"
+                } else "3"
+            } as CandidateCropReadyAnalysis
+            assertEquals(2, calls)
+            assertEquals("20% off", result.offerText)
+            assertFalse(result.storeSupported || result.expirySupported)
+            val notes = result.reviewReadings
+            assertEquals(if (i == 0) null else name, notes.singleOrNull { it.field == "STORE" }?.text)
+            assertEquals("Expires in 2 hours", notes.single { it.field == "EXPIRY" }.text)
+            assertTrue(notes.flatMap { it.spanIds }.all { it in result.ocrSpanIds && it.contains("crop$i") })
+        }
+    }
+
     @Test fun noIdentityAndMultipleOffersAreRejectedBeforeModel() = runTest {
         val mixed = row.copy(mlkit = OcrRead("mlkit", listOf(
             line("Save 20% today", 80), line("Code: FIRST20", 120),

@@ -190,7 +190,7 @@ class CandidateStageLeaseCoordinator @Inject constructor(
         if (session.completedAt != null || session.status in TERMINAL_SESSION_STATES) {
             return@withTransaction CandidateStageClaim(CandidateStageClaimOutcome.TERMINAL)
         }
-        if (!stageIsEligible(scope, session.status, session.lastCompletedStage)) {
+        if (!stageIsEligible(scope, session.status, session.lastCompletedStage, ownerId, now)) {
             return@withTransaction CandidateStageClaim(CandidateStageClaimOutcome.INVALID_STATE)
         }
         if (scope.stage == STAGE_CANDIDATE_VERIFICATION) {
@@ -665,7 +665,9 @@ class CandidateStageLeaseCoordinator @Inject constructor(
     private suspend fun stageIsEligible(
         scope: CandidateStageScope,
         sessionStatus: String,
-        lastCompletedStage: String
+        lastCompletedStage: String,
+        ownerId: String,
+        now: Long
     ): Boolean {
         return when (scope.stage) {
         "SOURCE_PERSIST" -> sessionStatus in setOf("ACCEPTED", "PROPOSING") &&
@@ -682,15 +684,20 @@ class CandidateStageLeaseCoordinator @Inject constructor(
                 candidate.supersededByCandidateId == null &&
                 candidate.status in setOf("SELECTED", "EXTRACTING", "VALIDATED")
         }
-        "HYBRID_FIELD_GEMMA" -> scope.candidateId == null &&
-            sessionDao.getById(scope.sessionId)?.rolloutMode == "AUTHORITATIVE_REVIEW_ONLY" &&
-            leaseDao.get(scope.sessionId, scope.layoutRevision, STAGE_LAYOUT_FULL_IMAGE_GEMMA) == null &&
-            leaseDao.get(scope.sessionId, scope.layoutRevision, scope.stage) == null &&
-            database.couponProcessingCandidateDao().getForRevision(scope.sessionId, scope.layoutRevision).any {
-                it.ownershipSource == com.example.coupontracker.extraction.candidate.HybridCandidateAdapter.SOURCE &&
-                    it.supersededByCandidateId == null && it.selectedCouponId == null &&
-                    it.status in ACTIVE_CANDIDATE_STATES && it.boundaryValidated && !it.ownershipAmbiguous
-            }
+        "HYBRID_FIELD_GEMMA" -> {
+            val id = scope.candidateId ?: return false
+            val candidate = database.couponProcessingCandidateDao().get(scope.sessionId, id) ?: return false
+            candidate.layoutRevision == scope.layoutRevision &&
+                candidate.ownershipSource == com.example.coupontracker.extraction.candidate.HybridCandidateAdapter.SOURCE &&
+                candidate.supersededByCandidateId == null && candidate.selectedCouponId == null &&
+                candidate.status in ACTIVE_CANDIDATE_STATES && candidate.boundaryValidated && !candidate.ownershipAmbiguous &&
+                sessionDao.getById(scope.sessionId)?.rolloutMode == "AUTHORITATIVE_REVIEW_ONLY" &&
+                leaseDao.ownedActiveCount(scope.scopeKey, scope.layoutRevision, STAGE_CANDIDATE_VERIFICATION, ownerId, now) == 1 &&
+                leaseDao.get(scope.sessionId, scope.layoutRevision, STAGE_LAYOUT_FULL_IMAGE_GEMMA) == null &&
+                // Preserve legacy session reservations and never reacquire a spent crop after restart.
+                leaseDao.get(scope.sessionId, scope.layoutRevision, scope.stage) == null &&
+                leaseDao.get(scope.scopeKey, scope.layoutRevision, scope.stage) == null
+        }
         "GEMMA_FIELD_PREFLIGHT", "GEMMA_FIELD_RECOVERY" ->
             database.couponProcessingCandidateDao()
                 .getForRevision(scope.sessionId, scope.layoutRevision)
