@@ -229,3 +229,28 @@ On the Moto, run the separate gridVisionIsolation probe once, on the
 hash-checked input, with neither health check nor wallet access. Time
 layout and isolated JPEG crop analysis separately. Restore test packages.
 Revert this scoped commit for rollback.
+
+## Revision 11, December 14, 2026
+
+Exercise five other Gallery screenshots through reviewed save on the
+Moto. The app orchestrator owns this high-risk device check on
+codex/gallery-harness-flow from 632f38fa7. Use the existing sealed five
+only, an empty isolated debug package for user 0 and an independent
+test provider. Keep the installed wallet, model and other profiles
+outside the test. No runtime change, automatic save or publication.
+
+Simulate a reviewer choosing an observed option for a disputed blank
+code only when exactly one distinct reading matches the sealed digest.
+Preserve typed absence and never supply reference text. Check fields and
+crop before saving, after database readback and after replay with an edit.
+Report ordinary pre-save mismatches, continue only with zero new rows,
+and fail the run for any mismatch. Abort on unexpected writes or failed
+safety checks. Remove the isolated test packages after verification.
+Revert this test commit for rollback.
+
+An independent reviewer can explicitly confirm that no code is visible
+with reviewerNotVisibleSha256 for the reviewed image. Require the same
+sealed image digest, one validated crop, an empty expected and draft
+code, an unreadable code state and no positive or proposed code.
+A missing or mismatched confirmation must fail this case without a save.
+Verify null code and NOT_VISIBLE on both readback and replay.

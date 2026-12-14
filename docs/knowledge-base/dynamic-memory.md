@@ -7918,3 +7918,28 @@ Tests/evidence:
   No speed claim for uncertain layouts or the model itself. Keep testing
   weak geometry, missing action and expiry headings. Broader grids and
   real review taps remain unproven. Roll back this commit if needed.
+
+## 2026-12-14 — Exercise code confirmation on the five Gallery inputs
+
+- Failure and cause. HybridCandidateReviewTest compared a disputed blank
+  draft code to the final answer. D019 had the exact reading but the form
+  required confirmation. The earlier test also treated every null code
+  as NOT_VISIBLE and stopped before reporting subsequent inputs.
+- Prevention. For a disputed blank simulate a choice from the actual
+  crop alternatives using the sealed digest. Check the entire reviewed
+  coupon before saving. Keep typed absence distinct. For unreadable code
+  with no positive or proposed value require independent, image-bound
+  confirmation that no code is visible. Collect pre-save mismatches only
+  after checking no new rows, fail the suite at the end and abort on
+  unsafe writes. Check priority and identity on replay.
+- Regression control. The Moto run with disputed-code confirmation alone
+  saved four exactly and refused D051 before save. Its expected null
+  alone cannot answer whether a code is visible. Preserve this refusal
+  without the review argument. A mismatched digest cannot supply an answer.
+- Outcome and limits. The isolated Moto run with explicit confirmation
+  passed all five reviewed saves in 25.968 seconds. Readback matched all
+  fields and crops. Replay preserved priority and count. The host suite
+  passed 1,495 with six skipped. Both debug builds and invariant checks
+  passed. This is evidence for the review API on five inputs. Simulated
+  selections do not prove automatic correctness or manual UI interaction.
+  No runtime, schema or answer-key change. Revert the test commit to undo.

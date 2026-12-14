@@ -31,6 +31,7 @@ import android.content.pm.ApplicationInfo
 import android.provider.MediaStore
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.repository.CouponRepository
+import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
 import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
 import com.example.coupontracker.domain.usecase.CandidateReviewResult
 import com.example.coupontracker.domain.usecase.CandidateReviewSaveCommand
@@ -120,7 +121,9 @@ class HybridCandidateReviewTest {
         val previousMode = modeProvider.current()
         modeProvider.set(mode)
         try {
-            cases.keys().asSequence().forEachIndexed { index, label ->
+            val failures = mutableListOf<String>()
+            cases.keys().asSequence().forEach { label ->
+                val before = couponDao.getAllCoupons().first().size
                 val oracle = cases.getJSONObject(label)
                 val image = File(root, "$label.png").readBytes()
                 check(digest(image) == oracle.getString("sha256"))
@@ -144,7 +147,7 @@ class HybridCandidateReviewTest {
                     check(session.sourceContentHash == digest(image))
                     check(session.timestampSource in setOf("MEDIASTORE_MEDIUM", "EXIF_HIGH"))
                     Log.i(TAG, "$label expiry anchor=" + session.timestampSource)
-                    check(couponDao.getAllCoupons().first().size == index)
+                    check(couponDao.getAllCoupons().first().size == before)
                     val snapshot = coordinator.observe(sid).first()
                     val presentation = IntakePresentationAdapter()
                     val bounds = oracle.getJSONArray("bounds")
@@ -164,40 +167,59 @@ class HybridCandidateReviewTest {
                         }
                         row
                     }
-                    val review = requireNotNull(picks.singleOrNull()) { "$label unexpected review count " + picks.size }
+                    val review = picks.singleOrNull() ?: throw ReviewMismatch("review count " + picks.size)
                     val draft = requireNotNull(review.coupon)
                     val id = review.candidateId
                     val evidence = evidenceDao.getForCandidate(sid, id)
                     val wording = evidence.single { it.fieldType == "EXPIRY_WORDING" && it.status == "OBSERVED" }
                     val printed = requireNotNull(wording.proposedValue)
                     val fields = oracle.getJSONObject("fields")
-                    check(digest(printed.toByteArray()) == fields.getString("expiry_info")) { "$label printed expiry" }
+                    if (digest(printed.toByteArray()) != fields.getString("expiry_info")) throw ReviewMismatch("printed expiry")
                     val window = Regex("""(?i)(\d+)\s+(day|hour)s?\b""").find(printed)!!.groupValues
                     val expiry = Calendar.getInstance().apply {
                         timeInMillis = requireNotNull(session.captureTimestamp)
                         add(if (window[2].equals("day", true)) Calendar.DAY_OF_YEAR else Calendar.HOUR_OF_DAY,
                             window[1].toInt())
                     }.time
-                    fun verify(coupon: Coupon) {
-                        check(digest(coupon.storeName.toByteArray()) == fields.getString("store_name")) { "$label store" }
-                        check(digest(coupon.description.toByteArray()) == fields.getString("description")) { "$label offer" }
-                        check(coupon.expiryDate == expiry) { "$label expiry" }
-                        if (fields.isNull("redeem_code")) {
-                            check(coupon.redeemCode == null)
-                        } else {
-                            check(coupon.redeemCode?.let { digest(it.toByteArray()) } == fields.getString("redeem_code")) {
-                                "$label code"
-                            }
-                        }
-                        check(coupon.imageUri == review.cropUri)
+                    val expectedCode = if (fields.isNull("redeem_code")) null else fields.getString("redeem_code")
+                    fun matchesCode(value: String?) = value?.let { digest(it.toByteArray()) } == expectedCode
+                    fun mismatch(coupon: Coupon): String? = when {
+                        digest(coupon.storeName.toByteArray()) != fields.getString("store_name") -> "store"
+                        digest(coupon.description.toByteArray()) != fields.getString("description") -> "offer"
+                        coupon.expiryDate != expiry -> "expiry"
+                        !matchesCode(coupon.redeemCode) -> "code"
+                        else -> null
                     }
-                    verify(draft)
-                    val absence = if (draft.redeemCode == null) CandidateReviewCodeAbsence.NOT_VISIBLE else null
-                    val command = CandidateReviewSaveCommand(draft, absence)
+
+                    // Simulate a reviewer selecting an actual crop reading. Never generate a code.
+                    val codeClass = review.reviewFields?.codeClass
+                    val confirmed = if (draft.redeemCode.isNullOrBlank() && codeClass is CandidateCodeReviewClass.Disputed) {
+                        val choice = codeClass.alternatives.map { it.value }.distinct().singleOrNull(::matchesCode)
+                            ?: throw ReviewMismatch("no unique matching code choice")
+                        Log.i(TAG, "$label simulated code confirmation")
+                        draft.copy(redeemCode = choice)
+                    } else draft
+                    mismatch(confirmed)?.let { throw ReviewMismatch(it) }
+                    check(confirmed.imageUri == review.cropUri)
+                    val absence = if (expectedCode != null) null else when (codeClass) {
+                        CandidateCodeReviewClass.ConfirmedNoCode -> CandidateReviewCodeAbsence.NO_CODE_NEEDED
+                        CandidateCodeReviewClass.HiddenNotVisible -> CandidateReviewCodeAbsence.NOT_VISIBLE
+                        CandidateCodeReviewClass.Unreadable -> {
+                            val reviewed = InstrumentationRegistry.getArguments().getString("reviewerNotVisibleSha256")
+                            if (reviewed != digest(image) || !confirmed.redeemCode.isNullOrBlank() ||
+                                evidence.any { it.fieldType == "CODE" &&
+                                    (it.status == "ACCEPTED" || !it.proposedValue.isNullOrBlank()) }
+                            ) throw ReviewMismatch("unproven code absence")
+                            Log.i(TAG, "$label explicit reviewer confirmation of no visible code")
+                            CandidateReviewCodeAbsence.NOT_VISIBLE
+                        }
+                        else -> throw ReviewMismatch("unproven code absence")
+                    }
+                    val command = CandidateReviewSaveCommand(confirmed, absence)
                     val saved = save.accept(sid, id, command)
                     check(saved is CandidateReviewResult.Accepted && !saved.alreadyCommitted) { "$label save refused" }
                     val readback = requireNotNull(couponDao.getCouponById(saved.couponId))
-                    verify(readback)
+                    check(mismatch(readback) == null && readback.imageUri == review.cropUri)
                     if (absence != null) check(readback.codeState == absence.persistedState)
                     check(repository.getAllCoupons().first().count { it.id == readback.id } == 1)
                     repository.updateCouponPriority(readback.id, true)
@@ -205,21 +227,29 @@ class HybridCandidateReviewTest {
                     check(save.accept(sid, id, command) == CandidateReviewResult.Accepted(readback.id, true))
                     val replay = requireNotNull(repository.observeCouponById(readback.id).first())
                     check(replay.isPriority)
-                    verify(replay)
-                    check(couponDao.getAllCoupons().first().size == index + 1)
+                    check(mismatch(replay) == null && replay.imageUri == review.cropUri)
+                    if (absence != null) check(replay.codeState == absence.persistedState)
+                    check(couponDao.getAllCoupons().first().size == before + 1)
                     val settled = requireNotNull(sessionDao.getById(sid))
                     check(settled.status == "COMPLETED" && settled.completedAt != null)
                     check(settled.persistedCouponCount == 1 && settled.reviewCandidateCount == 0)
                     check(sessionDao.observeAuthoritativeActionRequiredSessions().first().none { it.sessionId == sid })
                     Log.i(TAG, "$label exact reviewed save, replay preserved edit")
+                } catch (failure: ReviewMismatch) {
+                    check(couponDao.getAllCoupons().first().size == before)
+                    failures += "$label pre-save: ${failure.message}"
+                    Log.e(TAG, failures.last())
                 } finally {
                     check(resolver.delete(uri, null, null) == 1)
                 }
             }
+            check(failures.isEmpty()) { failures.joinToString() }
         } finally {
             modeProvider.set(previousMode)
         }
     }
+
+    private class ReviewMismatch(reason: String) : Exception(reason)
 
     @Test
     fun measuredGalleryFields() = runBlocking {
