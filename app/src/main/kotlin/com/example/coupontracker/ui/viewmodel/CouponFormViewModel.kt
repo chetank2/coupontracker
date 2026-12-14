@@ -263,14 +263,26 @@ class CouponFormViewModel @Inject constructor(
                         updatedAt = Date()
                     )
                     couponRepository.updateCoupon(updatedCoupon)
+                    // Persistence can normalize fields and their trust metadata.
+                    val persisted = couponRepository.getCouponById(editingCoupon.id)
+                    if (persisted == null || persisted.id != editingCoupon.id) {
+                        updateState {
+                            it.copy(
+                                isSaving = false,
+                                savedCoupon = null,
+                                error = "Couldn’t reload the edited coupon. Check your wallet."
+                            )
+                        }
+                        return@launch
+                    }
                     updateState {
                         it.copy(
                             isSaving = false,
                             isSaved = true,
                             saveResult = CouponSaveResult.UPDATED,
-                            savedCoupon = updatedCoupon,
-                            editingCoupon = updatedCoupon,
-                            couponInfo = mapCouponToCouponInfo(updatedCoupon)
+                            savedCoupon = persisted,
+                            editingCoupon = persisted,
+                            couponInfo = mapCouponToCouponInfo(persisted)
                         )
                     }
                     return@launch

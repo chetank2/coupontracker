@@ -2,6 +2,7 @@ package com.example.coupontracker.ui.viewmodel
 
 import io.mockk.coEvery
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.model.FieldTrustSnapshot
 import java.util.Date
 import android.app.Application
 import androidx.lifecycle.ViewModel
@@ -144,6 +145,53 @@ class CouponFormReviewDraftZeroWriteTest {
         coVerify(exactly = 1) { couponRepository.updateCoupon(match {
             it.id == 42L && it.storeName == "Changed again" && it.expiryDate == saved.expiryDate
         }) }
+        coVerify(exactly = 0) { couponRepository.saveOrMergeCoupon(any(), any(), any(), any()) }
+    }
+
+    @Test fun editUsesPersistedTrustAndVisibleFieldsWhenThereIsNoCode() {
+        val original = Coupon(
+            id = 37L, storeName = "Shop", description = "Offer", redeemCode = null,
+            imageUri = null, codeState = Coupon.CodeState.NO_CODE_NEEDED, extractionSource = Coupon.ExtractionSource.OCR_FAST
+        )
+        var stored = original.copy(fieldTrustJson = FieldTrustSnapshot.initializeOcrGuess(original))
+        coEvery { couponRepository.getCouponById(original.id) } answers { stored }
+        coEvery { couponRepository.updateCoupon(any()) } answers {
+            val update = firstArg<Coupon>()
+            stored = update.copy(
+                description = update.description.trim(),
+                fieldTrustJson = FieldTrustSnapshot.markUserConfirmed(update.fieldTrustJson)
+            )
+        }
+
+        val viewModel = form()
+        viewModel.loadCouponForEdit(original.id)
+        viewModel.saveCoupon(original.storeName, "Updated offer ", "", null, "", null)
+
+        val state = viewModel.uiState.value
+        assertEquals(CouponSaveResult.UPDATED, state.saveResult)
+        assertTrue(FieldTrustSnapshot.hasUserConfirmedTrust(stored.fieldTrustJson))
+        assertEquals(stored, state.savedCoupon)
+        assertEquals(stored, state.editingCoupon)
+        assertEquals("Updated offer", state.couponInfo?.description)
+        assertNull(state.couponInfo?.redeemCode)
+        assertEquals(Coupon.CodeState.NO_CODE_NEEDED, state.savedCoupon?.codeState)
+        coVerify(exactly = 1) { couponRepository.updateCoupon(any()) }
+        coVerify(exactly = 0) { couponRepository.saveOrMergeCoupon(any(), any(), any(), any()) }
+    }
+
+    @Test fun missingEditReadbackDoesNotPublishSuccessOrRepeatTheWrite() {
+        val original = Coupon(id = 38L, storeName = "Shop", description = "Offer", redeemCode = null, imageUri = null)
+        coEvery { couponRepository.getCouponById(original.id) } returnsMany listOf(original, null)
+        val viewModel = form()
+        viewModel.loadCouponForEdit(original.id)
+        viewModel.saveCoupon(original.storeName, "Edited offer", "", null, "", null)
+
+        val state = viewModel.uiState.value
+        assertNotNull(state.error)
+        assertTrue(!state.isSaving && !state.isSaved)
+        assertNull(state.savedCoupon)
+        assertNull(state.saveResult)
+        coVerify(exactly = 1) { couponRepository.updateCoupon(any()) }
         coVerify(exactly = 0) { couponRepository.saveOrMergeCoupon(any(), any(), any(), any()) }
     }
 

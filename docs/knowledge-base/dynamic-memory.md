@@ -7648,3 +7648,26 @@ Tests/evidence:
   simulated through the ViewModel do not prove touch behavior. Automatic
   saving still needs independent qualification. Roll back with the
   prior closed build, preserving application data.
+
+## 2026-12-14 — Publish the edited row after repository normalization
+
+- Incident. The five-screen emulator check stopped on a no-code coupon
+  after a successful edit. The four visible values matched. Room and
+  the form disagreed on field trust.
+- First loss. The edit branch published its local copy after update.
+- Root cause. The repository marks user-edited fields as confirmed
+  during persistence. The local copy still carried the original OCR
+  metadata when the first save involved no text changes.
+- Why previous checks missed it. Earlier cases changed field text on
+  initial confirmation and already had user-confirmed metadata.
+- Prevention added. Read the same ID back and project that object into
+  the saved row, editable row and form fields. Missing or mismatched
+  readback cannot report success or trigger another write.
+- Evidence and quality. Both new tests failed before the correction.
+  All six form tests then passed. Full debug suite passed 1,479 with
+  six skips. Debug APKs built. Both invariant checks passed. MCP
+  status available, Kotlin graph insufficient, source verified.
+- Remaining prevention gap. Repeat the unchanged five-screen emulator
+  check on this exact commit. Readback alone does not exclude a
+  concurrent update between writing and reading. Roll back this
+  change independently of the gallery integration.
