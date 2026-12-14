@@ -193,8 +193,8 @@ class CouponRepositoryImpl @Inject constructor(
             imagePhash = imagePhash,
             imageSignature = imageSignature
         ) ?: normalizedCoupon.redeemCode
-            ?.takeIf(::isReliableDuplicateCode)
-            ?.let { code -> couponDao.findByRedeemCode(code) }
+            ?.takeIf { normalizedCoupon.storeName.isNotBlank() && isReliableDuplicateCode(it) }
+            ?.let { code -> couponDao.findByStoreAndRedeemCode(normalizedCoupon.storeName, code) }
 
         return if (existing != null) {
             val merged = normalizeReminder(mergeCoupons(existing, normalizedCoupon))

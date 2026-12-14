@@ -113,6 +113,18 @@ interface CouponDao {
     @Query(
         """
         SELECT * FROM coupons
+        WHERE storeName = :storeName
+          AND TRIM(storeName) != ''
+          AND UPPER(redeemCode) = UPPER(:redeemCode)
+        ORDER BY updatedAt DESC
+        LIMIT 1
+        """
+    )
+    suspend fun findByStoreAndRedeemCode(storeName: String, redeemCode: String): Coupon?
+
+    @Query(
+        """
+        SELECT * FROM coupons
         WHERE redeemCode IS NOT NULL
           AND UPPER(redeemCode) = UPPER(:redeemCode)
         ORDER BY updatedAt DESC

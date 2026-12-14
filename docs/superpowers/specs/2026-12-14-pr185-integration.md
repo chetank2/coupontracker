@@ -1,6 +1,6 @@
 # Preserve both histories in PR 185
 
-Revision 1, 2026-12-14. The repository owner requested conflict resolution,
+Revision 2, 2026-12-14. The repository owner requested conflict resolution,
 testing and merge without losing code or data. The orchestrator owns delivery,
 Developer owns local integration and Room compatibility, and Tester verifies
 each phase independently. Risk is CRITICAL because an upgrade can silently
@@ -28,6 +28,27 @@ Compare first-parent paths and blobs. Run Java 17 unit tests, debug builds,
 invariants and CI scripts. On a disposable emulator upgrade synthetic v7
 and both v8 layouts, reopen with Room, check fields and delete individual
 and all coupons. Future upgrades cannot reconstruct previously lost data.
+
+## Review follow-up from 5db36b376
+
+PR review threads 4913839908 and 4913839920 add two acceptance criteria.
+Risk remains CRITICAL because matching on a shared code can overwrite a
+different store's saved coupon.
+
+- Scope the repository's reliable-code fallback to the exact nonblank store
+  before picking the newest row. Preserve the global gallery collision veto.
+  Verify two stores can share SAVE20 in Room, then change the older store's
+  description and code casing. Only that store's row and reminder may change.
+- A scheduled reminder must load its specific coupon, honor the current
+  saved reminder date and reject expired, disabled, malformed or stale work.
+  On a disposable emulator verify three- and seven-day notifications by ID
+  and title, negative cases, and the ID-free 48-hour boot sweep. Preserve
+  notification settings, permissions and navigation.
+
+Limit this follow-up to the DAO, repository fallback, reminder worker,
+their unit and Android tests, this revision and the knowledge base. Hold
+delivery on failures. Revert this follow-up separately if needed and keep
+the upgrade protection in place.
 
 ## Delivery
 

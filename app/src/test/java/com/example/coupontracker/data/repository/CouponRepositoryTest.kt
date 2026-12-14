@@ -279,7 +279,7 @@ class CouponRepositoryTest {
     }
 
     @Test
-    fun `saveOrMergeCoupon reuses reliable redeem code when text differs`() = runBlocking {
+    fun `saveOrMergeCoupon keeps distinct stores separate despite a shared reliable code`() = runBlocking {
         val existing = Coupon(
             id = 7,
             storeName = "Trubebasics Flat",
@@ -312,22 +312,40 @@ class CouponRepositoryTest {
             )
         } returns null
         coEvery { couponDao.findByRedeemCode("PHTB2ATAQQ2DCY") } returns existing
-        coEvery { couponDao.updateCoupon(any()) } returns Unit
+        coEvery { couponDao.findByStoreAndRedeemCode(incoming.storeName, "PHTB2ATAQQ2DCY") } returns null
+        coEvery { couponDao.insertCoupon(any()) } returns 8L
 
-        val result = repositoryImpl.saveOrMergeCoupon(incoming, normalized, null, null)
+        assertEquals(8L, repositoryImpl.saveOrMergeCoupon(incoming, normalized, null, null))
+        coVerify(exactly = 0) { couponDao.findByRedeemCode(any()) }
+        coVerify(exactly = 0) { couponDao.updateCoupon(any()) }
+        verify(exactly = 0) { reminderScheduler.cancel(existing.id) }
+        verify(exactly = 0) { reminderScheduler.schedule(any(), any()) }
+    }
 
-        assert(result == existing.id)
+    @Test
+    fun `saveOrMergeCoupon reuses a reliable code at the same store only`() = runBlocking {
+        val existing = Coupon(id = 7, storeName = "Store", description = "Old", redeemCode = "SAVE20", imageUri = null)
+        val incoming = existing.copy(id = 0, description = "New", redeemCode = "save20")
+        coEvery { couponDao.findByStoreAndDescription(any(), any(), null, null) } returns null
+        coEvery { couponDao.findByStoreAndRedeemCode("Store", "save20") } returns existing
+
+        assertEquals(7L, repositoryImpl.saveOrMergeCoupon(incoming, "new", null, null))
+        coVerify { couponDao.updateCoupon(match { it.id == 7L && it.description == "New" }) }
         coVerify(exactly = 0) { couponDao.insertCoupon(any()) }
-        coVerify {
-            couponDao.updateCoupon(
-                match {
-                    it.id == existing.id &&
-                        it.storeName == incoming.storeName &&
-                        it.redeemCode == "PHTB2ATAQQ2DCY" &&
-                        it.createdAt == existing.createdAt
-                }
-            )
-        }
+        verify { reminderScheduler.cancel(7L) }
+    }
+
+    @Test
+    fun `blank store or unreliable code skips the code fallback`() = runBlocking {
+        val incoming = Coupon(storeName = "  ", description = "Offer", redeemCode = "SAVE20", imageUri = null)
+        coEvery { couponDao.findByStoreAndDescription(any(), any(), null, null) } returns null
+        coEvery { couponDao.insertCoupon(any()) } returns 8L
+
+        assertEquals(8L, repositoryImpl.saveOrMergeCoupon(incoming, "offer", null, null))
+        val shortCode = incoming.copy(storeName = "Store", redeemCode = "A1")
+        assertEquals(8L, repositoryImpl.saveOrMergeCoupon(shortCode, "offer", null, null))
+        coVerify(exactly = 0) { couponDao.findByStoreAndRedeemCode(any(), any()) }
+        coVerify(exactly = 0) { couponDao.findByRedeemCode(any()) }
     }
 
     @Test
@@ -406,7 +424,7 @@ class CouponRepositoryTest {
                 imageSignature = null
             )
         } returns null
-        coEvery { couponDao.findByRedeemCode("RZ4KFBXGGFG") } returns null
+        coEvery { couponDao.findByStoreAndRedeemCode(incoming.storeName, "RZ4KFBXGGFG") } returns null
         coEvery { couponDao.insertCoupon(any()) } returns 16L
 
         repositoryImpl.saveOrMergeCoupon(incoming, normalized, null, null)

@@ -30,17 +30,23 @@ class CouponReminderWorker @AssistedInject constructor(
     override suspend fun doWork(): Result {
         return try {
             val now = Date()
-            val startWindow = now
-            val endWindow = Date(now.time + TimeUnit.HOURS.toMillis(48))
-
-            val upcomingCoupons = couponDao.getCouponsExpiringBetween(startWindow, endWindow)
-                .filter { coupon ->
-                    coupon.reminderLeadTimeMinutes != null && coupon.expiryDate != null
-                }
-
-            upcomingCoupons.forEach { coupon ->
-                if (shouldNotify(coupon, now)) {
-                    postNotification(coupon)
+            if (KEY_COUPON_ID in inputData.keyValueMap) {
+                val id = inputData.getLong(KEY_COUPON_ID, 0L)
+                if (id <= 0) return Result.success()
+                val coupon = couponDao.getCouponById(id) ?: return Result.success()
+                val lead = coupon.reminderLeadTimeMinutes ?: return Result.success()
+                val reminder = coupon.reminderDate ?: return Result.success()
+                val expiry = coupon.expiryDate ?: return Result.success()
+                if (lead <= 0 || reminder > now || expiry <= now) return Result.success()
+                if (KEY_COUPON_LEAD_TIME_MINUTES in inputData.keyValueMap &&
+                    inputData.getInt(KEY_COUPON_LEAD_TIME_MINUTES, 0) != lead
+                ) return Result.success()
+                postNotification(coupon)
+            } else {
+                // Boot recovery has no target and retains its bounded expiry sweep.
+                val endWindow = Date(now.time + TimeUnit.HOURS.toMillis(48))
+                couponDao.getCouponsExpiringBetween(now, endWindow).forEach { coupon ->
+                    if (shouldNotify(coupon, now)) postNotification(coupon)
                 }
             }
 

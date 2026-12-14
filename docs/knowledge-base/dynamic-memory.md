@@ -8037,3 +8037,37 @@ Tests/evidence:
 - Remaining prevention gap: Good coverage for these three layouts. Earlier
   lost data cannot be recreated. Future schema changes need a fixture from
   each lineage and a check that the archive still follows coupon deletion.
+
+## 2026-12-14 — PR 185 store matching and scheduled reminders
+
+### Shared redeem codes (4913839908)
+
+- Incident/failure: A code shared across stores could overwrite another
+  coupon and change its reminder.
+- First loss: CouponRepositoryImpl.saveOrMergeCoupon fell back to the
+  globally newest code after a store and description miss.
+- Root cause: The global collision query omits store identity by design.
+- Why previous process missed it: CouponRepositoryTest treated differing
+  store names as a successful merge and mocked the database ordering.
+- Prevention added: CouponDao filters by exact store and case-insensitive
+  code before ordering. The repository checks nonblank store and reliable
+  code. The global gallery veto is unchanged. CouponStoreDeduplicationTest
+  exercises two Room rows and checks scheduling for the untouched store.
+- Remaining prevention gap: Good coverage for shared codes. Spelling
+  variants can create separate rows. Existing overwritten data still
+  requires independent recovery.
+
+### Targeted reminders (4913839920)
+
+- Incident/failure: Scheduled three- and seven-day notices could be skipped
+  while an unrelated coupon received a notification.
+- First loss: CouponReminderWorker queried a 48-hour window before reading
+  the scheduled coupon ID.
+- Root cause: One query handled both targeted work and boot recovery.
+- Why previous process missed it: CouponReminderWorkerTest passed no input
+  and supplied a single nearby coupon.
+- Prevention added: Load only the targeted row. Check its saved reminder
+  time, lead and expiry. Reserve the sweep for work without an ID. The
+  Android test checks notification identity, stale inputs and boot behavior.
+- Remaining prevention gap: Good coverage of worker execution. Direct
+  worker tests do not measure OS scheduling delays or simulate a reboot.
