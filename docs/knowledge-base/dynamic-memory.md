@@ -8091,3 +8091,24 @@ Tests/evidence:
 - Remaining prevention gap: Good coverage for the reported failures.
   Repeat both zones for future field-label tests. Other date paths may
   use different contracts and need separate evidence.
+
+## 2026-12-14 — Bound corpus test memory during manifest generation
+
+- Incident/failure: Validator Test Suite run 49346465919 passed debug and
+  exhausted the release worker heap while writing the device manifest.
+- First loss: OriginalCorpusMetamorphicTest added each generated fixture
+  to the report list, retaining every bitmap beyond its assertion block.
+- Root cause: Robolectric 4.11.1's legacy bitmap recycle marks a flag.
+  The list still held pixel storage, and file hashing allocated the entire
+  file during manifest generation.
+- Why previous process missed it: Local runs with a larger test heap passed.
+  Even the default 512 MB release worker passed locally before the fix.
+  An isolated 320 MB replay exposed the pressure earlier during generation.
+- Prevention added: OriginalCorpusMetamorphicFixtureFactory now reports
+  immutable metadata and streams SHA-256 in blocks. The harness recycles
+  each bitmap in its own finally block and keeps only the metadata.
+  Debug, release and the 320 MB release replay passed with identical hashes
+  for the manifest, 12 derivatives and both seed controls against baseline.
+- Remaining prevention gap: Good coverage for the current inputs. Larger
+  individual transforms can still exceed the worker budget. Compare output
+  hashes and rerun the constrained test when expanding the corpus.

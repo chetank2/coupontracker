@@ -1,6 +1,6 @@
 # Preserve both histories in PR 185
 
-Revision 3, 2026-12-14. The repository owner requested conflict resolution,
+Revision 4, 2026-12-14. The repository owner requested conflict resolution,
 testing and merge without losing code or data. The orchestrator owns delivery,
 Developer owns local integration and Room compatibility, and Tester verifies
 each phase independently. Risk is CRITICAL because an upgrade can silently
@@ -64,6 +64,22 @@ complete classes in separate UTC and Asia/Kolkata processes. Run the full
 debug and release suites and assemble debug in UTC. Retain prior emulator
 evidence at its tested revision. Revert this test correction separately
 if needed and hold publication pending fresh verification and authority.
+
+## Corpus test memory use from a46ac1bc6
+
+Validator Test Suite run 49346465919 passed debug but exhausted the release
+worker heap while writing the corpus manifest. This test fix carries MEDIUM
+risk because accidental changes to coverage or report contents could mask
+regressions. The integrated PR remains CRITICAL.
+
+Keep only immutable report metadata after checking each image. Stream
+file hashes. Preserve transforms, both seed controls, input fixtures,
+assertions, manifest ordering, production behavior and CI configuration.
+Compare every output hash with a successful pre-change baseline on debug
+and release. Repeat the isolated 320 MB release stress test, then run the
+full UTC Java 17 suite with the default worker heap and assemble debug.
+Keep delivery on hold for independent verification and fresh authority.
+Revert this test change separately if output or coverage changes.
 
 ## Delivery
 

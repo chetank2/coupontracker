@@ -56,6 +56,27 @@ internal data class GeneratedMetamorphicFixture(
     val surfaces: List<OriginalCorpusSurface>
 )
 
+// Recycled Robolectric bitmaps can still retain pixel storage while referenced.
+internal data class MetamorphicReportEntry(
+    val spec: MetamorphicSpec,
+    val original: OriginalCorpusCase,
+    val originalFile: File,
+    val derivativeFile: File,
+    val derivativeWidth: Int,
+    val derivativeHeight: Int,
+    val surfaces: List<OriginalCorpusSurface>
+)
+
+internal fun GeneratedMetamorphicFixture.reportEntry() = MetamorphicReportEntry(
+    spec, original, originalFile, derivativeFile, derivativeWidth, derivativeHeight, surfaces
+)
+
+internal fun fileDigest(file: File): String {
+    val digest = MessageDigest.getInstance("SHA-256")
+    file.forEachBlock { bytes, count -> digest.update(bytes, 0, count) }
+    return digest.digest().joinToString("") { "%02x".format(it) }
+}
+
 internal data class MetamorphicFixtureReport(
     val originals: Set<File>,
     val derivatives: List<File>
@@ -106,12 +127,12 @@ internal class OriginalCorpusMetamorphicFixtureFactory(
         )
     }
 
-    fun report(fixtures: List<GeneratedMetamorphicFixture>) = MetamorphicFixtureReport(
-        originals = fixtures.mapTo(linkedSetOf(), GeneratedMetamorphicFixture::originalFile),
-        derivatives = fixtures.map(GeneratedMetamorphicFixture::derivativeFile)
+    fun report(fixtures: List<MetamorphicReportEntry>) = MetamorphicFixtureReport(
+        originals = fixtures.mapTo(linkedSetOf(), MetamorphicReportEntry::originalFile),
+        derivatives = fixtures.map(MetamorphicReportEntry::derivativeFile)
     )
 
-    fun writeDeviceManifest(fixtures: List<GeneratedMetamorphicFixture>, destination: File) {
+    fun writeDeviceManifest(fixtures: List<MetamorphicReportEntry>, destination: File) {
         fun surfaceJson(surface: OriginalCorpusSurface, width: Int, height: Int) = JSONObject()
             .put("id", surface.id)
             .put("completeness", surface.completeness)
@@ -146,7 +167,7 @@ internal class OriginalCorpusMetamorphicFixtureFactory(
                 .put("id", fixture.spec.id)
                 .put("originalCatalogNumber", fixture.original.catalogNumber)
                 .put("file", fixture.derivativeFile.name)
-                .put("sha256", sha256(fixture.derivativeFile))
+                .put("sha256", fileDigest(fixture.derivativeFile))
                 .put("width", fixture.derivativeWidth)
                 .put("height", fixture.derivativeHeight)
                 .put("transform", fixture.spec.transform)
@@ -184,10 +205,6 @@ internal class OriginalCorpusMetamorphicFixtureFactory(
             "MODAL_OVERLAY" -> add("MODAL_TRANSFER_REQUIRES_PROOF")
         }
     }
-
-    private fun sha256(file: File): String = MessageDigest.getInstance("SHA-256")
-        .digest(file.readBytes())
-        .joinToString("") { "%02x".format(it) }
 
     private fun scale(
         source: Bitmap,

@@ -42,38 +42,32 @@ class OriginalCorpusMetamorphicTest {
             check(mkdirs() || isDirectory) { "Cannot create metamorphic output directory: $this" }
         } ?: temporary.newFolder("derivatives")
         val factory = OriginalCorpusMetamorphicFixtureFactory(File(repo, "Coupons "), output)
-        val generated = mutableListOf<GeneratedMetamorphicFixture>()
-
-        try {
-            specs.forEach { spec ->
-                val fixture = factory.generate(requireNotNull(oracle[spec.catalogNumber]), spec)
-                generated += fixture
-                try {
-                    assertTrue(fixture.derivativeFile.isFile)
-                    assertTrue(fixture.derivativeFile.toPath().startsWith(output.toPath()))
-                    assertFalse(fixture.originalFile.toPath().startsWith(output.toPath()))
-                    assertEquals(fixture.original.sha256, fileDigest(fixture.originalFile))
-                    assertEquals(fixture.bitmap.width, BitmapFactory.decodeFile(fixture.derivativeFile.path).useWidth())
-                    assertTrue(fixture.surfaces.all { it.bounds.within(fixture.bitmap.width, fixture.bitmap.height) })
-                    assertTransformInvariant(fixture, factory)
-                } finally {
-                    fixture.bitmap.recycle()
-                }
+        val generated = specs.map { spec ->
+            val fixture = factory.generate(requireNotNull(oracle[spec.catalogNumber]), spec)
+            try {
+                assertTrue(fixture.derivativeFile.isFile)
+                assertTrue(fixture.derivativeFile.toPath().startsWith(output.toPath()))
+                assertFalse(fixture.originalFile.toPath().startsWith(output.toPath()))
+                assertEquals(fixture.original.sha256, fileDigest(fixture.originalFile))
+                assertEquals(fixture.bitmap.width, BitmapFactory.decodeFile(fixture.derivativeFile.path).useWidth())
+                assertTrue(fixture.surfaces.all { it.bounds.within(fixture.bitmap.width, fixture.bitmap.height) })
+                assertTransformInvariant(fixture, factory)
+                fixture.reportEntry()
+            } finally {
+                fixture.bitmap.recycle()
             }
-
-            val report = factory.report(generated)
-            assertEquals(specs.map { it.catalogNumber }.toSet().size, report.originals.size)
-            assertEquals(specs.size, report.derivatives.size)
-            assertTrue(report.originals.none { it.toPath().startsWith(output.toPath()) })
-            assertTrue(report.derivatives.all { it.toPath().startsWith(output.toPath()) })
-            val deviceManifest = File(output, "device-manifest.json")
-            factory.writeDeviceManifest(generated, deviceManifest)
-            val manifestJson = org.json.JSONObject(deviceManifest.readText())
-            assertEquals(report.originals.size, manifestJson.getJSONArray("originals").length())
-            assertEquals(report.derivatives.size, manifestJson.getJSONArray("derivatives").length())
-        } finally {
-            generated.forEach { if (!it.bitmap.isRecycled) it.bitmap.recycle() }
         }
+
+        val report = factory.report(generated)
+        assertEquals(specs.map { it.catalogNumber }.toSet().size, report.originals.size)
+        assertEquals(specs.size, report.derivatives.size)
+        assertTrue(report.originals.none { it.toPath().startsWith(output.toPath()) })
+        assertTrue(report.derivatives.all { it.toPath().startsWith(output.toPath()) })
+        val deviceManifest = File(output, "device-manifest.json")
+        factory.writeDeviceManifest(generated, deviceManifest)
+        val manifestJson = org.json.JSONObject(deviceManifest.readText())
+        assertEquals(report.originals.size, manifestJson.getJSONArray("originals").length())
+        assertEquals(report.derivatives.size, manifestJson.getJSONArray("derivatives").length())
     }
 
     private fun assertTransformInvariant(
@@ -225,10 +219,6 @@ class OriginalCorpusMetamorphicTest {
             bitmap.recycle()
         }
     }
-
-    private fun fileDigest(file: File): String = MessageDigest.getInstance("SHA-256")
-        .digest(file.readBytes())
-        .joinToString("") { "%02x".format(it) }
 
     private fun repositoryRoot(): File = generateSequence(
         File(requireNotNull(System.getProperty("user.dir")))
