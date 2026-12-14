@@ -1,145 +1,29 @@
-# CouponTracker - Complete Coupon Recognition System
+# CouponTracker
 
-A comprehensive coupon recognition system featuring both mobile Android app and web-based training interfaces with advanced ML capabilities.
+CouponTracker is an Android app for turning coupon screenshots into offers you can find again in your Vault.
 
-## 🚀 System Overview
+The current Android workflow is under development on [`codex/gallery-harness-flow`](https://github.com/chetank2/coupontracker/tree/codex/gallery-harness-flow). Follow [pull request #185](https://github.com/chetank2/coupontracker/pull/185) for changes. The default branch, `main`, contains an older implementation.
 
-**Current Branch**: `main` ✅ **Production Ready**
+## From screenshot to Vault
 
-This repository contains a complete production-ready coupon recognition system with:
+1. Upload a coupon screenshot from your gallery. Check the preview to make sure you selected the right image.
+2. Open **In queue** to see screenshots being processed alongside coupons waiting for review.
+3. Compare each suggestion with the screenshot. Edit the store, description, expiry date and redeem code as needed.
+4. If the app asks you to confirm a code, make that decision inline during review.
+5. Save the coupon and open **Vault** to find it later.
 
-### 📱 **Android Mobile App** ⭐ **NEW: LLM Integration**
-- **🧠 MiniCPM-Llama3-V2.5 Vision Model**: On-device LLM for intelligent coupon extraction
-- **🎯 Two-Stage Multi-Coupon Detection**: YOLO-based detection with interactive boundary adjustment
-- **🔄 Smart Fallback Chain**: LLM → Model-Based → Pattern → MLKit OCR with quality validation
-- **📝 Deferred Persistence**: Preview-before-save workflow with duplicate detection
-- **🎨 Enhanced UI/UX**: Comprehensive state management and user feedback
-- Advanced OCR with Phase 4 ROI integration
-- Multi-engine text recognition (ML Kit, Tesseract, Custom models)
-- Intelligent coupon field extraction
-- Offline-first architecture with local storage
-- Smart capture and batch processing capabilities
+Check the offer terms with the issuing merchant before redeeming. A saved coupon may have expired or have restrictions.
 
-### 🌐 **Web Training Interface**
-- Complete ML training pipeline with orchestration
-- Real-time annotation and pre-annotation services
-- Model registry and automated packaging
-- Comprehensive evaluation framework
-- MLflow integration for experiment tracking
+## Support and privacy
 
-### 📱 **Mobile PWA for Offline Training**
-- Touch-based annotation system for mobile devices
-- Offline functionality with IndexedDB storage
-- Service Worker for complete offline capability
-- Progressive Web App installable on mobile
-- Drag & drop upload interface
+Visit the [project website](https://chetank2.github.io/coupontracker/) or read the [privacy policy](https://chetank2.github.io/coupontracker/privacy.html).
 
-## 🏗️ Architecture Components
+Report bugs in [GitHub Issues](https://github.com/chetank2/coupontracker/issues). Keep personal details and redeem codes out of public reports. For support, privacy questions or grievances, email the developer and grievance officer, Chetan K (chetank2), at [mymailchetan25@gmail.com](mailto:mymailchetan25@gmail.com).
 
-### **Core Training Pipeline**
-- `coupon_scraper.py`: Web scraping for coupon data collection
-- `image_processor.py`: Advanced image preprocessing and enhancement
-- `coupon_annotator.py`: Intelligent field detection and annotation
-- `coupon_trainer_cli.py`: CLI for model training workflows
-- `update_app.py`: Android app model deployment
+## Working with this branch
 
-### **ML Training System** (`coupon-training/`)
-- **Dataset Management**: Version control and organization
-- **Pre-annotation**: Intelligent candidate generation
-- **Training Orchestrator**: Job scheduling and monitoring
-- **Model Registry**: Packaging and deployment pipeline
-- **Evaluation Framework**: Golden sets and metrics tracking
+Build the older Android app with `./gradlew :app:assembleDebug`. See the [testing instructions](TESTING_INSTRUCTIONS.md) for this branch. Earlier build reports and implementation notes are in the [documentation archive](https://github.com/chetank2/coupontracker/tree/0d88a9908b4696f2cf0a5f6c1c00ba1530feea8c/docs/archive).
 
-### **Mobile PWA** (`mobile-coupon-trainer/`)
-- **Progressive Web App**: Offline-capable mobile interface
-- **Touch Annotation**: Mobile-optimized annotation tools
-- **Local Storage**: IndexedDB for offline data persistence
-- **Service Worker**: Complete offline functionality
-
-## 🚀 Quick Start
-
-### **Run Web Training Interface**
-```bash
-cd coupon-training
-python3 run_web_ui.py
-# Access at http://localhost:5002
-```
-
-### **Run Mobile PWA**
-```bash
-cd mobile-coupon-trainer
-python3 -m http.server 8080
-# Access at http://localhost:8080
-```
-
-### **Train Models**
-```bash
-python coupon_trainer_cli.py --url <URL> --output-dir <OUTPUT_DIR>
-```
-
-### **Build Android App**
-```bash
-./gradlew assembleDebug
-```
-
-## 🧪 Testing
-
-### **Instrumentation (Connected) Tests**
-Run the connected test suite to verify on-device TensorFlow Lite integration, including the `TwoStageDetectorProductionTest` that exercises the production detector with the device/emulator's native TensorFlow Lite runtime:
-
-```bash
-./gradlew connectedAndroidTest
-```
-
-For CI or local scripting workflows, use the helper wrapper which simply forwards to the same Gradle task from the project root:
-
-```bash
-./scripts/run_connected_android_tests.sh
-```
-
-## 📊 Key Features
-
-### **Advanced OCR Pipeline**
-- ROI-based text extraction with confidence scoring
-- Multi-engine OCR with fallback mechanisms
-- Intelligent field recognition and validation
-- Real-time processing with comprehensive metrics
-
-### **Production ML Pipeline**
-- End-to-end training workflow automation
-- Continuous learning and model improvement
-- Automated model packaging and deployment
-- Comprehensive evaluation and testing framework
-
-### **Mobile-First Design**
-- PWA installable on mobile devices
-- Touch-optimized annotation interface
-- Offline-first architecture
-- Cross-platform compatibility
-
-## 🛠️ Technical Stack
-
-- **Android**: Kotlin, Jetpack Compose, Room DB, ML Kit
-- **Backend**: Python, Flask, MLflow, PyTorch
-- **ML Models**: YOLOv8, Custom OCR models, TensorFlow Lite
-- **Frontend**: Progressive Web App, IndexedDB, Service Workers
-- **Infrastructure**: Docker, Gradle, Git LFS
-
-## 📋 Requirements
-
-- **Android Development**: Android Studio, SDK 24+
-- **Python Environment**: Python 3.8+, pip packages from requirements.txt
-- **ML Training**: CUDA-capable GPU (recommended)
-- **Web Development**: Modern browser with PWA support
-
-## 🏆 Production Ready
-
-This system is designed for enterprise deployment with:
-- Comprehensive error handling and logging
-- Automated testing and validation pipelines
-- Production deployment scripts and monitoring
-- Scalable architecture with containerization support
-
-## 📄 License
+## License
 
 This project is licensed under the MIT License - see the LICENSE file for details.
