@@ -1,234 +1,42 @@
-# CouponTracker - Complete Coupon Recognition System
+# CouponTracker
 
-A comprehensive coupon recognition system featuring both mobile Android app and web-based training interfaces with advanced ML capabilities.
+CouponTracker is an Android app for keeping offers, redeem codes and expiry dates in a local Vault. It reads coupon images on the device. You can check the extracted details against the original screenshot before saving.
 
-## 🚀 System Overview
+## Add a screenshot
 
-**Current Branch**: `main` ✅ **Production Ready**
+1. Open **Vault → Add coupon → Upload screenshot** and choose an image. The app locates coupons automatically. You can also use **Scan with camera** or **Enter manually**.
+2. **Reading coupon** shows progress. When **Back to Vault** appears, you can leave and find the upload under **In queue**. The same tab lists work in progress, reviews and failed uploads. Use **Retry** when offered.
+3. Open **Review coupon** and check **Store**, **Offer**, **Redeem code** and **Expiry date**. For multiple coupons, check each result separately. Expand the screenshot or switch between the whole image and a scrollable width view. These controls only change the preview.
+4. If a code is uncertain, cycle through the readings when available. Tap the check mark to confirm, type a correction, or tap **×** to clear the suggestion and enter a code. Save is disabled while a suggestion awaits a decision. If a blank code needs clarification on Save, choose **Code not visible** or **No code needed**.
+5. Tap **Save coupon**. Find saved offers under **Active** or **History**, depending on their status. Open a saved coupon to edit it or mark it used.
 
-This repository contains a complete production-ready coupon recognition system with:
+## Optional on-device models
 
-### 📱 **Android Mobile App** ⭐ **NEW: LLM Integration**
-- **🧠 Qwen2-1.5B-Instruct (Default)**: Lightweight on-device LLM with fast inference
-- **🧠 MiniCPM-Llama3-V2.5 (Legacy Optional)**: Vision-enabled LLM for multimodal extraction
-- **🎯 Two-Stage Multi-Coupon Detection**: YOLO-based detection with interactive boundary adjustment
-- **🔄 Smart Fallback Chain**: LLM → Model-Based → Pattern → MLKit OCR with quality validation
-- **📝 Deferred Persistence**: Preview-before-save workflow with duplicate detection
-- **🎨 Enhanced UI/UX**: Comprehensive state management and user feedback
-- Advanced OCR with Phase 4 ROI integration
-- Multi-engine text recognition (ML Kit, Tesseract, Custom models)
-- Intelligent coupon field extraction
-- Offline-first architecture with local storage
-- Smart capture and batch processing capabilities
+Open **Settings → Coupon models** to set up Gemma Vision for image checks or add a compatible MediaPipe instruction model for text suggestions. Use a trusted `.task` or `.bin` file. The app tests compatibility before switching. Text suggestions still require review. Model downloads require network access.
 
-### 🌐 **Web Training Interface**
-- Complete ML training pipeline with orchestration
-- Real-time annotation and pre-annotation services
-- Model registry and automated packaging
-- Comprehensive evaluation framework
-- MLflow integration for experiment tracking
+## Build the Android app
 
-### 📱 **Mobile PWA for Offline Training**
-- Touch-based annotation system for mobile devices
-- Offline functionality with IndexedDB storage
-- Service Worker for complete offline capability
-- Progressive Web App installable on mobile
-- Drag & drop upload interface
+Use JDK 17, Android SDK Platform 36, the Android NDK and CMake 3.22.1. Set `JAVA_HOME` to your JDK and configure the SDK with `ANDROID_HOME` or `sdk.dir` in local.properties. The app declares minimum API 24, targets API 36 and builds for ARM64 by default. The native bridge targets API 26. See [Android build configuration](app/build.gradle.kts).
 
-## 🏗️ Architecture Components
+**Native libraries are local build inputs.** A fresh checkout needs compatible ARM64 llama.cpp libraries in `app/src/main/jniLibs/arm64-v8a/`. [CMake](app/src/main/cpp/CMakeLists.txt) requires `libllama.so`, `libggml-base.so` and `libggml-cpu.so`. Include the matching runtime dependencies. The [native build script](scripts/build_llama_cpp.sh) uses Git, CMake, Make and the NDK to fetch and build llama.cpp. It tracks upstream and can replace local libraries. Check compatibility with the repository headers before using its output.
 
-### **Core Training Pipeline**
-- `coupon_scraper.py`: Web scraping for coupon data collection
-- `image_processor.py`: Advanced image preprocessing and enhancement
-- `coupon_annotator.py`: Intelligent field detection and annotation
-- `coupon_trainer_cli.py`: CLI for model training workflows
-- `update_app.py`: Android app model deployment
+From the repository root, run the Gradle wrapper. The first build needs access to the configured [dependency repositories](settings.gradle.kts).
 
-### **ML Training System** (`coupon-training/`)
-- **Dataset Management**: Version control and organization
-- **Pre-annotation**: Intelligent candidate generation
-- **Training Orchestrator**: Job scheduling and monitoring
-- **Model Registry**: Packaging and deployment pipeline
-- **Evaluation Framework**: Golden sets and metrics tracking
-
-### **Mobile PWA** (`mobile-coupon-trainer/`)
-- **Progressive Web App**: Offline-capable mobile interface
-- **Touch Annotation**: Mobile-optimized annotation tools
-- **Local Storage**: IndexedDB for offline data persistence
-- **Service Worker**: Complete offline functionality
-
-## 🚀 Quick Start
-
-### **Run Web Training Interface**
-```bash
-cd coupon-training
-python3 run_web_ui.py
-# Access at http://localhost:5002
+```sh
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew :app:testDebugUnitTest
+python3 scripts/check_candidate_pipeline_invariants.py
+git diff --check
 ```
 
-### **Run Mobile PWA**
-```bash
-cd mobile-coupon-trainer
-python3 -m http.server 8080
-# Access at http://localhost:8080
-```
+Debug APKs are under `app/build/outputs/apk/debug/`. Building the Android test APK does not run the device tests.
 
-### **Train Models**
-```bash
-python coupon_trainer_cli.py --url <URL> --output-dir <OUTPUT_DIR>
-```
+**Gallery automatic saving** is off by default in debug builds. The explicit experiment `./gradlew :app:assembleDebug -PgalleryAutoSave=true` enables it only for eligible uploads. Release builds always disable it. See the [gallery workflow and acceptance criteria](docs/superpowers/specs/2026-12-13-gallery-auto-save.md).
 
-### **Build Android App**
-```bash
-./gradlew assembleDebug
-```
+## Contributor references
 
-## 🌿 Branch Management
-
-**Active Branches:** ![Branches](https://img.shields.io/badge/branches-10-green)
-
-We maintain a clean repository with automated branch cleanup:
-
-- **Protected Branches**: `main`, `feature/qwen-multi-coupon-extraction`, `gh-pages`
-- **Automated Cleanup**: Merged branches are automatically deleted weekly
-- **Branch Lifecycle**: Feature branches are deleted after PR merge
-
-### Current Branch Status
-
-| Branch | Purpose | Status |
-|--------|---------|--------|
-| `main` | Production code | 🟢 Active |
-| `feature/qwen-multi-coupon-extraction` | LLM integration | 🟡 In Progress |
-| `gh-pages` | Documentation site | 📚 Archive |
-
-📋 [View Branch Report](./docs/archive/branch_report_after_cleanup_20251030.md) |
-🗑️ [Cleanup Log](./BRANCH_CLEANUP_LOG.md) |
-📖 [Branch Policy](./docs/BRANCH_MANAGEMENT_POLICY.md)
-
-### Contributing
-
-All contributions must:
-- Land via pull requests with at least one approving review
-- Pass all required status checks before merge
-- Follow the branch naming convention: `feature/`, `bugfix/`, `hotfix/`
-- Branches are automatically deleted after PR merge
-
-See [CONTRIBUTING.md](./CONTRIBUTING.md) for detailed guidelines.
-
-## 🧪 Testing
-
-### **Unit Tests (Local JVM Stubs)**
-Android projects generated with the Android Gradle Plugin do **not** expose the generic `testClasses` task that plain JVM Gradle projects provide. Instead, run the unit-test tasks that correspond to the build variant you want to verify:
-
-```bash
-# Debug build variant
-./gradlew testDebugUnitTest
-
-# Release build variant
-./gradlew testReleaseUnitTest
-
-# Run both debug and release unit tests
-./gradlew test
-```
-
-These commands execute the Robolectric-style JVM tests that exercise your view models, repositories, and other non-instrumented components. Pick the build variant that matches the code you are validating.
-
-### **Instrumentation (Connected) Tests**
-Run the connected test suite to verify on-device TensorFlow Lite integration, including the `TwoStageDetectorProductionTest` that exercises the production detector with the device/emulator's native TensorFlow Lite runtime:
-
-```bash
-./gradlew connectedAndroidTest
-```
-
-For CI or local scripting workflows, use the helper wrapper which simply forwards to the same Gradle task from the project root:
-
-```bash
-./scripts/run_connected_android_tests.sh
-```
-
-### **Continuous Integration Status**
-Two CI workflows validate incoming pull requests:
-
-- **CI Guardrails** – enforces repository hygiene checks and linting.
-- **Validator Test Suite** – runs the end-to-end unit test suite.
-
-Both jobs can take several minutes to finish after a pull request is opened or updated. Wait for these checks to report a ✅ status before merging to ensure all automated quality gates have passed. Pure documentation-only pull requests automatically skip these pipelines so minor README or docs updates do not waste CI capacity.
-
-## 📊 Key Features
-
-### **Advanced OCR Pipeline**
-- ROI-based text extraction with confidence scoring
-- Multi-engine OCR with fallback mechanisms
-- Intelligent field recognition and validation
-- Real-time processing with comprehensive metrics
-
-### **Production ML Pipeline**
-- End-to-end training workflow automation
-- Continuous learning and model improvement
-- Automated model packaging and deployment
-- Comprehensive evaluation and testing framework
-
-### **Mobile-First Design**
-- PWA installable on mobile devices
-- Touch-optimized annotation interface
-- Offline-first architecture
-- Cross-platform compatibility
-
-## 🛠️ Technical Stack
-
-- **Android**: Kotlin, Jetpack Compose, Room DB, ML Kit
-- **Backend**: Python, Flask, MLflow, PyTorch
-- **ML Models**: Qwen2-1.5B-Instruct (default), MiniCPM-Llama3-V2.5 (optional vision), YOLOv8, Custom OCR models, TensorFlow Lite
-- **Frontend**: Progressive Web App, IndexedDB, Service Workers
-- **Infrastructure**: Docker, Gradle, Git LFS
-
-## 📋 Requirements
-
-- **Android Development**: Android Studio, SDK 24+
-- **Python Environment**: Python 3.8+, pip packages from requirements.txt
-- **ML Training**: CUDA-capable GPU (recommended)
-- **Web Development**: Modern browser with PWA support
-
-## 📚 Documentation
-
-Start with the two-level knowledge base:
-
-- [Knowledge Base](./docs/KNOWLEDGE_BASE.md) - main documentation entry point
-- [High-Level Knowledge Base](./docs/knowledge-base/high-level/README.md) - fast orientation
-- [Detailed Knowledge Base](./docs/knowledge-base/detailed/README.md) - topic-based implementation index
-- [Project Knowledge Diary](./docs/PROJECT_KNOWLEDGE_DIARY.md) - full project history and lessons
-
-Current specialist docs:
-
-- [Coupon Extraction Rules](./docs/ai_guardrails/COUPON_EXTRACTION_RULES.md)
-- [AI Editing Checklist](./docs/ai_guardrails/AI_EDITING_CHECKLIST.md)
-- [Refactor Documentation](./docs/refactor/README.md)
-- [LLM Integration](./docs/LLM_INTEGRATION.md)
-- [Branch Management Policy](./docs/BRANCH_MANAGEMENT_POLICY.md)
-
-Historical documentation is kept in [docs/archive](./docs/archive/README.md).
-Use it for context only; current source code and current knowledge-base docs win
-when old docs conflict with current behavior.
-
-## 🏆 Production Ready
-
-This system is designed for enterprise deployment with:
-- Comprehensive error handling and logging
-- Automated testing and validation pipelines
-- Production deployment scripts and monitoring
-- Scalable architecture with containerization support
-
-## 📄 License
-
-This project is licensed under the MIT License - see the LICENSE file for details.
-
-## 🤝 Contributing
-
-We welcome improvements, bug fixes, and documentation updates from the community. To contribute:
-
-1. Review and acknowledge the [Coupon Extraction Guardrail Rules](docs/ai_guardrails/COUPON_EXTRACTION_RULES.md) and the [AI Editing Checklist](docs/ai_guardrails/AI_EDITING_CHECKLIST.md) in your pull request description. Every contributor (human or AI) must confirm these policies before pushing changes.
-2. Fork the repository and create a feature branch.
-3. Make your changes and ensure all relevant tests pass.
-4. Submit a pull request with a clear description of the updates, checklist verification, and any testing performed.
-
-For significant updates, consider opening an issue first so we can discuss the proposed changes before you begin development.
+- [Project guide](AGENTS.md)
+- [Extraction architecture and save rules](docs/agents/extraction-architecture-contract.md)
+- [Testing and acceptance](docs/agents/testing-acceptance-contract.md)
+- [Archived training workflow](docs/archive/coupon-training_README_STANDARDIZED_PROCESS.md)
+- [MIT license](LICENSE)

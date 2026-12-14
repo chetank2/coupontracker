@@ -316,3 +316,15 @@ lists, duplicates, hidden sessions, review and retry controls, and
 notice dismissal. No changes to storage, extraction, save policy or
 deep links. Local UI work on codex/gallery-harness-flow from 0d88a9908.
 Revert this UI commit to restore the previous presentation.
+
+## Maintenance addendum, December 14, 2026
+
+The repository cleanup request covers the README, one byte-identical
+archived training guide and two unused Android wrappers. The README
+should describe the current queue, four-field review, optional local
+models, native prerequisites and debug-only gallery save experiment.
+Keep the active OCR and native inference paths, public interfaces,
+fixtures, models and all user data unchanged. Verify references,
+archive identity, documentation links, unit tests, both debug builds and
+invariants. Local work on codex/gallery-harness-flow at 18504e236.
+Revert this maintenance commit to restore the old files.

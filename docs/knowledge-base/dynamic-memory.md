@@ -8001,3 +8001,18 @@ Tests/evidence:
   framework checks. The Compose fixture covers the real queue projection,
   tabs, heading and card callbacks. It does not exercise Room or prove
   timing across independent stream emissions.
+
+## 2026-12-14 — Trace current upload and inference paths before cleanup
+
+- The old README obscured the Vault queue and four-field review. README.md
+  now explains upload, code confirmation, model setup, native inputs and
+  the default-off gallery experiment. The gallery spec records this scope.
+- OCREngineImpl uses EnhancedOCRHelper. The deprecated OCRHelper.kt had
+  no app callers. In LlmRuntimeManager.kt only the unused private factory
+  built MLCEngineReal. Removing both leaves native inference unchanged.
+  The archive retains coupon-training_README_STANDARDIZED_PROCESS.md,
+  byte-identical to the removed README_STANDARDIZED_PROCESS.md.
+- Good coverage for repository cleanup. App reference checks, archive
+  comparison, README links and candidate invariants passed. Historical
+  mentions of MLCEngineReal do not demonstrate live inference. Verify
+  native library compatibility separately on a fresh machine.
