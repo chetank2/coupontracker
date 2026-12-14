@@ -7692,3 +7692,24 @@ Tests/evidence:
 - Remaining prevention gap. The separate Tester run determines whether
   real inference and useful refinement are possible. No application code
   changed. Removing the diagnostic does not alter production routing.
+
+## 2026-12-14 — Explicit activation for the rough isolation test
+
+- Incident and first loss. A verified model was installed, but the
+  default vision control returned USER_DISABLED before any admission.
+- Root cause. Missing gated secure settings read as false. The first
+  test covered installation and the default gate, leaving activation
+  through the normal health check unmeasured.
+- Why previous checks missed it. Model availability and verifier
+  activation are separate. A successful import proves only the former.
+- Prevention added. A separate one-shot opt-in requires the matching
+  disabled baseline, zero admissions and an already verified model.
+  A READY health result permits Settings activation. The passive gate
+  must then allow inference. The test restores the disabled setting
+  in finally and records the result privately.
+- Evidence and quality. The 53 focused tests passed. The full suite
+  passed 1,479 with six skipped. Both debug APKs and invariant checks
+  passed. MCP available, ambiguous names checked in source.
+- Remaining prevention gap. Only Tester measures the enabled scenario.
+  Process death may prevent restoration, so inspect the final report
+  on the disposable emulator. No production behavior changed.
