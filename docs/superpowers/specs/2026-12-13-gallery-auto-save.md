@@ -299,3 +299,20 @@ No settings, extraction, eligibility, storage or automatic save changes.
 Local UI work on codex/gallery-harness-flow at 2c10ac22e. Check long
 alternatives, correction, dismissal, absence, candidate changes, form
 options and saved-state guards. Revert the UI commit to roll back.
+
+## Revision 14, December 14, 2026
+
+The user wants all processing and actionable uploads in Vault’s In queue
+tab without the attention banner. Combine the two existing authoritative
+session streams. Use the newest visible session per content hash and use
+session ID when no hash exists. The same list determines the tab count,
+heading and cards. A review that becomes saved drops out. Search returns
+to its original tab. Startup notices keep their priority and dismissal
+rules. Recovery of selected verification work follows live sessions
+independently of which upload wins display deduplication.
+
+Verify zero live and three actionable uploads, live-only and mixed
+lists, duplicates, hidden sessions, review and retry controls, and
+notice dismissal. No changes to storage, extraction, save policy or
+deep links. Local UI work on codex/gallery-harness-flow from 0d88a9908.
+Revert this UI commit to restore the previous presentation.

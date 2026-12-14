@@ -1,6 +1,11 @@
 package com.example.coupontracker.ui.home
 
+import androidx.compose.foundation.layout.Column
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onNodeWithContentDescription
+import com.example.coupontracker.data.local.CouponProcessingSession
+import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
@@ -13,24 +18,58 @@ class HomeRecoveryComposeTest {
     val composeRule = createComposeRule()
 
     @Test
-    fun actionRequiredBannerProvidesViewUploadsAction() {
-        var clicked = false
+    fun threeActionableUploadsOpenDirectlyInQueue() {
+        val uploads = listOf("REVIEW_REQUIRED", "FAILED", "REVIEW_REQUIRED").mapIndexed { index, status ->
+            CouponProcessingSession(
+                sessionId = "session-$index", sourceType = "GALLERY", status = status,
+                pipelineVersion = "candidate-v2", effectiveMode = "AUTHORITATIVE_REVIEW_ONLY",
+                readyCandidateCount = if (index == 0) 1 else 0,
+            )
+        }
+        val queue = processingHomeDisplay(emptyList(), uploads)
+        val counts = HomeCouponLifecyclePolicy.counts(CouponLifecyclePartition(emptyList(), emptyList()), queue.size)
+        val tab = mutableStateOf(HomeLifecycleTab.ACTIVE)
+        var opened = false
+        var retried = false
         composeRule.setContent {
             CouponTrackerTheme {
-                HomeBannerCard(
-                    banner = HomeBanner(
-                        kind = HomeBannerKind.PROCESSING_ACTION_REQUIRED,
-                        message = "Uploads need attention",
-                        dismissible = true
-                    ),
-                    onViewUploads = { clicked = true },
-                    onDismiss = {}
-                )
+                Column {
+                    HomeLifecycleTabs(tab.value, counts) { tab.value = it }
+                    HomeBannerPolicy.select(null, null, emptySet())?.let { HomeBannerCard(it) {} }
+                    if (tab.value == HomeLifecycleTab.IN_QUEUE) {
+                        QueueHeading(counts.inQueue)
+                        queue.forEach { session ->
+                            CandidateSessionCard(
+                                session,
+                                onOpen = { opened = session.sessionId == "session-0" },
+                                onRetry = { retried = true }
+                            )
+                        }
+                    }
+                }
             }
         }
+        composeRule.onNodeWithText("View uploads").assertDoesNotExist()
+        composeRule.onNodeWithText("In queue 3").performClick()
+        composeRule.onNodeWithText("3 items in queue").assertExists()
+        composeRule.onNodeWithText("Needs attention", substring = true).assertDoesNotExist()
+        composeRule.onNodeWithText("Extraction failed").assertExists()
+        composeRule.onNodeWithText("Couldn’t read a complete coupon").assertExists()
+        composeRule.onNodeWithText("Open coupon").performClick()
+        composeRule.onAllNodesWithText("Retry")[0].performClick()
+        composeRule.runOnIdle { assertTrue(opened && retried) }
+    }
 
-        composeRule.onNodeWithText("View uploads").assertExists().performClick()
-        composeRule.runOnIdle { assertTrue(clicked) }
+    @Test
+    fun startupNoticeCanStillBeDismissed() {
+        var dismissed = false
+        composeRule.setContent {
+            CouponTrackerTheme {
+                HomeBannerCard(HomeBanner(HomeBannerKind.STARTUP_NOTICE, "Notice", true)) { dismissed = true }
+            }
+        }
+        composeRule.onNodeWithContentDescription("Dismiss message").performClick()
+        composeRule.runOnIdle { assertTrue(dismissed) }
     }
 
     @Test

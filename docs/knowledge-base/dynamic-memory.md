@@ -7985,3 +7985,19 @@ Tests/evidence:
   assemblies, candidate invariants and agent framework checks passed.
   Unit tests exercise draft isolation and choice handling. Keyboard
   focus, contrast and candidate switching still need device checks.
+
+## 2026-12-14 — One Vault queue for processing and actionable uploads
+
+- HomeViewModel counted only live sessions and selected a separate
+  actionable list from a banner. With three reviews and no active work,
+  the ordinary queue looked empty.
+- Merge the authoritative streams before applying the existing newest
+  session policy. Count those same cards and remove the banner mode and
+  fallback callout. Keep live verification recovery attached to the live
+  stream before display deduplication. A failed or review card cannot
+  itself start recovery, and a newer card cannot hide work from it.
+- Java 17 checks passed with 19 focused tests, 1,501 full-suite passes
+  and six skipped, both debug assemblies, candidate invariants and agent
+  framework checks. The Compose fixture covers the real queue projection,
+  tabs, heading and card callbacks. It does not exercise Room or prove
+  timing across independent stream emissions.

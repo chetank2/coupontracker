@@ -31,7 +31,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -141,7 +140,6 @@ fun HomeScreen(
     val filters by viewModel.filters.collectAsState()
     val selectedTab = homeUiState.selectedTab
     var searchOrigin by rememberSaveable { mutableStateOf<HomeLifecycleTab?>(null) }
-    var searchFromAttention by rememberSaveable { mutableStateOf(false) }
     val searching = searchOrigin != null
     val searchScope = when (searchOrigin) {
         HomeLifecycleTab.IN_QUEUE -> HomeLifecycleTab.ACTIVE
@@ -157,11 +155,8 @@ fun HomeScreen(
     var pendingAction by remember { mutableStateOf<HomeCouponAction?>(null) }
 
     fun openSearch() {
-        val current = viewModel.uiState.value
-        val origin = current.selectedTab
+        val origin = viewModel.uiState.value.selectedTab
         searchOrigin = origin
-        searchFromAttention = origin == HomeLifecycleTab.IN_QUEUE &&
-            current.processingListMode == HomeProcessingListMode.ACTION_REQUIRED
         if (origin == HomeLifecycleTab.IN_QUEUE) viewModel.selectTab(HomeLifecycleTab.ACTIVE)
         requestSearchFocus = true
     }
@@ -170,9 +165,8 @@ fun HomeScreen(
         val origin = searchOrigin ?: return
         focusManager.clearFocus()
         viewModel.updateSearchQuery("")
-        if (searchFromAttention) viewModel.viewUploadsNeedingAttention() else viewModel.selectTab(origin)
+        viewModel.selectTab(origin)
         searchOrigin = null
-        searchFromAttention = false
         requestSearchFocus = false
     }
 
@@ -307,7 +301,6 @@ fun HomeScreen(
             homeUiState.banner?.let { banner ->
                 HomeBannerCard(
                     banner = banner,
-                    onViewUploads = viewModel::viewUploadsNeedingAttention,
                     onDismiss = viewModel::dismissHomeBanner,
                 )
             }
@@ -356,7 +349,6 @@ fun HomeScreen(
         Spacer(Modifier.height(BrandSpacing.Small))
 
         if (!searching && selectedTab == HomeLifecycleTab.IN_QUEUE) {
-            val needsAttention = homeUiState.processingListMode == HomeProcessingListMode.ACTION_REQUIRED
             LazyColumn(
                 modifier = Modifier.fillMaxWidth().weight(1f),
                 contentPadding = PaddingValues(
@@ -366,30 +358,11 @@ fun HomeScreen(
                 verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
             ) {
                 item(key = "queue-heading") {
-                    if (needsAttention) {
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = "Needs attention (${homeUiState.actionRequiredCount})",
-                                modifier = Modifier.weight(1f).semantics { heading() },
-                                style = BrandTypography.TitleLarge,
-                            )
-                            TextButton(onClick = viewModel::viewLiveQueue) { Text("View queue") }
-                        }
-                    } else {
-                        VaultStateHeading(
-                            pluralStringResource(
-                                R.plurals.ticket_wallet_queue_heading,
-                                homeUiState.tabCounts.inQueue,
-                                homeUiState.tabCounts.inQueue,
-                            ),
-                            stringResource(R.string.ticket_wallet_queue_intro),
-                        )
-                    }
+                    QueueHeading(homeUiState.tabCounts.inQueue)
                 }
                 if (homeUiState.candidateSessions.isEmpty()) {
                     item(key = "queue-empty") {
-                        if (needsAttention) ProcessingAttentionEmptyState()
-                        else LifecycleEmptyState(HomeLifecycleTab.IN_QUEUE)
+                        LifecycleEmptyState(HomeLifecycleTab.IN_QUEUE)
                     }
                 }
                 items(homeUiState.candidateSessions, key = { it.sessionId }) { session ->
@@ -485,9 +458,6 @@ fun HomeScreen(
                     couponKey = { coupons[it].id },
                     beforeCoupons = if (!showActive && hasActiveFilters) filterHighlights else null,
                     afterFeatured = {
-                        if (showActive && homeUiState.actionRequiredCount > 0 && homeUiState.banner == null) {
-                            VaultReviewCallout(homeUiState.actionRequiredCount, viewModel::viewUploadsNeedingAttention)
-                        }
                         if (coupons.size > 1) {
                             VaultCouponHeading(
                                 stringResource(R.string.ticket_wallet_more_coupons), filters.sortOrder.displayName,
@@ -549,24 +519,16 @@ fun HomeScreen(
 }
 
 @Composable
-private fun ProcessingAttentionEmptyState() {
-    Box(
-        modifier = Modifier.fillMaxWidth().fillMaxSize(),
-        contentAlignment = Alignment.Center
-    ) {
-        EmptyState(
-            title = "No uploads need attention",
-            message = "Uploads with missing details or processing errors will appear here.",
-            icon = Icons.Outlined.Info,
-            modifier = Modifier.fillMaxWidth(0.9f)
-        )
-    }
+internal fun QueueHeading(count: Int) {
+    VaultStateHeading(
+        pluralStringResource(R.plurals.ticket_wallet_queue_heading, count, count),
+        stringResource(R.string.ticket_wallet_queue_intro),
+    )
 }
 
 @Composable
 internal fun HomeBannerCard(
     banner: HomeBanner,
-    onViewUploads: () -> Unit,
     onDismiss: () -> Unit
 ) {
     Card(
@@ -595,9 +557,6 @@ internal fun HomeBannerCard(
                 },
                 style = MaterialTheme.typography.bodyMedium
             )
-            if (banner.kind == HomeBannerKind.PROCESSING_ACTION_REQUIRED) {
-                TextButton(onClick = onViewUploads) { Text("View uploads") }
-            }
             if (banner.dismissible) {
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Dismiss message")
@@ -614,7 +573,7 @@ private sealed interface HomeCouponAction {
 }
 
 @Composable
-private fun HomeLifecycleTabs(
+internal fun HomeLifecycleTabs(
     selected: HomeLifecycleTab,
     counts: HomeTabCounts,
     onSelected: (HomeLifecycleTab) -> Unit,
@@ -876,31 +835,6 @@ private fun VaultCouponHeading(title: String, sortLabel: String, onSort: () -> U
             }
         },
     )
-}
-
-@Composable
-private fun VaultReviewCallout(count: Int, onClick: () -> Unit) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        onClick = onClick,
-        modifier = Modifier.fillMaxWidth().padding(top = BrandSpacing.Medium),
-        shape = RoundedCornerShape(12.dp),
-        color = colors.surface,
-    ) {
-        Row(
-            modifier = Modifier.heightIn(min = 52.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Icon(painterResource(R.drawable.ticket_wallet_vault_clock), null, Modifier.size(19.dp), tint = colors.onSurfaceVariant)
-            Text(
-                text = pluralStringResource(R.plurals.ticket_wallet_needs_review, count, count),
-                style = MaterialTheme.typography.labelLarge,
-                modifier = Modifier.weight(1f),
-            )
-            Icon(painterResource(R.drawable.ticket_wallet_vault_right), null, Modifier.size(17.dp))
-        }
-    }
 }
 
 @Composable

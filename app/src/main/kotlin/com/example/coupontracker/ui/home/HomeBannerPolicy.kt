@@ -2,7 +2,6 @@ package com.example.coupontracker.ui.home
 
 enum class HomeBannerKind {
     FATAL_STARTUP,
-    PROCESSING_ACTION_REQUIRED,
     STARTUP_NOTICE
 }
 
@@ -16,25 +15,11 @@ data class HomeBanner(
 object HomeBannerPolicy {
     fun select(
         fatalStartup: String?,
-        actionRequiredCount: Int,
         startupNotice: String?,
         dismissed: Set<HomeBannerKind>
     ): HomeBanner? {
         if (!fatalStartup.isNullOrBlank()) {
             return HomeBanner(HomeBannerKind.FATAL_STARTUP, fatalStartup, dismissible = false)
-        }
-        if (actionRequiredCount > 0 &&
-            HomeBannerKind.PROCESSING_ACTION_REQUIRED !in dismissed
-        ) {
-            return HomeBanner(
-                HomeBannerKind.PROCESSING_ACTION_REQUIRED,
-                if (actionRequiredCount == 1) {
-                    "1 coupon upload needs attention."
-                } else {
-                    "$actionRequiredCount coupon uploads need attention."
-                },
-                dismissible = true
-            )
         }
         if (!startupNotice.isNullOrBlank() && HomeBannerKind.STARTUP_NOTICE !in dismissed) {
             return HomeBanner(HomeBannerKind.STARTUP_NOTICE, startupNotice, dismissible = true)

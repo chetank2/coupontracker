@@ -263,10 +263,6 @@
     <string name="ticket_wallet_featured_offer">Featured offer</string>
     <string name="ticket_wallet_view_coupon">View coupon</string>
     <string name="ticket_wallet_code_value">Code %1$s</string>
-    <plurals name="ticket_wallet_needs_review">
-        <item quantity="one">%1$d upload needs attention</item>
-        <item quantity="other">%1$d uploads need attention</item>
-    </plurals>
     <string name="ticket_wallet_close_add">Close Add Coupon</string>
     <string name="ticket_wallet_capture_on_device">Screenshot text is read on your device.</string>
     <string name="ticket_wallet_upload">Upload screenshot</string>
@@ -279,7 +275,7 @@
     <string name="reading_image">Reading your image</string>
     <string name="reading_details">We’re looking for the offer, code and expiry on your device.</string>
     <string name="reading_leave">You can leave this screen</string>
-    <string name="reading_return">Find your upload in Vault under In queue while it processes, then under Needs attention for review.</string>
+    <string name="reading_return">Find your upload in Vault under In queue to check progress or review it.</string>
     <string name="back_to_vault">Back to Vault</string>
     <string name="review_fit_width">Fit to width</string>
     <string name="review_fit_height">Fit whole image</string>

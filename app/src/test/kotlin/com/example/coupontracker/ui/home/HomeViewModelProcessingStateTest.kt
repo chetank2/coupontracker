@@ -6,55 +6,47 @@ import org.junit.Test
 
 class HomeViewModelProcessingStateTest {
     @Test
-    fun `queue count contains only unique live sessions`() {
-        val duplicate = session("duplicate", "EXTRACTING").copy(sourceContentHash = "live-hash")
-        val display = processingHomeDisplay(
-            live = listOf(duplicate, duplicate.copy(sessionId = "duplicate-retry")),
-            actionRequired = listOf(session("review", "REVIEW_REQUIRED"))
-        )
-
-        assertEquals(listOf("duplicate"), display.live.map { it.sessionId })
-        assertEquals(1, display.liveCount)
-        assertEquals(1, display.actionRequiredCount)
-    }
-
-    @Test
-    fun `review and failed history count only as deduplicated attention`() {
-        val actions = (0 until 27).map { index ->
-            session("review-$index", "REVIEW_REQUIRED").copy(sourceContentHash = "review-$index")
-        } + listOf(
-            session("failed", "FAILED").copy(sourceContentHash = "failed"),
-            session("failed-duplicate", "FAILED").copy(sourceContentHash = "failed")
-        )
-
-        val display = processingHomeDisplay(
-            live = emptyList(),
-            actionRequired = actions
-        )
-
-        assertEquals(0, display.liveCount)
-        assertEquals(28, display.actionRequiredCount)
-        assertEquals(0, HomeCouponLifecyclePolicy.counts(
-            CouponLifecyclePartition(emptyList(), emptyList()),
-            display.liveCount
+    fun threeActionableUploadsCountWithoutLiveWork() {
+        val queue = processingHomeDisplay(emptyList(), listOf(
+            session("review", "REVIEW_REQUIRED"), session("failed", "FAILED"), session("other", "REVIEW_REQUIRED")
+        ))
+        assertEquals(listOf("review", "failed", "other"), queue.map { it.sessionId })
+        assertEquals(3, HomeCouponLifecyclePolicy.counts(
+            CouponLifecyclePartition(emptyList(), emptyList()), queue.size
         ).inQueue)
     }
 
     @Test
-    fun `switching attention presentation does not alter queue tab count`() {
-        val display = processingHomeDisplay(
-            live = listOf(session("live", "EXTRACTING")),
-            actionRequired = listOf(session("review", "REVIEW_REQUIRED"))
-        )
-        val before = HomeCouponLifecyclePolicy.counts(
-            CouponLifecyclePartition(emptyList(), emptyList()), display.liveCount
-        )
+    fun newestHashWinsAcrossBothFlowsAndNullHashesUseSessionId() {
+        val live = session("live", "EXTRACTING").copy(sourceContentHash = "same")
+        val latest = session("review", "REVIEW_REQUIRED").copy(sourceContentHash = "same", updatedAt = 2)
+        val retry = session("retry", "FAILED")
+        val other = session("other", "ACCEPTED")
+        assertEquals(listOf("review", "other", "retry"), processingHomeDisplay(
+            listOf(live, other), listOf(latest, retry, retry)
+        ).map { it.sessionId })
+        assertEquals(listOf("live"), processingHomeDisplay(
+            listOf(live.copy(updatedAt = 3)), listOf(latest)
+        ).map { it.sessionId })
+    }
 
-        assertEquals(listOf("review"), display.sessions(HomeProcessingListMode.ACTION_REQUIRED).map { it.sessionId })
-        assertEquals(listOf("live"), display.sessions(HomeProcessingListMode.LIVE_QUEUE).map { it.sessionId })
-        assertEquals(before, HomeCouponLifecyclePolicy.counts(
-            CouponLifecyclePartition(emptyList(), emptyList()), display.liveCount
-        ))
+    @Test
+    fun liveOnlyQueueStillDeduplicates() {
+        val live = session("one", "EXTRACTING").copy(sourceContentHash = "upload")
+        val duplicate = live.copy(sessionId = "two", createdAt = 2)
+        assertEquals(listOf("two"), processingHomeDisplay(listOf(live, duplicate), emptyList()).map { it.sessionId })
+    }
+
+    @Test
+    fun savedDismissedAndNonAuthoritativeUploadsDisappear() {
+        val review = session("review", "REVIEW_REQUIRED")
+        assertEquals(1, processingHomeDisplay(emptyList(), listOf(review)).size)
+        val hidden = listOf(
+            review.copy(status = "SAVED"), review.copy(homeDismissedAt = 2),
+            review.copy(effectiveMode = "SHADOW"), review.copy(pipelineVersion = "legacy")
+        )
+        assertEquals(0, processingHomeDisplay(emptyList(), hidden).size)
+        assertEquals(0, processingHomeDisplay(emptyList(), emptyList()).size)
     }
 
     private fun session(id: String, status: String) = CouponProcessingSession(
@@ -62,6 +54,8 @@ class HomeViewModelProcessingStateTest {
         sourceType = "GALLERY",
         status = status,
         pipelineVersion = "candidate-v2",
-        effectiveMode = "AUTHORITATIVE_REVIEW_ONLY"
+        effectiveMode = "AUTHORITATIVE_REVIEW_ONLY",
+        createdAt = 1,
+        updatedAt = 1,
     )
 }
