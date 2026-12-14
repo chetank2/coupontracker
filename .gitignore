@@ -67,3 +67,12 @@ models/
 *.dylib
 *.so
 *.dll
+
+# Machine-specific IDE state and generated reports and caches
+/.idea/appInsightsSettings.xml
+/.idea/deploymentTargetSelector.xml
+/.idea/deviceManager.xml
+/coupon-training/data/reddit_india/training/train/labels.cache
+/coupon-training/data/reddit_india/training/val/labels.cache
+/multi_coupon_training/stage1_coupon_detection/labels/train.cache
+/multi_coupon_training/stage1_coupon_detection/labels/val.cache
