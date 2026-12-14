@@ -25,23 +25,21 @@ object GemmaVisionPrompts {
     fun layoutAdjudication(proposalIds: List<String>, offerEvidenceIds: Set<String> = emptySet()): String {
         require(proposalIds.isNotEmpty())
         require(proposalIds.containsAll(offerEvidenceIds))
-        val rows = proposalIds.joinToString(",") { id ->
-            """{"id":"$id","r":ROLE,"c":EDGES,"f":false,"m":false}"""
+        require(proposalIds.distinct().size == proposalIds.size)
+        val ids = proposalIds.joinToString(",") { "\"$it\"" }
+        val evidence = when (offerEvidenceIds.size) {
+            0 -> ""
+            proposalIds.size -> "Local OCR found offers in all crops. "
+            else -> "Local OCR found offers in ${offerEvidenceIds.joinToString(",")}. "
         }
-        val evidence = if (offerEvidenceIds.isEmpty()) "" else
-            "Local OCR confirmed an offer in ${offerEvidenceIds.joinToString(",")}. " +
-                "Use that text evidence when small print is hard to read. "
-        return """Return JSON only. Replace uppercase placeholders in {"v":3,"p":[$rows]}. """ +
-            "Inspect the labeled crops and use SCREEN for clipping and foreground context. " +
-            "r is a JSON boolean: true for a card showing a discount, cashback, voucher, " +
-            "or a reward at a special price. Use false for a menu, dialog unrelated to offers, " +
-            "ordinary product listing, or a fragment showing only artwork or controls. " +
-            "An offer card can lead to details or redemption elsewhere. " +
-            "Use JSON null for r only if the visible role is indeterminate. " + evidence +
-            "c is a string: COMPLETE, PARTIAL_TOP, PARTIAL_BOTTOM, or OCCLUDED. " +
-            "Judge the card's visible edges for c independently of r. " +
-            "f and m are JSON booleans for foreground and modal. " +
-            "Keep each ID once. Never create IDs or return coordinates, text, or prose."
+        return """JSON only: {"v":4,"p":[[ID,ROLE,EDGES,FOREGROUND,MODAL]]}. """ +
+            "Return ${proposalIds.size} rows, one per labeled crop. Use each ID once: $ids. " +
+            "ROLE: true for discounts, vouchers, cashback or rewards even if redeemed elsewhere, " +
+            "false for menus, unrelated dialogs, ordinary listings or artwork/controls alone, " +
+            "null if unclear. " + evidence +
+            "Use SCREEN to judge EDGES independently: \"COMPLETE\", \"PARTIAL_TOP\", " +
+            "\"PARTIAL_BOTTOM\" or \"OCCLUDED\". FOREGROUND and MODAL are booleans. " +
+            "No other IDs, text or coordinates."
     }
 
     fun roughLayoutSeeds(maxSeeds: Int): String {

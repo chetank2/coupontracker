@@ -7803,3 +7803,27 @@ Tests/evidence:
   did not exercise live inference or human taps. The app team should
   check further layouts before broader rollout. Revert this change to
   restore the previous form behavior.
+
+## 2026-12-14 — Measured layout response cost
+
+- Incident and first loss. D027 took 110,494 ms in one Moto model call,
+  145,786 ms for the complete probe. The first avoidable work was the
+  per-card repetition of JSON keys in both prompt and generated output.
+- Root cause. GemmaVisionPrompts repeated the v3 object template and
+  LayoutAdjudicationJsonParser required all those keys. Previous checks
+  counted admissions and usable crops, missing the per-row payload cost.
+  The baseline has no native timing split to quantify that cost.
+- Prevention. GemmaLayoutAdjudicator now uses v4, one template plus
+  stable IDs. Require one five-value row per ID, exact role and edge
+  states and two Boolean flags. Reject malformed or mixed batches.
+  Replace the old key invariant with checks for the new schema. Keep
+  crop rendering, local proof, ownership and review gates unchanged.
+- Evidence and quality. A synthetic four-card reply shrinks from 237 to
+  153 bytes. The one-, four- and twelve-card size and refusal controls
+  passed along with 49 focused checks, 1,493 host passes, six skipped,
+  both debug builds and invariants. All 19 guard removals failed the
+  static check in memory. MCP available with no relevant Kotlin matches.
+- Remaining gap. The smaller payload does not establish faster inference
+  or continued model accuracy. The orchestrator should compare D027 on
+  the same Moto for speed and four isolated crops before rollout. Revert
+  this scoped change for rollback.

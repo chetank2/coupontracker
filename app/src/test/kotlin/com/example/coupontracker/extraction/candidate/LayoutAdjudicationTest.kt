@@ -41,26 +41,31 @@ class LayoutAdjudicationTest {
     @Test
     fun `strict parser accepts every supplied ID exactly once`() {
         val parsed = parser.parse(
-            raw = """{"v":3,"p":[
-                {"id":"R1","r":true,"c":"COMPLETE","f":true,"m":true,"q":0.91},
-                {"id":"R2","r":false,"c":"OCCLUDED","f":false,"m":false,"q":0.88}
+            raw = """{"v":4,"p":[
+                ["R2",false,"OCCLUDED",false,true],
+                ["R1",true,"COMPLETE",true,false]
             ]}""",
             expectedProposalIds = setOf("R1", "R2")
         )
 
-        assertEquals(setOf("R1", "R2"), parsed.proposals.map { it.proposalId }.toSet())
+        assertEquals(
+            listOf(
+                ProposalAdjudication("R2", VisualRole.NON_COUPON, CandidateCompleteness.OCCLUDED, false, true, null),
+                ProposalAdjudication("R1", VisualRole.COUPON, CandidateCompleteness.COMPLETE, true, false, null)
+            ), parsed.proposals
+        )
     }
 
     @Test
-    fun `omitted and null confidence preserve both coupon and non coupon decisions`() {
+    fun `rows without confidence preserve both coupon and non coupon decisions`() {
         val measured = region().copy(surfaceComposition = CouponSurfaceComposition.OUTER_SURFACE)
         val unrelated = measured.copy(candidateId = "unrelated", bounds = PixelBounds(10, 520, 300, 700))
         val regions = listOf(measured, unrelated)
         val proposals = regions.toGemmaAdjudicationProposals(400, 800)
         val parsed = parser.parse(
-            """{"v":3,"p":[
-                {"id":"R1","r":true,"c":"COMPLETE","f":true,"m":false},
-                {"id":"R2","r":false,"c":"COMPLETE","f":false,"m":false,"q":null}
+            """{"v":4,"p":[
+                ["R1",true,"COMPLETE",true,false],
+                ["R2",false,"COMPLETE",false,false]
             ]}""",
             setOf("R1", "R2")
         )
@@ -75,19 +80,47 @@ class LayoutAdjudicationTest {
 
     @Test
     fun `only a JSON boolean or null can express the visible role`() {
-        val request = """{"v":3,"p":[{"id":"R1","r":null,"c":"COMPLETE","f":false,"m":false}]}"""
+        val request = """{"v":4,"p":[["R1",null,"COMPLETE",false,false]]}"""
         assertEquals(VisualRole.UNKNOWN, parser.parse(request, setOf("R1")).proposals.single().visualRole)
         assertFails { parser.parse(request.replace("null", "\"true\""), setOf("R1")) }
         assertFails { parser.parse(request.replace("null", "\"COUPON\""), setOf("R1")) }
     }
 
     @Test
-    fun `malformed modal flags preserve the positive role without granting foreground`() {
-        val raw = """{"v":3,"p":[{"id":"R1","r":true,"c":"COMPLETE","f":"FOREGROUND","m":true}]}"""
-        val parsed = parser.parse(raw, setOf("R1")).proposals.single()
-        assertEquals(VisualRole.COUPON, parsed.visualRole)
-        assertFalse(parsed.foreground)
-        assertTrue(parsed.modal)
+    fun `malformed or mixed contracts reject the complete batch`() {
+        val good = item("R1")
+        val valid = item("R2")
+        val legacy = """{"id":"R2","r":true,"c":"COMPLETE","f":false,"m":false}"""
+        val ids = setOf("R1", "R2")
+        for (invalid in listOf(
+            legacy, """["R2",true,"COMPLETE",false]""", valid.replace("false", "null"),
+            valid.replace("false", "\"false\""), valid.replace("COMPLETE", "UNKNOWN"),
+            valid.replace("COMPLETE", "complete"), valid.replace("true", "1"),
+            valid.replace("R2", "R1"), valid.replace("R2", "R3"),
+            valid.dropLast(1) + ",0.9]"
+        )) {
+            assertFails { parser.parse("""{"v":4,"p":[$good,$invalid]}""", ids) }
+        }
+        assertFails { parser.parse("""{"v":3,"p":[$legacy]}""", setOf("R2")) }
+        assertFails { parser.parse("""{"v":4,"v":4,"p":[$good,$valid]}""", ids) }
+        assertFails { parser.parse("""{"v":"4","p":[$good,$valid]}""", ids) }
+        assertFails { parser.parse("""{"v":4,"p":[$good,$valid],"q":1}""", ids) }
+        assertFails { parser.parse(response("R1") + " trailing", setOf("R1")) }
+    }
+
+    @Test
+    fun `compact response cost and partial labels are bounded`() {
+        for ((count, previousBytes) in listOf(1 to 69, 4 to 237, 12 to 688)) {
+            val ids = (1..count).map { "R$it" }
+            val rows = ids.joinToString(",") { item(it) }
+            val reply = """{"v":4,"p":[$rows]}"""
+            assertTrue(reply.toByteArray().size < previousBytes)
+            assertEquals(count, parser.parse(reply, ids.toSet()).proposals.size)
+        }
+        for (edge in CandidateCompleteness.entries) {
+            val reply = response("R1").replace("COMPLETE", edge.name)
+            assertEquals(edge, parser.parse(reply, setOf("R1")).proposals.single().completeness)
+        }
     }
 
     @Test
@@ -123,7 +156,7 @@ class LayoutAdjudicationTest {
         }
         assertFails {
             parser.parse(
-                """{"v":3,"p":[${item("R1")},${item("R1")}]}""",
+                """{"v":4,"p":[${item("R1")},${item("R1")}]}""",
                 setOf("R1")
             )
         }
@@ -136,13 +169,13 @@ class LayoutAdjudicationTest {
     fun `coordinates and exact coupon fields are forbidden`() {
         assertFails {
             parser.parse(
-                """{"v":3,"p":[{"id":"R1","r":true,"c":"COMPLETE","f":false,"m":false,"q":0.9,"bounds":{"x":0}}]}""",
+                """{"v":4,"p":[["R1",true,"COMPLETE",false,false,{"bounds":{"x":0}}]]}""",
                 setOf("R1")
             )
         }
         assertFails {
             parser.parse(
-                """{"v":3,"p":[{"id":"R1","r":true,"c":"COMPLETE","f":false,"m":false,"q":0.9,"redeemCode":"BAD"}]}""",
+                """{"v":4,"p":[["R1",true,"COMPLETE",false,false,{"redeemCode":"BAD"}]]}""",
                 setOf("R1")
             )
         }
@@ -489,10 +522,10 @@ class LayoutAdjudicationTest {
         assertTrue(adjudicated.ownershipAmbiguous)
     }
 
-    private fun response(id: String): String = """{"v":3,"p":[${item(id)}]}"""
+    private fun response(id: String): String = """{"v":4,"p":[${item(id)}]}"""
 
     private fun item(id: String): String =
-        """{"id":"$id","r":true,"c":"COMPLETE","f":false,"m":false,"q":0.9}"""
+        """["$id",true,"COMPLETE",false,false]"""
 
     private fun region() = FusedCandidateRegion(
         candidateId = "candidate-card-10-20-300-500",

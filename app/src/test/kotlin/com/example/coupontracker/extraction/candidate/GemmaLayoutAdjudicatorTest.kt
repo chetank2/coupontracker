@@ -44,7 +44,7 @@ class GemmaLayoutAdjudicatorTest {
     @Test
     fun `layout admission callback is owned by runtime request admission`() = runTest {
         val fixture = fixture(
-            """{"v":3,"p":[{"id":"R1","r":true,"c":"COMPLETE","f":false,"m":false,"q":0.8}]}"""
+            """{"v":4,"p":[["R1",true,"COMPLETE",false,false]]}"""
         )
         val source = Bitmap.createBitmap(320, 640, Bitmap.Config.ARGB_8888)
         var callbackCount = 0
@@ -82,7 +82,7 @@ class GemmaLayoutAdjudicatorTest {
     @GraphicsMode(GraphicsMode.Mode.NATIVE)
     fun `measured classification receives isolated source pixels with a separate context map`() = runTest {
         val fixture = fixture(
-            """{"v":3,"p":[{"id":"R1","r":true,"c":"COMPLETE","f":false,"m":false}]}"""
+            """{"v":4,"p":[["R1",true,"COMPLETE",false,false]]}"""
         )
         val source = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888)
         source.eraseColor(Color.BLUE)
@@ -114,6 +114,32 @@ class GemmaLayoutAdjudicatorTest {
         assertEquals(VisualRole.COUPON, response.adjudication.proposals.single().visualRole)
         assertFalse(verificationImage.isRecycled)
         verificationImage.recycle()
+        source.recycle()
+    }
+
+    @Test
+    fun `malformed measured reply never triggers another request`() = runTest {
+        val fixture = fixture("""{"v":4,"p":[["R1",true,"COMPLETE",false]]}""")
+        val source = Bitmap.createBitmap(320, 640, Bitmap.Config.ARGB_8888)
+        val proposal = AdjudicationProposal(
+            "R1", "candidate", NormalizedBounds(0.1, 0.1, 0.9, 0.9),
+            setOf(RegionProposalSource.VISUAL_SURFACE), CandidateCompleteness.COMPLETE
+        )
+        var admissions = 0
+        coEvery { fixture.model.extractRawFromImage(any(), null, any(), any<VisionRequestOptions>()) } coAnswers {
+            arg<VisionRequestOptions>(3).onAdmitted()
+            ModelExtractionResult(fixture.response, 5L, false)
+        }
+        val request = LayoutAdjudicationRequest("session", source, listOf(proposal))
+        val failure = runCatching {
+            fixture.adjudicator.classifyMeasuredIdsAfterGate(request) { admissions++ }
+        }
+        assertTrue(failure.exceptionOrNull() is IllegalArgumentException)
+        assertEquals(1, admissions)
+        assertTrue(runCatching {
+            fixture.adjudicator.classifyMeasuredIdsAfterGate(request.copy(proposals = List(13) { proposal }))
+        }.isFailure)
+        coVerify(exactly = 1) { fixture.model.extractRawFromImage(any(), null, any(), any<VisionRequestOptions>()) }
         source.recycle()
     }
 

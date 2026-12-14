@@ -141,3 +141,25 @@ readings. Leave disputed bare amounts blank for typing. A standalone
 merchant caption immediately before the matched offer may supply the
 case of the same merchant, labelled for checking. Use only current
 candidate evidence. Do not rewrite stored OCR or alter save authority.
+
+## Revision 7, December 14, 2026
+
+The user wants faster visual isolation without manual cropping. For a
+gallery grid the Moto spent 110,494 ms on one measured layout request.
+The app orchestrator owns this high-risk local debug change on
+codex/gallery-harness-flow from bd7df5ae3. Revert the scoped change for
+rollback. No publication or release.
+
+Send the measured IDs once with one row template. Read version 4 rows
+as ID, offer role, visible edges, foreground and modal. Reject the entire
+answer for missing, extra, duplicate, malformed or unknown entries. Keep
+the montage, controlled inference, one admission, budgets, local evidence,
+ownership checks, field review and save gates unchanged.
+
+Compare prompt and response sizes on one, four and twelve synthetic
+proposals and exercise malformed, partial and negative responses. Repeat
+the revision 5 single-image D027 check with the same verified model on
+the Moto. Require four equivalent isolated crops and model time below
+110,494 ms. Report whole-probe time separately. Smaller payloads alone
+do not prove lower latency. Keep revision 6 reviewed saves as a separate
+replay control.
