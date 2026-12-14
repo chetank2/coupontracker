@@ -7853,3 +7853,33 @@ Tests/evidence:
 - Remaining gap. This single comparison cannot establish repeatability,
   wider speed gains or reviewed field accuracy. For regressions restore
   the measured-layout files from bd7df5ae3 and preserve the review flow.
+
+## 2026-12-14 — Confirm disputed prices and codes from owned crop pixels
+
+- Incident and first loss. On the four-card input the regular crop reader
+  dropped one currency mark and read another as a digit. Two codes had
+  lookalikes. Review left two descriptions blank and offered only the
+  primary disputed tokens.
+- Root cause. The ordinary review path lacked focused readings for these
+  conflicts. Prior tests supplied entire missing fields from fixtures,
+  proving persistence while hiding the typing burden.
+- Prevention. In validated review-only crops, use existing currency ink
+  separation and independent two-scale digit checks for one isolated
+  amount. Preserve surrounding words. Match a scaled ML Kit word against
+  the original code box and permit only observed O/0 and I/1 differences.
+  The policy checks crop IDs and span membership. These rows remain
+  rejected for automatic use. The user may select a reading or edit it.
+- Evidence. D027 only on disposable CT_Grid_Save_1214, with layout
+  replayed from the phone and simulated review. Both descriptions were
+  available for confirmation. Three code decisions used actual readings.
+  The letter choice required no typing, the digit choice one manual
+  correction. Both runs wrote zero before confirmation, four after
+  review and retained all four and an edit on replay. Controls rejected
+  ordinary digits, a foreign sign and mismatched digits. 47 focused
+  tests and 1,491 host tests passed, six skipped. Both debug APKs,
+  candidate invariants and agent-framework checks passed. MCP available
+  with insufficient Kotlin results, verified against source.
+- Remaining prevention gap. Neither code choice proves the printed glyph.
+  This covers one layout with simulated choices, not real UI taps,
+  broader accuracy or inference speed. Revert this scoped commit to
+  restore the prior review behavior and keep the same save gates.

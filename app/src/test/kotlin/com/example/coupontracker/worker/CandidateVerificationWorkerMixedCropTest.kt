@@ -533,6 +533,7 @@ class CandidateVerificationWorkerMixedCropTest {
                 timestampSource = any(),
                 timestampConfidence = any(),
                 spanIdPrefix = any(),
+                reviewContext = context,
                 onVisualInferenceAdmitted = any()
             )
         } returns analysis

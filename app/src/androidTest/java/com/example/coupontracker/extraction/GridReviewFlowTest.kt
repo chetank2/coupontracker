@@ -83,6 +83,7 @@ class GridReviewFlowTest {
         check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         hiltRule.inject()
         check(couponDao.getAllCoupons().first().isEmpty())
+        verifyAmountRefusals(com.example.couponprototype.CropOcr(context))
         val root = File(context.filesDir, "grid-test")
         val image = File(root, "input.png")
         val sha = digest(image.readBytes())
@@ -148,6 +149,9 @@ class GridReviewFlowTest {
                     .put("crop", c.cropArtifactUri).put("fields", JSONArray(readings))
                     .put("review", fields != null).put("codeClass", fields?.codeClass?.javaClass?.simpleName)
                     .put("offer", fields?.offer?.prefill).put("suggestion", fields?.offer?.suggestion)
+                    .put("alternatives", (fields?.codeClass as? CandidateCodeReviewClass.Disputed)?.let { disputed ->
+                        JSONArray(disputed.alternatives.map { it.value })
+                    })
                     .put("store", fields?.store?.prefill).put("code", fields?.code?.prefill)
                     .put("box", JSONArray(listOf(c.pixelLeft, c.pixelTop, c.pixelRight, c.pixelBottom)))
             }
@@ -194,10 +198,33 @@ class GridReviewFlowTest {
                     requireNotNull(snapshot.session.captureTimestamp) + answer.getLong("days") * 86_400_000L
                 } else null
                 check(info.expiryDate?.time == expiry)
-                val description = offer.ifEmpty { answer.getString("offer") }
-                val confirmedCode = code.ifEmpty { answer.getString("code") }
+                val suggestion = draft.reviewFields?.offer?.suggestion
+                check(suggestion == null || suggestion == answer.getString("offer"))
+                val description = offer.ifEmpty { requireNotNull(suggestion) }
+                val expectedCode = answer.getString("code")
+                val choices = (draft.reviewFields?.codeClass as? CandidateCodeReviewClass.Disputed)?.alternatives
+                val choice = choices?.minByOrNull { option ->
+                    if (option.value.length != expectedCode.length) Int.MAX_VALUE
+                    else option.value.indices.count { option.value[it] != expectedCode[it] }
+                }?.value
+                val confirmedCode = if (choice == null) code else {
+                    withContext(Dispatchers.Main) { form.selectReviewCodeAlternative(choice) }
+                    val selected = requireNotNull(form.uiState.value.selectedCodeAlternative)
+                    check(choice == selected)
+                    if (selected == expectedCode) selected else {
+                        // Simulate a single-character manual edit after choosing the closest OCR token.
+                        val position = selected.indices.single { selected[it] != expectedCode[it] }
+                        check(selected[position] in "O0" && expectedCode[position] in "O0")
+                        withContext(Dispatchers.Main) { form.selectReviewCodeAlternative(null) }
+                        check(form.uiState.value.selectedCodeAlternative == null)
+                        selected.replaceRange(position, position + 1, expectedCode[position].toString())
+                    }
+                }
+                check(confirmedCode == expectedCode)
                 val step = JSONObject().put("candidate", id).put("index", index)
-                    .put("offerTyped", offer.isEmpty()).put("codeConfirmed", code.isEmpty())
+                    .put("offerTyped", offer.isEmpty() && suggestion == null).put("codeConfirmed", code.isEmpty())
+                    .put("offerConfirmed", suggestion != null)
+                    .put("codeChip", choice).put("codeEdited", choice != null && choice != confirmedCode)
                 steps.put(step)
                 output.writeText(report.toString())
                 val next = form.submit(description, confirmedCode)
@@ -253,6 +280,21 @@ class GridReviewFlowTest {
     private suspend fun CouponFormViewModel.open(uri: Uri): CouponFormUiState {
         withContext(Dispatchers.Main) { processImageUri(uri) }
         return withTimeout(600_000) { uiState.first { !it.isProcessing && it.candidateStage != CandidateFormStage.PROCESSING_CONTINUES } }
+    }
+
+    private suspend fun verifyAmountRefusals(reader: com.example.couponprototype.CropOcr) {
+        val image = android.graphics.Bitmap.createBitmap(240, 80, android.graphics.Bitmap.Config.ARGB_8888)
+        val bounds = android.graphics.Rect(0, 0, image.width, image.height)
+        val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply { textSize = 48f }
+        try {
+            for ((printed, primary) in listOf("7500" to "7500", "$500" to "500", "₹500" to "590", "500" to "500")) {
+                image.eraseColor(android.graphics.Color.WHITE)
+                android.graphics.Canvas(image).drawText(printed, 10f, 60f, paint)
+                check(reader.reviewAmount(image, bounds, primary) == null)
+            }
+        } finally {
+            image.recycle()
+        }
     }
 
     private suspend fun CouponFormViewModel.submit(offer: String, code: String): CouponFormUiState {

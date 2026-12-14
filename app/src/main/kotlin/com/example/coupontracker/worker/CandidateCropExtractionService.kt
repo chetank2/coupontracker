@@ -3,6 +3,9 @@ package com.example.coupontracker.worker
 import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
 import com.example.coupontracker.extraction.candidate.ReviewReading
 import android.graphics.Bitmap
+import android.graphics.Rect
+import com.example.couponprototype.CropOcr
+import com.example.coupontracker.domain.usecase.CandidateFieldReviewPolicy
 import android.graphics.Matrix
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
 import com.example.coupontracker.data.model.Coupon
@@ -72,6 +75,7 @@ class CandidateCropExtractionService @Inject constructor(
         timestampConfidence: Double = 0.0,
         spanIdPrefix: String = "candidate-crop",
         merchantCaptionBounds: PixelBounds? = null,
+        reviewContext: android.content.Context? = null,
         onVisualInferenceAdmitted: suspend () -> Unit = {}
     ): CandidateCropAnalysis {
         val boxedOcr = ocrEngine.recognizeBoxed(bitmap)
@@ -512,13 +516,68 @@ class CandidateCropExtractionService @Inject constructor(
             ocrSpanIds = effectiveSpanRefs.map(CandidateOcrSpanRef::id),
             spanRefs = effectiveSpanRefs,
             ocrEngineIdentity = effectiveOcrEngineIdentity,
-            ocrAttempt = effectiveOcrAttempt
+            ocrAttempt = effectiveOcrAttempt,
+            reviewReadings = if (reviewContext != null && boundaryValidated && !ownershipAmbiguous &&
+                effectiveSpanRefs == spanRefs && boxedOcr.attempt.engines.any { it.engineIdentity == "MLKIT" }
+            ) {
+                val currencyConflict = finalOfferProposals.any {
+                    it.status == "REJECTED" && it.source == CandidateFieldProposalSource.PARSER &&
+                        it.value?.any { c -> c.category == CharCategory.CURRENCY_SYMBOL } == true
+                }
+                focusedReview(bitmap, CropOcr(reviewContext), spans, spanRefs,
+                    finalOfferText.takeIf { currencyConflict && finalOfferSupported }, finalCode)
+            } else emptyList()
         )
         } catch (error: CancellationException) {
             throw CandidateCropCancellationException(boxedOcr.attempt, error)
         } catch (error: Throwable) {
             throw CandidateCropAttemptException(boxedOcr.attempt, error)
         }
+    }
+
+    // Reread only an isolated token in the accepted line. Never replace primary OCR evidence.
+    private suspend fun focusedReview(
+        bitmap: Bitmap, ocr: CropOcr, spans: List<OcrTextSpan>, refs: List<CandidateOcrSpanRef>,
+        offer: String?, code: String?
+    ): List<ReviewReading> = buildList {
+        val number = offer?.split(' ')?.singleOrNull { it.isNotEmpty() && it.all(Char::isDigit) }
+        if (number != null && offer.none { it.category == CharCategory.CURRENCY_SYMBOL }) {
+            val token = refs.singleOrNull { it.text == number }
+            if (token != null) {
+                val center = (token.top + token.bottom) / 2
+                val line = refs.filter { center in it.top until it.bottom }.sortedBy { it.left }
+                val next = line.getOrNull(line.indexOf(token) + 1)
+                if (line.joinToString(" ") { it.text } == offer && line.zipWithNext().all { (a, b) -> a.right <= b.left }) {
+                    val bounds = Rect(token.left, line.minOf { it.top }, next?.left ?: token.right, line.maxOf { it.bottom })
+                    val amount = optionalRead { ocr.reviewAmount(bitmap, bounds, number) }
+                    if (amount != null) add(ReviewReading("OFFER", line.joinToString(" ") {
+                        if (it === token) amount else it.text
+                    }, line.map { it.id }, visualAmount = true))
+                }
+            }
+        }
+        if (code == null || !CandidateFieldReviewPolicy.hasLookalikes(code)) return@buildList
+        val token = refs.singleOrNull { it.text == code } ?: return@buildList
+        val word = spans[refs.indexOf(token)]
+        val rect = word.boundingBox
+        if (maxOf(bitmap.width, bitmap.height) >= 1900 || !Rect(0, 0, bitmap.width, bitmap.height).contains(rect)) return@buildList
+        val focused = optionalRead {
+            ocr.mlkit(bitmap).lines.flatMap { it.tokens }.singleOrNull {
+                it.bounds.contains(rect.centerX(), rect.centerY()) && rect.contains(it.bounds.centerX(), it.bounds.centerY()) &&
+                    spans.none { other -> other !== word && Rect.intersects(it.bounds, other.boundingBox) }
+            }?.text
+        }
+        if (focused != null && CandidateFieldReviewPolicy.lookalikeAlternative(code, focused)) {
+            add(ReviewReading("CODE", focused, listOf(token.id), focusedCode = true))
+        }
+    }
+
+    private suspend fun optionalRead(read: suspend () -> String?): String? = try {
+        read()
+    } catch (cancelled: CancellationException) {
+        throw cancelled
+    } catch (_: Exception) {
+        null
     }
 
     fun buildRawCropEvidence(
@@ -695,6 +754,7 @@ class CandidateCropExtractionService @Inject constructor(
                 extractionStrategy = when {
                     printed -> "HYBRID_EXPIRY_WORDING"
                     reading.visualAmount -> "VISUAL_AMOUNT_REREAD"
+                    reading.focusedCode -> "FOCUSED_CODE_OCR"
                     reading.reader == com.example.coupontracker.extraction.candidate.FieldReader.SELECTED_TEXT -> "MODEL_OCR_POINTER"
                     else -> "GEMMA_OCR_POINTER"
                 },

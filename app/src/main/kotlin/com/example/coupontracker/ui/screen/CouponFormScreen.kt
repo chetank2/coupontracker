@@ -438,7 +438,17 @@ fun CouponFormScreen(
                     { CandidateFieldReviewRow(fields.store, reviewCropUri) }
                 },
                 descriptionSupport = reviewFields?.let { fields ->
-                    { CandidateFieldReviewRow(fields.offer, reviewCropUri) }
+                    {
+                        CandidateFieldReviewRow(
+                            fields.offer, reviewCropUri,
+                            extra = fields.offer.suggestion?.takeIf { description.isEmpty() }?.let { reading ->
+                                {
+                                    FilterChip(selected = false, onClick = { if (description.isEmpty()) description = reading },
+                                        label = { Text("Use reading") })
+                                }
+                            }
+                        )
+                    }
                 },
                 codeSupport = reviewFields?.let { fields ->
                     {

@@ -188,3 +188,17 @@ Decision. Keep the shorter v3 prose. The v4 phone check produced invalid
 framing and zero usable crops. The single v3 candidate check preserved
 four identical disjoint crops in one request with 89,460 ms model time
 and 125,558 ms for the whole probe. This is a single comparison only.
+
+## Revision 9, December 14, 2026
+
+Gallery users need disputed prices and codes from isolated coupons without
+recropping. The app orchestrator owns this high-risk local debug change on
+codex/gallery-harness-flow from a938c33dc. No publication or release.
+
+Measure the owned crop only. Require source evidence for each reading,
+keep values for explicit review and preserve ambiguity. Never infer money
+from parser guesses or synthesize a redeem code. Preserve isolation,
+ownership, accepted readings, model policy and all write gates. Check the
+four-card input, both code choices, negative controls, zero writes before
+review, four reviewed saves and intact edits on replay. Distinguish confirmed
+readings from typed corrections. Revert the scoped commit for rollback.

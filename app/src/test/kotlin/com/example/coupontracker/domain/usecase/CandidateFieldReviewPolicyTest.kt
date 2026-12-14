@@ -323,6 +323,38 @@ class CandidateFieldReviewPolicyTest {
         }
     }
 
+    @Test fun focusedReadingsRequireCurrentCropAndRemainUnselected() {
+        val strategy = "candidate_crop_deterministic"
+        val original = "EXOI23"
+        val raw = row("RAW_CROP_OCR", "Save 7250\n$original", strategy = strategy)
+            .copy(ocrSpanIdsJson = """["offer", "code"]""")
+        val base = listOf(raw, row("OFFER", "Save 7250"), row("CODE", original, strategy = strategy),
+            row("OFFER", "Save ₹7250", status = "REJECTED", strategy = "PARSER"))
+        val code = row("CODE", "EX0123", status = "REJECTED", strategy = "FOCUSED_CODE_OCR",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = """["code"]""")
+        val price = code.copy(fieldType = "OFFER", proposedValue = "Save ₹250",
+            extractionStrategy = "VISUAL_AMOUNT_REREAD", ocrSpanIdsJson = """["offer"]""")
+        fun readings(rows: List<CouponCandidateFieldEvidence>) =
+            (CandidateFieldReviewPolicy.derive(rows).codeClass as CandidateCodeReviewClass.Disputed)
+                .alternatives.map { it.value }
+        val rows = base + code + price
+        assertEquals(listOf(original, "EX0123"), readings(rows))
+        val fields = CandidateFieldReviewPolicy.derive(rows)
+        assertNull(fields.offer.prefill)
+        assertNull(fields.code.prefill)
+        assertEquals("Save ₹250", fields.offer.suggestion)
+        listOf("[]", "{}", "broken", """[""]""", """["code", "stale"]""", """[2]""").forEach { ids ->
+            assertEquals(listOf(original), readings(base + code.copy(ocrSpanIdsJson = ids)))
+            assertNull(CandidateFieldReviewPolicy.derive(base + price.copy(ocrSpanIdsJson = ids)).offer.suggestion)
+        }
+        listOf(code.copy(sessionId = "old"), code.copy(candidateId = "neighbor"),
+            code.copy(source = "MODEL"), code.copy(reason = null), code.copy(proposedValue = "EX012"),
+            code.copy(proposedValue = "EX0124"), code.copy(proposedValue = original)).forEach {
+            assertEquals(listOf(original), readings(base + it))
+        }
+        assertNull(CandidateFieldReviewPolicy.derive(rows + price.copy(proposedValue = "Save ₹7250")).offer.suggestion)
+    }
+
     private var sequence = 0
 
     @Test fun visualRereadIsOnlyAnUnconfirmedOffer() {

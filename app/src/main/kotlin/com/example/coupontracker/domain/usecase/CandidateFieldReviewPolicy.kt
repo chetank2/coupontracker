@@ -104,7 +104,8 @@ object CandidateFieldReviewPolicy {
         return CandidateReviewFields(
             store = store.checkedCaption(raw, offer.prefill),
             offer = if (raw != null && rows.currencyConflict(offer.prefill)) {
-                offer.copy(label = FieldReviewLabel.CHECK_THIS, prefill = null, suggestion = null)
+                offer.copy(label = FieldReviewLabel.CHECK_THIS, prefill = null,
+                    suggestion = rows.focused("OFFER", "VISUAL_AMOUNT_REREAD").singleOrNull())
             } else offer,
             expiry = expiryReview,
             code = CandidateFieldReview(
@@ -170,17 +171,49 @@ object CandidateFieldReviewPolicy {
         }
     }
 
+    internal fun hasLookalikes(value: String) =
+        value.any(Char::isLetter) && value.any(Char::isDigit) && value.any { it in "O0I1" }
+
+    internal fun lookalikeAlternative(original: String, reading: String) =
+        original != reading && original.length == reading.length && original.indices.all { i ->
+            val a = original[i]
+            val b = reading[i]
+            a == b || (a in "O0" && b in "O0") || (a in "I1" && b in "I1")
+        }
+
+    private fun List<CouponCandidateFieldEvidence>.focused(field: String, strategy: String): List<String> {
+        val raw = singleOrNull { it.fieldType == "RAW_CROP_OCR" && it.status == "ACCEPTED" } ?: return emptyList()
+        if (raw.source != "OCR" || raw.proposedValue.isNullOrBlank()) return emptyList()
+        val owned = raw.spanIds()
+        return filter {
+            it.sessionId == raw.sessionId && it.candidateId == raw.candidateId && it.source == "OCR" &&
+                it.fieldType == field && it.status == "REJECTED" && it.extractionStrategy == strategy &&
+                it.reason == "CONFIRM_CROP_READING" && it.spanIds().let { ids -> ids.isNotEmpty() && owned.containsAll(ids) }
+        }.mapNotNull { it.proposedValue?.takeIf(String::isNotBlank) }.distinct()
+    }
+
+    private fun CouponCandidateFieldEvidence.spanIds(): Set<String> = try {
+        val input = org.json.JSONTokener(ocrSpanIdsJson)
+        val ids = input.nextValue() as? org.json.JSONArray
+        if (ids == null || input.nextClean() != 0.toChar()) emptySet() else
+            (0 until ids.length()).mapNotNull { ids.get(it) as? String }
+                .toSet().takeIf { it.size == ids.length() && it.none(String::isBlank) }.orEmpty()
+    } catch (_: org.json.JSONException) {
+        emptySet()
+    }
+
     private fun List<CouponCandidateFieldEvidence>.codeClass(raw: String?): CandidateCodeReviewClass {
         unconflictedOcrValue("CODE")?.let { value ->
             val sources = filter {
                 it.fieldType == "CODE" && it.source == "OCR" && it.status == "ACCEPTED" && it.proposedValue == value
             }.map { it.extractionStrategy }.toSet()
             if (raw != null && sources.singleOrNull() == "candidate_crop_deterministic" &&
-                value.any(Char::isLetter) && value.any(Char::isDigit) && value.any { it in "O0I1" }
+                hasLookalikes(value)
             ) {
-                return CandidateCodeReviewClass.Disputed(
-                    listOf(CandidateCodeAlternative(value, sources))
-                )
+                val alternatives = focused("CODE", "FOCUSED_CODE_OCR").filter {
+                    lookalikeAlternative(value, it)
+                }.map { CandidateCodeAlternative(it, setOf("FOCUSED_CODE_OCR")) }
+                return CandidateCodeReviewClass.Disputed(listOf(CandidateCodeAlternative(value, sources)) + alternatives)
             }
             return CandidateCodeReviewClass.Value(value)
         }

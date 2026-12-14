@@ -229,6 +229,9 @@ class CandidateVerificationWorker @AssistedInject constructor(
                         ownershipAmbiguous = candidate.ownershipAmbiguous,
                         spanIdPrefix = cropSpanIdPrefix,
                         merchantCaptionBounds = captionBounds,
+                        reviewContext = applicationContext.takeIf {
+                            rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY
+                        },
                         onVisualInferenceAdmitted = onAdmitted
                     )
                 }

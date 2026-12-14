@@ -53,7 +53,24 @@ internal class CropOcr(private val context: Context) {
         val target = slot.reads.first().text.takeLast(slot.digitTemplate.length)
         if (!target.all(Char::isDigit)) return null
         if (slot.reads.first().text != target && slot.reads.last().text.drop(1) != target) return null
-        return withOwnedBand(bitmap, bounds) { band ->
+        return confirmedDigits(bitmap, bounds, target)
+    }
+
+    /** The mark may have been skipped or read as the first digit. Only ink count may decide. */
+    suspend fun reviewAmount(bitmap: Bitmap, bounds: Rect, original: String): String? {
+        if (original.isEmpty() || !original.all(Char::isDigit) ||
+            maxOf(bounds.width(), bounds.height()) > 1900 / 3) return null
+        val counts = listOf(original.length + 1, original.length)
+        val (mark, count) = counts.mapNotNull { runs ->
+            GlyphEvidence.confirmedRupee(bitmap, bounds, runs)?.let { it to runs }
+        }.singleOrNull() ?: return null
+        val digits = original.takeLast(count - 1)
+        val band = Rect(bounds).apply { left = mark.right }
+        return confirmedDigits(bitmap, band, digits)?.let { "₹$digits" }
+    }
+
+    private suspend fun confirmedDigits(bitmap: Bitmap, bounds: Rect, target: String): OcrEvidenceRef? =
+        withOwnedBand(bitmap, bounds) { band ->
             for (scale in 2..3) {
                 currentCoroutineContext().ensureActive()
                 val scaled = Bitmap.createScaledBitmap(band, band.width * scale, band.height * scale, true)
@@ -68,7 +85,6 @@ internal class CropOcr(private val context: Context) {
             }
             OcrEvidenceRef(OcrEvidenceKind.TESSERACT_LINE, target, bounds)
         }
-    }
 
     fun boundedAmountReread(
         bitmap: Bitmap,

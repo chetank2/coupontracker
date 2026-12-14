@@ -305,9 +305,11 @@ enum class FieldReader { GEMMA_VISION, SELECTED_TEXT }
 
 data class ReviewReading(
     val field: String, val text: String, val spanIds: List<String>,
-    val reader: FieldReader? = null, val visualAmount: Boolean = false
+    val reader: FieldReader? = null, val visualAmount: Boolean = false,
+    val focusedCode: Boolean = false
 ) {
     init {
+        require(!focusedCode || (field == "CODE" && reader == null))
         require(!visualAmount || (field == "OFFER" && reader == null))
     }
 }

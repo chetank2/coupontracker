@@ -28,10 +28,15 @@ internal object GlyphEvidence {
     private val amountTemplates by lazy { glyphTemplates("₹$£€¥0123456789IRFTZ") }
 
     fun confirmedRupee(bitmap: Bitmap, slot: DisputedAmount): Rect? {
-        val measured = amountInkBoxes(bitmap, slot.amountBounds, slot.expectedInkRuns) ?: return null
-        if (slot.currencyGlyphBounds != null && slot.currencyGlyphBounds != measured.first()) return null
-        val runs = glyphMasks(bitmap, slot.amountBounds)
-        if (runs.size != slot.expectedInkRuns) return null
+        return confirmedRupee(bitmap, slot.amountBounds, slot.expectedInkRuns, slot.currencyGlyphBounds)
+    }
+
+    fun confirmedRupee(bitmap: Bitmap, bounds: Rect, count: Int, expected: Rect? = null): Rect? {
+        if (count < 2) return null
+        val measured = amountInkBoxes(bitmap, bounds, count) ?: return null
+        if (expected != null && expected != measured.first()) return null
+        val runs = glyphMasks(bitmap, bounds)
+        if (runs.size != count) return null
         val mark = runs.first()
         if (mark.box != measured.first() || mark.box.right >= runs[1].box.left) return null
         val distances = scores(mark, amountTemplates)
