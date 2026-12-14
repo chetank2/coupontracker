@@ -10,6 +10,14 @@ CouponTracker is an Android app for keeping offers, redeem codes and expiry date
 4. If a code is uncertain, cycle through the readings when available. Tap the check mark to confirm, type a correction, or tap **×** to clear the suggestion and enter a code. Save is disabled while a suggestion awaits a decision. If a blank code needs clarification on Save, choose **Code not visible** or **No code needed**.
 5. Tap **Save coupon**. Find saved offers under **Active** or **History**, depending on their status. Open a saved coupon to edit it or mark it used.
 
+Check the offer terms with the issuing merchant before redeeming. A saved coupon may have expired or have restrictions.
+
+## Support and privacy
+
+Visit the [project website](https://chetank2.github.io/coupontracker/) or read the [privacy policy](https://chetank2.github.io/coupontracker/privacy.html).
+
+Report bugs in [GitHub Issues](https://github.com/chetank2/coupontracker/issues). Keep personal details and redeem codes out of public reports. For support, privacy questions or grievances, email the developer and grievance officer, Chetan K (chetank2), at [mymailchetan25@gmail.com](mailto:mymailchetan25@gmail.com).
+
 ## Optional on-device models
 
 Open **Settings → Coupon models** to set up Gemma Vision for image checks or add a compatible MediaPipe instruction model for text suggestions. Use a trusted `.task` or `.bin` file. The app tests compatibility before switching. Text suggestions still require review. Model downloads require network access.

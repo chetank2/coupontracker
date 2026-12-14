@@ -1,18 +1,11 @@
 name: Delete Merged Branches
 
 on:
-  pull_request:
-    types: [closed]
-  schedule:
-    # Run every Sunday at 2 AM UTC
-    - cron: '0 2 * * 0'
   workflow_dispatch:
 
 jobs:
   delete-merged-branches:
     runs-on: ubuntu-latest
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' || (github.event_name == 'pull_request' && github.event.pull_request.merged == true)
-
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -25,21 +18,7 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: Delete branch after PR merge
-        if: github.event_name == 'pull_request'
-        run: |
-          BRANCH_NAME="${{ github.event.pull_request.head.ref }}"
-          case "$BRANCH_NAME" in
-            main|feature/qwen-multi-coupon-extraction|gh-pages)
-              echo "Skipping protected branch: $BRANCH_NAME"
-              exit 0
-              ;;
-          esac
-          echo "Deleting merged branch: $BRANCH_NAME"
-          git push origin --delete "$BRANCH_NAME" || echo "Branch already deleted or doesn't exist"
-
-      - name: Delete all merged branches (scheduled)
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+      - name: Delete all merged branches
         run: |
           echo "🔍 Finding branches merged into feature/qwen-multi-coupon-extraction..."
 
@@ -87,7 +66,6 @@ jobs:
           echo "  Failed: $FAILED"
 
       - name: Create cleanup summary
-        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
         run: |
           echo "## Branch Cleanup Summary" >> $GITHUB_STEP_SUMMARY
           echo "" >> $GITHUB_STEP_SUMMARY

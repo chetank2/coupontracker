@@ -235,8 +235,31 @@ abstract class CouponDatabase : RoomDatabase() {
             }
         }
 
+        // Main and gallery have different layouts under the same version number.
+        private fun couponColumns(database: SupportSQLiteDatabase): Set<String> =
+            database.query("PRAGMA table_info(coupons)").use { cursor ->
+                val name = cursor.getColumnIndexOrThrow("name")
+                buildSet {
+                    while (cursor.moveToNext()) add(cursor.getString(name))
+                }
+            }
+
+        private fun archiveLegacyOffers(database: SupportSQLiteDatabase, columns: Set<String>) {
+            if ("offerText" !in columns) return
+            database.execSQL(
+                "CREATE TABLE IF NOT EXISTS legacy_coupon_offers " +
+                    "(couponId INTEGER PRIMARY KEY NOT NULL, offerText TEXT NOT NULL)"
+            )
+            database.execSQL(
+                "INSERT OR IGNORE INTO legacy_coupon_offers (couponId, offerText) " +
+                    "SELECT id, offerText FROM coupons WHERE offerText IS NOT NULL"
+            )
+        }
+
         val MIGRATION_7_8 = object : Migration(7, 8) {
             override fun migrate(database: SupportSQLiteDatabase) {
+                val columns = couponColumns(database)
+                archiveLegacyOffers(database, columns)
                 database.execSQL("""
                     CREATE TABLE IF NOT EXISTS `coupons_new` (
                         `id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
@@ -294,6 +317,13 @@ abstract class CouponDatabase : RoomDatabase() {
 
         val MIGRATION_8_9 = object : Migration(8, 9) {
             override fun migrate(database: SupportSQLiteDatabase) {
+                val columns = couponColumns(database)
+                archiveLegacyOffers(database, columns)
+                val confidence = if ("extractionConfidenceBreakdown" in columns) {
+                    "COALESCE(`extractionConfidenceBreakdown`, '{}')"
+                } else {
+                    "'{}'"
+                }
                 database.execSQL(
                     """
                     CREATE TABLE IF NOT EXISTS `coupons_v9` (
@@ -349,7 +379,7 @@ abstract class CouponDatabase : RoomDatabase() {
                         `minimumPurchase`, `maximumDiscount`, `isPriority`, `paymentMethod`, `usageLimit`,
                         `usageCount`, `reminderDate`, `platformType`,
                         NULL AS `extractionQualityScore`,
-                        '{}' AS `extractionConfidenceBreakdown`,
+                        $confidence AS `extractionConfidenceBreakdown`,
                         NULL AS `extractionStage`,
                         NULL AS `extractionRunPath`,
                         COALESCE(`updatedAt`, `createdAt`) AS `extractionTimestamp`,
@@ -723,6 +753,21 @@ abstract class CouponDatabase : RoomDatabase() {
 
                 database.execSQL("DROP TABLE `coupons`")
                 database.execSQL("ALTER TABLE `coupons_v13` RENAME TO `coupons`")
+
+                // Earlier table rebuilds would drop this trigger along with the old coupons.
+                val hasArchive = database.query(
+                    "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'legacy_coupon_offers'"
+                ).use { it.moveToFirst() }
+                if (hasArchive) {
+                    database.execSQL(
+                        """
+                        CREATE TRIGGER delete_legacy_coupon_offer AFTER DELETE ON coupons
+                        BEGIN
+                            DELETE FROM legacy_coupon_offers WHERE couponId = OLD.id;
+                        END
+                        """.trimIndent()
+                    )
+                }
 
                 database.query("SELECT id, description FROM `coupons`").use { cursor ->
                     val idIndex = cursor.getColumnIndexOrThrow("id")

@@ -1,164 +1,166 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Coupon Tracker</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Coupon Tracker for Android</title>
+    <meta name="description" content="Turn coupon screenshots into offers you can find in your Vault. Check the details and confirm the code before you save.">
     <style>
-        :root {
-            color-scheme: light;
-            --bg: #f7f7f5;
-            --surface: #ffffff;
-            --text: #161616;
-            --muted: #5f6368;
-            --accent: #1a73e8;
-            --border: #e2e5e9;
-        }
-
         * { box-sizing: border-box; }
-
         body {
-            margin: 0;
-            font-family: Arial, Helvetica, sans-serif;
-            background: var(--bg);
-            color: var(--text);
-            line-height: 1.5;
+            max-width: 1140px;
+            margin: auto;
+            padding: 0 6%;
+            background: #fafaf8;
+            color: #171717;
+            font: 1rem/1.55 system-ui, sans-serif;
         }
-
-        .wrap {
-            max-width: 880px;
-            margin: 0 auto;
-            padding: 32px 20px 64px;
-        }
-
-        .hero,
-        .card {
-            background: var(--surface);
-            border: 1px solid var(--border);
-            border-radius: 8px;
-        }
-
-        .hero {
-            padding: 28px;
-            margin-bottom: 20px;
-        }
-
-        .card {
-            padding: 20px;
-            margin-bottom: 16px;
-        }
-
-        h1, h2 {
-            margin-top: 0;
-        }
-
-        h1 {
-            font-size: 32px;
-            margin-bottom: 12px;
-        }
-
-        h2 {
-            font-size: 20px;
-            margin-bottom: 12px;
-        }
-
-        p {
-            margin: 0 0 12px;
-        }
-
-        .muted {
-            color: var(--muted);
-        }
-
-        .links {
+        header, .hero, .ticket-top {
             display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 1rem;
+        }
+        header {
+            padding: 1.4rem 0;
+            border-bottom: 1px solid #ccc;
             flex-wrap: wrap;
-            gap: 12px;
-            margin-top: 16px;
         }
-
-        a.button,
-        a.link {
-            color: var(--accent);
-            text-decoration: none;
+        header strong { font-size: 1.2rem; letter-spacing: -.04em; }
+        a { color: inherit; text-underline-offset: .24em; }
+        a:hover { text-decoration-thickness: 2px; }
+        a:focus-visible { outline: 3px solid; outline-offset: 4px; }
+        h1, h2, p, ol, dl, dd { margin: 0; }
+        h1, h2 { line-height: 1.06; letter-spacing: -.055em; }
+        h1 { font-size: clamp(2.7rem, 6vw, 4.8rem); margin: .24em 0; }
+        h2 { font-size: 2rem; }
+        p, dt { color: #535353; }
+        .hero { padding: clamp(3rem, 7vw, 6rem) 0; gap: 3rem; }
+        .intro { max-width: 31rem; }
+        .intro p { font-size: 1.15rem; }
+        .caption, li::before {
+            font: bold .8rem/1.5 ui-monospace, monospace;
+            text-transform: uppercase;
+            letter-spacing: .1em;
         }
-
-        a.button {
-            display: inline-block;
-            padding: 10px 14px;
-            border: 1px solid var(--accent);
-            border-radius: 8px;
-            font-weight: 600;
+        .ticket {
+            width: min(100%, 21rem);
+            flex: none;
+            margin: 0 2% 0 0;
+            background: #171717;
+            color: white;
+            border-radius: 1.2rem;
+            transform: rotate(5deg);
+            box-shadow: 0 1rem 2rem #0002, -.6rem .6rem 0 #d6d6d3;
         }
-
-        ul {
-            margin: 0;
-            padding-left: 20px;
+        .ticket-top { padding: 1.5rem 1.5rem 0; }
+        .discount {
+            display: block;
+            padding: .6rem 1.5rem 1.5rem;
+            font-size: clamp(2.6rem, 7vw, 4rem);
+            letter-spacing: -.06em;
         }
-
-        .contact-grid {
+        .stub {
+            position: relative;
+            padding: 1.5rem;
+            border-top: 2px dashed #999;
+            text-align: center;
+        }
+        .stub::before, .stub::after {
+            content: "";
+            position: absolute;
+            top: -.8rem;
+            width: 1.5rem;
+            height: 1.5rem;
+            border-radius: 50%;
+            background: #fafaf8;
+        }
+        .stub::before { left: -.75rem; }
+        .stub::after { right: -.75rem; }
+        .bars {
+            height: 2rem;
+            margin-bottom: .5rem;
+            background: repeating-linear-gradient(90deg, white 0 2px, transparent 2px 5px,
+                white 5px 6px, transparent 6px 8px, white 8px 13px, transparent 13px 17px);
+        }
+        .guide, footer { border-top: 1px solid #ccc; padding: 2.5rem 0; }
+        ol {
+            list-style: none;
+            counter-reset: step;
             display: grid;
-            gap: 10px;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 2rem;
+            padding: 2rem 0;
         }
-
-        .label {
-            font-weight: 700;
-        }
-
-        code {
-            background: #f1f3f4;
-            padding: 2px 5px;
-            border-radius: 4px;
+        li::before { counter-increment: step; content: counter(step, decimal-leading-zero); }
+        h3 { margin: .45rem 0; letter-spacing: -.03em; }
+        .note { font-size: .94rem; border-top: 1px dashed #bbb; padding-top: 1.5rem; }
+        footer p { margin: 1rem 0; }
+        dl { display: grid; grid-template-columns: auto 1fr; gap: .75rem 2rem; overflow-wrap: anywhere; }
+        @media (max-width: 850px) {
+            .hero { flex-direction: column; align-items: start; }
+            .ticket { width: min(92%, 21rem); margin: auto; }
+            ol, dl { grid-template-columns: 1fr; }
+            dl { gap: 0; }
+            dd { margin-bottom: 1rem; }
         }
     </style>
 </head>
 <body>
-    <main class="wrap">
+    <header>
+        <strong>Coupon Tracker</strong>
+        <a href="./privacy.html">Privacy Policy</a>
+    </header>
+    <main>
         <section class="hero">
-            <h1>Coupon Tracker</h1>
-            <p>
-                Coupon Tracker helps you save coupon screenshots, organize offer details,
-                and get expiry reminders without losing codes in your gallery or chats.
-            </p>
-            <p class="muted">
-                A simple place to learn what the app does and how it handles privacy.
-            </p>
-            <div class="links">
-                <a class="button" href="./privacy.html">Privacy Policy</a>
+            <div class="intro">
+                <span class="caption">For Android</span>
+                <h1>From screenshot to Vault.</h1>
+                <p>Keep your coupons together so you can find the right code at checkout. Get reminders before your offers expire.</p>
+            </div>
+            <div class="ticket" aria-hidden="true">
+                <div class="ticket-top caption"><span>Corner Café</span><span>Sample</span></div>
+                <strong class="discount">20% off</strong>
+                <div class="stub caption">
+                    <div class="bars"></div>
+                    SAMPLE20
+                </div>
             </div>
         </section>
-
-        <section class="card">
-            <h2>App Overview</h2>
-            <p>
-                Use the camera or upload a screenshot, review the extracted coupon details,
-                and save offers in one place. The app is designed around on-device processing
-                after model setup. Extracted details are suggestions for review; users should
-                confirm coupon terms with the issuing merchant before redeeming.
-            </p>
-            <ul>
-                <li>Save coupon screenshots and offer codes</li>
-                <li>Review extracted store, description, and expiry details</li>
-                <li>Manage multiple detected coupons from a single image</li>
-                <li>Get reminder notifications before coupons expire</li>
-                <li>No guarantee that a coupon is valid, accepted, or will produce savings</li>
-            </ul>
+        <section class="guide">
+            <h2>How it works</h2>
+            <ol>
+                <li>
+                    <h3>Upload a screenshot</h3>
+                    <p>If Coupon Tracker detects several coupons in one image, you can review each one separately.</p>
+                </li>
+                <li>
+                    <h3>Check the details</h3>
+                    <p>Fit the preview to the screen width or open it full screen. Compare the suggested store, offer and expiry date with the original.</p>
+                </li>
+                <li>
+                    <h3>Confirm and save</h3>
+                    <p>If the code is uncertain, tap ✓ to accept it or × to clear it and type the correct code in the same field. Save the coupon to your Vault.</p>
+                </li>
+            </ol>
+            <p class="note">Confirm coupon terms with the issuing merchant before redeeming. Coupon Tracker cannot guarantee that a coupon is valid, will be accepted or will produce savings.</p>
         </section>
-
-        <section class="card">
-            <h2>Support</h2>
-            <p class="muted">
-                For support, privacy questions, or grievance contact, use the email below.
-            </p>
-            <div class="contact-grid">
-                <div><span class="label">Developer:</span> Chetan K / chetank2</div>
-                <div><span class="label">Developer and Grievance Officer Email:</span> <a class="link" href="mailto:mymailchetan25@gmail.com">mymailchetan25@gmail.com</a></div>
-                <div><span class="label">Support Contact:</span> <a class="link" href="https://github.com/chetank2/coupontracker/issues">https://github.com/chetank2/coupontracker/issues</a></div>
-                <div><span class="label">Website URL:</span> <a class="link" href="https://chetank2.github.io/coupontracker/">https://chetank2.github.io/coupontracker/</a></div>
-                <div><span class="label">Privacy Policy URL:</span> <a class="link" href="https://chetank2.github.io/coupontracker/privacy.html">https://chetank2.github.io/coupontracker/privacy.html</a></div>
-            </div>
-        </section>
-
     </main>
+    <footer>
+        <h2>Support</h2>
+        <p>For support, privacy questions or grievances, contact the developer.</p>
+        <dl>
+            <dt>Developer</dt>
+            <dd>Chetan K / chetank2</dd>
+            <dt>Developer and Grievance Officer email</dt>
+            <dd><a href="mailto:mymailchetan25@gmail.com">mymailchetan25@gmail.com</a></dd>
+            <dt>Support contact</dt>
+            <dd><a href="https://github.com/chetank2/coupontracker/issues">GitHub issues</a></dd>
+            <dt>Website</dt>
+            <dd><a href="https://chetank2.github.io/coupontracker/">Coupon Tracker</a></dd>
+            <dt>Privacy</dt>
+            <dd><a href="https://chetank2.github.io/coupontracker/privacy.html">Privacy Policy</a></dd>
+        </dl>
+    </footer>
 </body>
 </html>

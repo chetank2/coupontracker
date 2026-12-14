@@ -8016,3 +8016,24 @@ Tests/evidence:
   comparison, README links and candidate invariants passed. Historical
   mentions of MLCEngineReal do not demonstrate live inference. Verify
   native library compatibility separately on a fresh machine.
+
+## 2026-12-14 — Preserve legacy coupon data across the PR 185 merge
+
+- Incident/failure: A successful Room upgrade could erase saved confidence
+  and offer text. The two version 8 exports have different columns.
+- First loss: CouponDatabase.kt rebuilt coupons at 8→9 with constant `{}`
+  confidence and omitted main's offerText. Version 7 lost offerText at 7→8.
+- Root cause: The gallery projection assumed one physical layout per version.
+- Why previous process missed it: Gallery's 8.json lacks both columns, so
+  testing only that export cannot reveal either loss.
+- Prevention added: Inspect columns before each rebuild. Copy confidence
+  verbatim with a missing/null default. Archive non-null offers once by ID
+  in legacy_coupon_offers. Install deletion cleanup after 12→13, the final
+  coupons rebuild. Reinstall that trigger if a future migration rebuilds
+  coupons, and check both individual and bulk deletion.
+- Tests/evidence: MainVersion8MigrationTest uses main-v8.json from main
+  1ae48ec9b and the gallery v7/v8 exports. It checks synthetic rows after
+  Room reopens v23, including cashback description conversion and cleanup.
+- Remaining prevention gap: Good coverage for these three layouts. Earlier
+  lost data cannot be recreated. Future schema changes need a fixture from
+  each lineage and a check that the archive still follows coupon deletion.
