@@ -254,3 +254,28 @@ sealed image digest, one validated crop, an empty expected and draft
 code, an unreadable code state and no positive or proposed code.
 A missing or mismatched confirmation must fail this case without a save.
 Verify null code and NOT_VISIBLE on both readback and replay.
+
+## Revision 12, December 14, 2026
+
+The user's Ticket Wallet references 03 and 14 define the uploaded coupon
+review and reading screens. Keep processing on the existing session. Show
+indeterminate progress and offer Back to Vault with queue guidance once a
+session exists. Open the light review form with the selected source above
+Store, Offer, Redeem code and Expiry date. Keep Save coupon pinned, field
+corrections and absence options accessible, and optional category under
+More options. Follow the user's amendment to show a single short hint
+inside the label of an uncertain field, without a badge or separate
+explanation. Retain actionable OCR choices and explicit no-code controls.
+Restore Vault status-bar contrast when leaving the light task.
+
+Fit the whole screenshot by default. Allow switching to a scrollable
+width view focused on the selected coupon and opening the full-screen
+viewer. Keep the highlight aligned, retain the existing fallback image
+and preserve edits when closing the viewer. Preview changes never change
+crop ownership or the image submitted for saving. No extraction, session,
+automatic save, database or manual-entry policy changes.
+
+Local UI work on codex/gallery-harness-flow from 7bb2dc9b3. Verify date
+display, selected bounds, debug builds, unit tests, candidate invariants
+and an emulator upload including fit, expand, return and editing. Revert
+this UI change for rollback. No publication or device deployment implied.

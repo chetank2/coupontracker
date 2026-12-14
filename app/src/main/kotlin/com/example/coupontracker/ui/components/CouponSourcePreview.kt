@@ -1,6 +1,16 @@
 package com.example.coupontracker.ui.components
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.outlined.FitScreen
+import androidx.compose.material.icons.outlined.SwapHoriz
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -104,11 +114,37 @@ fun CouponSourcePreview(
     modifier: Modifier = Modifier,
     selection: CouponCropSelection? = null,
     onShare: (() -> Unit)? = null,
+    review: Boolean = false,
 ) {
     var showViewer by remember(imageUri, selection) { mutableStateOf(false) }
     val colors = MaterialTheme.colorScheme
     val openImage = stringResource(R.string.ticket_wallet_view_source)
-    Surface(
+    if (review) {
+        var width by remember(imageUri, selection) { mutableStateOf(false) }
+        Surface(
+            modifier = modifier.fillMaxWidth().aspectRatio(350f / 270f),
+            color = colors.surfaceVariant,
+            shape = BrandShapes.InputShape,
+            border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant)
+        ) {
+            Box {
+                FittedCouponSourceImage(imageUri, label, selection, Modifier.fillMaxSize(), fitWidth = width)
+                Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                    val buttons = IconButtonDefaults.iconButtonColors(containerColor = colors.surface.copy(alpha = 0.94f))
+                    IconButton(onClick = { showViewer = true }, colors = buttons) {
+                        Icon(Icons.Outlined.OpenInFull, openImage, Modifier.size(18.dp))
+                    }
+                    IconButton(onClick = { width = !width }, colors = buttons) {
+                        Icon(
+                            if (width) Icons.Outlined.FitScreen else Icons.Outlined.SwapHoriz,
+                            stringResource(if (width) R.string.review_fit_height else R.string.review_fit_width),
+                            Modifier.size(22.dp)
+                        )
+                    }
+                }
+            }
+        }
+    } else Surface(
         modifier = modifier.fillMaxWidth(),
         shape = BrandShapes.InputShape,
         color = colors.surface,
@@ -146,7 +182,8 @@ internal fun FittedCouponSourceImage(
     selection: CouponCropSelection?,
     modifier: Modifier = Modifier,
     indicatorColor: Color = MaterialTheme.colorScheme.primary,
-    messageColor: Color = MaterialTheme.colorScheme.onSurface
+    messageColor: Color = MaterialTheme.colorScheme.onSurface,
+    fitWidth: Boolean = false
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val description = if (selection == null) label else {
@@ -170,13 +207,25 @@ internal fun FittedCouponSourceImage(
         success = {
             val imageScope = this
             val imageSize = painter.intrinsicSize
-            Box(Modifier.fillMaxSize()) {
-                imageScope.SubcomposeAsyncImageContent(modifier = Modifier.fillMaxSize())
-                if (selection != null) {
-                    Canvas(Modifier.fillMaxSize()) {
-                        val bounds = selection.fit(imageSize, size, layoutDirection) ?: return@Canvas
-                        drawRect(Color.Black, bounds.topLeft, bounds.size, style = Stroke(4.dp.toPx()))
-                        drawRect(Color.White, bounds.topLeft, bounds.size, style = Stroke(2.dp.toPx()))
+            BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                val scroll = rememberScrollState()
+                val height = if (fitWidth && imageSize.width > 0f) {
+                    maxOf(maxHeight, maxWidth * (imageSize.height / imageSize.width))
+                } else maxHeight
+                val viewport = with(LocalDensity.current) { Size(maxWidth.toPx(), height.toPx()) }
+                val visible = constraints.maxHeight
+                LaunchedEffect(fitWidth, viewport, selection) {
+                    val center = selection?.fit(imageSize, viewport, layoutDirection)?.center?.y
+                    scroll.scrollTo(if (fitWidth && center != null) (center - visible / 2f).roundToInt() else 0)
+                }
+                Box(Modifier.fillMaxWidth().verticalScroll(scroll, enabled = height > maxHeight).height(height)) {
+                    imageScope.SubcomposeAsyncImageContent(modifier = Modifier.fillMaxSize())
+                    if (selection != null) {
+                        Canvas(Modifier.fillMaxSize()) {
+                            val bounds = selection.fit(imageSize, size, layoutDirection) ?: return@Canvas
+                            drawRect(Color.Black, bounds.topLeft, bounds.size, style = Stroke(4.dp.toPx()))
+                            drawRect(Color.White, bounds.topLeft, bounds.size, style = Stroke(2.dp.toPx()))
+                        }
                     }
                 }
             }

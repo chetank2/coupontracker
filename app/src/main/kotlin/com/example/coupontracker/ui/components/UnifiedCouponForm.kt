@@ -3,9 +3,7 @@ package com.example.coupontracker.ui.components
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -35,7 +33,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
@@ -45,6 +42,9 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.coupontracker.R
+import com.example.coupontracker.domain.usecase.CandidateReviewFields
+import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
+import com.example.coupontracker.ui.screen.hint
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
@@ -76,10 +76,9 @@ fun UnifiedCouponForm(
     error: String? = null,
     modifier: Modifier = Modifier,
     extraContentBeforeActions: (@Composable ColumnScope.() -> Unit)? = null,
-    storeSupport: (@Composable ColumnScope.() -> Unit)? = null,
+    reviewFields: CandidateReviewFields? = null,
     descriptionSupport: (@Composable ColumnScope.() -> Unit)? = null,
     codeSupport: (@Composable ColumnScope.() -> Unit)? = null,
-    expirySupport: (@Composable ColumnScope.() -> Unit)? = null,
     reviewContent: (@Composable () -> Unit)? = null,
     stackedFields: Boolean = false,
     introText: String? = null,
@@ -99,6 +98,7 @@ fun UnifiedCouponForm(
             Text(it, style = BrandTypography.BodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
         beforeFields?.invoke()
+        reviewContent?.invoke()
         if (reviewContent == null && !stackedFields && imageUri != null) {
             CouponFormImage(imageUri)
         }
@@ -108,20 +108,24 @@ fun UnifiedCouponForm(
                 value = storeName,
                 onValueChange = onStoreNameChange,
                 label = if (stackedFields) stringResource(R.string.ticket_wallet_form_store) else "Store name",
-                placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_store_placeholder) else null,
+                labelHint = reviewFields?.store?.hint(storeName),
+                placeholder = reviewFields?.store?.suggestion?.let { "Suggestion: $it" }
+                    ?: if (stackedFields) stringResource(R.string.ticket_wallet_form_store_placeholder) else null,
                 modifier = Modifier.fillMaxWidth(),
                 contained = stackedFields,
             )
             BrandTextField(
                 value = description,
                 onValueChange = onDescriptionChange,
-                label = if (stackedFields && beforeFields == null) stringResource(R.string.ticket_wallet_form_offer)
+                labelHint = reviewFields?.offer?.hint(description),
+                label = if (stackedFields && (reviewContent != null || beforeFields == null)) stringResource(R.string.ticket_wallet_form_offer)
                     else "Description",
                 placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_offer_placeholder) else null,
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().heightIn(min = if (reviewContent != null) 102.dp else 0.dp),
                 singleLine = false,
                 contained = stackedFields,
             )
+            descriptionSupport?.invoke(this)
         }
 
         CouponFormSection(title = stringResource(R.string.ticket_wallet_form_redemption_section), panel = reviewContent == null && !stackedFields) {
@@ -130,18 +134,29 @@ fun UnifiedCouponForm(
                     BrandTextField(
                         value = code,
                         onValueChange = onCodeChange,
+                        labelHint = reviewFields?.code?.hint(code, reviewFields.codeClass is CandidateCodeReviewClass.Disputed),
                         label = if (stackedFields) stringResource(R.string.ticket_wallet_form_code) else "Redeem code",
-                        placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_optional) else null,
+                        placeholder = when {
+                            reviewContent != null -> reviewFields?.code?.suggestion?.let { "Suggestion: $it" }
+                                ?: stringResource(R.string.review_check_code)
+                            stackedFields -> stringResource(R.string.ticket_wallet_form_optional)
+                            else -> null
+                        },
                         modifier = Modifier.fillMaxWidth(),
                         contained = stackedFields,
                     )
                     codeSupport?.invoke(this)
+                    if (reviewContent != null) extraContentBeforeActions?.invoke(this)
                 }
             }
             val expiryField: @Composable (Modifier) -> Unit = { fieldModifier ->
                 Column(fieldModifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
                     if (stackedFields) {
-                        CouponExpiryPanel(expiryDateString, Modifier.fillMaxWidth(), onClick = { showDatePicker = true })
+                        CouponExpiryPanel(
+                            expiryDateString, Modifier.fillMaxWidth(), review = reviewContent != null,
+                            hint = reviewFields?.expiry?.hint(expiryDateString),
+                            onClick = { showDatePicker = true },
+                        )
                     } else {
                         BrandTextField(
                             value = expiryDateString,
@@ -153,23 +168,9 @@ fun UnifiedCouponForm(
                     }
                 }
             }
-            if (stackedFields && beforeFields != null) {
+            if (stackedFields && beforeFields != null && reviewContent == null) {
                 expiryField(Modifier.fillMaxWidth())
                 codeField(Modifier.fillMaxWidth())
-            } else if (reviewContent != null) {
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    if (maxWidth >= 420.dp && LocalDensity.current.fontScale <= 1.15f) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
-                            codeField(Modifier.weight(1f))
-                            expiryField(Modifier.weight(1f))
-                        }
-                    } else {
-                        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
-                            codeField(Modifier.fillMaxWidth())
-                            expiryField(Modifier.fillMaxWidth())
-                        }
-                    }
-                }
             } else {
                 codeField(Modifier.fillMaxWidth())
                 expiryField(Modifier.fillMaxWidth())
@@ -184,20 +185,20 @@ fun UnifiedCouponForm(
             }
         }
 
-        BrandTextField(
-            value = category,
-            onValueChange = onCategoryChange,
-            label = if (stackedFields) stringResource(R.string.category) else "Category (optional)",
-            placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_optional) else null,
-            modifier = Modifier.fillMaxWidth(),
-            contained = stackedFields,
-        )
-
-        extraContentBeforeActions?.invoke(this)
-        storeSupport?.invoke(this)
-        descriptionSupport?.invoke(this)
-        expirySupport?.invoke(this)
-        reviewContent?.invoke()
+        val categoryField: @Composable () -> Unit = {
+            BrandTextField(
+                value = category,
+                onValueChange = onCategoryChange,
+                label = if (stackedFields) stringResource(R.string.category) else "Category (optional)",
+                placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_optional) else null,
+                modifier = Modifier.fillMaxWidth(),
+                contained = stackedFields,
+            )
+        }
+        if (reviewContent == null) {
+            categoryField()
+            extraContentBeforeActions?.invoke(this)
+        }
 
         if (stackedFields) {
             var showOptions by rememberSaveable { mutableStateOf(false) }
@@ -211,6 +212,7 @@ fun UnifiedCouponForm(
                 modifier = Modifier.heightIn(min = 48.dp),
             )
             if (showOptions) {
+                if (reviewContent != null) categoryField()
                 if (reviewContent == null) imageUri?.let { CouponFormImage(it) }
                 optionsContent?.invoke(this)
                 CopyCouponDiagnostics(onCopyLogs)
@@ -307,8 +309,17 @@ internal fun CouponTaskFormSaveBar(text: String, isSaving: Boolean, enabled: Boo
     }
 }
 
+internal fun reviewDateLabel(date: String): String {
+    val parser = pickerDateFormat()
+    val value = runCatching { parser.parse(date) }.getOrNull() ?: return date
+    if (parser.format(value) != date) return date
+    return SimpleDateFormat("d MMM yyyy", Locale.getDefault()).apply { timeZone = parser.timeZone }.format(value)
+}
+
 @Composable
-private fun CouponExpiryPanel(date: String, modifier: Modifier, onClick: () -> Unit) {
+private fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean, hint: String?, onClick: () -> Unit) {
+    val missing = review && date.isBlank()
+    val amber = androidx.compose.ui.graphics.Color(0xFF99560F)
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
@@ -316,16 +327,27 @@ private fun CouponExpiryPanel(date: String, modifier: Modifier, onClick: () -> U
         shape = BrandShapes.InputShape,
         color = colors.surface,
         contentColor = colors.onSurface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+        border = BorderStroke(BrandSpacing.Hairline, if (missing) amber else colors.outlineVariant),
     ) {
         Column(Modifier.padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall)) {
             Text(
-                stringResource(R.string.ticket_wallet_form_expiry),
+                stringResource(R.string.ticket_wallet_form_expiry) + (hint?.let { " · $it" } ?: ""),
+                maxLines = if (hint == null) Int.MAX_VALUE else 1,
+                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 style = BrandTypography.BodySmall,
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = BrandSpacing.Micro),
             )
-            Text(date.ifBlank { stringResource(R.string.ticket_wallet_form_select_date) }, style = BrandTypography.BodyLarge)
+            Text(
+                when {
+                    missing -> stringResource(R.string.review_add_date)
+                    review -> reviewDateLabel(date)
+                    else -> date.ifBlank { stringResource(R.string.ticket_wallet_form_select_date) }
+                },
+                style = BrandTypography.BodyLarge,
+                color = if (missing) amber else colors.onSurface,
+                fontWeight = if (missing) FontWeight.SemiBold else null
+            )
         }
     }
 }

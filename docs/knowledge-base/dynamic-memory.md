@@ -7943,3 +7943,27 @@ Tests/evidence:
   passed. This is evidence for the review API on five inputs. Simulated
   selections do not prove automatic correctness or manual UI interaction.
   No runtime, schema or answer-key change. Revert the test commit to undo.
+
+## 2026-12-14 — Uploaded coupon reading and review
+
+- The upload form showed the source after the fields at one scale and
+  repeated crop thumbnails in individual warnings. The generic spinner
+  gave no return path once processing had a durable session.
+- Put the source first, with separate full-screen and fit controls.
+  Scroll the width view to the selected coupon using the same fitted
+  rectangle as the overlay. Keep source resolution, crop fallback and
+  saving independent of display scale. Use a one-line label hint for
+  uncertainty and retain only actionable choices beneath the field.
+  Format complete dates only for display.
+- The reading screen uses indeterminate progress. Queue guidance and the
+  Vault button require a session ID. Going back does not enqueue work.
+  Restore the outer theme background and icon contrast when leaving the
+  task. Reading the transient window state left dark icons on dark Vault.
+- Java 17 implementation checks passed with 1,498 tests passing and six
+  skipped, including new coverage for inline hints, date formatting and
+  selection alignment. After a heap failure in OriginalCorpusMetamorphicTest,
+  that test passed separately and the full suite passed using a temporary
+  1,200 MB test worker heap. Both debug assemblies, candidate invariants and
+  framework checks passed. These checks do not establish device-specific
+  legibility, accessibility or extraction accuracy. Verify scrolling,
+  returning from full screen and switching candidates on device.

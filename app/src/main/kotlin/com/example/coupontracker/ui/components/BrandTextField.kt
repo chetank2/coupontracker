@@ -47,8 +47,10 @@ fun BrandTextField(
     keyboardOptions: KeyboardOptions = KeyboardOptions.Default,
     visualTransformation: VisualTransformation = VisualTransformation.None,
     contained: Boolean = false,
+    labelHint: String? = null,
 ) {
-    val sanitisedLabel = remember(label) { label.lowercase() }
+    val visibleLabel = if (labelHint == null) label else "$label · $labelHint"
+    val sanitisedLabel = remember(visibleLabel) { visibleLabel.lowercase() }
     val interactionSource = remember { MutableInteractionSource() }
     val isFocused by interactionSource.collectIsFocusedAsState()
     val colors = MaterialTheme.colorScheme
@@ -76,7 +78,9 @@ fun BrandTextField(
         )
     Column(modifier = if (contained) modifier.heightIn(min = 62.dp).then(panel) else modifier) {
         Text(
-            text = if (contained) label else label.uppercase(),
+            text = if (contained) visibleLabel else label.uppercase(),
+            maxLines = if (labelHint == null) Int.MAX_VALUE else 1,
+            overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
             style = if (contained) BrandTypography.BodySmall else BrandTypography.LabelMedium,
             color = labelColor,
             modifier = Modifier

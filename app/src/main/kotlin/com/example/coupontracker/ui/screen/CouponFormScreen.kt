@@ -33,8 +33,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
-import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -61,7 +59,6 @@ import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.domain.processing.SourceType
 import com.example.coupontracker.ui.components.BrandButton
-import com.example.coupontracker.ui.components.BrandIconButton
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.components.CouponSourcePreview
 import com.example.coupontracker.ui.components.CouponTaskFormSaveBar
@@ -73,7 +70,6 @@ import com.example.coupontracker.ui.viewmodel.CouponFormViewModel
 import com.example.coupontracker.ui.viewmodel.CouponSaveResult
 import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
 import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
-import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
@@ -218,296 +214,242 @@ fun CouponFormScreen(
         )
     }
 
-    Scaffold(
-        topBar = {
-            if (isEditing) {
-                CouponTaskFormTopBar(stringResource(R.string.ticket_wallet_form_edit)) { navController.popBackStack() }
-            } else if (ticketWalletReview) {
-                TopAppBar(
-                    title = { Text(stringResource(R.string.ticket_wallet_review_title), style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold)) },
-                    navigationIcon = {
-                        BrandIconButton(
-                            painterResource(R.drawable.ticket_wallet_back), stringResource(R.string.content_back),
-                            onClick = { navController.popBackStack() },
-                        )
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                )
-            } else {
-                BrandTopBar(
-                    title = "Check coupon",
-                    navigationIcon = {
-                        IconButton(onClick = { navController.popBackStack() }) {
-                            Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
-                        }
-                    }
-                )
-            }
-        },
-        bottomBar = {
-            if (isEditing) {
-                CouponTaskFormSaveBar(
-                    text = stringResource(R.string.ticket_wallet_form_save_changes),
-                    isSaving = uiState.isSaving,
-                    enabled = canSaveEdit(uiState),
-                    onSave = saveCoupon,
-                )
-            } else if (savedUpload) {
-                CouponTaskFormSaveBar(
-                    text = stringResource(R.string.ticket_wallet_form_save_changes),
-                    isSaving = uiState.isSaving,
-                    enabled = uploadChanged && storeName.isNotBlank() && description.isNotBlank() && !uiState.isSaving,
-                    onSave = saveCoupon,
-                )
-            } else if (ticketWalletReview) {
-                Surface(color = MaterialTheme.colorScheme.surface) {
-                    BrandButton(
-                        text = if (uiState.isSaving) stringResource(R.string.ticket_wallet_saving) else stringResource(R.string.ticket_wallet_save_coupon),
-                        onClick = saveCoupon,
-                        enabled = storeName.isNotBlank() && description.isNotBlank() && !uiState.isSaving,
-                        leadingPainter = painterResource(R.drawable.ticket_wallet_check),
-                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
-                            .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ExtraSmall)
-                            .heightIn(min = 52.dp),
-                    )
-                }
-            }
-        },
-    ) { paddingValues ->
-        val awaitingEditLoad = (editCouponId ?: 0L) > 0 &&
-            !hasLoadedEditCoupon(uiState) && uiState.error == null
-        if (uiState.isProcessing || awaitingEditLoad) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    CircularProgressIndicator()
-                    Spacer(modifier = Modifier.height(16.dp))
-                    Text(
-                        text = if (isEditing) stringResource(R.string.ticket_wallet_form_loading_coupon)
-                            else "Extracting coupon data...",
-                        style = MaterialTheme.typography.bodyLarge
-                    )
-                    if (!isEditing) {
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Text(
-                            text = "This may take up to 1 minute",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-            }
-        } else if (isEditing && !hasLoadedEditCoupon(uiState)) {
-            Box(
-                modifier = Modifier.fillMaxSize().padding(paddingValues).padding(BrandSpacing.CardPadding),
-                contentAlignment = Alignment.Center,
-            ) {
-                Text(
-                    text = uiState.error ?: stringResource(R.string.ticket_wallet_form_missing_coupon),
-                    style = BrandTypography.BodyLarge,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-        } else if (!isEditing && uiState.candidateStage == CandidateFormStage.PROCESSING_CONTINUES) {
-            CandidateStatusPanel(
-                title = "Processing continues in the background",
-                message = "You can leave this screen. This upload keeps the same processing session and will not start again.",
-                imageUri = previewImageUriString,
+    val reading = !isEditing && (uiState.isProcessing ||
+        uiState.candidateStage == CandidateFormStage.PROCESSING_CONTINUES)
+    UploadTaskTheme(ticketWalletReview || reading) {
+        if (reading) {
+            CouponReadingScreen(
+                canLeave = uiState.candidateSessionId != null,
+                screenshot = sourceType == SourceType.GALLERY,
                 onBack = { navController.popBackStack() },
-                onAction = {
+                onVault = {
                     navController.navigate(Screen.Home.route) {
                         popUpTo(Screen.Home.route) { inclusive = true }
                     }
                 },
-                singleBackgroundAction = true,
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
             )
-        } else if (recovery) {
-            CandidateStatusPanel(
-                title = stringResource(R.string.gallery_no_draft),
-                message = stringResource(R.string.ticket_wallet_queue_recovery_hint),
-                imageUri = previewImageUriString,
-                onBack = { navController.popBackStack() },
-                onAction = { navController.navigate(Screen.ManualEntry.route) },
-                modifier = Modifier.fillMaxSize().padding(paddingValues)
-            )
-        } else {
-            val reviewFields = uiState.reviewFields
-                ?.takeIf { uiState.candidateStage == CandidateFormStage.REVIEW }
-            val reviewCropUri = uiState.persistedImageUri
-            UnifiedCouponForm(
-                storeName = storeName,
-                onStoreNameChange = { storeName = it },
-                description = description,
-                onDescriptionChange = { description = it },
-                code = code,
-                onCodeChange = {
-                    code = it
-                    if (it.isNotBlank()) viewModel.setReviewCodeAbsence(null)
-                    if (uiState.selectedCodeAlternative != null &&
-                        it != uiState.selectedCodeAlternative
-                    ) {
-                        viewModel.selectReviewCodeAlternative(null)
-                    }
-                },
-                expiryDateString = expiryDateString,
-                onExpiryDateStringChange = {
-                    expiryDateString = it
-                    pickerConfirmed = true
-                },
-                category = category,
-                onCategoryChange = { category = it },
-                imageUri = previewImageUri,
-                onSave = saveCoupon,
-                onCopyLogs = {
-                    val logText = ExtractionLogBuffer.getLogText().ifBlank { "No log data recorded yet." }
-                    val clip = ClipData.newPlainText("Coupon diagnostics", logText)
-                    clipboard.setPrimaryClip(clip)
-                    Toast.makeText(context, "Diagnostic data copied", Toast.LENGTH_SHORT).show()
-                    ExtractionLogBuffer.appendInfo(TAG, "Log data copied to clipboard from compose UI (${logText.length} chars)")
-                },
-                isSaving = uiState.isSaving,
-                error = uiState.error,
-                introText = when {
-                    savedUpload -> stringResource(R.string.gallery_coupon_saved)
-                    ticketWalletReview -> stringResource(R.string.gallery_coupon_unsaved)
-                    else -> null
-                },
-                beforeFields = if (isEditing) null else {
-                    {
-                        CouponSelector(
-                            uiState.editableCandidateIds, uiState.candidateId, !uiState.isSaving, viewModel::reviewCandidate
-                        )
-                    }
-                },
-                extraContentBeforeActions = if (
-                    uiState.candidateStage == CandidateFormStage.REVIEW
-                ) {
-                    {
-                        if (code.isBlank()) {
-                            Text(
-                                text = "Redeem code",
-                                style = MaterialTheme.typography.bodyMedium
-                            )
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(
-                                    selected = uiState.reviewCodeAbsence ==
-                                        CandidateReviewCodeAbsence.NO_CODE_NEEDED,
-                                    onClick = {
-                                        viewModel.setReviewCodeAbsence(
-                                            CandidateReviewCodeAbsence.NO_CODE_NEEDED
-                                        )
-                                    }
-                                )
-                                Text("No code needed")
-                            }
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                RadioButton(
-                                    selected = uiState.reviewCodeAbsence ==
-                                        CandidateReviewCodeAbsence.NOT_VISIBLE,
-                                    onClick = {
-                                        viewModel.setReviewCodeAbsence(
-                                            CandidateReviewCodeAbsence.NOT_VISIBLE
-                                        )
-                                    }
-                                )
-                                Text("Code is not visible")
-                            }
-                        }
-                        uiState.reviewSaveError?.let { message ->
-                            Text(
-                                text = message,
-                                color = MaterialTheme.colorScheme.error,
-                                style = MaterialTheme.typography.bodySmall
-                            )
-                        }
-                    }
+            return@UploadTaskTheme
+        }
+        Scaffold(
+            topBar = {
+                if (isEditing) {
+                    CouponTaskFormTopBar(stringResource(R.string.ticket_wallet_form_edit)) { navController.popBackStack() }
+                } else if (ticketWalletReview) {
+                    UploadTaskHeader(stringResource(R.string.ticket_wallet_review_title)) { navController.popBackStack() }
                 } else {
-                    null
-                },
-                storeSupport = reviewFields?.let { fields ->
-                    { CandidateFieldReviewRow(fields.store, reviewCropUri) }
-                },
-                descriptionSupport = reviewFields?.let { fields ->
-                    {
-                        CandidateFieldReviewRow(
-                            fields.offer, reviewCropUri,
-                            extra = fields.offer.suggestion?.takeIf { description.isEmpty() }?.let { reading ->
-                                {
-                                    FilterChip(selected = false, onClick = { if (description.isEmpty()) description = reading },
-                                        label = { Text("Use reading") })
-                                }
+                    BrandTopBar(
+                        title = "Check coupon",
+                        navigationIcon = {
+                            IconButton(onClick = { navController.popBackStack() }) {
+                                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                             }
-                        )
-                    }
-                },
-                codeSupport = reviewFields?.let { fields ->
-                    {
-                        CandidateFieldReviewRow(
-                            review = fields.code,
-                            cropUri = reviewCropUri,
-                            codeClass = fields.codeClass,
-                            extra = (fields.codeClass as? CandidateCodeReviewClass.Disputed)?.let { disputed ->
-                                {
-                                    Text(
-                                        text = "Pick the code that matches the coupon, or type it",
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                    disputed.alternatives.forEach { alternative ->
-                                        FilterChip(
-                                            selected = code == alternative.value,
-                                            onClick = {
-                                                code = alternative.value
-                                                viewModel.selectReviewCodeAlternative(alternative.value)
-                                            },
-                                            label = {
-                                                Text(
-                                                    text = alternative.value,
-                                                    fontFamily = FontFamily.Monospace
-                                                )
-                                            }
-                                        )
-                                    }
-                                }
-                            }
-                        )
-                    }
-                },
-                expirySupport = reviewFields?.let { fields ->
-                    { CandidateFieldReviewRow(fields.expiry, reviewCropUri) }
-                },
-                reviewContent = if (ticketWalletReview) {
-                    {
-                        ReviewSourcePanel(
-                            source = uiState.reviewSourceImage,
-                            savedCrop = persistedImageUri,
-                            candidateId = uiState.candidateId,
-                            resolveSource = viewModel::resolveReviewSource,
-                            expiryMissing = expiryDateString.isBlank(),
-                        )
-                    }
-                } else null,
-                stackedFields = isEditing || savedUpload || ticketWalletReview,
-                modifier = Modifier.fillMaxSize().padding(paddingValues)
-                    .then(if (ticketWalletReview || isEditing) Modifier.consumeWindowInsets(paddingValues) else Modifier)
-                    .padding(horizontal = if (ticketWalletReview || isEditing) BrandSpacing.CardPadding else BrandSpacing.ContentEdge)
-                    .then(
-                        when {
-                            ticketWalletReview -> Modifier.padding(top = BrandSpacing.Small)
-                            isEditing -> Modifier.padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Small)
-                            else -> Modifier.padding(vertical = BrandSpacing.ContentEdge)
                         }
                     )
-            )
+                }
+            },
+            bottomBar = {
+                if (isEditing) {
+                    CouponTaskFormSaveBar(
+                        text = stringResource(R.string.ticket_wallet_form_save_changes),
+                        isSaving = uiState.isSaving,
+                        enabled = canSaveEdit(uiState),
+                        onSave = saveCoupon,
+                    )
+                } else if (savedUpload) {
+                    CouponTaskFormSaveBar(
+                        text = stringResource(R.string.ticket_wallet_form_save_changes),
+                        isSaving = uiState.isSaving,
+                        enabled = uploadChanged && storeName.isNotBlank() && description.isNotBlank() && !uiState.isSaving,
+                        onSave = saveCoupon,
+                    )
+                } else if (ticketWalletReview) {
+                    Surface(color = MaterialTheme.colorScheme.surface) {
+                        BrandButton(
+                            text = if (uiState.isSaving) stringResource(R.string.ticket_wallet_saving) else stringResource(R.string.ticket_wallet_save_coupon),
+                            onClick = saveCoupon,
+                            enabled = storeName.isNotBlank() && description.isNotBlank() && !uiState.isSaving,
+                            leadingPainter = painterResource(R.drawable.ticket_wallet_check),
+                            modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
+                                .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ExtraSmall)
+                                .heightIn(min = 52.dp),
+                        )
+                    }
+                }
+            },
+        ) { paddingValues ->
+            val awaitingEditLoad = (editCouponId ?: 0L) > 0 &&
+                !hasLoadedEditCoupon(uiState) && uiState.error == null
+            if (uiState.isProcessing || awaitingEditLoad) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(paddingValues),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        CircularProgressIndicator()
+                        Spacer(modifier = Modifier.height(16.dp))
+                        Text(stringResource(R.string.ticket_wallet_form_loading_coupon), style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+            } else if (isEditing && !hasLoadedEditCoupon(uiState)) {
+                Box(
+                    modifier = Modifier.fillMaxSize().padding(paddingValues).padding(BrandSpacing.CardPadding),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = uiState.error ?: stringResource(R.string.ticket_wallet_form_missing_coupon),
+                        style = BrandTypography.BodyLarge,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            } else if (recovery) {
+                CandidateStatusPanel(
+                    title = stringResource(R.string.gallery_no_draft),
+                    message = stringResource(R.string.ticket_wallet_queue_recovery_hint),
+                    imageUri = previewImageUriString,
+                    onBack = { navController.popBackStack() },
+                    onAction = { navController.navigate(Screen.ManualEntry.route) },
+                    modifier = Modifier.fillMaxSize().padding(paddingValues)
+                )
+            } else {
+                val reviewFields = uiState.reviewFields
+                    ?.takeIf { uiState.candidateStage == CandidateFormStage.REVIEW }
+                UnifiedCouponForm(
+                    storeName = storeName,
+                    onStoreNameChange = { storeName = it },
+                    description = description,
+                    onDescriptionChange = { description = it },
+                    code = code,
+                    onCodeChange = {
+                        code = it
+                        if (it.isNotBlank()) viewModel.setReviewCodeAbsence(null)
+                        if (uiState.selectedCodeAlternative != null &&
+                            it != uiState.selectedCodeAlternative
+                        ) {
+                            viewModel.selectReviewCodeAlternative(null)
+                        }
+                    },
+                    expiryDateString = expiryDateString,
+                    onExpiryDateStringChange = {
+                        expiryDateString = it
+                        pickerConfirmed = true
+                    },
+                    category = category,
+                    onCategoryChange = { category = it },
+                    imageUri = previewImageUri,
+                    onSave = saveCoupon,
+                    onCopyLogs = {
+                        val logText = ExtractionLogBuffer.getLogText().ifBlank { "No log data recorded yet." }
+                        val clip = ClipData.newPlainText("Coupon diagnostics", logText)
+                        clipboard.setPrimaryClip(clip)
+                        Toast.makeText(context, "Diagnostic data copied", Toast.LENGTH_SHORT).show()
+                        ExtractionLogBuffer.appendInfo(TAG, "Log data copied to clipboard from compose UI (${logText.length} chars)")
+                    },
+                    isSaving = uiState.isSaving,
+                    error = uiState.error,
+                    introText = when {
+                        savedUpload -> stringResource(R.string.gallery_coupon_saved)
+                        else -> null
+                    },
+                    beforeFields = if (isEditing) null else {
+                        {
+                            CouponSelector(
+                                uiState.editableCandidateIds, uiState.candidateId, !uiState.isSaving, viewModel::reviewCandidate
+                            )
+                        }
+                    },
+                    extraContentBeforeActions = if (
+                        uiState.candidateStage == CandidateFormStage.REVIEW
+                    ) {
+                        {
+                            if (code.isBlank()) {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(
+                                        selected = uiState.reviewCodeAbsence ==
+                                            CandidateReviewCodeAbsence.NO_CODE_NEEDED,
+                                        onClick = {
+                                            viewModel.setReviewCodeAbsence(
+                                                CandidateReviewCodeAbsence.NO_CODE_NEEDED
+                                            )
+                                        }
+                                    )
+                                    Text("No code needed")
+                                }
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    RadioButton(
+                                        selected = uiState.reviewCodeAbsence ==
+                                            CandidateReviewCodeAbsence.NOT_VISIBLE,
+                                        onClick = {
+                                            viewModel.setReviewCodeAbsence(
+                                                CandidateReviewCodeAbsence.NOT_VISIBLE
+                                            )
+                                        }
+                                    )
+                                    Text("Code is not visible")
+                                }
+                            }
+                            uiState.reviewSaveError?.let { message ->
+                                Text(
+                                    text = message,
+                                    color = MaterialTheme.colorScheme.error,
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                    } else {
+                        null
+                    },
+                    reviewFields = reviewFields,
+                    descriptionSupport = reviewFields?.offer?.suggestion?.takeIf { description.isEmpty() }?.let { reading ->
+                        {
+                            FilterChip(
+                                selected = false,
+                                onClick = { if (description.isEmpty()) description = reading },
+                                label = { Text("Use reading · $reading") }
+                            )
+                        }
+                    },
+                    codeSupport = (reviewFields?.codeClass as? CandidateCodeReviewClass.Disputed)?.let { disputed ->
+                        {
+                            disputed.alternatives.forEach { alternative ->
+                                FilterChip(
+                                    selected = code == alternative.value,
+                                    onClick = {
+                                        code = alternative.value
+                                        viewModel.selectReviewCodeAlternative(alternative.value)
+                                    },
+                                    label = { Text(alternative.value, fontFamily = FontFamily.Monospace) }
+                                )
+                            }
+                        }
+                    },
+                    reviewContent = if (ticketWalletReview) {
+                        {
+                            ReviewSourcePanel(
+                                source = uiState.reviewSourceImage,
+                                savedCrop = persistedImageUri,
+                                candidateId = uiState.candidateId,
+                                resolveSource = viewModel::resolveReviewSource,
+                            )
+                        }
+                    } else null,
+                    stackedFields = isEditing || savedUpload || ticketWalletReview,
+                    modifier = Modifier.fillMaxSize().padding(paddingValues)
+                        .then(if (ticketWalletReview || isEditing) Modifier.consumeWindowInsets(paddingValues) else Modifier)
+                        .padding(horizontal = if (ticketWalletReview || isEditing) BrandSpacing.CardPadding else BrandSpacing.ContentEdge)
+                        .then(
+                            when {
+                                ticketWalletReview -> Modifier.padding(top = BrandSpacing.Small)
+                                isEditing -> Modifier.padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Small)
+                                else -> Modifier.padding(vertical = BrandSpacing.ContentEdge)
+                            }
+                        )
+                )
+            }
         }
     }
 }
@@ -518,14 +460,8 @@ private fun ReviewSourcePanel(
     savedCrop: String?,
     candidateId: String?,
     resolveSource: suspend (ReviewSourceImage) -> ReviewSourceImage?,
-    expiryMissing: Boolean,
 ) {
     val colors = MaterialTheme.colorScheme
-    Text(
-        stringResource(R.string.ticket_wallet_review_intro),
-        style = BrandTypography.BodyMedium,
-        color = colors.onSurfaceVariant,
-    )
     key(candidateId, source, savedCrop) {
         val resolution by produceState<Pair<Boolean, ReviewSourceImage?>>((source == null) to null) {
             value = true to source?.let { resolveSource(it) }
@@ -540,6 +476,7 @@ private fun ReviewSourcePanel(
                     imageUri = uri,
                     label = stringResource(if (available != null) R.string.coupon_original_screenshot else R.string.coupon_crop_image),
                     selection = available?.selection,
+                    review = true,
                 )
             }
             if (available?.selection == null) {
@@ -548,24 +485,6 @@ private fun ReviewSourcePanel(
                     style = BrandTypography.BodySmall,
                     color = colors.onSurfaceVariant,
                 )
-            }
-        }
-    }
-    if (expiryMissing) {
-        val warning = BrandColors.Warning
-        Surface(
-            modifier = Modifier.fillMaxWidth(),
-            shape = BrandShapes.InputShape,
-            color = warning.copy(alpha = 0.12f),
-            contentColor = warning,
-        ) {
-            Row(
-                Modifier.padding(BrandSpacing.Small),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
-            ) {
-                Icon(painterResource(R.drawable.ticket_wallet_clock), null, Modifier.size(17.dp))
-                Text(stringResource(R.string.ticket_wallet_review_expiry), style = BrandTypography.LabelLarge)
             }
         }
     }
@@ -578,7 +497,6 @@ private fun CandidateStatusPanel(
     imageUri: String?,
     onBack: () -> Unit,
     onAction: () -> Unit,
-    singleBackgroundAction: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -605,20 +523,16 @@ private fun CandidateStatusPanel(
             )
         }
         Spacer(modifier = Modifier.height(24.dp))
-            if (singleBackgroundAction) {
-                Button(onClick = onAction, modifier = Modifier.fillMaxWidth()) {
-                    Text("Continue in background")
-                }
-            } else Row(
-                modifier = Modifier.fillMaxWidth(),
+        Row(
+            modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
                 Text("Back")
             }
-                Button(onClick = onAction, modifier = Modifier.weight(1f)) {
-                    Text(stringResource(R.string.gallery_enter_manually))
-                }
+            Button(onClick = onAction, modifier = Modifier.weight(1f)) {
+                Text(stringResource(R.string.gallery_enter_manually))
             }
+        }
     }
 }
