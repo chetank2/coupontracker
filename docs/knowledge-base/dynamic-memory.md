@@ -7967,3 +7967,21 @@ Tests/evidence:
   framework checks passed. These checks do not establish device-specific
   legibility, accessibility or extraction accuracy. Verify scrolling,
   returning from full screen and switching candidates on device.
+
+## 2026-12-14 — Confirm a code in the review field
+
+- Earlier chips and placeholders left an apparently empty field even
+  with candidate readings. Displaying the text as an accepted value
+  would let a suggestion reach Save without confirmation.
+- Keep pending readings in Compose memory for one session and candidate.
+  Show the current choice in the input, reserving its full width for
+  long codes. Only direct editing or confirmation updates the draft.
+  Block pending saves. Ask about unknown absence only on Save, since
+  dismissing a suggestion says nothing about code visibility.
+- Remove the shared form's clipboard diagnostics path. Keep review
+  category, image and manual URL options and avoid an empty toggle.
+- Java 17 checks passed with 19 focused tests and 1,501 full-suite passes
+  with six skipped using the temporary 1,200 MB test heap. Both debug
+  assemblies, candidate invariants and agent framework checks passed.
+  Unit tests exercise draft isolation and choice handling. Keyboard
+  focus, contrast and candidate switching still need device checks.

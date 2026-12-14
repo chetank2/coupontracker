@@ -1,7 +1,5 @@
 package com.example.coupontracker.ui.screen
 
-import android.content.ClipData
-import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LinearProgressIndicator
@@ -28,7 +26,6 @@ import com.example.coupontracker.ui.components.CouponTaskFormSaveBar
 import com.example.coupontracker.ui.components.CouponTaskFormTopBar
 import com.example.coupontracker.ui.components.UnifiedCouponForm
 import com.example.coupontracker.ui.theme.BrandSpacing
-import com.example.coupontracker.util.ExtractionLogBuffer
 import com.example.coupontracker.ui.viewmodel.ManualEntryViewModel
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -44,9 +41,6 @@ fun ManualEntryScreen(
 ) {
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
-    val clipboard = remember {
-        context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as ClipboardManager
-    }
 
     // Form fields
     var storeName by remember { mutableStateOf("") }
@@ -118,13 +112,6 @@ fun ManualEntryScreen(
             onCategoryChange = { category = it },
             imageUri = null,
             onSave = saveCoupon,
-            onCopyLogs = {
-                val logText = ExtractionLogBuffer.getLogText().ifBlank { "No log data recorded yet." }
-                val clip = ClipData.newPlainText("Coupon diagnostics", logText)
-                clipboard.setPrimaryClip(clip)
-                Toast.makeText(context, "Diagnostic data copied", Toast.LENGTH_SHORT).show()
-                ExtractionLogBuffer.appendInfo("ManualEntryScreen", "Log data copied to clipboard (${logText.length} chars)")
-            },
             isSaving = uiState.isSaving,
             error = uiState.error,
             modifier = Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(paddingValues)

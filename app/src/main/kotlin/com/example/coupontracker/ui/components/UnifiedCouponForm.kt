@@ -71,14 +71,15 @@ fun UnifiedCouponForm(
     onCategoryChange: (String) -> Unit,
     imageUri: Uri?,
     onSave: () -> Unit,
-    onCopyLogs: () -> Unit,
     isSaving: Boolean = false,
     error: String? = null,
     modifier: Modifier = Modifier,
     extraContentBeforeActions: (@Composable ColumnScope.() -> Unit)? = null,
     reviewFields: CandidateReviewFields? = null,
     descriptionSupport: (@Composable ColumnScope.() -> Unit)? = null,
-    codeSupport: (@Composable ColumnScope.() -> Unit)? = null,
+    suggestedCode: String? = null,
+    codeInputModifier: Modifier = Modifier,
+    codeActions: (@Composable () -> Unit)? = null,
     reviewContent: (@Composable () -> Unit)? = null,
     stackedFields: Boolean = false,
     introText: String? = null,
@@ -132,20 +133,20 @@ fun UnifiedCouponForm(
             val codeField: @Composable (Modifier) -> Unit = { fieldModifier ->
                 Column(fieldModifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
                     BrandTextField(
-                        value = code,
+                        value = suggestedCode ?: code,
+                        inputModifier = codeInputModifier,
+                        fieldActions = codeActions,
                         onValueChange = onCodeChange,
                         labelHint = reviewFields?.code?.hint(code, reviewFields.codeClass is CandidateCodeReviewClass.Disputed),
                         label = if (stackedFields) stringResource(R.string.ticket_wallet_form_code) else "Redeem code",
                         placeholder = when {
-                            reviewContent != null -> reviewFields?.code?.suggestion?.let { "Suggestion: $it" }
-                                ?: stringResource(R.string.review_check_code)
+                            reviewContent != null -> stringResource(R.string.review_check_code)
                             stackedFields -> stringResource(R.string.ticket_wallet_form_optional)
                             else -> null
                         },
                         modifier = Modifier.fillMaxWidth(),
                         contained = stackedFields,
                     )
-                    codeSupport?.invoke(this)
                     if (reviewContent != null) extraContentBeforeActions?.invoke(this)
                 }
             }
@@ -200,7 +201,7 @@ fun UnifiedCouponForm(
             extraContentBeforeActions?.invoke(this)
         }
 
-        if (stackedFields) {
+        if (stackedFields && (reviewContent != null || imageUri != null || optionsContent != null)) {
             var showOptions by rememberSaveable { mutableStateOf(false) }
             BrandButton(
                 text = stringResource(
@@ -215,20 +216,16 @@ fun UnifiedCouponForm(
                 if (reviewContent != null) categoryField()
                 if (reviewContent == null) imageUri?.let { CouponFormImage(it) }
                 optionsContent?.invoke(this)
-                CopyCouponDiagnostics(onCopyLogs)
             }
-        } else {
-            if (reviewContent == null) {
-                BrandButton(
-                    text = if (isSaving) "Saving..." else "Save coupon",
-                    onClick = onSave,
-                    modifier = Modifier.fillMaxWidth(),
-                    enabled = storeName.isNotBlank() && !isSaving
-                )
-            }
-            CopyCouponDiagnostics(onCopyLogs)
+        } else if (!stackedFields && reviewContent == null) {
+            BrandButton(
+                text = if (isSaving) "Saving..." else "Save coupon",
+                onClick = onSave,
+                modifier = Modifier.fillMaxWidth(),
+                enabled = storeName.isNotBlank() && !isSaving
+            )
         }
-        
+
         // Error message
         error?.let { errorMsg ->
             Text(
@@ -365,16 +362,6 @@ private fun CouponFormImage(uri: Uri) {
             modifier = Modifier.fillMaxSize(),
         )
     }
-}
-
-@Composable
-private fun CopyCouponDiagnostics(onCopyLogs: () -> Unit) {
-    BrandButton(
-        text = "Copy diagnostic data",
-        onClick = onCopyLogs,
-        modifier = Modifier.fillMaxWidth(),
-        tier = BrandButtonTier.Secondary,
-    )
 }
 
 @Composable

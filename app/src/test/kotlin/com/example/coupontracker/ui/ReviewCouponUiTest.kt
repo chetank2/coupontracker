@@ -8,6 +8,11 @@ import com.example.coupontracker.ui.components.reviewDateLabel
 import com.example.coupontracker.domain.usecase.CandidateFieldReview
 import com.example.coupontracker.domain.usecase.FieldReviewLabel
 import com.example.coupontracker.domain.usecase.ReviewField
+import com.example.coupontracker.domain.usecase.CandidateCodeAlternative
+import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
+import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
+import com.example.coupontracker.domain.usecase.CandidateReviewFields
+import com.example.coupontracker.ui.screen.ReviewCodeDraft
 import com.example.coupontracker.ui.screen.hint
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -46,5 +51,65 @@ class ReviewCouponUiTest {
         assertEquals(202.5f, whole.center.y, 0.01f)
         assertEquals(525f, wide.center.y, 0.01f)
         assertEquals(210f, wide.width, 0.01f)
+    }
+
+    private fun evidence(type: CandidateCodeReviewClass, suggestion: String? = null): CandidateReviewFields {
+        val code = CandidateFieldReview(ReviewField.CODE, FieldReviewLabel.CHECK_THIS, null, null, suggestion)
+        return CandidateReviewFields(code.copy(field = ReviewField.STORE), code.copy(field = ReviewField.OFFER),
+            code.copy(field = ReviewField.EXPIRY), code, type, expiryNotVisible = false)
+    }
+
+    @Test
+    fun alternativesCycleWithoutChangingTheDraftUntilConfirmed() {
+        val first = "A".repeat(76) + "0"
+        val second = "A".repeat(76) + "O"
+        val disputed = CandidateCodeReviewClass.Disputed(
+            listOf(first, second, first).map { CandidateCodeAlternative(it, emptySet()) }
+        )
+        val draft = ReviewCodeDraft("", evidence(disputed))
+        assertEquals(first, draft.pending)
+        assertEquals(2, draft.count)
+        draft.next()
+        assertEquals(second, draft.pending)
+        assertEquals("", draft.accepted)
+        assertEquals(false, draft.needsAbsenceChoice(null))
+        draft.next()
+        assertEquals(first, draft.pending)
+        draft.next()
+        val selected = mutableListOf<String>()
+        draft.confirm { selected.add(it) }
+        draft.confirm { selected.add(it) }
+        assertEquals(listOf(second), selected)
+        assertEquals(second, draft.accepted)
+        assertEquals(null, draft.pending)
+        assertEquals(false, draft.needsAbsenceChoice(null))
+    }
+
+    @Test
+    fun suggestionIsDisplayOnlyAndACorrectionOrNewCandidateCannotAcceptIt() {
+        val evidence = evidence(CandidateCodeReviewClass.Unreadable, "READING")
+        val first = ReviewCodeDraft("", evidence)
+        first.edit("typed")
+        first.confirm { error("Stale choice") }
+        assertEquals("typed", first.accepted)
+        assertEquals(null, first.pending)
+        val next = ReviewCodeDraft("", evidence)
+        assertEquals("", next.accepted)
+        assertEquals("READING", next.pending)
+        next.confirm { error("Not a disputed alternative") }
+        assertEquals("READING", next.accepted)
+        assertEquals(null, ReviewCodeDraft("existing", evidence).pending)
+    }
+
+    @Test
+    fun dismissalCannotDeclareCodeAbsence() {
+        val draft = ReviewCodeDraft("", evidence(CandidateCodeReviewClass.Unreadable, "READING"))
+        draft.edit("")
+        assertEquals(null, draft.pending)
+        assertEquals(true, draft.needsAbsenceChoice(null))
+        assertEquals(false, draft.needsAbsenceChoice(CandidateReviewCodeAbsence.NO_CODE_NEEDED))
+        assertEquals(false, draft.needsAbsenceChoice(CandidateReviewCodeAbsence.NOT_VISIBLE))
+        draft.edit("manual")
+        assertEquals(false, draft.needsAbsenceChoice(null))
     }
 }

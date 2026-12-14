@@ -279,3 +279,23 @@ Local UI work on codex/gallery-harness-flow from 7bb2dc9b3. Verify date
 display, selected bounds, debug builds, unit tests, candidate invariants
 and an emulator upload including fit, expand, return and editing. Revert
 this UI change for rollback. No publication or device deployment implied.
+
+## Revision 13, December 14, 2026
+
+The user wants suggested redeem codes in the field with confirm and
+dismiss controls, without separate chips or radio buttons. Keep the
+suggestion separate from the accepted draft for the current session,
+candidate and review evidence. Cycle through distinct alternatives in
+their existing order. Confirm accepts only the displayed reading. Editing
+takes precedence. Dismiss clears the field for typing and never implies
+absence. While pending, block Save in both the button and handler. If
+Save is tapped with an unknown blank code, request an explicit absence
+choice or cancel. Existing absence evidence and save errors remain valid.
+
+Remove the diagnostic clipboard action from the shared form, preserving
+category, image and manual URL options. Hide More options when empty.
+No settings, extraction, eligibility, storage or automatic save changes.
+
+Local UI work on codex/gallery-harness-flow at 2c10ac22e. Check long
+alternatives, correction, dismissal, absence, candidate changes, form
+options and saved-state guards. Revert the UI commit to roll back.

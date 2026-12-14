@@ -1,5 +1,11 @@
 package com.example.coupontracker.ui.screen
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
+import com.example.coupontracker.domain.usecase.CandidateReviewFields
 import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
 import com.example.coupontracker.domain.usecase.CandidateFieldReview
 import com.example.coupontracker.domain.usecase.FieldReviewLabel
@@ -35,4 +41,39 @@ internal fun CandidateFieldReview.hint(value: String, disputed: Boolean = false)
         }
         ReviewField.EXPIRY -> if (unreadable) "Date unclear" else "Check date"
     }
+}
+
+/** Ephemeral to one candidate. Only a typed or confirmed value can enter the save command. */
+internal class ReviewCodeDraft(initial: String, fields: CandidateReviewFields?) {
+    private val disputed = fields?.codeClass as? CandidateCodeReviewClass.Disputed
+    private val choices = when {
+        initial.isNotBlank() -> emptyList()
+        disputed != null -> disputed.alternatives.map { it.value }
+        fields?.codeClass == CandidateCodeReviewClass.Unreadable -> listOfNotNull(fields.code.suggestion)
+        else -> emptyList()
+    }.filter(String::isNotBlank).distinct()
+    var index by mutableIntStateOf(0)
+        private set
+    var accepted by mutableStateOf(initial)
+        private set
+    val count get() = choices.size
+    val pending get() = choices.getOrNull(index)
+
+    fun next() {
+        if (pending != null) index = (index + 1) % count
+    }
+
+    fun edit(value: String) {
+        accepted = value
+        index = -1
+    }
+
+    fun confirm(selectAlternative: (String) -> Unit) {
+        val reading = pending ?: return
+        edit(reading)
+        if (disputed != null) selectAlternative(reading)
+    }
+
+    fun needsAbsenceChoice(absence: CandidateReviewCodeAbsence?) =
+        pending == null && accepted.isBlank() && absence == null
 }

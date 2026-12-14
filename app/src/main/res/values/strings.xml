@@ -283,6 +283,12 @@
     <string name="back_to_vault">Back to Vault</string>
     <string name="review_fit_width">Fit to width</string>
     <string name="review_fit_height">Fit whole image</string>
+    <string name="review_next_code">Show next code suggestion, %1$d of %2$d</string>
+    <string name="review_confirm_code">Confirm suggested code</string>
+    <string name="review_dismiss_code">Dismiss suggestion and enter code</string>
+    <string name="review_missing_code">Save without a redeem code?</string>
+    <string name="review_not_visible">Code not visible</string>
+    <string name="review_no_code">No code needed</string>
     <string name="review_check_code">Check or enter code</string>
     <string name="review_add_date">Add date</string>
     <string name="ticket_wallet_review_title">Review coupon</string>

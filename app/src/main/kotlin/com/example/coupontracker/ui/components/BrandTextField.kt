@@ -48,6 +48,8 @@ fun BrandTextField(
     visualTransformation: VisualTransformation = VisualTransformation.None,
     contained: Boolean = false,
     labelHint: String? = null,
+    inputModifier: Modifier = Modifier,
+    fieldActions: (@Composable () -> Unit)? = null,
 ) {
     val visibleLabel = if (labelHint == null) label else "$label · $labelHint"
     val sanitisedLabel = remember(visibleLabel) { visibleLabel.lowercase() }
@@ -98,7 +100,7 @@ fun BrandTextField(
             interactionSource = interactionSource,
             cursorBrush = SolidColor(colors.primary),
             textStyle = BrandTypography.BodyLarge.copy(color = if (enabled) colors.onSurface else disabledContent),
-            modifier = Modifier.fillMaxWidth().then(if (contained) Modifier.heightIn(min = 32.dp) else panel),
+            modifier = inputModifier.fillMaxWidth().then(if (contained) Modifier.heightIn(min = 32.dp) else panel),
             decorationBox = { innerTextField ->
                 val content: @Composable () -> Unit = {
                     if (value.isEmpty() && placeholder != null) {
@@ -113,6 +115,7 @@ fun BrandTextField(
                 if (contained) Box(contentAlignment = Alignment.CenterStart) { content() } else content()
             },
         )
+        fieldActions?.invoke()
     }
 }
 

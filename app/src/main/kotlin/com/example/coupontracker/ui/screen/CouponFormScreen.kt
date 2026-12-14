@@ -1,8 +1,5 @@
 package com.example.coupontracker.ui.screen
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -28,7 +25,9 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -46,7 +45,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.platform.LocalSoftwareKeyboardController
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -68,7 +71,6 @@ import com.example.coupontracker.ui.components.UnifiedCouponForm
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.viewmodel.CouponFormViewModel
 import com.example.coupontracker.ui.viewmodel.CouponSaveResult
-import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
 import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
@@ -76,11 +78,8 @@ import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.viewmodel.CandidateFormStage
 import com.example.coupontracker.ui.review.CouponSelector
 import com.example.coupontracker.ui.viewmodel.CouponFormUiState
-import com.example.coupontracker.util.ExtractionLogBuffer
 import java.text.SimpleDateFormat
 import java.util.Locale
-
-private const val TAG = "CouponFormScreen"
 
 /**
  * Screen for editing coupon details with a consistent form
@@ -101,7 +100,6 @@ fun CouponFormScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     val isEditing = editCouponId != null
-    val clipboard = remember { context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
 
     val persistedImageUri = uiState.persistedImageUri
     val previewImageUriString = persistedImageUri ?: imageUri
@@ -116,7 +114,22 @@ fun CouponFormScreen(
     }
     var storeName by remember(currentId, info) { mutableStateOf(info?.storeName.orEmpty()) }
     var description by remember(currentId, info) { mutableStateOf(info?.description.orEmpty()) }
-    var code by remember(currentId, info) { mutableStateOf(info?.redeemCode.orEmpty()) }
+    val session = uiState.candidateSessionId
+    val reviewFields = uiState.reviewFields?.takeIf {
+        !isEditing && currentId != null && uiState.candidateStage == CandidateFormStage.REVIEW
+    }
+    val draft = remember(session, currentId, info, reviewFields) {
+        ReviewCodeDraft(info?.redeemCode.orEmpty(), reviewFields)
+    }
+    val code = draft.accepted
+    val codeFocus = remember { FocusRequester() }
+    val keyboard = LocalSoftwareKeyboardController.current
+    var askAbsence by remember(draft) { mutableStateOf(false) }
+    fun stillCurrent(): Boolean {
+        val live = viewModel.uiState.value
+        return currentId == live.candidateId && session == live.candidateSessionId &&
+            (reviewFields == null || reviewFields == live.reviewFields)
+    }
     var expiryDateString by remember(currentId, info) { mutableStateOf(initialExpiry) }
     var pickerConfirmed by remember(currentId, info) { mutableStateOf(false) }
     var category by remember(currentId, info) { mutableStateOf(info?.category.orEmpty()) }
@@ -189,7 +202,11 @@ fun CouponFormScreen(
     val recovery = !isEditing && uiState.couponInfo == null &&
         uiState.candidateStage in setOf(CandidateFormStage.REVIEW_REQUIRED, CandidateFormStage.FAILED)
     val saveCoupon: () -> Unit = save@{
-        if (recovery || uiState.candidateId != viewModel.uiState.value.candidateId) return@save
+        if (recovery || !stillCurrent() || draft.pending != null || viewModel.uiState.value.isSaving) return@save
+        if (ticketWalletReview && draft.needsAbsenceChoice(viewModel.uiState.value.reviewCodeAbsence)) {
+            askAbsence = true
+            return@save
+        }
         if (isEditing && !canSaveEdit(viewModel.uiState.value)) return@save
 
         val expiryDate = try {
@@ -206,7 +223,7 @@ fun CouponFormScreen(
         viewModel.saveCoupon(
             storeName = storeName,
             description = description,
-            code = code,
+            code = draft.accepted,
             expiryDate = expiryDate,
             category = category,
             imageUri = previewImageUriString?.takeIf { it.isNotBlank() },
@@ -229,6 +246,18 @@ fun CouponFormScreen(
                 },
             )
             return@UploadTaskTheme
+        }
+        if (askAbsence && ticketWalletReview) {
+            CodeAbsenceDialog(
+                onDismiss = { askAbsence = false },
+                onChoose = { absence ->
+                    askAbsence = false
+                    if (stillCurrent() && draft.needsAbsenceChoice(viewModel.uiState.value.reviewCodeAbsence)) {
+                        viewModel.setReviewCodeAbsence(absence)
+                        saveCoupon()
+                    }
+                },
+            )
         }
         Scaffold(
             topBar = {
@@ -267,7 +296,7 @@ fun CouponFormScreen(
                         BrandButton(
                             text = if (uiState.isSaving) stringResource(R.string.ticket_wallet_saving) else stringResource(R.string.ticket_wallet_save_coupon),
                             onClick = saveCoupon,
-                            enabled = storeName.isNotBlank() && description.isNotBlank() && !uiState.isSaving,
+                            enabled = draft.pending == null && storeName.isNotBlank() && description.isNotBlank() && !uiState.isSaving,
                             leadingPainter = painterResource(R.drawable.ticket_wallet_check),
                             modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
                                 .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ExtraSmall)
@@ -316,8 +345,6 @@ fun CouponFormScreen(
                     modifier = Modifier.fillMaxSize().padding(paddingValues)
                 )
             } else {
-                val reviewFields = uiState.reviewFields
-                    ?.takeIf { uiState.candidateStage == CandidateFormStage.REVIEW }
                 UnifiedCouponForm(
                     storeName = storeName,
                     onStoreNameChange = { storeName = it },
@@ -325,7 +352,7 @@ fun CouponFormScreen(
                     onDescriptionChange = { description = it },
                     code = code,
                     onCodeChange = {
-                        code = it
+                        draft.edit(it)
                         if (it.isNotBlank()) viewModel.setReviewCodeAbsence(null)
                         if (uiState.selectedCodeAlternative != null &&
                             it != uiState.selectedCodeAlternative
@@ -342,13 +369,6 @@ fun CouponFormScreen(
                     onCategoryChange = { category = it },
                     imageUri = previewImageUri,
                     onSave = saveCoupon,
-                    onCopyLogs = {
-                        val logText = ExtractionLogBuffer.getLogText().ifBlank { "No log data recorded yet." }
-                        val clip = ClipData.newPlainText("Coupon diagnostics", logText)
-                        clipboard.setPrimaryClip(clip)
-                        Toast.makeText(context, "Diagnostic data copied", Toast.LENGTH_SHORT).show()
-                        ExtractionLogBuffer.appendInfo(TAG, "Log data copied to clipboard from compose UI (${logText.length} chars)")
-                    },
                     isSaving = uiState.isSaving,
                     error = uiState.error,
                     introText = when {
@@ -366,32 +386,6 @@ fun CouponFormScreen(
                         uiState.candidateStage == CandidateFormStage.REVIEW
                     ) {
                         {
-                            if (code.isBlank()) {
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(
-                                        selected = uiState.reviewCodeAbsence ==
-                                            CandidateReviewCodeAbsence.NO_CODE_NEEDED,
-                                        onClick = {
-                                            viewModel.setReviewCodeAbsence(
-                                                CandidateReviewCodeAbsence.NO_CODE_NEEDED
-                                            )
-                                        }
-                                    )
-                                    Text("No code needed")
-                                }
-                                Row(verticalAlignment = Alignment.CenterVertically) {
-                                    RadioButton(
-                                        selected = uiState.reviewCodeAbsence ==
-                                            CandidateReviewCodeAbsence.NOT_VISIBLE,
-                                        onClick = {
-                                            viewModel.setReviewCodeAbsence(
-                                                CandidateReviewCodeAbsence.NOT_VISIBLE
-                                            )
-                                        }
-                                    )
-                                    Text("Code is not visible")
-                                }
-                            }
                             uiState.reviewSaveError?.let { message ->
                                 Text(
                                     text = message,
@@ -413,18 +407,27 @@ fun CouponFormScreen(
                             )
                         }
                     },
-                    codeSupport = (reviewFields?.codeClass as? CandidateCodeReviewClass.Disputed)?.let { disputed ->
+                    suggestedCode = draft.pending,
+                    codeInputModifier = Modifier.focusRequester(codeFocus),
+                    codeActions = draft.pending?.let {
                         {
-                            disputed.alternatives.forEach { alternative ->
-                                FilterChip(
-                                    selected = code == alternative.value,
-                                    onClick = {
-                                        code = alternative.value
-                                        viewModel.selectReviewCodeAlternative(alternative.value)
-                                    },
-                                    label = { Text(alternative.value, fontFamily = FontFamily.Monospace) }
-                                )
-                            }
+                            CodeSuggestionActions(
+                                draft = draft,
+                                onConfirm = {
+                                    if (stillCurrent()) {
+                                        viewModel.setReviewCodeAbsence(null)
+                                        draft.confirm(viewModel::selectReviewCodeAlternative)
+                                    }
+                                },
+                                onDismiss = {
+                                    if (stillCurrent()) {
+                                        draft.edit("")
+                                        viewModel.selectReviewCodeAlternative(null)
+                                        codeFocus.requestFocus()
+                                        keyboard?.show()
+                                    }
+                                },
+                            )
                         }
                     },
                     reviewContent = if (ticketWalletReview) {
@@ -535,4 +538,41 @@ private fun CandidateStatusPanel(
             }
         }
     }
+}
+
+@Composable
+private fun CodeSuggestionActions(draft: ReviewCodeDraft, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+    Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
+        if (draft.count > 1) {
+            val next = stringResource(R.string.review_next_code, draft.index + 1, draft.count)
+            TextButton(onClick = draft::next, modifier = Modifier.semantics { contentDescription = next }) {
+                Text("${draft.index + 1}/${draft.count}")
+            }
+        }
+        IconButton(onClick = onConfirm) {
+            Icon(painterResource(R.drawable.ticket_wallet_check), stringResource(R.string.review_confirm_code))
+        }
+        IconButton(onClick = onDismiss) {
+            Icon(Icons.Default.Close, stringResource(R.string.review_dismiss_code))
+        }
+    }
+}
+
+@Composable
+private fun CodeAbsenceDialog(onDismiss: () -> Unit, onChoose: (CandidateReviewCodeAbsence) -> Unit) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.review_missing_code)) },
+        text = {
+            Column {
+                TextButton(onClick = { onChoose(CandidateReviewCodeAbsence.NOT_VISIBLE) }) {
+                    Text(stringResource(R.string.review_not_visible))
+                }
+                TextButton(onClick = { onChoose(CandidateReviewCodeAbsence.NO_CODE_NEEDED) }) {
+                    Text(stringResource(R.string.review_no_code))
+                }
+            }
+        },
+        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+    )
 }
