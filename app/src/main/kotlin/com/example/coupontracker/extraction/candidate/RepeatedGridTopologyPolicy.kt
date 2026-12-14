@@ -91,8 +91,11 @@ object RepeatedGridTopologyPolicy {
         }.sortedWith(PROPOSAL_ORDER)
     }
 
+    internal fun sameCellGeometry(first: PixelBounds, second: PixelBounds): Boolean =
+        first.iou(second) >= SAME_CELL_MIN_IOU
+
     private fun RegionProposal.hasSameCellIdentity(other: RegionProposal): Boolean =
-        regionType == other.regionType && bounds.iou(other.bounds) >= SAME_CELL_MIN_IOU &&
+        regionType == other.regionType && sameCellGeometry(bounds, other.bounds) &&
             ocrSpanIds.intersect(other.ocrSpanIds).isNotEmpty()
 
     private fun List<RegionProposal>.dominantConsistentComponent(): List<RegionProposal> {

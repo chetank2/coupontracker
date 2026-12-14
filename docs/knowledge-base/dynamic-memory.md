@@ -7739,3 +7739,32 @@ Tests/evidence:
   test uses isolated settings and never initiates a save. Validate crop
   usability separately from field accuracy and reviewed saves. Revert
   this scoped change if layout regresses.
+
+## 2026-12-14 — Independent grid measurement before visual adjudication
+
+- Incident and first loss. A four-card grid had zero usable crops.
+  CandidateLayoutProposalEngine bypassed the gutter search after two
+  inset boxes showed redemption text. Neither passed closure at full size.
+- Root cause. Text inside an offer was enough to stop searching for its
+  measured enclosure. Vision could classify only the submitted rectangles.
+- Why previous checks missed it. They proved routing and safe rejection
+  without comparing the submitted geometry to the available closed cells.
+- Prevention added. In all-unowned recovery require one distinct measured
+  cell per original card, a shared bounded OCR span on the same pass, an
+  offer per tile and a closed two-dimensional grid. Reuse the topology
+  policy's existing geometry test. Keep the general route on mismatch
+  and preserve the final visual, closure and selection gates. Revision 5
+  adds a one-image phone probe without additional diagnostic inference.
+- Evidence and quality. Nine focused admission tests passed, including
+  conflicting, partial, overlapping and unrelated inputs. Java 17 unit
+  suite passed 1,485 with six skipped. Debug app and test APKs, candidate
+  and agent invariants and whitespace checks passed. MCP available with
+  no Kotlin symbol matches for this path, confirmed in source.
+  Orchestrator emulator replay with simulated positive decisions on app
+  c9288282 and replay APK 18053fe1 changed D027 from zero to four viable
+  crops (IoU 0.9668–0.9768). D011 and D042 remained at two each, D058
+  at zero. Unknown, partial and rejected decisions selected zero on D027.
+- Remaining prevention gap. Simulated roles do not establish actual phone
+  vision, field accuracy, saving or performance on unseen layouts. Retain
+  the one-request limit and original unowned result when recovery fails.
+  Revert this change for rollback.

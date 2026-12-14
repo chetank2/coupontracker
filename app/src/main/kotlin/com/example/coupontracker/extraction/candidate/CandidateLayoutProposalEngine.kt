@@ -169,7 +169,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         // Keep the first detector's evidence separate. A second measurement must stand
         // on its own, and a failed recovery must retain the original exclusion zones.
         val measured = try {
-            resolveMeasured(bitmap, sessionId, layoutRevision, unowned != null, gemmaOneShot, onGemmaInferenceAdmitted)
+            resolveMeasured(bitmap, sessionId, layoutRevision, unowned?.regions.orEmpty(), gemmaOneShot, onGemmaInferenceAdmitted)
         } catch (failure: Throwable) {
             bitmap.recycle()
             throw failure
@@ -189,18 +189,42 @@ class CandidateLayoutProposalEngine @Inject constructor(
         )
     }
 
-    private suspend fun resolveMeasured(
+    private fun matchesUnownedGrid(
+        primary: List<FusedCandidateRegion>,
+        cells: List<PixelBounds>,
+        spans: List<OcrTextSpan>
+    ): Boolean {
+        if (primary.size != cells.size) return false
+        val matched = mutableSetOf<PixelBounds>()
+        for (prior in primary) {
+            if (prior.regionType != CandidateRegionType.CARD || prior.boundaryValidated ||
+                !prior.ownershipAmbiguous || prior.ownershipRejectionReason != "MEASURE_ONLY" ||
+                prior.completeness != CandidateCompleteness.OCCLUDED ||
+                prior.surfaceComposition != CouponSurfaceComposition.UNRESOLVED ||
+                !prior.hasIsolatedBounds(primary)) return false
+            val cell = cells.singleOrNull { it.intersection(prior.bounds) != null } ?: return false
+            if (!matched.add(cell) || !RepeatedGridTopologyPolicy.sameCellGeometry(prior.bounds, cell)) return false
+            // OCR indices are local to a pass. Find a single shared span in source coordinates.
+            val shared = requireNotNull(cell.intersection(prior.bounds))
+            if (spans.none { span ->
+                val box = span.boundingBox
+                span.text.isNotBlank() && !box.isEmpty && box.left >= shared.left && box.top >= shared.top &&
+                    box.right <= shared.right && box.bottom <= shared.bottom
+            }) return false
+        }
+        return true
+    }
+
+    private suspend fun generalMeasurements(
         bitmap: Bitmap,
         sessionId: String,
         layoutRevision: Int,
-        recovering: Boolean,
-        gemmaOneShot: LayoutGemmaOneShot,
-        onGemmaInferenceAdmitted: suspend () -> Unit
-    ): CandidateLayoutResolution {
-        val contentViewport = PixelContentViewportPolicy.derive(bitmap)
-        val boxedOcr = ocrEngine.recognizeBoxed(bitmap)
-        val ocrSpans = boxedOcr.spans
-        val ocrText = boxedOcr.text
+        contentViewport: PixelBounds,
+        ocrSpans: List<OcrTextSpan>,
+        ocrText: String,
+        bundleSeeds: List<CouponBundleSeed>,
+        diagnostics: MutableList<String>
+    ): Pair<List<RegionProposal>, List<FusedCandidateRegion>> {
         val classifier = ScreenshotClassifier().classify(bitmap, ocrText)
         val hybridDetector = HybridCouponDetector(context, ocrEngine)
         val hybridRegions = runCatching {
@@ -230,11 +254,6 @@ class CandidateLayoutProposalEngine @Inject constructor(
             sourceHeight = bitmap.height,
             spans = ocrSpans,
             evidenceId = { OcrEvidenceId.global(sessionId, layoutRevision, it) }
-        )
-        val bundleSeeds = CouponBundleSeedGenerator.generate(
-            spans = ocrSpans,
-            sourceWidth = bitmap.width,
-            sourceHeight = bitmap.height
         )
         val structuralSeeds = StructuralOcrSurfaceSeedGenerator.generate(
             spans = ocrSpans,
@@ -317,7 +336,6 @@ class CandidateLayoutProposalEngine @Inject constructor(
             ocrSpans,
             fastTopology.coreBounds
         )
-        val diagnostics = mutableListOf<String>()
         diagnostics += fastTopology.diagnostics
         diagnostics += "fast_proposals=${fastProposals.size}"
         diagnostics += "ocr_bundle_seeds=${bundleSeeds.size}"
@@ -426,24 +444,54 @@ class CandidateLayoutProposalEngine @Inject constructor(
                 }
             }
         }
-        fun hasLocalRedemption(region: FusedCandidateRegion): Boolean =
-            CouponOcrRoleClassifier.hasOfferWithRedemptionArea(ocrSpans.textInside(region.bounds))
-        val gutterTileBounds = mutableSetOf<PixelBounds>()
-        if (CandidateLayoutResolutionPolicy.isUnresolved(fused) &&
-            fused.none { it.isGemmaOuterAdjudicationEligible() && hasLocalRedemption(it) }
-        ) {
-            val measured = CouponSurfaceCompositionPolicy.compose(
+        return baseProposals to fused
+    }
+
+    private suspend fun resolveMeasured(
+        bitmap: Bitmap,
+        sessionId: String,
+        layoutRevision: Int,
+        primary: List<FusedCandidateRegion>,
+        gemmaOneShot: LayoutGemmaOneShot,
+        onGemmaInferenceAdmitted: suspend () -> Unit
+    ): CandidateLayoutResolution {
+        val contentViewport = PixelContentViewportPolicy.derive(bitmap)
+        val boxedOcr = ocrEngine.recognizeBoxed(bitmap)
+        val ocrSpans = boxedOcr.spans
+        val ocrText = boxedOcr.text
+        val recovering = primary.isNotEmpty()
+        val diagnostics = mutableListOf<String>()
+        val bundleSeeds = CouponBundleSeedGenerator.generate(
+            spans = ocrSpans,
+            sourceWidth = bitmap.width,
+            sourceHeight = bitmap.height
+        )
+        // Only the source pixels and viewport seed this scan. Share its result with
+        // the ordinary gutter fallback if the primary cards do not match a grid.
+        val measured by lazy {
+            val proposalContext = ProposalContext(
+                sessionId, layoutRevision, bitmap, ocrSpans, emptyList(), null, contentViewport = contentViewport
+            )
+            CouponSurfaceCompositionPolicy.compose(
                 ClosedSurfaceComponentProposer.propose(proposalContext),
                 ocrSpans, bitmap.width, bitmap.height, contentViewport, bundleSeeds
             )
-            val topology = RepeatedGridTopologyPolicy.apply(measured, emptyList(), contentViewport)
+        }
+        val topology by lazy { RepeatedGridTopologyPolicy.apply(measured, emptyList(), contentViewport) }
+        val gridCells by lazy {
             val core = topology.coreBounds
             // A grid tile can show an offer without a redemption button. Require
             // a measured row and column peer, and still ask Gemma about its role.
-            val gridCells = core.filter { cell ->
+            core.filter { cell ->
                 core.any { it != cell && it.top < cell.bottom && it.bottom > cell.top } &&
                     core.any { it != cell && it.left < cell.right && it.right > cell.left }
             }
+        }
+        val gutterTileBounds = mutableSetOf<PixelBounds>()
+        var offersChecked = false
+        suspend fun collectTileOffers() {
+            if (offersChecked) return
+            offersChecked = true
             for (cell in gridCells.take(MAX_GEMMA_ADJUDICATION_PROPOSALS)) {
                 if (CouponOcrRoleClassifier.hasCandidateOffer(ocrSpans.textInside(cell)) ||
                     hasOfferInMeasuredCrop(bitmap, cell)
@@ -451,6 +499,32 @@ class CandidateLayoutProposalEngine @Inject constructor(
                     gutterTileBounds += cell
                 }
             }
+        }
+
+        // Never promote a primary box. A fresh complete grid must account for
+        // every exclusion before it can take precedence over the general search.
+        val grid = if (primary.size > 1 && primary.size <= MAX_GEMMA_ADJUDICATION_PROPOSALS &&
+            gridCells.size == measured.size && matchesUnownedGrid(primary, gridCells, ocrSpans)
+        ) {
+            collectTileOffers()
+            fuser.fuse(topology.proposals).takeIf { regions ->
+                gutterTileBounds.size == gridCells.size && regions.size == gridCells.size &&
+                    regions.all { it.bounds in gutterTileBounds && it.isGemmaOuterAdjudicationEligible() &&
+                        it.regionType == CandidateRegionType.CARD && it.hasIsolatedBounds(regions) }
+            }
+        } else null
+        if (grid != null) diagnostics += "recovery_grid_cells=${grid.size}"
+        val (baseProposals, initialRegions) = if (grid != null) topology.proposals to grid else generalMeasurements(
+            bitmap, sessionId, layoutRevision, contentViewport, ocrSpans, ocrText, bundleSeeds, diagnostics
+        )
+        var fused = initialRegions
+        fun hasLocalRedemption(region: FusedCandidateRegion): Boolean =
+            CouponOcrRoleClassifier.hasOfferWithRedemptionArea(ocrSpans.textInside(region.bounds))
+        if (grid == null && CandidateLayoutResolutionPolicy.isUnresolved(fused) &&
+            fused.none { it.isGemmaOuterAdjudicationEligible() && hasLocalRedemption(it) }
+        ) {
+            val core = topology.coreBounds
+            collectTileOffers()
             val candidates = fuser.fuse(topology.proposals).filter { candidate ->
                 candidate.isGemmaOuterAdjudicationEligible() &&
                     (candidate.bounds in gutterTileBounds || hasLocalRedemption(candidate))
@@ -483,7 +557,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
                 fused = invalidatePeerBoundaryOverlap(peers + additions)
             }
             diagnostics += "gutter_measured=${measured.size};gutter_tile_roles=${gutterTileBounds.size}"
-        }
+        } else if (grid == null) gutterTileBounds.clear()
         diagnostics += "final_unresolved=" +
             CandidateLayoutResolutionPolicy.unresolvedCandidateIds(fused).joinToString(",")
 

@@ -87,3 +87,27 @@ diagnostic vision request on each already resolved input. Report measured
 and crop-ready regions independently of extraction or saving. Restore
 original APKs and preserve the model and data. No publication. Revert the
 scoped change to roll back.
+
+## Revision 5, December 14, 2026
+
+The user requested generic automatic isolation and asked why a four-offer
+grid failed. The app orchestrator owns this critical local-only change on
+codex/gallery-harness-flow from ad5143aea. Keep revision 4's safety gates.
+
+When every hybrid measurement is an unowned card, independently scan the
+original pixels for closed cells before the general proposal search.
+Require a one-to-one match, shared OCR evidence, row and column peers and
+a local offer on every tile. Otherwise keep the general search. Only fresh
+measurements may proceed to the existing one-shot adjudication, ownership
+and full-resolution checks. No crop UI, field, wallet or save changes.
+
+Exercise the affected grid, comparison grids, mixed input, negative form
+and adverse decisions. Separate simulated role replay from phone proof.
+PhoneVisionIsolationTest#single requires singleVisionIsolation=true and a
+manifest with exactly one verified image digest. Use isolated settings,
+one health check and at most one normal recovery request. Omit additional
+diagnostic inference and retries. Record submission count, output boxes,
+closure, selection, rejection and crop viability without coupon text.
+The five-input probe keeps its original opt-in and five-digest requirement.
+Restore the test environment as in revision 4. Revert this scoped commit
+for rollback. No publication or production promotion.

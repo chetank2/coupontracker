@@ -43,9 +43,13 @@ class PhoneVisionIsolationTest {
     @get:Rule val hilt = HiltAndroidRule(this)
     @Inject lateinit var ocr: OcrEngine
 
-    @Test fun five() = runBlocking {
+    @Test fun five() = runProbe(single = false)
+
+    @Test fun single() = runProbe(single = true)
+
+    private fun runProbe(single: Boolean) = runBlocking {
         val args = InstrumentationRegistry.getArguments()
-        assumeTrue(args.getString("phoneVisionIsolation") == "true")
+        assumeTrue(args.getString(if (single) "singleVisionIsolation" else "phoneVisionIsolation") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         check(Process.myUserHandle() == android.os.UserHandle.getUserHandleForUid(0))
@@ -66,7 +70,7 @@ class PhoneVisionIsolationTest {
         val manifest = File(dir, "manifest.json")
         check(manifest.digest() == args.getString("manifestSha256"))
         val expected = JSONArray(manifest.readText())
-        check(expected.length() == 5)
+        check(expected.length() == if (single) 1 else 5)
         val files = List(expected.length()) { index ->
             File(dir, "${index + 1}.png").also {
                 check(it.canonicalFile == File(dir.canonicalFile, it.name) && it.digest() == expected.getString(index))
@@ -126,7 +130,18 @@ class PhoneVisionIsolationTest {
                     gemmaOneShot = reservation, onGemmaInferenceAdmitted = { admit() }
                 )
                 try {
-                    val selected = CandidateSelectionPolicy.decide(layout.regions).filter { it.selected }
+                    val decisions = CandidateSelectionPolicy.decide(layout.regions)
+                    val selected = decisions.filter { it.selected }
+                    val bitmap = layout.bitmap
+                    val pixels = if (single) IntArray(bitmap.width * bitmap.height).also {
+                        bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
+                    } else null
+                    val viewport = if (single) PixelContentViewportPolicy.derive(bitmap) else null
+                    if (single) {
+                        val submitted = layout.diagnostics.singleOrNull { it.startsWith("vlm_crop_verification_inputs=") }
+                            ?.substringAfter('=')?.toInt() ?: 0
+                        row.put("submitted", submitted)
+                    }
                     row.put("outcome", layout.gemmaDiagnostic.outcome.name)
                         .put("latencyMs", layout.gemmaDiagnostic.latencyMs)
                         .put("block", layout.gemmaDiagnostic.blockReason?.name)
@@ -146,13 +161,24 @@ class PhoneVisionIsolationTest {
                             JSONObject().put("box", region.bounds.box()).put("selected", chosen)
                                 .put("crop", padded?.box()).put("complete", region.completeness.name)
                                 .put("owned", region.boundaryValidated && !region.ownershipAmbiguous)
+                                .apply {
+                                    if (pixels != null) {
+                                        put("closure", FullSurfaceClosurePolicy.classify(
+                                            pixels, bitmap.width, bitmap.height, region.bounds, requireNotNull(viewport)
+                                        ).name)
+                                        put("viable", padded != null)
+                                        put("reason", region.ownershipRejectionReason ?:
+                                            decisions.single { it.candidateId == region.candidateId }.reason ?:
+                                            if (padded == null) "NO_SAFE_CROP" else JSONObject.NULL)
+                                    }
+                                }
                         }))
                     layout.gemmaDiagnostic.failureCode?.takeIf { it.matches(Regex("[A-Z_:a-z0-9]+")) }
                         ?.let { row.put("failureCode", it) }
                     checkpoint("RESOLVED")
                     // Separate diagnostics only for inputs that needed no recovery. Never feed
                     // this second opinion to the resolver or retry an attempted request.
-                    if (!layout.gemmaRequested && !row.has("route") && selected.isNotEmpty()) {
+                    if (!single && !layout.gemmaRequested && !row.has("route") && selected.isNotEmpty()) {
                         check(control.gate().allowed)
                         row.put("route", "DIAGNOSTIC_ONLY")
                         checkpoint("DIAGNOSTIC")
