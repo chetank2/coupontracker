@@ -149,17 +149,54 @@ class CandidateLayoutProposalEngine @Inject constructor(
         layoutRevision: Int = 0,
         hybridReview: Boolean = false,
         gemmaOneShot: LayoutGemmaOneShot = DenyLayoutGemmaOneShot,
+        allowUnownedRecovery: Boolean = false,
         onGemmaInferenceAdmitted: suspend () -> Unit = {}
     ): CandidateLayoutResolution {
         val bitmap = decode(sourceUri)
-        if (hybridReview) {
+        val unowned = if (hybridReview) {
             try {
-                HybridCandidateAdapter.measure(context, bitmap, sessionId, layoutRevision)?.let { return it }
+                HybridCandidateAdapter.measure(context, bitmap, sessionId, layoutRevision)?.also { layout ->
+                    if (!allowUnownedRecovery || CandidateSelectionPolicy.decide(layout.regions).any { it.selected }) {
+                        return layout
+                    }
+                }
             } catch (failure: Throwable) {
                 bitmap.recycle()
                 throw failure
             }
+        } else null
+
+        // Keep the first detector's evidence separate. A second measurement must stand
+        // on its own, and a failed recovery must retain the original exclusion zones.
+        val measured = try {
+            resolveMeasured(bitmap, sessionId, layoutRevision, unowned != null, gemmaOneShot, onGemmaInferenceAdmitted)
+        } catch (failure: Throwable) {
+            bitmap.recycle()
+            throw failure
         }
+        if (unowned == null) return measured
+        if (measured.gemmaInferenceStarted &&
+            measured.gemmaDiagnostic.outcome == VisualDiagnosticOutcome.SUCCESS_WITH_RESULT &&
+            CandidateSelectionPolicy.decide(measured.regions).any { it.selected }
+        ) return measured
+
+        return unowned.copy(
+            gemmaAttempted = measured.gemmaAttempted,
+            gemmaRequested = measured.gemmaRequested,
+            gemmaInferenceStarted = measured.gemmaInferenceStarted,
+            gemmaDiagnostic = measured.gemmaDiagnostic,
+            diagnostics = unowned.diagnostics + measured.diagnostics
+        )
+    }
+
+    private suspend fun resolveMeasured(
+        bitmap: Bitmap,
+        sessionId: String,
+        layoutRevision: Int,
+        recovering: Boolean,
+        gemmaOneShot: LayoutGemmaOneShot,
+        onGemmaInferenceAdmitted: suspend () -> Unit
+    ): CandidateLayoutResolution {
         val contentViewport = PixelContentViewportPolicy.derive(bitmap)
         val boxedOcr = ocrEngine.recognizeBoxed(bitmap)
         val ocrSpans = boxedOcr.spans
@@ -450,7 +487,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         diagnostics += "final_unresolved=" +
             CandidateLayoutResolutionPolicy.unresolvedCandidateIds(fused).joinToString(",")
 
-        if (!CandidateLayoutResolutionPolicy.isUnresolved(fused)) {
+        if (!recovering && !CandidateLayoutResolutionPolicy.isUnresolved(fused)) {
             return CandidateLayoutResolution(
                 bitmap = bitmap,
                 globalOcrText = ocrText,
@@ -467,6 +504,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         val corroboratedCouponIds = fused.filter { region ->
             region.bounds in gutterTileBounds || hasLocalRedemption(region)
         }.mapTo(linkedSetOf()) { it.candidateId }
+        if (recovering) diagnostics += "recovery_local_roles=${corroboratedCouponIds.size}"
         val measuredProposals = fused.toGemmaAdjudicationProposals(bitmap.width, bitmap.height)
         val corroboratedProposals = measuredProposals.filter { it.candidateId in corroboratedCouponIds }
         val adjudicationProposals = corroboratedProposals.ifEmpty { measuredProposals }
@@ -540,6 +578,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         var gemmaLatencyMs = 0L
         var gemmaProducedResult = false
         var reservationSettled = false
+        var supportedRecoveryIds = emptySet<String>()
         val finalRegions = try {
             runCatching {
                 when (route) {
@@ -570,6 +609,15 @@ class CandidateLayoutProposalEngine @Inject constructor(
                                 "${it.proposalId}:${it.completeness.name}:${it.foreground}:${it.modal}"
                             }
                             val proposalById = adjudicationProposals.associateBy { it.proposalId }
+                            if (recovering) {
+                                val positives = adjudication.proposals.filter {
+                                    it.visualRole == VisualRole.COUPON && it.completeness == CandidateCompleteness.COMPLETE
+                                }
+                                diagnostics += "recovery_complete_roles=${positives.size}"
+                                supportedRecoveryIds = positives.mapNotNullTo(mutableSetOf()) {
+                                    proposalById[it.proposalId]?.candidateId?.takeIf(corroboratedCouponIds::contains)
+                                }
+                            }
                             val edgeDisagreements = adjudication.proposals.mapNotNull { decision ->
                                 if (decision.visualRole != VisualRole.COUPON || decision.completeness !in setOf(
                                         CandidateCompleteness.PARTIAL_TOP, CandidateCompleteness.PARTIAL_BOTTOM
@@ -619,6 +667,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
                                 ocrSpans = ocrSpans,
                                 evidenceId = { OcrEvidenceId.global(sessionId, layoutRevision, it) }
                             )
+                            if (recovering) diagnostics += "recovery_refined=${refinement.proposals.size}"
                             gemmaProducedResult = refinement.proposals.isNotEmpty()
                             diagnostics += "rough_seed_rejections=${refinement.rejections.toDiagnosticString()}"
                             val composed = CouponSurfaceCompositionPolicy.compose(
@@ -634,6 +683,12 @@ class CandidateLayoutProposalEngine @Inject constructor(
                                 val recovered = fuser.fuse(
                                     baseProposals + RepeatedGridCouponRolePolicy.apply(composed, ocrSpans)
                                 ).filter { it.bounds in measuredBounds }
+                                if (recovering) {
+                                    supportedRecoveryIds = recovered.filter { fresh ->
+                                        fused.none { it.candidateId == fresh.candidateId } &&
+                                            (fresh.bounds in gutterTileBounds || hasLocalRedemption(fresh))
+                                    }.mapTo(mutableSetOf()) { it.candidateId }
+                                }
                                 mergeRecoveredSurfaces(fused, recovered)
                             }
                         }
@@ -711,13 +766,32 @@ class CandidateLayoutProposalEngine @Inject constructor(
                 failureCode = "VLM_INFERENCE_FAILED:${gemmaFailure?.javaClass?.simpleName ?: "Unknown"}"
             )
         }
+        val regions = if (recovering && gemmaDiagnostic.outcome == VisualDiagnosticOutcome.SUCCESS_WITH_RESULT) {
+            val selectable = CandidateSelectionPolicy.decide(finalRegions).filter { it.selected }
+                .mapTo(mutableSetOf()) { it.candidateId }
+            val closed = recheckIsolatedClosure(
+                bitmap, contentViewport, finalRegions,
+                finalRegions.filter {
+                    it.candidateId in supportedRecoveryIds && it.candidateId in selectable &&
+                        it.ownershipRejectionReason == null && !it.bounds.isNearFullImage(bitmap.width, bitmap.height)
+                }
+            )
+            diagnostics += "recovery_supported=${supportedRecoveryIds.size}"
+            diagnostics += "recovery_closed=${closed.size}"
+            // Keep peers for exclusion, but never let a secondary detector-only row
+            // become selectable just because a different row received corroboration.
+            finalRegions.map { region ->
+                if (region.candidateId in closed) region
+                else region.copy(boundaryValidated = false, ownershipAmbiguous = true)
+            }
+        } else finalRegions
         return CandidateLayoutResolution(
             bitmap = bitmap,
             globalOcrText = ocrText,
             globalOcrSpans = ocrSpans,
             ocrEngineIdentity = boxedOcr.engineIdentity,
             ocrAttempt = boxedOcr.attempt,
-            regions = finalRegions.ifEmpty { fullImageSentinel(bitmap) },
+            regions = regions.ifEmpty { fullImageSentinel(bitmap) },
             gemmaAttempted = gemmaInferenceStarted,
             gemmaRequested = true,
             gemmaInferenceStarted = gemmaInferenceStarted,

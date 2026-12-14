@@ -153,6 +153,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 layoutRevision = requestedRevision,
                 hybridReview = session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name ||
                     GalleryAutoSavePolicy.isGalleryAttempt(session),
+                allowUnownedRecovery = session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name,
                 gemmaOneShot = object : LayoutGemmaOneShot {
                     override suspend fun reserve(kind: LayoutGemmaRequestKind): Boolean =
                         stageLeaseCoordinator.claimLayoutGemmaOneShot(

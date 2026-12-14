@@ -62,3 +62,28 @@ integration commit to roll back. Both source branches stay intact.
 When restoring a legacy crop destination, retain the typed route and
 open Check coupon for its existing session. Never request a rectangle,
 submit a crop, initiate another upload or save from route restoration.
+
+## Revision 4, December 14, 2026
+
+The user requests a real Moto vision test on the same five screenshots
+and automatic isolation recovery without a crop interaction. This replaces
+the emulator-only limit for that test. The app orchestrator owns this
+critical-risk local change on codex/gallery-harness-flow from 779d432bf.
+
+When the hybrid detector returns measurements with zero selectable coupons
+in review-only mode, run the existing independent proposal and vision
+path on the same source. Allow at most one image request per layout revision.
+A positive complete visual decision must have independent local offer and
+closed boundary evidence. Rough hints require fresh pixel refinement and
+the existing merge guards. Preserve the original unresolved result when
+proof fails. A usable or mixed layout must keep its original route. No
+crop prompts, automatic saves, field authority changes or schema changes.
+
+Test admission, mixed layouts, failed and denied vision, rejected geometry
+and previous extraction invariants. Use the installed private model for
+five verified inputs on the Moto, with isolated test settings and no
+production session or Coupon writes. Distinguish actual fallback from a
+diagnostic vision request on each already resolved input. Report measured
+and crop-ready regions independently of extraction or saving. Restore
+original APKs and preserve the model and data. No publication. Revert the
+scoped change to roll back.

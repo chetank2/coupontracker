@@ -7713,3 +7713,29 @@ Tests/evidence:
 - Remaining prevention gap. Only Tester measures the enabled scenario.
   Process death may prevent restoration, so inspect the final report
   on the disposable emulator. No production behavior changed.
+
+## 2026-12-14 — Vision recovery when no measured coupon can be selected
+
+- Incident and first loss. In CandidateLayoutProposalEngine.resolve a
+  nonempty hybrid result ended layout before independent vision recovery
+  even when CandidateSelectionPolicy selected nothing.
+- Root cause. Measurements were treated as a terminal result even without
+  ownership. Earlier tests covered the safe refusal and an isolated model
+  probe. Neither exercised the connection between those paths.
+- Prevention added. LayoutResolutionWorker requests recovery only in
+  authoritative review mode. Keep mixed or usable inputs on the fast
+  path. Independently measure the same pixels and use the existing single
+  reservation for either measured ID classification or rough search.
+  Require corroborated local evidence, independent closure and isolation.
+  Keep the original rejected regions on denied or unsuccessful vision.
+  No model output confers a field or write permission.
+- Evidence and quality. CandidateLayoutProposalEngineAdmissionTest and
+  related tests passed 38 checks. Debug unit suite passed 1,483 with six
+  skips. Both APKs, candidate and agent invariants and whitespace passed.
+  MCP available with incomplete Kotlin coverage, confirmed in source.
+- Remaining prevention gap. Good routing evidence, device recovery still
+  unproven. Revision 4 and PhoneVisionIsolationTest separate actual
+  recovery from diagnostic requests on the same five phone inputs. The
+  test uses isolated settings and never initiates a save. Validate crop
+  usability separately from field accuracy and reviewed saves. Revert
+  this scoped change if layout regresses.
