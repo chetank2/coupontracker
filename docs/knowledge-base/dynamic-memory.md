@@ -7764,7 +7764,10 @@ Tests/evidence:
   c9288282 and replay APK 18053fe1 changed D027 from zero to four viable
   crops (IoU 0.9668–0.9768). D011 and D042 remained at two each, D058
   at zero. Unknown, partial and rejected decisions selected zero on D027.
-- Remaining prevention gap. Simulated roles do not establish actual phone
-  vision, field accuracy, saving or performance on unseen layouts. Retain
-  the one-request limit and original unowned result when recovery fails.
+  On the Moto at 99d44e618, one Gemma Vision request for D027 yielded
+  4/4 usable, nonoverlapping crops (IoU 0.9668–0.9768). Vision took
+  110,494 ms of the 145,786 ms probe.
+- Remaining prevention gap. The phone probe verified isolation on one
+  screenshot. It did not test field accuracy, saving or unseen layouts.
+  Retain the one-request limit and original unowned result when recovery fails.
   Revert this change for rollback.
