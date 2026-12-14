@@ -26,4 +26,4 @@ Build the older Android app with `./gradlew :app:assembleDebug`. See the [testin
 
 ## License
 
-This project is licensed under the MIT License - see the LICENSE file for details.
+This project is licensed under the MIT License - see the [LICENSE](https://github.com/chetank2/coupontracker/blob/0d88a9908b4696f2cf0a5f6c1c00ba1530feea8c/LICENSE) file for details.

@@ -20,6 +20,7 @@ local.properties
 # Virtual Environment
 *_env/
 venv/
+/.venv/
 env/
 ENV/
 india_coupon_env/
