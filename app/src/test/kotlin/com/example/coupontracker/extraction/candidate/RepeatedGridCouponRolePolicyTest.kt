@@ -11,6 +11,16 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class RepeatedGridCouponRolePolicyTest {
+    @Test fun reviewRequiresSeparateOfferSingleCodeAndActionInOrder() {
+        val positive = "Save 35% off\nXYZ2489 07\nClaim Now"
+        assertTrue(RepeatedGridCouponRolePolicy.hasReviewStructure(positive))
+        listOf(
+            "Save 35% off\nExpires tomorrow\nClaim Now",
+            "Save 35% off\nXYZ2489 Claim Now", "Save 35% off\nXYZ2489\nABC459\nClaim Now",
+            "Save 35% off\nClaim Now\nXYZ2489", "XYZ2489\nClaim Now", "$positive\nClaim Now"
+        ).forEach { assertFalse(it, RepeatedGridCouponRolePolicy.hasReviewStructure(it)) }
+    }
+
     @Test
     fun `direct closed peers with local offer and redemption support authorize crops only`() {
         assertTrue(

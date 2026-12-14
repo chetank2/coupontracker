@@ -40,6 +40,7 @@ import com.example.coupontracker.extraction.candidate.CandidateVisualVerificatio
 import com.example.coupontracker.extraction.candidate.CandidateVisualDisposition
 import com.example.coupontracker.extraction.candidate.OcrEvidenceId
 import com.example.coupontracker.extraction.candidate.PixelBounds
+import com.example.coupontracker.extraction.candidate.RegionProposalSource
 import com.example.coupontracker.extraction.candidate.VisualDiagnostic
 import com.example.coupontracker.extraction.candidate.VisualDiagnosticOutcome
 import com.example.coupontracker.extraction.candidate.toDiagnostic
@@ -53,6 +54,29 @@ import dagger.assisted.AssistedInject
 import java.util.Date
 import kotlinx.coroutines.CancellationException
 import org.json.JSONObject
+
+internal fun CouponProcessingCandidate.hasReviewGridPeers(peers: List<CouponProcessingCandidate>): Boolean {
+    if (this !in peers) return false
+    val cells = peers.map { row ->
+        if (row.sessionId != sessionId || row.layoutRevision != layoutRevision ||
+            row.ownershipSource != RegionProposalSource.VISUAL_SURFACE.name ||
+            row.regionType != CandidateRegionType.CARD.name || row.completeness != CandidateCompleteness.COMPLETE.name ||
+            !row.boundaryValidated || row.ownershipAmbiguous || row.selectedCouponId != null ||
+            row.cropArtifactUri == null || row.autoSaveEligible
+        ) return false
+        val left = row.pixelLeft ?: return false
+        val top = row.pixelTop ?: return false
+        val right = row.pixelRight ?: return false
+        val bottom = row.pixelBottom ?: return false
+        if (left < 0 || top < 0 || right <= left || bottom <= top) return false
+        PixelBounds(left, top, right, bottom)
+    }
+    return cells.all { cell ->
+        cells.none { it !== cell && it.intersection(cell) != null } &&
+            cells.any { it !== cell && it.top < cell.bottom && it.bottom > cell.top } &&
+            cells.any { it !== cell && it.left < cell.right && it.right > cell.left }
+    }
+}
 
 private fun CouponProcessingCandidate.merchantCaptionBounds(
     cropLeft: Int,
@@ -232,6 +256,8 @@ class CandidateVerificationWorker @AssistedInject constructor(
                         reviewContext = applicationContext.takeIf {
                             rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY
                         },
+                        reviewGrid = session.allowsReviewGrid() &&
+                            candidate.hasReviewGridPeers(candidateDao.getForRevision(sessionId, candidate.layoutRevision)),
                         onVisualInferenceAdmitted = onAdmitted
                     )
                 }

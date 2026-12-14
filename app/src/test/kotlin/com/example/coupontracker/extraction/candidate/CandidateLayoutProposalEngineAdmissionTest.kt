@@ -304,6 +304,49 @@ class CandidateLayoutProposalEngineAdmissionTest {
         OcrTextSpan("50% off", Rect(b.left + 20, b.top + 30, b.right - 20, b.top + 52), 1f)
     }
 
+    @Test fun measuredReviewGridNeedsProofOnEveryCellBeforeSkippingVision() = runTest {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        coEvery { vision.prepareLayoutSessionInference() } returns
+            GemmaVisionGateDecision(true, false, GemmaVisionBlockReason.USER_DISABLED)
+        val local = listOf("50% off", "XYZ2468", "Redeem Now").mapIndexed { i, text ->
+            OcrTextSpan(text, Rect(10, 10 + i * 35, 110, 30 + i * 35), 1f)
+        }
+        withHybrid(primaryGrid, cells) {
+            for ((optIn, weakLast) in listOf(true to false, false to false, true to true)) {
+                var reads = 0
+                val ocr = mockk<OcrEngine>()
+                coEvery { ocr.recognizeBoxed(any()) } coAnswers {
+                    val spans = when {
+                        reads++ == 0 -> offers
+                        weakLast && reads == cells.size + 1 -> local.dropLast(1)
+                        else -> local
+                    }
+                    BoxedOcrResult("", spans, "test")
+                }
+                val engine = CandidateLayoutProposalEngine(context, ocr, vision, MeasuredCropVerificationRenderer())
+                val result = engine.resolve("s", source.toURI().toString(), hybridReview = true,
+                    allowUnownedRecovery = true, allowReviewGrid = optIn)
+                assertEquals(if (optIn) 5 else 1, reads)
+                assertEquals(optIn && !weakLast, result.corroboratedReviewGrid)
+                if (result.corroboratedReviewGrid) {
+                    assertFalse(result.gemmaRequested)
+                    val measured = ClosedSurfaceComponentProposer.propose(
+                        ProposalContext("s", 0, result.bitmap, offers, emptyList(), null,
+                            contentViewport = PixelContentViewportPolicy.derive(result.bitmap))
+                    )
+                    assertEquals(cells.size, measured.size)
+                    assertEquals(measured.map { it.bounds }.toSet(), result.regions.map { it.bounds }.toSet())
+                    assertTrue(result.regions.all { it.compositeGridSupported && it.boundaryValidated })
+                } else {
+                    assertTrue(result.gemmaRequested)
+                    assertEquals(primaryGrid, result.regions)
+                }
+                result.bitmap.recycle()
+            }
+        }
+        coVerify(exactly = 2) { vision.prepareLayoutSessionInference() }
+    }
+
     @Test fun independentClosedGridNeedsOnePositiveVisionDecisionPerSelectedTile() = runTest {
         val vision = mockk<GemmaLayoutAdjudicator>()
         coEvery { vision.prepareLayoutSessionInference() } returns GemmaVisionGateDecision(true, true)
@@ -356,7 +399,7 @@ class CandidateLayoutProposalEngineAdmissionTest {
         for ((rows, spans) in cases) {
             withHybrid(rows, cells) {
                 val result = engine(vision, spans).resolve("s", source.toURI().toString(),
-                    hybridReview = true, allowUnownedRecovery = true)
+                    hybridReview = true, allowUnownedRecovery = true, allowReviewGrid = true)
                 assertTrue(result.diagnostics.none { it.startsWith("recovery_grid_cells=") })
                 assertEquals(rows, result.regions)
                 result.bitmap.recycle()

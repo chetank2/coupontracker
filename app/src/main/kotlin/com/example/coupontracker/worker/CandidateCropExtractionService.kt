@@ -19,6 +19,9 @@ import com.example.coupontracker.extraction.candidate.CandidateFieldProposal
 import com.example.coupontracker.extraction.candidate.CandidateFieldProposalArbitrator
 import com.example.coupontracker.extraction.candidate.CandidateFieldProposalSource
 import com.example.coupontracker.extraction.candidate.CandidateExpiryResolutionPolicy
+import com.example.coupontracker.extraction.candidate.CandidateExpirySignalState
+import com.example.coupontracker.extraction.candidate.CouponOcrRoleClassifier
+import com.example.coupontracker.extraction.candidate.RepeatedGridCouponRolePolicy
 import com.example.coupontracker.extraction.candidate.CandidateOcrRoleProjector
 import com.example.coupontracker.extraction.candidate.CandidateOcrSpanRef
 import com.example.coupontracker.extraction.candidate.CandidateOcrSpanRefFactory
@@ -76,6 +79,7 @@ class CandidateCropExtractionService @Inject constructor(
         spanIdPrefix: String = "candidate-crop",
         merchantCaptionBounds: PixelBounds? = null,
         reviewContext: android.content.Context? = null,
+        reviewGrid: Boolean = false,
         onVisualInferenceAdmitted: suspend () -> Unit = {}
     ): CandidateCropAnalysis {
         val boxedOcr = ocrEngine.recognizeBoxed(bitmap)
@@ -267,11 +271,17 @@ class CandidateCropExtractionService @Inject constructor(
             labeledCodeCandidates(cropOcr).size > 1 || expirySignalCount(cropOcr) > 1 ||
             codeQuality.reviewReason != null ||
             CandidateOfferCodeDisjointnessPolicy.requiresAdjudication(offerText, code)
+        // A missing expiry stays UNKNOWN for the reviewer. Never assert visually grounded absence.
+        val deferExpiry = reviewGrid && expiryResolution.signalState == CandidateExpirySignalState.NONE &&
+            expiryResolution.reviewReason == null && parsedInfo.expiryDate == null && expirySignalCount(cropOcr) == 0 &&
+            !CandidateCropFieldResolver.hasExpiryLine(cropOcr) &&
+            CouponOcrRoleClassifier.Role.EXPIRY !in CouponOcrRoleClassifier.roles(cropOcr) &&
+            RepeatedGridCouponRolePolicy.hasReviewStructure(cropOcr)
         val visualStateRequired = CandidateVisualStateRequirement.isRequired(
             exactCodeCropOwned = codeSupported,
             boundaryValidated = boundaryValidated,
             ownershipAmbiguous = ownershipAmbiguous
-        ) || roleAdjudicationRequired || !expirySupported
+        ) || roleAdjudicationRequired || (!expirySupported && !deferExpiry)
         var visualVerification = if (visualStateRequired) {
             visualStateVerifier.verify(
                 crop = bitmap,

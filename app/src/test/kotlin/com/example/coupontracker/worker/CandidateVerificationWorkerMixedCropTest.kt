@@ -61,6 +61,40 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class CandidateVerificationWorkerMixedCropTest {
+    @Test fun onlyCurrentReviewOnlyGalleryGridCanDefer() {
+        val review = CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name
+        val session = CouponProcessingSession(
+            sessionId = "s", status = "EXTRACTING", sourceType = "GALLERY",
+            configuredMode = review, effectiveMode = review, rolloutMode = review
+        )
+        assertTrue(session.allowsReviewGrid())
+        listOf(
+            session.copy(sourceType = "SCANNER"), session.copy(layoutRevision = 1),
+            session.copy(persistedCouponCount = 1), session.copy(rolloutMode = "SHADOW"),
+            session.copy(configuredMode = "OFF"), session.copy(effectiveMode = "AUTHORITATIVE_SINGLE")
+        ).forEach { assertTrue(!it.allowsReviewGrid()) }
+        val cells = List(4) { index ->
+            val x = index % 2 * 100
+            val y = index / 2 * 100
+            CouponProcessingCandidate(
+                sessionId = "s", candidateId = "c$index", status = "READY",
+                regionType = "CARD", completeness = "COMPLETE", ownershipSource = "VISUAL_SURFACE",
+                boundaryValidated = true, ownershipAmbiguous = false, cropArtifactUri = "file:///c$index.jpg",
+                pixelLeft = x, pixelTop = y, pixelRight = x + 90, pixelBottom = y + 90
+            )
+        }
+        val cell = cells.first()
+        assertTrue(cell.hasReviewGridPeers(cells))
+        val peer = cells.last()
+        listOf(
+            peer.copy(layoutRevision = 1), peer.copy(ownershipSource = "USER_CROP"),
+            peer.copy(ownershipSource = "HYBRID"), peer.copy(completeness = "OCCLUDED"),
+            peer.copy(selectedCouponId = 1), peer.copy(boundaryValidated = false),
+            peer.copy(pixelLeft = 10), peer.copy(regionType = "MODAL"), peer.copy(ownershipAmbiguous = true)
+        ).forEach { assertTrue(!cell.hasReviewGridPeers(cells.dropLast(1) + it)) }
+        assertTrue(!cell.hasReviewGridPeers(cells.take(2)))
+    }
+
     @Test
     fun `exhausted review-only claim becomes durable review with zero Coupon writes`() = runTest {
         val context = ApplicationProvider.getApplicationContext<Context>()

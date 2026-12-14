@@ -12,7 +12,6 @@ import com.example.coupontracker.data.local.CouponDao
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.processing.CandidateSourceArtifactStore
 import com.example.coupontracker.data.repository.CouponRepository
-import com.example.coupontracker.domain.processing.CandidateCompleteness
 import com.example.coupontracker.domain.processing.CandidatePipelineMode
 import com.example.coupontracker.domain.processing.CandidatePipelineModeProvider
 import com.example.coupontracker.domain.processing.CouponProcessingCoordinator
@@ -20,12 +19,8 @@ import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
 import com.example.coupontracker.domain.usecase.FailCandidateSessionDeadlineUseCase
 import com.example.coupontracker.domain.usecase.ResolveCandidateReviewUseCase
 import com.example.coupontracker.extraction.candidate.GemmaLayoutAdjudicator
-import com.example.coupontracker.extraction.candidate.LayoutAdjudication
-import com.example.coupontracker.extraction.candidate.LayoutAdjudicationRequest
+import com.example.coupontracker.extraction.candidate.CandidateCropVisualStateVerifier
 import com.example.coupontracker.extraction.candidate.PixelBounds
-import com.example.coupontracker.extraction.candidate.ProposalAdjudication
-import com.example.coupontracker.extraction.candidate.VisualRole
-import com.example.coupontracker.llm.gemma.GemmaVisionGateDecision
 import com.example.coupontracker.ui.intake.IntakePresentationAdapter
 import com.example.coupontracker.ui.viewmodel.CandidateFormStage
 import com.example.coupontracker.ui.viewmodel.CouponFormUiState
@@ -75,6 +70,9 @@ class GridReviewFlowTest {
     @dagger.hilt.android.testing.BindValue
     @JvmField val vision = mockk<GemmaLayoutAdjudicator>()
 
+    @dagger.hilt.android.testing.BindValue
+    @JvmField val fieldVision = mockk<CandidateCropVisualStateVerifier>()
+
     @Test fun reviewedGrid() = runBlocking {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("reviewGrid") == "true")
@@ -87,14 +85,12 @@ class GridReviewFlowTest {
         val root = File(context.filesDir, "grid-test")
         val image = File(root, "input.png")
         val sha = digest(image.readBytes())
-        val report = JSONObject().put("sha", sha).put("simulatedLayout", true)
+        val report = JSONObject().put("sha", sha).put("simulatedLayout", false)
         val output = File(root, "result.json")
         check(output.createNewFile())
         val baseline = JSONObject(File(root, "phone.json").readText()).getJSONArray("cases").getJSONObject(0)
         check(sha == baseline.getString("sha256") && baseline.getInt("admissions") == 1)
         val regions = baseline.getJSONArray("regions")
-        val size = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        android.graphics.BitmapFactory.decodeFile(image.path, size)
         val expected = (0 until regions.length()).map { index ->
             val region = regions.getJSONObject(index)
             check(region.getBoolean("selected") && region.getBoolean("owned") && region.getBoolean("viable"))
@@ -103,16 +99,19 @@ class GridReviewFlowTest {
         }
         check(expected.size > 1 && expected.distinct().size == expected.size)
         val admissions = java.util.concurrent.atomic.AtomicInteger()
-        coEvery { vision.prepareLayoutSessionInference() } returns GemmaVisionGateDecision(true, true, null)
+        val layoutEntries = java.util.concurrent.atomic.AtomicInteger()
+        val fieldEntries = java.util.concurrent.atomic.AtomicInteger()
+        coEvery { fieldVision.verify(any(), any(), any()) } coAnswers {
+            fieldEntries.incrementAndGet()
+            error("Unexpected field verification")
+        }
+        coEvery { vision.prepareLayoutSessionInference() } coAnswers {
+            layoutEntries.incrementAndGet()
+            error("Unexpected layout verification")
+        }
         coEvery { vision.adjudicateAfterGate(any(), any()) } coAnswers {
-            val proposals = firstArg<LayoutAdjudicationRequest>().proposals
-            check(proposals.size == expected.size && proposals.map { it.normalizedBounds }.toSet() ==
-                expected.map { it.normalized(size.outWidth, size.outHeight) }.toSet())
-            check(admissions.incrementAndGet() == 1)
-            secondArg<suspend () -> Unit>().invoke()
-            LayoutAdjudication(proposals.map {
-                ProposalAdjudication(it.proposalId, VisualRole.COUPON, CandidateCompleteness.COMPLETE, false, false, null)
-            })
+            admissions.incrementAndGet()
+            error("Unexpected model admission")
         }
         CandidatePipelineInstrumentationSupport.ensureWorkManagerInitialized(context, hiltWorkerFactory)
         val previous = modeProvider.current()
@@ -132,7 +131,11 @@ class GridReviewFlowTest {
         }
         try {
             val form = newForm()
+            val started = android.os.SystemClock.elapsedRealtime()
             val state = form.open(uri())
+            report.put("reviewMs", android.os.SystemClock.elapsedRealtime() - started)
+                .put("layoutEntries", layoutEntries.get()).put("fieldEntries", fieldEntries.get())
+            output.writeText(report.toString())
             val sid = requireNotNull(state.candidateSessionId)
             val snapshot = processing.get().observe(sid).first()
             check(snapshot.session.sourceContentHash == sha)
@@ -161,7 +164,8 @@ class GridReviewFlowTest {
                 .put("mode", snapshot.session.effectiveMode).put("stage", state.candidateStage.name)
                 .put("admissions", admissions.get())
             output.writeText(report.toString())
-            check(admissions.get() == 1 && state.editableCandidateIds.size == expected.size)
+            check(admissions.get() == 0 && layoutEntries.get() == 0 && fieldEntries.get() == 0)
+            check(state.editableCandidateIds.size == expected.size)
             check(before.isEmpty() && snapshot.session.persistedCouponCount == 0)
             check(snapshot.session.effectiveMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name)
             check(snapshot.candidates.size == expected.size && snapshot.candidates.all {
@@ -262,7 +266,8 @@ class GridReviewFlowTest {
             verifyReaders(saved)
             val replay = newForm().open(uri())
             check(replay.candidateSessionId == sid && replay.saveResult == CouponSaveResult.ALREADY_SAVED)
-            check(replay.candidateId == null && replay.couponInfo == null && admissions.get() == 1)
+            check(replay.candidateId == null && replay.couponInfo == null && admissions.get() == 0)
+            check(layoutEntries.get() == 0 && fieldEntries.get() == 0)
             verifyReaders(saved)
             output.writeText(report.put("afterReplay", saved.size).put("editIntact", true).toString())
         } finally {

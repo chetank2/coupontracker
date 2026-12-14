@@ -83,7 +83,8 @@ data class CandidateLayoutResolution(
     val gemmaInferenceStarted: Boolean = gemmaAttempted,
     val gemmaDiagnostic: VisualDiagnostic,
     val diagnostics: List<String>,
-    val gridMerchantCaptions: Map<PixelBounds, PixelBounds> = emptyMap()
+    val gridMerchantCaptions: Map<PixelBounds, PixelBounds> = emptyMap(),
+    val corroboratedReviewGrid: Boolean = false
 )
 
 class CandidateLayoutCancellationException(
@@ -150,6 +151,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         hybridReview: Boolean = false,
         gemmaOneShot: LayoutGemmaOneShot = DenyLayoutGemmaOneShot,
         allowUnownedRecovery: Boolean = false,
+        allowReviewGrid: Boolean = false,
         onGemmaInferenceAdmitted: suspend () -> Unit = {}
     ): CandidateLayoutResolution {
         val bitmap = decode(sourceUri)
@@ -169,12 +171,12 @@ class CandidateLayoutProposalEngine @Inject constructor(
         // Keep the first detector's evidence separate. A second measurement must stand
         // on its own, and a failed recovery must retain the original exclusion zones.
         val measured = try {
-            resolveMeasured(bitmap, sessionId, layoutRevision, unowned?.regions.orEmpty(), gemmaOneShot, onGemmaInferenceAdmitted)
+            resolveMeasured(bitmap, sessionId, layoutRevision, unowned?.regions.orEmpty(), allowReviewGrid, gemmaOneShot, onGemmaInferenceAdmitted)
         } catch (failure: Throwable) {
             bitmap.recycle()
             throw failure
         }
-        if (unowned == null) return measured
+        if (unowned == null || measured.corroboratedReviewGrid) return measured
         if (measured.gemmaInferenceStarted &&
             measured.gemmaDiagnostic.outcome == VisualDiagnosticOutcome.SUCCESS_WITH_RESULT &&
             CandidateSelectionPolicy.decide(measured.regions).any { it.selected }
@@ -452,6 +454,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         sessionId: String,
         layoutRevision: Int,
         primary: List<FusedCandidateRegion>,
+        allowReviewGrid: Boolean,
         gemmaOneShot: LayoutGemmaOneShot,
         onGemmaInferenceAdmitted: suspend () -> Unit
     ): CandidateLayoutResolution {
@@ -514,6 +517,30 @@ class CandidateLayoutProposalEngine @Inject constructor(
             }
         } else null
         if (grid != null) diagnostics += "recovery_grid_cells=${grid.size}"
+        // Global OCR can join cells or duplicate tokens. Use only a local role check on
+        // each measured surface. These temporary spans never enter field evidence.
+        val gridSpans = if (allowReviewGrid && grid != null) reviewGridSpans(bitmap, gridCells) else null
+        if (gridSpans != null && grid != null) {
+            val roles = RepeatedGridCouponRolePolicy.apply(topology.proposals, gridSpans, topology.coreBounds)
+            val verified = fuser.fuse(roles)
+            if (verified.size == grid.size && verified.map { it.bounds }.toSet() == gutterTileBounds &&
+                verified.all { it.regionType == CandidateRegionType.CARD && it.compositeGridSupported &&
+                    it.visualRoleSupported && it.boundaryValidated && !it.ownershipAmbiguous &&
+                    !it.bounds.isNearFullImage(bitmap.width, bitmap.height) } &&
+                !CandidateLayoutResolutionPolicy.isUnresolved(verified) &&
+                CandidateSelectionPolicy.decide(verified).all { it.selected } &&
+                recheckIsolatedClosure(bitmap, contentViewport, verified, verified).size == verified.size
+            ) {
+                return CandidateLayoutResolution(
+                    bitmap, ocrText, ocrSpans, boxedOcr.engineIdentity, boxedOcr.attempt, verified,
+                    gemmaAttempted = false,
+                    gemmaDiagnostic = VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED),
+                    diagnostics = diagnostics,
+                    gridMerchantCaptions = GridMerchantCaptionPolicy.locate(gutterTileBounds, ocrSpans, contentViewport),
+                    corroboratedReviewGrid = true
+                )
+            }
+        }
         val (baseProposals, initialRegions) = if (grid != null) topology.proposals to grid else generalMeasurements(
             bitmap, sessionId, layoutRevision, contentViewport, ocrSpans, ocrText, bundleSeeds, diagnostics
         )
@@ -900,6 +927,33 @@ class CandidateLayoutProposalEngine @Inject constructor(
                 region.bounds, closed, viewport, source
             ) == CandidateCompleteness.COMPLETE
         }.mapTo(linkedSetOf()) { it.candidateId }
+    }
+
+    private suspend fun reviewGridSpans(source: Bitmap, cells: List<PixelBounds>): List<OcrTextSpan>? {
+        val result = mutableListOf<OcrTextSpan>()
+        for (cell in cells) {
+            val crop = try {
+                Bitmap.createBitmap(source, cell.left, cell.top, cell.width, cell.height)
+            } catch (_: IllegalArgumentException) {
+                return null
+            }
+            try {
+                val local = CandidateCropOcrQualityPolicy.cropSpans(ocrEngine.recognizeBoxed(crop))
+                if (local.any { !android.graphics.Rect(0, 0, crop.width, crop.height).contains(it.boundingBox) }) return null
+                val text = BoundedOcrTextReconstructor.reconstruct(local)
+                if (!RepeatedGridCouponRolePolicy.hasReviewStructure(text)) return null
+                result += local.map { span ->
+                    span.copy(boundingBox = android.graphics.Rect(span.boundingBox).apply { offset(cell.left, cell.top) })
+                }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                return null
+            } finally {
+                if (crop !== source) crop.recycle()
+            }
+        }
+        return result
     }
 
     private suspend fun hasOfferInMeasuredCrop(source: Bitmap, bounds: PixelBounds): Boolean {

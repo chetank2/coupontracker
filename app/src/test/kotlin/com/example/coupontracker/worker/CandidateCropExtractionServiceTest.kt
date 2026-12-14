@@ -521,6 +521,41 @@ class CandidateCropExtractionServiceTest {
         }
     }
 
+    @Test fun reviewGridDefersOnlyMissingExpiryAndLeavesItUnknown() = runTest {
+        val spans = listOf(
+            OcrTextSpan("PUMA", Rect(20, 10, 140, 30), 1f),
+            OcrTextSpan("Get 30% off", Rect(20, 45, 220, 65), 1f),
+            OcrTextSpan("XYZ2468", Rect(20, 80, 180, 100), 1f),
+            OcrTextSpan("Claim Now", Rect(20, 115, 180, 135), 1f)
+        )
+        coEvery { visualVerifier.verify(any(), any(), any()) } returns
+            CandidateVisualVerification.ReviewRequired("control")
+        val bitmap = Bitmap.createBitmap(300, 210, Bitmap.Config.ARGB_8888)
+        suspend fun analyze(lines: List<OcrTextSpan>, optIn: Boolean = true, ambiguous: Boolean = false): CandidateCropReadyAnalysis {
+            coEvery { ocrEngine.recognizeBoxed(any()) } returns BoxedOcrResult(
+                lines.joinToString("\n") { it.text }, lines, "PRIMARY"
+            )
+            return service.analyze(bitmap, null, true, ambiguous, reviewGrid = optIn) as CandidateCropReadyAnalysis
+        }
+        try {
+            val deferred = analyze(spans)
+            assertTrue(deferred.toString(), !deferred.visualStateRequired)
+            assertNull(deferred.visualVerification)
+            assertNull(deferred.info.expiryDate)
+            assertFalse(deferred.expirySupported)
+            coVerify(exactly = 0) { visualVerifier.verify(any(), any(), any()) }
+            assertTrue(analyze(spans, optIn = false).visualStateRequired)
+            assertTrue(analyze(spans, ambiguous = true).visualStateRequired)
+            assertTrue(analyze(spans.dropLast(1)).visualStateRequired)
+            for (heading in listOf("Expiry", "Valid till", "Expires in 3 days")) {
+                assertTrue(analyze(spans + OcrTextSpan(heading, Rect(20, 150, 240, 170), 1f)).visualStateRequired)
+            }
+            coVerify(exactly = 6) { visualVerifier.verify(any(), any(), any()) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     private fun verified(
         spanRefs: List<CandidateOcrSpanRef> = emptyList(),
         expirySpanIds: List<String>

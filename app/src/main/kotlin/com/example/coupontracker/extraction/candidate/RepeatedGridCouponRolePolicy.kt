@@ -9,6 +9,19 @@ import com.example.coupontracker.ocr.OcrTextSpan
  * creates geometry, changes bounds, adds provenance, or proposes field values.
  */
 object RepeatedGridCouponRolePolicy {
+    // Single code token and one subsequent redemption control, not expiry or artwork alone.
+    internal fun hasReviewStructure(text: String): Boolean {
+        val lines = text.lines()
+        val codeRow = lines.indices.flatMap { row ->
+            lines[row].split(' ').filter(CouponOcrRoleClassifier::isStandaloneCodeToken).map { row }
+        }.singleOrNull() ?: return false
+        val actionRow = lines.indices.singleOrNull {
+            CouponOcrRoleClassifier.redemptionAction(lines[it]) != null
+        } ?: return false
+        return codeRow < actionRow &&
+            CouponOcrRoleClassifier.hasCandidateOffer(lines.take(codeRow).joinToString("\n"))
+    }
+
     fun apply(
         proposals: List<RegionProposal>,
         spans: List<OcrTextSpan>,

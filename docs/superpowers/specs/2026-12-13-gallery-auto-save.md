@@ -202,3 +202,30 @@ ownership, accepted readings, model policy and all write gates. Check the
 four-card input, both code choices, negative controls, zero writes before
 review, four reviewed saves and intact edits on replay. Distinguish confirmed
 readings from typed corrections. Revert the scoped commit for rollback.
+
+## Revision 10, December 14, 2026
+
+Reduce time to review a fully measured grid without asking the user to
+crop. The app orchestrator owns this high-risk local debug change on
+codex/gallery-harness-flow from 243e23941. No publication or rollout.
+
+Only a new Gallery review-only session can opt in. Exclude automatic
+attempts even on rollback. Keep the primary measurements unowned. Require
+the revision 5 independent grid, a separate offer, code token and later
+redemption action on every measured cell, the existing role, selection
+and ownership checks and full-resolution closure of every cell. Fall
+back to normal one-shot vision if any proof fails. Never reinterpret
+a failed vision request as acceptance.
+
+For isolated review cells with grounded fields and no expiry evidence,
+leave expiry unknown instead of asking the model solely about missing
+expiry. Keep the verifier for other uncertainty. Preserve lookalike
+review, crop identity and all save gates.
+
+Use D027 only and synthetic controls. Exercise real workers on the
+disposable emulator with both simulated code choices. Verify no
+inference, zero initial writes, four confirmed records, edit and replay.
+On the Moto, run the separate gridVisionIsolation probe once, on the
+hash-checked input, with neither health check nor wallet access. Time
+layout and isolated JPEG crop analysis separately. Restore test packages.
+Revert this scoped commit for rollback.

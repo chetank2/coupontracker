@@ -1,6 +1,14 @@
 package com.example.coupontracker.extraction
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import com.example.coupontracker.worker.CandidateCropExtractionService
+import com.example.coupontracker.worker.CandidateCropReadyAnalysis
+import com.example.coupontracker.domain.usecase.CandidateFieldReviewPolicy
+import java.io.ByteArrayOutputStream
+import io.mockk.coEvery
+import io.mockk.mockk
 import android.content.ContextWrapper
 import android.content.pm.ApplicationInfo
 import android.net.Uri
@@ -47,9 +55,11 @@ class PhoneVisionIsolationTest {
 
     @Test fun single() = runProbe(single = true)
 
-    private fun runProbe(single: Boolean) = runBlocking {
+    @Test fun grid() = runProbe(single = true, grid = true)
+
+    private fun runProbe(single: Boolean, grid: Boolean = false) = runBlocking {
         val args = InstrumentationRegistry.getArguments()
-        assumeTrue(args.getString(if (single) "singleVisionIsolation" else "phoneVisionIsolation") == "true")
+        assumeTrue(args.getString(if (grid) "gridVisionIsolation" else if (single) "singleVisionIsolation" else "phoneVisionIsolation") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         check(Process.myUserHandle() == android.os.UserHandle.getUserHandleForUid(0))
@@ -77,6 +87,15 @@ class PhoneVisionIsolationTest {
             }
         }
         check(files.indices.map(expected::getString).distinct().size == files.size)
+        if (grid) {
+            check(expected.getString(0) == "6c567680b29fc7d2530c6dc63c5103a9745339ef96a7cdd7efe83d29e96f9353")
+            hilt.inject()
+            val row = JSONObject().put("sha256", expected.getString(0))
+            cases.put(row)
+            measureGrid(context, files.single(), row, ::checkpoint)
+            checkpoint("COMPLETE")
+            return@runBlocking
+        }
         check(ModelPaths.isGemmaVisionInstalled(context))
         val model = ModelPaths.getGemmaVisionModelFile(context)
         check(model.canonicalFile == File(File(context.filesDir.canonicalFile, "gemma"), model.name) && model.digest() == args.getString("couponModelSha256"))
@@ -216,6 +235,77 @@ class PhoneVisionIsolationTest {
         } finally {
             prefs.edit().clear().commit()
             context.deleteSharedPreferences(name)
+        }
+    }
+
+    private suspend fun measureGrid(context: Context, file: File, row: JSONObject, checkpoint: (String) -> Unit) {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        val verifier = mockk<CandidateCropVisualStateVerifier>()
+        row.put("layoutEntries", 0).put("fieldEntries", 0).put("admissions", 0)
+        fun unexpected(key: String): Nothing {
+            row.put(key, row.getInt(key) + 1)
+            checkpoint("UNEXPECTED_INFERENCE")
+            error(key)
+        }
+        coEvery { vision.prepareLayoutSessionInference() } coAnswers { unexpected("layoutEntries") }
+        coEvery { verifier.verify(any(), any(), any()) } coAnswers { unexpected("fieldEntries") }
+        val engine = CandidateLayoutProposalEngine(context, ocr, vision, MeasuredCropVerificationRenderer())
+        val service = CandidateCropExtractionService(ocr, verifier)
+        val session = UUID.randomUUID().toString()
+        checkpoint("GRID")
+        val start = SystemClock.elapsedRealtime()
+        val layout = engine.resolve(session, Uri.fromFile(file).toString(), hybridReview = true,
+            allowUnownedRecovery = true, allowReviewGrid = true) { unexpected("admissions") }
+        val fieldsStart = SystemClock.elapsedRealtime()
+        row.put("layoutMs", fieldsStart - start).put("requested", layout.gemmaRequested)
+        val bitmap = layout.bitmap
+        try {
+            check(layout.corroboratedReviewGrid && !layout.gemmaRequested && !layout.gemmaInferenceStarted)
+            check(layout.regions.size == 4 && CandidateSelectionPolicy.decide(layout.regions).all { it.selected })
+            val regions = JSONArray()
+            row.put("regions", regions)
+            checkpoint("FIELDS")
+            for (region in layout.regions) {
+                check(region.boundaryValidated && !region.ownershipAmbiguous && region.measuredClosure == null)
+                val exclusion = region.cropExclusionBounds(layout.regions)
+                val caption = layout.gridMerchantCaptions[region.bounds]?.takeIf { area ->
+                    exclusion.none { it.intersection(region.bounds.copy(bottom = area.bottom)) != null }
+                }
+                val expanded = caption?.let { region.bounds.copy(bottom = it.bottom) } ?: region.bounds
+                val crop = requireNotNull(CropPaddingPolicy.paddedOrNull(expanded, bitmap.width, bitmap.height, exclusion, 8))
+                val source = Bitmap.createBitmap(bitmap, crop.left, crop.top, crop.width, crop.height)
+                val bytes = ByteArrayOutputStream()
+                try {
+                    check(source.compress(Bitmap.CompressFormat.JPEG, 96, bytes))
+                } finally {
+                    source.recycle()
+                }
+                val jpeg = requireNotNull(BitmapFactory.decodeByteArray(bytes.toByteArray(), 0, bytes.size()))
+                val fields = try {
+                    service.analyze(jpeg, java.util.Date(), true, false, "MEDIASTORE_MEDIUM", 0.8,
+                        spanIdPrefix = region.candidateId, merchantCaptionBounds = caption?.let {
+                            PixelBounds(it.left - crop.left, it.top - crop.top, it.right - crop.left, it.bottom - crop.top)
+                        }, reviewContext = context, reviewGrid = true) { unexpected("admissions") } as CandidateCropReadyAnalysis
+                } finally {
+                    jpeg.recycle()
+                }
+                val code = requireNotNull(fields.code)
+                check(fields.storeSupported && fields.offerSupported && fields.codeSupported)
+                check(!fields.visualStateRequired && fields.visualVerification == null)
+                regions.put(JSONObject().put("box", region.bounds.box()).put("crop", crop.box())
+                    .put("expirySupported", fields.expirySupported)
+                    .put("codeReview", CandidateFieldReviewPolicy.hasLookalikes(code))
+                    .put("amountReview", fields.reviewReadings.any { it.visualAmount }))
+            }
+            val end = SystemClock.elapsedRealtime()
+            row.put("fieldsMs", end - fieldsStart).put("totalMs", end - start)
+            checkpoint("MEASURED")
+            val results = List(regions.length()) { regions.getJSONObject(it) }
+            check(results.count { it.getBoolean("expirySupported") } == 2)
+            check(results.count { it.getBoolean("amountReview") } == 2)
+            check(results.any { it.getBoolean("codeReview") })
+        } finally {
+            bitmap.recycle()
         }
     }
 

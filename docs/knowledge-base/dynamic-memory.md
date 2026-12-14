@@ -7883,3 +7883,38 @@ Tests/evidence:
   This covers one layout with simulated choices, not real UI taps,
   broader accuracy or inference speed. Revert this scoped commit to
   restore the prior review behavior and keep the same save gates.
+
+## 2026-12-14 — Avoid redundant vision on proven Gallery review grids
+
+- Incident and first loss. D027 spent 89,460 ms on one Moto layout call.
+  CandidateLayoutProposalEngine routed even a complete independent grid
+  to vision. CandidateCropExtractionService also requested visual checks
+  when only expiry was missing.
+- Cause and missed coverage. Recovery skipped the normal repeated-grid
+  role check. Screen OCR merged or dropped code and action rows. Earlier
+  emulator tests replayed the layout decision and used an unavailable
+  model, hiding the cost of both requests.
+- Prevention. LayoutResolutionWorker opts in only for a fresh Gallery
+  review session. After one-to-one geometry checks, require an offer,
+  single code token and later action in each cell's own bounded OCR,
+  RepeatedGridCouponRolePolicy, selection and original-pixel closure on
+  all cells. Uncertain cells retain one-shot fallback. The temporary
+  reads cannot supply fields. CandidateVerificationWorker checks current
+  disjoint peers. Keep expiry UNKNOWN for review when no signal or
+  conflict exists and all other checks pass. Preserve all write gates.
+- Evidence. On D027 the isolated Moto probe measured 6,973 ms layout
+  and 3,399 ms crop analysis, 10,372 ms combined. Four unchanged crops,
+  no model entries, two amount checks, three code checks and two supported
+  expiries. The phone did no wallet work. The final test APK differs
+  only in GridReviewFlowTest, which replaced the layout replay with
+  strict zero-call checks. Production and PhoneVisionIsolationTest match
+  the phone run. On the disposable emulator both simulated O and 0
+  choices saved four after review, zero before, preserving the edit and
+  count on replay. The separate grid probe also passed on the emulator.
+  45 focused tests and 1,495 host tests passed, six skipped. Both debug
+  APKs and candidate and framework checks passed.
+- Quality and remaining prevention gap. Good for this measured layout.
+  The prior model time and new combined timing have different scopes.
+  No speed claim for uncertain layouts or the model itself. Keep testing
+  weak geometry, missing action and expiry headings. Broader grids and
+  real review taps remain unproven. Roll back this commit if needed.

@@ -1,6 +1,8 @@
 package com.example.coupontracker.worker
 
 import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
+import com.example.coupontracker.domain.processing.SourceType
+import com.example.coupontracker.data.local.CouponProcessingSession
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -47,6 +49,11 @@ import dagger.assisted.AssistedInject
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
+
+internal fun CouponProcessingSession.allowsReviewGrid(): Boolean =
+    sourceType == SourceType.GALLERY.name && layoutRevision == 0 && persistedCouponCount == 0 &&
+        configuredMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name &&
+        effectiveMode == configuredMode && rolloutMode == configuredMode && !GalleryAutoSavePolicy.isGalleryAttempt(this)
 
 /**
  * Layout work is intentionally Coupon-write-free. It persists owned crops for
@@ -154,6 +161,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 hybridReview = session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name ||
                     GalleryAutoSavePolicy.isGalleryAttempt(session),
                 allowUnownedRecovery = session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name,
+                allowReviewGrid = session.allowsReviewGrid(),
                 gemmaOneShot = object : LayoutGemmaOneShot {
                     override suspend fun reserve(kind: LayoutGemmaRequestKind): Boolean =
                         stageLeaseCoordinator.claimLayoutGemmaOneShot(
