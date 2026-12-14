@@ -1,6 +1,6 @@
 # Preserve both histories in PR 185
 
-Revision 2, 2026-12-14. The repository owner requested conflict resolution,
+Revision 3, 2026-12-14. The repository owner requested conflict resolution,
 testing and merge without losing code or data. The orchestrator owns delivery,
 Developer owns local integration and Room compatibility, and Tester verifies
 each phase independently. Risk is CRITICAL because an upgrade can silently
@@ -49,6 +49,21 @@ Limit this follow-up to the DAO, repository fallback, reminder worker,
 their unit and Android tests, this revision and the knowledge base. Hold
 delivery on failures. Revert this follow-up separately if needed and keep
 the upgrade protection in place.
+
+## UTC CI regression from a30f98af3
+
+Validator Test Suite run 49342643664 exposed a host time zone dependency
+in three field-label expiry tests. This test-only correction has MEDIUM
+risk because a mistaken assertion could hide a date regression. The full
+PR remains CRITICAL.
+
+Use Asia/Kolkata for capture and calendar conversion in the screenshot
+harness and the affected field-label merge case. Keep the exact expected
+dates, fixtures, legacy merge helpers, app and workflow unchanged. Run both
+complete classes in separate UTC and Asia/Kolkata processes. Run the full
+debug and release suites and assemble debug in UTC. Retain prior emulator
+evidence at its tested revision. Revert this test correction separately
+if needed and hold publication pending fresh verification and authority.
 
 ## Delivery
 

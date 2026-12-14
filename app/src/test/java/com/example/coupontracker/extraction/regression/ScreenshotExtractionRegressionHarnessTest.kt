@@ -551,22 +551,19 @@ class ScreenshotExtractionRegressionHarnessTest {
     )
 
     private companion object {
-        private val captureDate: Date = Date.from(
-            LocalDate.of(2026, 6, 28)
-                .atStartOfDay(ZoneId.systemDefault())
-                .toInstant()
-        )
+        private val indiaZone = ZoneId.of("Asia/Kolkata")
+        private val captureDate = localDate(2026, 6, 28)
 
         private fun localDate(year: Int, month: Int, day: Int): Date {
             return Date.from(
                 LocalDate.of(year, month, day)
-                    .atStartOfDay(ZoneId.systemDefault())
+                    .atStartOfDay(indiaZone)
                     .toInstant()
             )
         }
     }
 
     private fun Date.toLocalDate(): LocalDate {
-        return toInstant().atZone(ZoneId.systemDefault()).toLocalDate()
+        return toInstant().atZone(indiaZone).toLocalDate()
     }
 }

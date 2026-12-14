@@ -435,15 +435,16 @@ class VisionEvidenceMergePolicyTest {
             )
         )
 
+        val indiaZone = ZoneId.of("Asia/Kolkata")
         val merged = policy.mergeFieldLabels(
             current = base,
             vision = vision,
             rawOcr = rawOcr,
             visionInput = cropInput(),
-            captureTimestamp = localDate(2026, 8, 6)
+            captureTimestamp = Date.from(LocalDate.of(2026, 8, 6).atStartOfDay(indiaZone).toInstant())
         )
 
-        assertEquals(localDate(2026, 8, 20).toLocalDate(), merged.expiryDate?.toLocalDate())
+        assertEquals(LocalDate.of(2026, 8, 20), merged.expiryDate?.toInstant()?.atZone(indiaZone)?.toLocalDate())
         assertEquals(Coupon.ExpiryState.PRESENT, merged.expiryState)
         assertEquals(Coupon.CleanupStatus.FAILED, merged.cleanupStatus)
         assertTrue(merged.needsAttention)

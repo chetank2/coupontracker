@@ -8071,3 +8071,23 @@ Tests/evidence:
   Android test checks notification identity, stale inputs and boot behavior.
 - Remaining prevention gap: Good coverage of worker execution. Direct
   worker tests do not measure OS scheduling delays or simulate a reboot.
+
+## 2026-12-14 — Field-label expiry tests on UTC runners
+
+- Incident/failure: Validator Test Suite run 49342643664 failed three of
+  1,509 debug tests. A local UTC replay reproduced the MakeMyTrip, BigBasket
+  and OCR expiry contradiction failures.
+- First loss: The assertions converted midnight in India to the preceding
+  UTC calendar date.
+- Root cause: ModelExpiryNormalizer uses Asia/Kolkata. The test fixtures
+  and assertions implicitly used the host time zone for field labels.
+- Why previous process missed it: The local Mac test environment matched
+  the expected calendar date. No UTC replay covered that boundary.
+- Prevention added: ScreenshotExtractionRegressionHarnessTest and the
+  affected VisionEvidenceMergePolicyTest case now construct capture dates
+  and read field-label expiries in Asia/Kolkata. The original expected dates
+  and legacy merge helpers remain unchanged. All 31 tests in both classes
+  passed in separate Java 17 UTC and Asia/Kolkata runs with zero skips.
+- Remaining prevention gap: Good coverage for the reported failures.
+  Repeat both zones for future field-label tests. Other date paths may
+  use different contracts and need separate evidence.
