@@ -7671,3 +7671,24 @@ Tests/evidence:
   check on this exact commit. Readback alone does not exclude a
   concurrent update between writing and reading. Roll back this
   change independently of the gallery integration.
+
+## 2026-12-14 — Diagnostic rough isolation on a disposable emulator
+
+- Incident and first loss. Returning measured regions with no verified
+  ownership ends layout before rough vision recovery can be measured.
+- Root cause. A nonempty set of measured surfaces can contain zero safe
+  coupon boxes. Previous end-to-end checks proved a safe refusal, leaving
+  the separate recovery path untested.
+- Prevention added. An opt-in Android test checks the emulator, fixture
+  hashes and real vision installation before one health check and at most
+  one rough-seed call. An empty vision slot may receive a verified model
+  through the ordinary importer. It records admissions, stage, latency,
+  boxes and rejection reasons in private storage without opening a coupon
+  session. Refined boxes confer no save authority.
+- Evidence and quality. All 29 focused tests passed. The full suite passed
+  1,479 with six skipped. Both debug APKs built. Candidate and agent
+  invariants passed. MCP available, isolated graph incomplete, confirmed
+  through the primary graph and isolated source.
+- Remaining prevention gap. The separate Tester run determines whether
+  real inference and useful refinement are possible. No application code
+  changed. Removing the diagnostic does not alter production routing.
