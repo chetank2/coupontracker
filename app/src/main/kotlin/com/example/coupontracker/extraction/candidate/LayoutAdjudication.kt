@@ -9,8 +9,7 @@ import android.graphics.RectF
 import kotlin.math.roundToInt
 import com.example.coupontracker.domain.processing.CandidateCompleteness
 import com.example.coupontracker.domain.processing.CandidateRegionType
-import com.example.coupontracker.llm.gemma.StrictJsonEnvelopeNormalizer
-import com.example.coupontracker.llm.gemma.StrictJsonEnvelopeResult
+import java.util.Locale
 import javax.inject.Inject
 import org.json.JSONException
 import org.json.JSONObject
@@ -191,31 +190,101 @@ class MeasuredCropVerificationRenderer @Inject constructor() {
 class LayoutAdjudicationJsonParser {
     fun parse(raw: String, expectedProposalIds: Set<String>): LayoutAdjudication {
         require(expectedProposalIds.isNotEmpty()) { "No proposals supplied for adjudication" }
-        val envelope = StrictJsonEnvelopeNormalizer.inspect(raw)
-        require(envelope is StrictJsonEnvelopeResult.Complete) { "Invalid adjudication envelope" }
-        val root = JSONObject(envelope.canonicalJson)
-        require(root.length() == 2 && root.opt("v") == 4) { "Invalid layout-adjudication-v4 root" }
-        val items = requireNotNull(root.optJSONArray("p")) { "Missing proposal rows" }
-        require(items.length() == expectedProposalIds.size) { "Unexpected proposal count" }
-        val remaining = expectedProposalIds.toMutableSet()
-        val parsed = List(items.length()) { index ->
-            val row = requireNotNull(items.optJSONArray(index)) { "Expected a proposal array" }
-            require(row.length() == 5) { "Expected ID, role, edges, foreground and modal" }
-            val id = row.get(0)
-            require(id is String && remaining.remove(id)) { "Unknown or duplicate proposal ID" }
-            val role = when (row.get(1)) {
-                true -> VisualRole.COUPON
-                false -> VisualRole.NON_COUPON
-                JSONObject.NULL -> VisualRole.UNKNOWN
-                else -> throw IllegalArgumentException("Invalid proposal role")
+        val root = JSONObject(extractJsonObject(raw))
+        require(root.keySet() == ROOT_KEYS) {
+            "layout-adjudication-v3 root keys must be exactly $ROOT_KEYS"
+        }
+        require(root.getInt("v") == CONTRACT_VERSION) {
+            "Unsupported layout-adjudication contract version"
+        }
+        val items = requireNotNull(root.optJSONArray("p")) {
+            "layout-adjudication-v3 p must be an array"
+        }
+        val seen = linkedSetOf<String>()
+        val parsed = buildList {
+            for (index in 0 until items.length()) {
+                val item = requireNotNull(items.optJSONObject(index)) {
+                    "layout-adjudication-v3 proposal $index must be an object"
+                }
+                require(item.keySet() - "q" == REQUIRED_ITEM_KEYS) {
+                    "layout-adjudication-v3 proposal $index contains missing or forbidden keys"
+                }
+                val id = item.getString("id")
+                require(id in expectedProposalIds) { "Unknown proposal ID '$id'" }
+                require(seen.add(id)) { "Duplicate proposal ID '$id'" }
+                val confidence = (item.opt("q") as? Number)?.toDouble()
+                    ?.takeIf { it.isFinite() && it in 0.0..1.0 }
+                add(
+                    ProposalAdjudication(
+                        proposalId = id,
+                        visualRole = when (item.get("r")) {
+                            true -> VisualRole.COUPON
+                            false -> VisualRole.NON_COUPON
+                            JSONObject.NULL -> VisualRole.UNKNOWN
+                            else -> throw IllegalArgumentException("Invalid boolean role for proposal '$id'")
+                        },
+                        completeness = enumValue(
+                            item.getString("c"),
+                            "completeness",
+                            id
+                        ),
+                        // Modal ranking needs positive booleans. A bad flag
+                        // cannot promote a proposal or invalidate its role.
+                        foreground = item.opt("f") == true,
+                        modal = item.opt("m") == true,
+                        confidence = confidence
+                    )
+                )
             }
-            val edges = CandidateCompleteness.entries.singleOrNull { it.name == row.get(2) }
-            val foreground = row.get(3)
-            val modal = row.get(4)
-            require(edges != null && foreground is Boolean && modal is Boolean) { "Invalid visual state" }
-            ProposalAdjudication(id, role, edges, foreground, modal, confidence = null)
+        }
+        require(seen == expectedProposalIds) {
+            "Missing proposal IDs: ${(expectedProposalIds - seen).sorted().joinToString()}"
         }
         return LayoutAdjudication(parsed)
+    }
+
+    private inline fun <reified T : Enum<T>> enumValue(
+        raw: String,
+        field: String,
+        proposalId: String
+    ): T = runCatching {
+        enumValueOf<T>(raw.trim().uppercase(Locale.ROOT))
+    }.getOrElse {
+        throw IllegalArgumentException("Invalid $field for proposal '$proposalId'")
+    }
+
+    private fun JSONObject.keySet(): Set<String> = buildSet {
+        val iterator = keys()
+        while (iterator.hasNext()) add(iterator.next())
+    }
+
+    private fun extractJsonObject(raw: String): String {
+        val start = raw.indexOf('{')
+        require(start >= 0) { "No JSON object found in adjudication response" }
+        var depth = 0
+        var inString = false
+        var escaped = false
+        for (index in start until raw.length) {
+            val char = raw[index]
+            when {
+                escaped -> escaped = false
+                char == '\\' && inString -> escaped = true
+                char == '"' -> inString = !inString
+                inString -> Unit
+                char == '{' -> depth++
+                char == '}' -> {
+                    depth--
+                    if (depth == 0) return raw.substring(start, index + 1)
+                }
+            }
+        }
+        error("Unterminated JSON object in adjudication response")
+    }
+
+    private companion object {
+        const val CONTRACT_VERSION = 3
+        val ROOT_KEYS = setOf("v", "p")
+        val REQUIRED_ITEM_KEYS = setOf("id", "r", "c", "f", "m")
     }
 }
 

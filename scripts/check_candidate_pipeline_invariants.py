@@ -164,31 +164,11 @@ def main() -> int:
     adjudication = (
         MAIN / "extraction/candidate/LayoutAdjudication.kt"
     ).read_text(encoding="utf-8")
-    parser = adjudication.split("class LayoutAdjudicationJsonParser {", 1)[-1].split("\n}", 1)[0]
-    measured_guards = (
-        "StrictJsonEnvelopeNormalizer.inspect(raw)",
-        'require(root.length() == 2 && root.opt("v") == 4)',
-        'requireNotNull(root.optJSONArray("p"))',
-        "require(items.length() == expectedProposalIds.size)",
-        "val remaining = expectedProposalIds.toMutableSet()",
-        "requireNotNull(items.optJSONArray(index))",
-        "require(row.length() == 5)",
-        "val id = row.get(0)",
-        "require(id is String && remaining.remove(id))",
-        "when (row.get(1))",
-        "true -> VisualRole.COUPON",
-        "false -> VisualRole.NON_COUPON",
-        "JSONObject.NULL -> VisualRole.UNKNOWN",
-        "else -> throw IllegalArgumentException",
-        "CandidateCompleteness.entries.singleOrNull { it.name == row.get(2) }",
-        "val foreground = row.get(3)",
-        "val modal = row.get(4)",
-        "require(edges != null && foreground is Boolean && modal is Boolean)",
-        "ProposalAdjudication(id, role, edges, foreground, modal, confidence = null)",
-    )
-    for guard in measured_guards:
-        if guard not in parser:
-            fail(f"missing measured layout v4 guard: {guard}")
+    if (
+        'require(item.keySet() - "q" == REQUIRED_ITEM_KEYS)' not in adjudication
+        or 'val REQUIRED_ITEM_KEYS = setOf("id", "r", "c", "f", "m")' not in adjudication
+    ):
+        fail("proposal-ID adjudication must enforce exact decision keys and optional diagnostic confidence")
     if "StableAdjudicationProposalId" not in proposal_engine:
         fail("authoritative layout engine lacks stable proposal IDs")
 

@@ -163,3 +163,28 @@ the Moto. Require four equivalent isolated crops and model time below
 110,494 ms. Report whole-probe time separately. Smaller payloads alone
 do not prove lower latency. Keep revision 6 reviewed saves as a separate
 replay control.
+
+## Revision 8, December 14, 2026
+
+Revision 7 lost all four D027 decisions on the Moto. The user still
+needs fast, reliable isolation for the reviewed gallery flow. The app
+orchestrator owns this high-risk local debug change on
+codex/gallery-harness-flow from 53859cb52. No publication or release.
+
+Restore the per-ID version 3 prompt, parser, diagnostics, tests and
+invariant. Try one reduction of explanatory text only. Preserve all
+decision keys, the local evidence, independent edge assessment, SCREEN
+context, negative and unknown roles, foreground and modal judgments.
+Keep existing timeouts, budgets, image size, ownership, fields, review
+and write policy. No output repair or retry.
+
+Check one, four and twelve prompt lengths and the restored negative
+controls. Use the revision 5 single D027 Moto procedure once. Keep the
+shorter prose only for a valid response with four identical owned
+crops and model time below 110,494 ms. Otherwise roll back to the
+exact measured-layout source from bd7df5ae3 and record both results.
+
+Decision. Keep the shorter v3 prose. The v4 phone check produced invalid
+framing and zero usable crops. The single v3 candidate check preserved
+four identical disjoint crops in one request with 89,460 ms model time
+and 125,558 ms for the whole probe. This is a single comparison only.

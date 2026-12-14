@@ -52,28 +52,13 @@ class VisionVerificationPromptsTest {
     fun `adjudication prompt enumerates exact proposal ids without placeholder ids`() {
         val prompt = GemmaVisionPrompts.layoutAdjudication(listOf("R1234", "R5678"))
 
-        assertTrue(prompt.contains("2 rows"))
-        assertTrue(prompt.contains("\"R1234\",\"R5678\""))
-        assertTrue(prompt.contains("""{"v":4,"p":[[ID,ROLE,EDGES,FOREGROUND,MODAL]]}"""))
-        assertFalse(prompt.contains("\"R1234\",true"))
-        assertTrue(prompt.contains("SCREEN"))
-        assertTrue(prompt.contains("No other IDs, text or coordinates"))
-        assertTrue(prompt.contains("redeemed elsewhere"))
-        assertTrue(GemmaVisionPrompts.layoutAdjudication(listOf("R1", "R2"), setOf("R2"))
-            .contains("Local OCR found offers in R2."))
-    }
-
-    @Test
-    fun `measured prompts stay smaller than v3 with and without local evidence`() {
-        // UTF-8 lengths measured on the previous prompt with the same IDs.
-        for ((count, plain, confirmed) in listOf(Triple(1, 800, 893), Triple(4, 953, 1055), Triple(12, 1364, 1493))) {
-            val ids = (1..count).map { "R$it" }
-            val prompt = GemmaVisionPrompts.layoutAdjudication(ids)
-            val offers = GemmaVisionPrompts.layoutAdjudication(ids, ids.toSet())
-            assertFalse(prompt.contains("Local OCR"))
-            assertTrue(offers.contains("Local OCR found offers in all crops"))
-            assertTrue(prompt.toByteArray().size < plain)
-            assertTrue(offers.toByteArray().size < confirmed)
-        }
+        assertTrue(prompt.contains("\"id\":\"R1234\""))
+        assertTrue(prompt.contains("\"id\":\"R5678\""))
+        assertFalse(prompt.contains("\"id\":\"ID\""))
+        assertFalse(prompt.contains("\"r\":\"COUPON\""))
+        assertTrue(prompt.contains("Never create IDs or return coordinates"))
+        assertFalse(prompt.contains("\"role\":\"UNKNOWN\""))
+        assertTrue(prompt.contains("r is a JSON boolean"))
+        assertTrue(prompt.contains("An offer card can lead to details or redemption elsewhere"))
     }
 }

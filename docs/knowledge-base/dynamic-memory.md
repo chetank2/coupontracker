@@ -7827,3 +7827,29 @@ Tests/evidence:
   or continued model accuracy. The orchestrator should compare D027 on
   the same Moto for speed and four isolated crops before rollout. Revert
   this scoped change for rollback.
+
+## 2026-12-14 — Restore per-proposal decisions on the Moto
+
+- Incident and first loss. Version 4 failed at model response framing
+  on D027. One request used 144 prompt and 232 output tokens before
+  FRAMING_INVALID. No decisions or usable crops reached adjudication.
+- Root cause. The compact template did not elicit a valid envelope on
+  this run. Queue delay was zero. No evidence identifies the specific
+  invalid character. Previous size and parser tests used synthetic
+  replies and could not establish model compliance.
+- Prevention. Restore the v3 per-ID template, parser, diagnostics,
+  contract tests and candidate invariant. Trim only explanatory words
+  in GemmaVisionPrompts. Keep the one-request limit, ownership checks,
+  exact field authority and explicit review. Require matching measured
+  crops on the device before accepting latency gains.
+- Evidence and quality. All-offer prompts for one, four and twelve IDs
+  fell from 893/1055/1493 to 757/919/1357 bytes. The orchestrator's
+  D027 precommit comparison on the same Moto and model retained four
+  identical disjoint crops. Vision took 89,460 ms versus 110,494 ms
+  (19.0% lower), the whole probe 125,558 ms versus 145,786 ms. The
+  46 focused tests passed, 1,490 full host tests passed, six skipped,
+  both APKs and both invariant checks passed. MCP available, Kotlin
+  symbols unavailable, checked against source.
+- Remaining gap. This single comparison cannot establish repeatability,
+  wider speed gains or reviewed field accuracy. For regressions restore
+  the measured-layout files from bd7df5ae3 and preserve the review flow.

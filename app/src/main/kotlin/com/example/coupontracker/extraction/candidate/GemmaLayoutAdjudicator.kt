@@ -90,7 +90,7 @@ class GemmaLayoutAdjudicator @Inject constructor(
                 latencyMs = result.latencyMs,
                 diagnostics = listOf(
                     "model=${adapter.mode.name}",
-                    "contract=layout-adjudication-v4",
+                    "contract=layout-adjudication-v3",
                     "classifications=$classifications"
                 )
             )
