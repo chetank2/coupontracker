@@ -26,6 +26,7 @@ sealed interface IntakePresentation {
 
     data class Processing(override val sessionId: String) : IntakePresentation
     data class Saved(override val sessionId: String, val couponId: Long) : IntakePresentation
+    data class SavedGroup(override val sessionId: String) : IntakePresentation
     data class SinglePreview(
         override val sessionId: String,
         val candidate: PersistedCandidatePresentation
@@ -72,14 +73,16 @@ class IntakePresentationAdapter @Inject constructor() {
         ) {
             return IntakePresentation.Processing(sessionId)
         }
-        if (snapshot.session.status == SessionStatus.COMPLETED.name &&
-            snapshot.session.persistedCouponCount == 1
-        ) {
-            val linkedId = snapshot.candidates.filter {
+        val count = snapshot.session.persistedCouponCount
+        if (snapshot.session.status == SessionStatus.COMPLETED.name && count > 0) {
+            val links = snapshot.candidates.filter {
                 it.sessionId == sessionId && it.layoutRevision == snapshot.session.layoutRevision &&
-                    it.status in setOf("AUTO_SAVED", "COMMITTED")
-            }.mapNotNull { it.selectedCouponId }.distinct().singleOrNull()
-            if (linkedId != null && linkedId > 0L) return IntakePresentation.Saved(sessionId, linkedId)
+                    it.supersededByCandidateId == null && it.status in setOf("AUTO_SAVED", "COMMITTED")
+            }.map { it.selectedCouponId }
+            if (links.all { it != null && it > 0L } && links.distinct().size == count) {
+                return if (count == 1) IntakePresentation.Saved(sessionId, requireNotNull(links.first()))
+                else IntakePresentation.SavedGroup(sessionId)
+            }
         }
         val visible = snapshot.candidates
             .filter { it.regionType != CandidateRegionType.FULL_IMAGE_SENTINEL.name }
@@ -137,7 +140,9 @@ class IntakePresentationAdapter @Inject constructor() {
     private fun CouponProcessingCandidate.toPresentation(
         snapshot: CouponProcessingSnapshot
     ): PersistedCandidatePresentation {
-        val candidateEvidence = snapshot.fieldEvidence.filter { it.candidateId == candidateId }
+        val candidateEvidence = snapshot.fieldEvidence.filter {
+            it.sessionId == sessionId && it.candidateId == candidateId
+        }
         val evidence = candidateEvidence.filter {
             it.status == "ACCEPTED"
         }
@@ -154,7 +159,7 @@ class IntakePresentationAdapter @Inject constructor() {
                 activeRevision = snapshot.session.layoutRevision,
                 candidate = this,
                 acceptedBoundaryEvidenceCount = snapshot.boundaryEvidence.count {
-                    it.candidateId == candidateId && it.status == "ACCEPTED" &&
+                    it.sessionId == sessionId && it.candidateId == candidateId && it.status == "ACCEPTED" &&
                         it.layoutRevision == snapshot.session.layoutRevision
                 },
                 hasNonBlankRawCropEvidence = candidateEvidence.hasAcceptedNonBlankRawCropOcr(),
@@ -162,19 +167,19 @@ class IntakePresentationAdapter @Inject constructor() {
                 sourceHeight = snapshot.session.sourceHeight
             )
         )
-        val store = candidateEvidence.unconflictedOcrValue("STORE")
-        val offer = candidateEvidence.unconflictedOcrValue("OFFER")
-        val reviewFields = if (reviewDecision.eligible && selectedCouponId == null) {
+        val reviewFields = if (reviewDecision.eligible && sessionId == snapshot.session.sessionId && selectedCouponId == null) {
             CandidateFieldReviewPolicy.derive(candidateEvidence)
         } else null
         val coupon = if (reviewFields != null) {
-            val code = candidateEvidence.unconflictedOcrValue("CODE")
-            val expiry = candidateEvidence.unconflictedOcrValue("EXPIRY")
+            // Review can withhold a default or display exact caption casing, never add a new identity.
+            val store = candidateEvidence.unconflictedOcrValue("STORE")
+            val offer = candidateEvidence.unconflictedOcrValue("OFFER")
+            val expiry = reviewFields.expiry.prefill
                 ?.toLongOrNull()?.let(::Date)
             Coupon(
-                storeName = store.orEmpty(),
-                description = offer.orEmpty(),
-                redeemCode = code,
+                storeName = reviewFields.store.prefill?.takeIf { it.equals(store, ignoreCase = true) }.orEmpty(),
+                description = reviewFields.offer.prefill?.takeIf { it == offer }.orEmpty(),
+                redeemCode = reviewFields.code.prefill,
                 expiryDate = expiry,
                 imageUri = cropArtifactUri,
                 rawOcrText = cropOcrText,

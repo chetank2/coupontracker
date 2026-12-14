@@ -20,6 +20,7 @@ import com.example.coupontracker.domain.processing.SourceType
 import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
 import com.example.coupontracker.domain.usecase.CandidateReviewCodeAbsence
 import com.example.coupontracker.domain.usecase.CandidateReviewSaveCommand
+import com.example.coupontracker.domain.usecase.CandidateReviewResult
 import com.example.coupontracker.domain.usecase.FailCandidateSessionDeadlineUseCase
 import com.example.coupontracker.domain.usecase.ResolveCandidateReviewUseCase
 import com.example.coupontracker.ui.intake.IntakePresentationAdapter
@@ -206,9 +207,9 @@ class CouponFormReviewDraftZeroWriteTest {
         coVerify(exactly = 0) { resolveCandidateReview.accept(any(), any(), any<CandidateReviewSaveCommand>()) }
     }
 
-    @Test fun multipleDraftsOpenFirstAndOnlySwitchToAnotherEditableId() {
+    private fun multipleDrafts(): CouponProcessingSnapshot {
         val base = reviewRequiredSnapshot()
-        val multiple = base.copy(
+        return base.copy(
             candidates = base.candidates + base.candidates.single().copy(candidateId = "second") +
                 base.candidates.single().copy(candidateId = "diagnostic", ownershipAmbiguous = true),
             fieldEvidence = base.fieldEvidence + base.fieldEvidence.map {
@@ -216,7 +217,10 @@ class CouponFormReviewDraftZeroWriteTest {
             },
             boundaryEvidence = base.boundaryEvidence + base.boundaryEvidence.single().copy(candidateId = "second")
         )
-        every { coordinator.observe(SESSION) } returns flowOf(multiple)
+    }
+
+    @Test fun multipleDraftsOpenFirstAndOnlySwitchToAnotherEditableId() {
+        every { coordinator.observe(SESSION) } returns flowOf(multipleDrafts())
         val viewModel = form()
         viewModel.observeCandidateSession(SESSION)
         assertEquals(CANDIDATE, viewModel.uiState.value.candidateId)
@@ -226,6 +230,36 @@ class CouponFormReviewDraftZeroWriteTest {
         viewModel.reviewCandidate("second")
         assertEquals("Other", viewModel.uiState.value.couponInfo?.storeName)
         coVerify(exactly = 0) { couponRepository.saveOrMergeCoupon(any(), any(), any(), any()) }
+    }
+
+    @Test fun failedSaveKeepsDraftAndCommittedSaveAdvancesWithoutCarryingChoices() {
+        val before = multipleDrafts()
+        val committed = before.copy(
+            session = before.session.copy(persistedCouponCount = 1),
+            candidates = before.candidates.map {
+                if (it.candidateId == CANDIDATE) it.copy(status = "COMMITTED", selectedCouponId = 61L) else it
+            }
+        )
+        every { coordinator.observe(SESSION) } returnsMany listOf(flowOf(before), flowOf(committed))
+        coEvery { resolveCandidateReview.accept(SESSION, CANDIDATE, any<CandidateReviewSaveCommand>()) } returnsMany
+            listOf(CandidateReviewResult.Invalid("Check code"), CandidateReviewResult.Accepted(61L, false))
+        val model = form()
+        model.observeCandidateSession(SESSION)
+        model.selectReviewCodeAlternative(SEVEN_F7)
+        model.saveCoupon("Shop", "Offer", SEVEN_F7, null, "", "file://crop")
+        assertEquals(CANDIDATE, model.uiState.value.candidateId)
+        assertEquals("Check code", model.uiState.value.reviewSaveError)
+        assertEquals(SEVEN_F7, model.uiState.value.selectedCodeAlternative)
+        model.saveCoupon("Shop", "Offer", SEVEN_F7, null, "", "file://crop")
+        model.reviewCandidate(CANDIDATE)
+        val next = model.uiState.value
+        assertEquals("second", next.candidateId)
+        assertEquals("Other", next.couponInfo?.storeName)
+        assertTrue(!next.isSaving && !next.isSaved)
+        assertNull(next.reviewSaveError)
+        assertNull(next.selectedCodeAlternative)
+        assertNull(next.saveResult)
+        coVerify(exactly = 0) { resolveCandidateReview.accept(SESSION, "second", any<CandidateReviewSaveCommand>()) }
     }
 
     private fun assertNotNullReview(state: CouponFormUiState) =

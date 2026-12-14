@@ -288,6 +288,41 @@ class CandidateFieldReviewPolicyTest {
         assertNull(accepted.code.suggestion)
     }
 
+    @Test fun mixedLookalikesRequireConfirmationWithoutInventingAlternatives() {
+        val reader = "candidate_crop_deterministic"
+        listOf("XYO2", "XY0A", "X1AB", "IX23").forEach { code ->
+            val raw = row("RAW_CROP_OCR", code, strategy = reader)
+            val single = row("CODE", code, strategy = reader)
+            val check = CandidateFieldReviewPolicy.derive(listOf(raw, single))
+            assertEquals(FieldReviewLabel.CHECK_THIS, check.code.label)
+            assertNull(check.code.prefill)
+            assertEquals(listOf(code), (check.codeClass as CandidateCodeReviewClass.Disputed).alternatives.map { it.value })
+            val verified = CandidateFieldReviewPolicy.derive(listOf(raw, single, row("CODE", code, strategy = "OCR_ALTERNATE")))
+            assertEquals(code, verified.code.prefill)
+        }
+        listOf("BLUE", "23201", "F23GA").forEach { code ->
+            val rows = listOf(row("RAW_CROP_OCR", code, strategy = reader), row("CODE", code, strategy = reader))
+            assertEquals(code, CandidateFieldReviewPolicy.derive(rows).code.prefill)
+        }
+    }
+
+    @Test fun captionNeedsAdjacentExactOfferAndCurrencyConflictOnlyWithholdsAnUnmarkedAmount() {
+        val raw = row("RAW_CROP_OCR", "Arc\nARC\nSave 700", strategy = "candidate_crop_deterministic")
+        val conflict = row("OFFER", "Save €900", status = "REJECTED", strategy = "PARSER")
+        val rows = listOf(row("STORE", "Arc"), row("OFFER", "Save 700"), conflict)
+        val uncertain = CandidateFieldReviewPolicy.derive(rows + raw)
+        assertEquals("ARC", uncertain.store.prefill)
+        assertEquals(FieldReviewLabel.CHECK_THIS, uncertain.store.label)
+        assertNull(uncertain.offer.prefill)
+        assertNull(uncertain.offer.suggestion)
+        assertEquals(FieldReviewLabel.CHECK_THIS, uncertain.offer.label)
+        assertEquals("Arc", CandidateFieldReviewPolicy.derive(rows + raw.copy(proposedValue = "ARC\nPanel\nSave 700")).store.prefill)
+        assertEquals("Save 700", CandidateFieldReviewPolicy.derive(rows.dropLast(1) + raw).offer.prefill)
+        listOf("Save £700", "Save 70%").forEach { text ->
+            assertEquals(text, CandidateFieldReviewPolicy.derive(listOf(row("OFFER", text), raw, conflict)).offer.prefill)
+        }
+    }
+
     private var sequence = 0
 
     @Test fun visualRereadIsOnlyAnUnconfirmedOffer() {

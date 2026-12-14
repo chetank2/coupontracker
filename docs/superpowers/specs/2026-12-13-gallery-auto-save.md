@@ -111,3 +111,33 @@ closure, selection, rejection and crop viability without coupon text.
 The five-input probe keeps its original opt-in and five-digest requirement.
 Restore the test environment as in revision 4. Revert this scoped commit
 for rollback. No publication or production promotion.
+
+## Revision 6, December 14, 2026
+
+The user wants to save each coupon from one gallery screenshot without
+drawing boxes, leaving ambiguous characters for explicit review. The app
+orchestrator owns this high-risk local debug change on
+codex/gallery-harness-flow from c33106f32.
+
+Keep each verified crop in its own Check coupon form. After a confirmed
+save, advance to the next editable peer from the committed session.
+Never copy a draft, code choice or expiry across coupons. End review only
+after the final eligible peer and recognize a fully saved group on replay.
+Preserve the single-coupon path, automatic-save gates and rejection rules.
+
+On an isolated emulator exercise the four-offer grid with the measured
+phone decisions replayed at the model boundary. Distinguish machine fields
+from simulated answers and exercise both ambiguous character choices.
+Check zero initial writes, distinct crops and records, each explicit save,
+edit and replay without overwrite or duplication. Cover failed save, stale
+selection, invalid geometry, missing evidence and single-card controls.
+No retained data, live phone writes, production rollout or publication.
+Revert the scoped commit for rollback.
+
+Review amendment. A single deterministic crop reading can still contain
+look-alike code characters and the parser can disagree on currency.
+Require confirmation of ambiguous mixed codes, keeping only verbatim
+readings. Leave disputed bare amounts blank for typing. A standalone
+merchant caption immediately before the matched offer may supply the
+case of the same merchant, labelled for checking. Use only current
+candidate evidence. Do not rewrite stored OCR or alter save authority.

@@ -330,6 +330,25 @@ class CouponFormViewModel @Inject constructor(
                         updateState { it.withReviewSaveFailure(reviewResult) }
                         return@launch
                     }
+                    // Room settles the peer list in the same transaction as this reviewed save.
+                    val previous = latestCandidateSnapshot
+                    if (previous != null && previous.candidates.size > 1) {
+                        val fresh = processingCoordinator.observe(reviewSessionId).first()
+                        if (_uiState.value.candidateSessionId != reviewSessionId ||
+                            _uiState.value.candidateId != reviewCandidateId
+                        ) return@launch
+                        if (fresh.session.sessionId == reviewSessionId &&
+                            fresh.session.layoutRevision == previous.session.layoutRevision &&
+                            fresh.session.status == "REVIEW_REQUIRED" &&
+                            fresh.candidates.any { row ->
+                                row.candidateId == reviewCandidateId && row.selectedCouponId == savedCouponId &&
+                                    row.layoutRevision == fresh.session.layoutRevision && row.status == "COMMITTED"
+                            } && presentationAdapter.editableCount(fresh) > 0
+                        ) {
+                            applyCandidateSnapshot(fresh)
+                            return@launch
+                        }
+                    }
                     val savedCoupon = couponRepository.getCouponById(savedCouponId)
                         ?: coupon.copy(id = savedCouponId)
                     updateState {
@@ -461,6 +480,13 @@ class CouponFormViewModel @Inject constructor(
         latestCandidateSnapshot = snapshot
         when (val presentation = presentationAdapter.map(snapshot)) {
             is IntakePresentation.Saved -> loadCouponForEdit(presentation.couponId, savedFromUpload = true)
+            is IntakePresentation.SavedGroup -> updateState {
+                CouponFormUiState(
+                    candidateSessionId = presentation.sessionId,
+                    isSaved = true,
+                    saveResult = CouponSaveResult.ALREADY_SAVED
+                )
+            }
             is IntakePresentation.Processing -> updateState {
                 it.copy(
                     isProcessing = true,
@@ -602,8 +628,7 @@ class CouponFormViewModel @Inject constructor(
     ) {
         val coupon = candidate.coupon ?: return
         updateState {
-            it.copy(
-                isProcessing = false,
+            CouponFormUiState(
                 candidateStage = CandidateFormStage.REVIEW,
                 candidateSessionId = sessionId,
                 candidateId = candidate.candidateId,

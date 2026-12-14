@@ -85,7 +85,13 @@ object CandidateFieldReviewPolicy {
                 review
             }
         }
-        val codeClass = rows.codeClass()
+        val raw = rows.singleOrNull {
+            it.fieldType == "RAW_CROP_OCR" && it.source == "OCR" && it.status == "ACCEPTED" &&
+                it.extractionStrategy == "candidate_crop_deterministic" && !it.proposedValue.isNullOrBlank()
+        }?.proposedValue
+        val offer = rows.textField(ReviewField.OFFER, "OFFER")
+        val store = rows.textField(ReviewField.STORE, "STORE")
+        val codeClass = rows.codeClass(raw)
         val codeSuggestion = rows.pointer("CODE").takeIf { codeClass == CandidateCodeReviewClass.Unreadable }
         val codeLabel = when (codeClass) {
             is CandidateCodeReviewClass.Value,
@@ -96,8 +102,10 @@ object CandidateFieldReviewPolicy {
                 if (codeSuggestion != null) FieldReviewLabel.CHECK_THIS else FieldReviewLabel.COULDNT_READ
         }
         return CandidateReviewFields(
-            store = rows.textField(ReviewField.STORE, "STORE"),
-            offer = rows.textField(ReviewField.OFFER, "OFFER"),
+            store = store.checkedCaption(raw, offer.prefill),
+            offer = if (raw != null && rows.currencyConflict(offer.prefill)) {
+                offer.copy(label = FieldReviewLabel.CHECK_THIS, prefill = null, suggestion = null)
+            } else offer,
             expiry = expiryReview,
             code = CandidateFieldReview(
                 field = ReviewField.CODE,
@@ -143,8 +151,39 @@ object CandidateFieldReviewPolicy {
     private fun List<CouponCandidateFieldEvidence>.firstRejectedReason(fieldType: String): String? =
         firstOrNull { it.fieldType == fieldType && it.status == "REJECTED" && it.reason != null }?.reason
 
-    private fun List<CouponCandidateFieldEvidence>.codeClass(): CandidateCodeReviewClass {
-        unconflictedOcrValue("CODE")?.let { return CandidateCodeReviewClass.Value(it) }
+    private fun CandidateFieldReview.checkedCaption(raw: String?, offer: String?): CandidateFieldReview {
+        if (raw == null || offer == null || prefill == null) return this
+        val caption = raw.lineSequence().map(String::trim).zipWithNext()
+            .singleOrNull { (line, next) -> next == offer && line.equals(prefill, ignoreCase = true) }
+            ?.first ?: return this
+        return if (caption == prefill) this else copy(label = FieldReviewLabel.CHECK_THIS, prefill = caption)
+    }
+
+    private fun List<CouponCandidateFieldEvidence>.currencyConflict(offer: String?): Boolean {
+        if (offer == null || offer.any { it.category == CharCategory.CURRENCY_SYMBOL } ||
+            !offer.split(' ').any { token -> token.isNotEmpty() && token.all(Char::isDigit) }
+        ) return false
+        return any { row ->
+            row.fieldType == "OFFER" && row.source == "OCR" && row.status == "REJECTED" &&
+                row.extractionStrategy == "PARSER" &&
+                row.proposedValue?.any { it.category == CharCategory.CURRENCY_SYMBOL } == true
+        }
+    }
+
+    private fun List<CouponCandidateFieldEvidence>.codeClass(raw: String?): CandidateCodeReviewClass {
+        unconflictedOcrValue("CODE")?.let { value ->
+            val sources = filter {
+                it.fieldType == "CODE" && it.source == "OCR" && it.status == "ACCEPTED" && it.proposedValue == value
+            }.map { it.extractionStrategy }.toSet()
+            if (raw != null && sources.singleOrNull() == "candidate_crop_deterministic" &&
+                value.any(Char::isLetter) && value.any(Char::isDigit) && value.any { it in "O0I1" }
+            ) {
+                return CandidateCodeReviewClass.Disputed(
+                    listOf(CandidateCodeAlternative(value, sources))
+                )
+            }
+            return CandidateCodeReviewClass.Value(value)
+        }
         val readings = filter {
             it.fieldType == "CODE" && it.source == "OCR" && it.status == "REJECTED" &&
                 it.extractionStrategy in CODE_READING_STRATEGIES &&

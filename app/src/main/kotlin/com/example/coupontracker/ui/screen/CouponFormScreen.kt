@@ -158,7 +158,9 @@ fun CouponFormScreen(
         val message = when (result) {
             CouponSaveResult.SAVED -> "Coupon saved successfully"
             CouponSaveResult.UPDATED -> "Coupon updated"
-            CouponSaveResult.ALREADY_SAVED -> "Coupon already saved"
+            CouponSaveResult.ALREADY_SAVED -> if (uiState.savedCoupon == null && uiState.candidateSessionId != null) {
+                "These coupons are already saved"
+            } else "Coupon already saved"
         }
         Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
         if ((editCouponId ?: 0L) > 0L) {

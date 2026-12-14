@@ -502,6 +502,39 @@ class IntakePresentationAdapterTest {
         assertEquals(1, adapter.editableCount(snapshot(listOf(candidate(), candidate(id = "controls")), requiredEvidence())))
     }
 
+    @Test fun onlyDistinctCurrentLinksCompleteAnUploadedGroup() {
+        val first = candidate(status = "COMMITTED").copy(selectedCouponId = 21L)
+        val other = candidate("next", status = "COMMITTED").copy(selectedCouponId = 44L)
+        val original = snapshot(listOf(first, other), emptyList())
+        val complete = original.copy(session = original.session.copy(status = "COMPLETED", persistedCouponCount = 2))
+        assertTrue(adapter.map(complete) is IntakePresentation.SavedGroup)
+        listOf(
+            other.copy(layoutRevision = 1), other.copy(sessionId = "outside"),
+            other.copy(selectedCouponId = 21L), other.copy(selectedCouponId = 0L),
+            other.copy(selectedCouponId = null), other.copy(supersededByCandidateId = "new")
+        ).forEach { invalid ->
+            assertFalse(adapter.map(complete.copy(candidates = listOf(first, invalid))) is IntakePresentation.SavedGroup)
+        }
+    }
+
+    @Test fun reviewCouponCannotBypassWithheldFieldsOrUseAnotherSession() {
+        val reader = "candidate_crop_deterministic"
+        val rows = listOf(
+            evidence("RAW_CROP_OCR", "Sample\nFlat 250 off\nABC0D", strategy = reader),
+            evidence("STORE", "sample"), evidence("OFFER", "Flat 250 off"),
+            evidence("CODE", "ABC0D", strategy = reader),
+            evidence("OFFER", "Flat ₹250 off", status = "REJECTED", strategy = "PARSER")
+        )
+        val input = snapshot(listOf(candidate()), rows)
+        val draft = requireNotNull(adapter.candidate(input, CANDIDATE)?.coupon)
+        assertEquals("Sample", draft.storeName)
+        assertEquals("", draft.description)
+        assertNull(draft.redeemCode)
+        assertEquals(Coupon.CodeState.UNKNOWN, draft.codeState)
+        val different = input.copy(fieldEvidence = rows.dropLast(1) + rows.last().copy(sessionId = "elsewhere"))
+        assertEquals("Flat 250 off", adapter.candidate(different, CANDIDATE)?.coupon?.description)
+    }
+
     private fun snapshot(
         candidates: List<CouponProcessingCandidate>,
         evidence: List<CouponCandidateFieldEvidence>,

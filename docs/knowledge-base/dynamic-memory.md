@@ -7771,3 +7771,35 @@ Tests/evidence:
   screenshot. It did not test field accuracy, saving or unseen layouts.
   Retain the one-request limit and original unowned result when recovery fails.
   Revert this change for rollback.
+
+## 2026-12-14 — Continue confirmed saves across a gallery grid
+
+- Incident and first loss. Four owned crops were available. The form
+  sent a terminal save event after one confirmation. Replay recognized
+  only a single linked record. Some deterministic defaults also contained
+  currency or code conflicts, even on a complete crop.
+- Root cause. CouponFormViewModel treated a single accepted command as
+  session completion. IntakePresentationAdapter rebuilt defaults from
+  accepted raw values independently of CandidateFieldReviewPolicy.
+- Why previous checks missed it. Isolation probes ended at geometry and
+  the prior form scenario expected at most one save per image.
+- Prevention added. Read the committed revision after each multi-card
+  save and advance to an eligible peer with a new draft. Recognize an
+  intact set of current links and return to the wallet on replay. In
+  review only, preserve caption case from the line preceding the offer,
+  withhold conflicting bare amounts and show a single mixed code with
+  look-alike characters as a choice. Preserve raw evidence and save gates.
+- Evidence and quality. Good for reviewed saves. GridReviewFlowTest on
+  disposable API 36 replayed the measured Moto decisions on D027. Real
+  crop OCR supplied four stores, two offers, one code and both printed
+  expiries. Two expiries remained empty. Simulated users supplied two
+  offers and three codes. Independent input variants with digit zero and
+  letter O each wrote zero before review, then four distinct rows, with
+  collection, detail, edit and repeat-upload checks. Host tests covered
+  refusal, stale selection, missing evidence and single-card behavior.
+- Remaining prevention gap. OCR errors remain in the stored readings.
+  Verification of the disputed character still requires the user.
+  Conservative review can also hold a correct reading. The emulator
+  did not exercise live inference or human taps. The app team should
+  check further layouts before broader rollout. Revert this change to
+  restore the previous form behavior.
