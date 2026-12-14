@@ -1,6 +1,9 @@
 package com.example.coupontracker.extraction.candidate
 
 import android.content.Context
+import com.example.couponprototype.CandidateReviewOutcome
+import com.example.couponprototype.FieldDiagnosticState
+import com.example.couponprototype.CandidateCropFieldParser
 import android.graphics.Bitmap
 import android.graphics.Rect
 import com.example.couponprototype.AdmissionBasis
@@ -32,6 +35,7 @@ import com.example.coupontracker.data.processing.CandidateStageScope
 import com.example.coupontracker.data.processing.CandidateStageTerminalOutcome
 import com.example.coupontracker.domain.processing.CandidateCompleteness
 import com.example.coupontracker.domain.processing.CandidatePipelineMode
+import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
 import com.example.coupontracker.domain.processing.CandidateRegionType
 import com.example.coupontracker.extraction.rules.CouponInfo
 import com.example.coupontracker.extraction.rules.TextExtractor
@@ -131,7 +135,11 @@ class HybridCandidateAdapter @Inject constructor(
             if (maxOf(source.width, source.height) > 8192 ||
                 source.width.toLong() * source.height > 16_000_000L) return@withContext null
             val global = CropOcr(context).mlkit(source)
-            val regions = CouponRegionDetector(source).measured(global.lines)
+            val measured = CouponRegionDetector(source).measured(global.lines)
+            val regions = if (measured.size < 2) measured else measured.filterNot {
+                it.fieldAdmission == FieldAdmission.TRUSTED &&
+                    CandidateCropFieldParser.footerOnly(it.bounds, global.lines)
+            }
             if (regions.isEmpty()) return@withContext null
             val spans = global.lines.filterNot { it.bounds.isEmpty }.map { it.span() }
             CandidateLayoutResolution(
@@ -173,7 +181,8 @@ class HybridCandidateAdapter @Inject constructor(
             candidate: CouponProcessingCandidate, session: CouponProcessingSession,
             edge: CouponCandidateBoundaryEvidence
         ): MeasuredRegion {
-            require(session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name)
+            require(session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name ||
+                GalleryAutoSavePolicy.isGalleryAttempt(session))
             require(candidate.ownershipSource == SOURCE && candidate.boundaryValidated &&
                 !candidate.ownershipAmbiguous && candidate.completeness == CandidateCompleteness.COMPLETE.name &&
                 candidate.regionType in setOf(CandidateRegionType.CARD.name, CandidateRegionType.MODAL.name))
@@ -280,7 +289,13 @@ class HybridCandidateAdapter @Inject constructor(
                 relativeExpiry = expiry.relative, expirySupported = expiry.date != null,
                 expiryReviewReason = expiry.reviewReason, visualStateRequired = false, visualVerification = null,
                 ocrSpanIdPrefix = prefix, acceptedSpanIdsByField = ids, ocrSpanIds = refs.map { it.id },
-                spanRefs = refs, ocrEngineIdentity = ENGINE, reviewReadings = notes
+                spanRefs = refs, ocrEngineIdentity = ENGINE, reviewReadings = notes,
+                completeMeasuredFields = row.outcome == CandidateReviewOutcome.COMPLETE &&
+                    listOf(d.store, d.description, d.expiry, d.redeemCode).all {
+                        it.state == FieldDiagnosticState.SUPPORTED && !it.value.isNullOrBlank()
+                    } && ids.size == 4 && notes.none { it.field != "EXPIRY_WORDING" } &&
+                    ownership.codeOwned && ownership.expiryOwned && expiry.date != null &&
+                    expiry.reviewReason == null
             )
         }
     }

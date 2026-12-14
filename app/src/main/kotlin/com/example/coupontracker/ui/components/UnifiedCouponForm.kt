@@ -83,11 +83,11 @@ fun UnifiedCouponForm(
     reviewContent: (@Composable () -> Unit)? = null,
     stackedFields: Boolean = false,
     introText: String? = null,
+    beforeFields: (@Composable () -> Unit)? = null,
     optionsContent: (@Composable ColumnScope.() -> Unit)? = null,
 ) {
     // Date picker state
     var showDatePicker by remember { mutableStateOf(false) }
-    val datePickerState = rememberDatePickerState()
     
     Column(
         modifier = modifier
@@ -98,9 +98,8 @@ fun UnifiedCouponForm(
         introText?.let {
             Text(it, style = BrandTypography.BodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
-        if (reviewContent != null) {
-            reviewContent()
-        } else if (!stackedFields && imageUri != null) {
+        beforeFields?.invoke()
+        if (reviewContent == null && !stackedFields && imageUri != null) {
             CouponFormImage(imageUri)
         }
 
@@ -113,17 +112,16 @@ fun UnifiedCouponForm(
                 modifier = Modifier.fillMaxWidth(),
                 contained = stackedFields,
             )
-            storeSupport?.invoke(this)
             BrandTextField(
                 value = description,
                 onValueChange = onDescriptionChange,
-                label = if (stackedFields) stringResource(R.string.ticket_wallet_form_offer) else "Description",
+                label = if (stackedFields && beforeFields == null) stringResource(R.string.ticket_wallet_form_offer)
+                    else "Description",
                 placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_offer_placeholder) else null,
                 modifier = Modifier.fillMaxWidth(),
                 singleLine = false,
                 contained = stackedFields,
             )
-            descriptionSupport?.invoke(this)
         }
 
         CouponFormSection(title = stringResource(R.string.ticket_wallet_form_redemption_section), panel = reviewContent == null && !stackedFields) {
@@ -153,10 +151,12 @@ fun UnifiedCouponForm(
                             readOnly = true,
                         )
                     }
-                    expirySupport?.invoke(this)
                 }
             }
-            if (reviewContent != null) {
+            if (stackedFields && beforeFields != null) {
+                expiryField(Modifier.fillMaxWidth())
+                codeField(Modifier.fillMaxWidth())
+            } else if (reviewContent != null) {
                 BoxWithConstraints(Modifier.fillMaxWidth()) {
                     if (maxWidth >= 420.dp && LocalDensity.current.fontScale <= 1.15f) {
                         Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
@@ -194,6 +194,10 @@ fun UnifiedCouponForm(
         )
 
         extraContentBeforeActions?.invoke(this)
+        storeSupport?.invoke(this)
+        descriptionSupport?.invoke(this)
+        expirySupport?.invoke(this)
+        reviewContent?.invoke()
 
         if (stackedFields) {
             var showOptions by rememberSaveable { mutableStateOf(false) }
@@ -207,7 +211,7 @@ fun UnifiedCouponForm(
                 modifier = Modifier.heightIn(min = 48.dp),
             )
             if (showOptions) {
-                imageUri?.let { CouponFormImage(it) }
+                if (reviewContent == null) imageUri?.let { CouponFormImage(it) }
                 optionsContent?.invoke(this)
                 CopyCouponDiagnostics(onCopyLogs)
             }
@@ -234,6 +238,10 @@ fun UnifiedCouponForm(
         
         // Date picker dialog
         if (showDatePicker) {
+            val format = remember { pickerDateFormat() }
+            val datePickerState = rememberDatePickerState(
+                initialSelectedDateMillis = runCatching { format.parse(expiryDateString)?.time }.getOrNull()
+            )
             DatePickerDialog(
                 onDismissRequest = { showDatePicker = false },
                 confirmButton = {
@@ -242,7 +250,6 @@ fun UnifiedCouponForm(
                         onClick = {
                             datePickerState.selectedDateMillis?.let { millis ->
                                 val date = Date(millis)
-                                val format = SimpleDateFormat("MM/dd/yyyy", Locale.getDefault())
                                 onExpiryDateStringChange(format.format(date))
                             }
                             showDatePicker = false
@@ -261,6 +268,11 @@ fun UnifiedCouponForm(
             }
         }
     }
+}
+
+internal fun pickerDateFormat() = SimpleDateFormat("MM/dd/yyyy", Locale.getDefault()).apply {
+    timeZone = java.util.TimeZone.getTimeZone("UTC")
+    isLenient = false
 }
 
 @OptIn(ExperimentalMaterial3Api::class)

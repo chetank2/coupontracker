@@ -19,15 +19,12 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -81,7 +78,7 @@ import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.viewmodel.CandidateFormStage
-import com.example.coupontracker.ui.viewmodel.CandidateReviewModel
+import com.example.coupontracker.ui.review.CouponSelector
 import com.example.coupontracker.ui.viewmodel.CouponFormUiState
 import com.example.coupontracker.util.ExtractionLogBuffer
 import java.text.SimpleDateFormat
@@ -116,13 +113,17 @@ fun CouponFormScreen(
         ?.takeIf { it.isNotBlank() }
         ?.let { Uri.parse(it) }
 
-    // Form fields
-    var storeName by remember { mutableStateOf(uiState.couponInfo?.storeName ?: "") }
-
-    var description by remember { mutableStateOf(uiState.couponInfo?.description ?: "") }
-    var code by remember { mutableStateOf(uiState.couponInfo?.redeemCode ?: "") }
-    var expiryDateString by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf(uiState.couponInfo?.category ?: "") }
+    val info = uiState.couponInfo
+    val currentId = uiState.candidateId
+    val initialExpiry = remember(info) {
+        info?.expiryDate?.let { SimpleDateFormat("MM/dd/yyyy", Locale.getDefault()).format(it) }.orEmpty()
+    }
+    var storeName by remember(currentId, info) { mutableStateOf(info?.storeName.orEmpty()) }
+    var description by remember(currentId, info) { mutableStateOf(info?.description.orEmpty()) }
+    var code by remember(currentId, info) { mutableStateOf(info?.redeemCode.orEmpty()) }
+    var expiryDateString by remember(currentId, info) { mutableStateOf(initialExpiry) }
+    var pickerConfirmed by remember(currentId, info) { mutableStateOf(false) }
+    var category by remember(currentId, info) { mutableStateOf(info?.category.orEmpty()) }
 
     LaunchedEffect(editCouponId) {
         val id = editCouponId ?: return@LaunchedEffect
@@ -149,35 +150,6 @@ fun CouponFormScreen(
     LaunchedEffect(processingSessionId, processingCandidateId, editCouponId) {
         if (isEditing) return@LaunchedEffect
         processingSessionId?.let { viewModel.observeCandidateSession(it, processingCandidateId) }
-    }
-
-    LaunchedEffect(uiState.multiPreviewSessionId) {
-        if (isEditing) return@LaunchedEffect
-        uiState.multiPreviewSessionId?.let { sessionId ->
-            navController.navigate(Screen.MultiCandidatePreview.createRoute(sessionId)) {
-                launchSingleTop = true
-            }
-            viewModel.consumeMultiPreviewNavigation()
-        }
-    }
-
-    // Update form fields when coupon info changes
-    LaunchedEffect(uiState.couponInfo) {
-        uiState.couponInfo?.let { info ->
-            storeName = info.storeName
-            description = info.description
-            code = info.redeemCode ?: ""
-            category = info.category ?: ""
-
-            // Format expiry date if available
-            val expiryDate = info.expiryDate
-            if (expiryDate != null) {
-                val format = SimpleDateFormat("MM/dd/yyyy", Locale.getDefault())
-                expiryDateString = format.format(expiryDate)
-            } else {
-                expiryDateString = ""
-            }
-        }
     }
 
     // Handle save result
@@ -210,7 +182,16 @@ fun CouponFormScreen(
 
     val ticketWalletReview = !isEditing &&
         uiState.candidateStage == CandidateFormStage.REVIEW && uiState.candidateId != null
+    val savedUpload = !isEditing && uiState.editingCoupon != null
+    val uploadChanged = uiState.editingCoupon?.let { saved ->
+        saved.storeName != storeName || saved.description != description ||
+            saved.redeemCode.orEmpty() != code || saved.category.orEmpty() != category ||
+            initialExpiry != expiryDateString
+    } == true
+    val recovery = !isEditing && uiState.couponInfo == null &&
+        uiState.candidateStage in setOf(CandidateFormStage.REVIEW_REQUIRED, CandidateFormStage.FAILED)
     val saveCoupon: () -> Unit = save@{
+        if (recovery || uiState.candidateId != viewModel.uiState.value.candidateId) return@save
         if (isEditing && !canSaveEdit(viewModel.uiState.value)) return@save
 
         val expiryDate = try {
@@ -230,7 +211,8 @@ fun CouponFormScreen(
             code = code,
             expiryDate = expiryDate,
             category = category,
-            imageUri = previewImageUriString?.takeIf { it.isNotBlank() }
+            imageUri = previewImageUriString?.takeIf { it.isNotBlank() },
+            expiryPicked = pickerConfirmed
         )
     }
 
@@ -268,12 +250,19 @@ fun CouponFormScreen(
                     enabled = canSaveEdit(uiState),
                     onSave = saveCoupon,
                 )
+            } else if (savedUpload) {
+                CouponTaskFormSaveBar(
+                    text = stringResource(R.string.ticket_wallet_form_save_changes),
+                    isSaving = uiState.isSaving,
+                    enabled = uploadChanged && storeName.isNotBlank() && description.isNotBlank() && !uiState.isSaving,
+                    onSave = saveCoupon,
+                )
             } else if (ticketWalletReview) {
                 Surface(color = MaterialTheme.colorScheme.surface) {
                     BrandButton(
                         text = if (uiState.isSaving) stringResource(R.string.ticket_wallet_saving) else stringResource(R.string.ticket_wallet_save_coupon),
                         onClick = saveCoupon,
-                        enabled = storeName.isNotBlank() && !uiState.isSaving,
+                        enabled = storeName.isNotBlank() && description.isNotBlank() && !uiState.isSaving,
                         leadingPainter = painterResource(R.drawable.ticket_wallet_check),
                         modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
                             .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ExtraSmall)
@@ -330,7 +319,7 @@ fun CouponFormScreen(
                 message = "You can leave this screen. This upload keeps the same processing session and will not start again.",
                 imageUri = previewImageUriString,
                 onBack = { navController.popBackStack() },
-                onHome = {
+                onAction = {
                     navController.navigate(Screen.Home.route) {
                         popUpTo(Screen.Home.route) { inclusive = true }
                     }
@@ -340,46 +329,14 @@ fun CouponFormScreen(
                     .fillMaxSize()
                     .padding(paddingValues)
             )
-        } else if (!isEditing && uiState.candidateStage == CandidateFormStage.REVIEW_REQUIRED) {
-            CandidateReviewPanel(
-                title = "Coupon needs review",
-                message = uiState.error
-                    ?: "The coupon could not be isolated with enough evidence to show editable extracted fields.",
-                candidates = uiState.candidateReviewModels,
-                onReviewCandidate = viewModel::reviewCandidate,
-                onSelectCrop = uiState.userCropTarget?.let { target ->
-                    {
-                        navController.navigate(
-                            Screen.UserCrop.createRoute(target.sessionId, target.layoutRevision)
-                        )
-                    }
-                },
-                onBack = { navController.popBackStack() },
-                onHome = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Home.route) { inclusive = true }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
-            )
-        } else if (!isEditing && uiState.candidateStage == CandidateFormStage.FAILED &&
-            uiState.couponInfo == null
-        ) {
+        } else if (recovery) {
             CandidateStatusPanel(
-                title = "Coupon extraction failed",
-                message = uiState.error ?: "No reviewable coupon was found.",
+                title = stringResource(R.string.gallery_no_draft),
+                message = stringResource(R.string.ticket_wallet_queue_recovery_hint),
                 imageUri = previewImageUriString,
                 onBack = { navController.popBackStack() },
-                onHome = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Home.route) { inclusive = true }
-                    }
-                },
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues)
+                onAction = { navController.navigate(Screen.ManualEntry.route) },
+                modifier = Modifier.fillMaxSize().padding(paddingValues)
             )
         } else {
             val reviewFields = uiState.reviewFields
@@ -403,6 +360,7 @@ fun CouponFormScreen(
                 expiryDateString = expiryDateString,
                 onExpiryDateStringChange = {
                     expiryDateString = it
+                    pickerConfirmed = true
                 },
                 category = category,
                 onCategoryChange = { category = it },
@@ -416,15 +374,23 @@ fun CouponFormScreen(
                     ExtractionLogBuffer.appendInfo(TAG, "Log data copied to clipboard from compose UI (${logText.length} chars)")
                 },
                 isSaving = uiState.isSaving,
-                error = uiState.error?.takeUnless { ticketWalletReview && it == "AWAITING_USER_CONFIRMATION" },
+                error = uiState.error,
+                introText = when {
+                    savedUpload -> stringResource(R.string.gallery_coupon_saved)
+                    ticketWalletReview -> stringResource(R.string.gallery_coupon_unsaved)
+                    else -> null
+                },
+                beforeFields = if (isEditing) null else {
+                    {
+                        CouponSelector(
+                            uiState.editableCandidateIds, uiState.candidateId, !uiState.isSaving, viewModel::reviewCandidate
+                        )
+                    }
+                },
                 extraContentBeforeActions = if (
                     uiState.candidateStage == CandidateFormStage.REVIEW
                 ) {
                     {
-                        Text(
-                            text = "Confirm missing coupon details",
-                            style = MaterialTheme.typography.titleSmall
-                        )
                         if (code.isBlank()) {
                             Text(
                                 text = "Redeem code",
@@ -518,7 +484,7 @@ fun CouponFormScreen(
                         )
                     }
                 } else null,
-                stackedFields = isEditing,
+                stackedFields = isEditing || savedUpload || ticketWalletReview,
                 modifier = Modifier.fillMaxSize().padding(paddingValues)
                     .then(if (ticketWalletReview || isEditing) Modifier.consumeWindowInsets(paddingValues) else Modifier)
                     .padding(horizontal = if (ticketWalletReview || isEditing) BrandSpacing.CardPadding else BrandSpacing.ContentEdge)
@@ -594,90 +560,12 @@ private fun ReviewSourcePanel(
 }
 
 @Composable
-private fun CandidateReviewPanel(
-    title: String,
-    message: String,
-    candidates: List<CandidateReviewModel>,
-    onReviewCandidate: (String) -> Unit,
-    onSelectCrop: (() -> Unit)?,
-    onBack: () -> Unit,
-    onHome: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val context = LocalContext.current
-    LazyColumn(
-        modifier = modifier.padding(BrandSpacing.ContentEdge),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        item {
-            Text(text = title, style = MaterialTheme.typography.headlineSmall)
-            Spacer(modifier = Modifier.height(12.dp))
-            Text(
-                text = message,
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-        items(candidates, key = { it.candidateId }) { candidate ->
-            HorizontalDivider()
-            Text(
-                text = "${candidate.completeness.replace('_', ' ')} · ${candidate.status.replace('_', ' ')}",
-                style = MaterialTheme.typography.titleSmall
-            )
-            candidate.imageUri?.takeIf(String::isNotBlank)?.let { uri ->
-                AsyncImage(
-                    model = ImageRequest.Builder(context).data(uri).crossfade(true).build(),
-                    contentDescription = "Detected coupon crop",
-                    contentScale = ContentScale.Fit,
-                    modifier = Modifier.fillMaxWidth().height(200.dp)
-                )
-            }
-            candidate.acceptedFields.forEach { (field, value) ->
-                Text("${field.lowercase().replaceFirstChar(Char::uppercase)}: $value")
-            }
-            candidate.reason?.takeIf(String::isNotBlank)?.let { reason ->
-                Text(
-                    text = reason,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-            if (candidate.canReview) {
-                OutlinedButton(onClick = { onReviewCandidate(candidate.candidateId) }) {
-                    Text("Review this coupon")
-                }
-            }
-        }
-        onSelectCrop?.let { selectCrop ->
-            item {
-                Button(onClick = selectCrop, modifier = Modifier.fillMaxWidth()) {
-                    Text("Select coupon area")
-                }
-            }
-        }
-        item {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
-                    Text("Back")
-                }
-                Button(onClick = onHome, modifier = Modifier.weight(1f)) {
-                    Text("Home")
-                }
-            }
-        }
-    }
-}
-
-@Composable
 private fun CandidateStatusPanel(
     title: String,
     message: String,
     imageUri: String?,
     onBack: () -> Unit,
-    onHome: () -> Unit,
+    onAction: () -> Unit,
     singleBackgroundAction: Boolean = false,
     modifier: Modifier = Modifier
 ) {
@@ -697,7 +585,7 @@ private fun CandidateStatusPanel(
             Spacer(modifier = Modifier.height(20.dp))
             AsyncImage(
                 model = ImageRequest.Builder(context).data(uri).crossfade(true).build(),
-                contentDescription = "Coupon source or owned crop",
+                contentDescription = "Coupon image",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
@@ -706,7 +594,7 @@ private fun CandidateStatusPanel(
         }
         Spacer(modifier = Modifier.height(24.dp))
             if (singleBackgroundAction) {
-                Button(onClick = onHome, modifier = Modifier.fillMaxWidth()) {
+                Button(onClick = onAction, modifier = Modifier.fillMaxWidth()) {
                     Text("Continue in background")
                 }
             } else Row(
@@ -716,8 +604,8 @@ private fun CandidateStatusPanel(
             OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
                 Text("Back")
             }
-                Button(onClick = onHome, modifier = Modifier.weight(1f)) {
-                    Text("Home")
+                Button(onClick = onAction, modifier = Modifier.weight(1f)) {
+                    Text(stringResource(R.string.gallery_enter_manually))
                 }
             }
     }

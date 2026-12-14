@@ -123,6 +123,18 @@ class HybridCandidateAdapterTest {
         }
     }
 
+    @Test fun onlySideBySideControlsCanBeDropped() {
+        val bounds = Rect(0, 0, 850, 300)
+        val controls = listOf(
+            OcrLine("Details", Rect(20, 70, 190, 101)),
+            OcrLine("Use now", Rect(260, 72, 520, 99))
+        )
+        assertTrue(CandidateCropFieldParser.footerOnly(bounds, controls))
+        assertFalse(CandidateCropFieldParser.footerOnly(bounds, controls + line("Extra detail", 150)))
+        assertFalse(CandidateCropFieldParser.footerOnly(bounds, controls.take(1) + line("Use now", 145)))
+        assertFalse(CandidateCropFieldParser.footerOnly(bounds, controls.take(1) + line("Use now", 70)))
+    }
+
     @Test fun strongTypedBoundaryAndCurrentRevisionRequired() {
         assertTrue(proposal.fieldStageAuthorized)
         assertEquals(Rect(40, 100, 41, 800), proposal.closure?.left)

@@ -1,5 +1,6 @@
 package com.example.coupontracker.domain.usecase
 
+import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
 import androidx.room.withTransaction
 import com.example.coupontracker.data.local.CouponDatabase
 import com.example.coupontracker.data.local.CouponProcessingCandidate
@@ -25,7 +26,10 @@ class ReconcileCompletedHybridReviews @Inject constructor(private val database: 
 }
 
 private fun CouponProcessingSession.isHybridReview() =
-    pipelineVersion == CANDIDATE_PIPELINE_VERSION && effectiveMode == "AUTHORITATIVE_REVIEW_ONLY" &&
+    ((pipelineVersion in setOf("candidate-v33", CANDIDATE_PIPELINE_VERSION) &&
+        effectiveMode == "AUTHORITATIVE_REVIEW_ONLY") ||
+        (GalleryAutoSavePolicy.isGalleryAttempt(this) && pipelineVersion == CANDIDATE_PIPELINE_VERSION &&
+            sourceType == "GALLERY" && totalItems == 1)) &&
         rolloutMode == effectiveMode && status == "REVIEW_REQUIRED" && completedAt == null &&
         failureCode == null && failureReason == null
 

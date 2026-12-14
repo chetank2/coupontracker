@@ -134,6 +134,27 @@ class ReviewedCandidateCommitTransactionTest {
         assertEquals(1, database.couponDao().getAllCoupons().first().size)
     }
 
+    @Test fun correctedExpiryNeedsMatchingUserEvidenceAndRollsBackWithCommit() = runBlocking {
+        insertReviewState("s", "c", 2)
+        val corrected = coupon(2).copy(expiryDate = Date(1_910_000_000_000L))
+        val picked = PickedExpiryCorrection("s", "c", 0, requireNotNull(corrected.expiryDate).time)
+        val evidence = userEvidence("s", "c", 2)
+        val userDate = evidence.single().copy(
+            evidenceId = "picked", fieldType = "EXPIRY", proposedValue = picked.submittedMillis.toString()
+        )
+        for (row in listOf(userDate.copy(source = "OCR"), userDate.copy(proposedValue = "1"),
+            userDate.copy(absenceState = "UNKNOWN"), userDate.copy(candidateId = "another"))) {
+            assertTrue(runCatching { commit.commitReviewed("s", "c", corrected, evidence + row, picked) }.isFailure)
+        }
+        val failure = runCatching {
+            commit.commitReviewedForTest("s", "c", corrected, evidence + userDate,
+                ReviewCommitFailurePoint.AFTER_REPOSITORY_SAVE, picked)
+        }.exceptionOrNull()
+        assertTrue(failure is ReviewCommitInjectedFailure)
+        assertTrue(database.couponDao().getAllCoupons().first().isEmpty())
+        assertTrue(database.couponCandidateFieldEvidenceDao().getForCandidate("s", "c").none { it.source == "USER" })
+    }
+
     private suspend fun insertReviewState(sessionId: String, candidateId: String, index: Int) {
         database.couponProcessingSessionDao().insert(
             CouponProcessingSession(

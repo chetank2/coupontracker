@@ -704,12 +704,7 @@ class CandidateCropExtractionService @Inject constructor(
         }
     }
 
-    fun labeledCodeCandidates(text: String): Set<String> =
-        CODE_LABEL_REGEX.findAll(text)
-            .mapNotNull { RedeemCodeSanitizer.comparisonKey(it.groupValues[1]) }
-            .map { it.replace(NON_ALPHANUMERIC_REGEX, "") }
-            .filter { it.length >= 4 }
-            .toSet()
+    fun labeledCodeCandidates(text: String): Set<String> = codeReadings(text)
 
     private suspend fun recoverMerchantLabel(bitmap: Bitmap, spans: List<OcrTextSpan>): List<OcrTextSpan> {
         val line = BoundedOcrTextReconstructor.lines(spans).singleOrNull {
@@ -797,7 +792,15 @@ class CandidateCropExtractionService @Inject constructor(
                 significantTokens.size >= 0.7
     }
 
-    private companion object {
+    internal companion object {
+        fun codeReadings(text: String): Set<String> =
+            CODE_LABEL_REGEX.findAll(text)
+                .mapNotNull { RedeemCodeSanitizer.comparisonKey(it.groupValues[1]) }
+                .map { it.replace(NON_ALPHANUMERIC_REGEX, "") }
+                .filter { it.length >= 4 }
+                .toSet()
+
+
         val NO_CODE_REGEX = Regex(
             """(?i)\b(?:no\s+(?:coupon\s+)?code\s+(?:needed|required)|without\s+(?:a\s+)?code)\b"""
         )
@@ -852,5 +855,6 @@ data class CandidateCropReadyAnalysis(
     override val spanRefs: List<CandidateOcrSpanRef> = emptyList(),
     override val ocrEngineIdentity: String = "UNKNOWN",
     override val ocrAttempt: OcrAttempt = OcrAttempt.success(ocrEngineIdentity, spans.isNotEmpty()),
-    val reviewReadings: List<ReviewReading> = emptyList()
+    val reviewReadings: List<ReviewReading> = emptyList(),
+    val completeMeasuredFields: Boolean = false
 ) : CandidateCropAnalysis

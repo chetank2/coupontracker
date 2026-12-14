@@ -31,10 +31,11 @@ fun escapeBuildConfigString(value: String): String {
 
 val includeGitHash = parseBooleanProperty(project.findProperty("includeGitHash") as? String)
     || parseBooleanProperty(System.getenv("INCLUDE_GIT_HASH"))
-val candidateSingleAutoSaveEnabled = parseBooleanProperty(
+val galleryAutoSave = project.findProperty("galleryAutoSave") == "true"
+val candidateSingleAutoSaveEnabled = !galleryAutoSave && parseBooleanProperty(
     project.findProperty("candidateSingleAutoSaveEnabled") as? String
 )
-val candidateMultiAutoSaveEnabled = parseBooleanProperty(
+val candidateMultiAutoSaveEnabled = !galleryAutoSave && parseBooleanProperty(
     project.findProperty("candidateMultiAutoSaveEnabled") as? String
 )
 val gitHash = if (includeGitHash) Versioning.currentGitHash(project) else null
@@ -193,6 +194,7 @@ android {
 
     buildTypes {
         release {
+            buildConfigField("boolean", "GALLERY_AUTO_SAVE_ENABLED", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
@@ -206,6 +208,7 @@ android {
             buildConfigField("boolean", "CANDIDATE_MULTI_AUTO_SAVE_ENABLED", "false")
         }
         debug {
+            buildConfigField("boolean", "GALLERY_AUTO_SAVE_ENABLED", galleryAutoSave.toString())
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(

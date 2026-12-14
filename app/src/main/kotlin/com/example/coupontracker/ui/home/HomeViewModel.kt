@@ -25,6 +25,9 @@ import com.example.coupontracker.worker.CouponVerificationQueueState
 import com.example.coupontracker.worker.CouponVerificationScheduler
 import com.example.coupontracker.runtime.StartupEventStore
 import dagger.hilt.android.lifecycle.HiltViewModel
+import com.example.coupontracker.domain.processing.CouponProcessingCoordinator
+import com.example.coupontracker.ui.intake.IntakePresentationAdapter
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -118,6 +121,8 @@ class HomeViewModel @Inject constructor(
     private val debugRepository: ExtractionDebugRepository,
     private val verificationScheduler: CouponVerificationScheduler,
     sessionDao: CouponProcessingSessionDao,
+    private val coordinator: CouponProcessingCoordinator,
+    private val presentation: IntakePresentationAdapter,
     private val retryCandidateLayout: RetryCandidateLayoutUseCase,
     private val lifecycleActions: CouponLifecycleActions,
     private val recoverSelectedVerification: RecoverSelectedCandidateVerificationUseCase,
@@ -231,6 +236,13 @@ class HomeViewModel @Inject constructor(
             _uiState.value = updated
         }.launchIn(viewModelScope)
     }
+
+    // Observe only the queue cards currently on screen. A complete boundary can still lack usable fields.
+    fun editableCount(sessionId: String, revision: Int) = coordinator.observe(sessionId).map { snapshot ->
+        if (snapshot.session.layoutRevision == revision && snapshot.session.status == "REVIEW_REQUIRED") {
+            presentation.editableCount(snapshot)
+        } else 0
+    }.distinctUntilChanged()
 
     fun retryCandidateSession(sessionId: String, expectedRevision: Int) {
         viewModelScope.launch { retryCandidateLayout(sessionId, expectedRevision) }

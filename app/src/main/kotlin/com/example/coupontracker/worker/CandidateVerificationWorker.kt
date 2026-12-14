@@ -1,5 +1,6 @@
 package com.example.coupontracker.worker
 
+import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
 import android.content.Context
 import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
 import android.graphics.BitmapFactory
@@ -99,9 +100,10 @@ class CandidateVerificationWorker @AssistedInject constructor(
         val session = sessionDao.getById(sessionId) ?: return Result.success()
         if (candidate.layoutRevision != session.layoutRevision) return Result.success()
         val rolloutMode = CandidatePipelineMode.valueOf(session.rolloutMode)
-        val reviewOnly = rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY ||
+        val galleryAttempt = GalleryAutoSavePolicy.isGalleryAttempt(session)
+        val requiresCorrection = rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY ||
             candidate.ownershipSource == "USER_CROP"
-        if (reviewOnly && candidate.status in setOf("VALIDATED", "REVIEW_REQUIRED")) {
+        if (requiresCorrection && candidate.status in setOf("VALIDATED", "REVIEW_REQUIRED")) {
             return Result.success()
         }
         when (
@@ -206,7 +208,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
             }
             val analysis = try {
                 if (candidate.ownershipSource == HybridCandidateAdapter.SOURCE) {
-                    require(rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY)
+                    require(rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY || galleryAttempt)
                     val edge = boundaryEvidenceDao.getForCandidate(sessionId, candidateId).single {
                         it.layoutRevision == candidate.layoutRevision && it.status == "ACCEPTED"
                     }
@@ -488,7 +490,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
                     !it.ownershipAmbiguous
             }
             val validationMode = if (
-                rolloutMode == CandidatePipelineMode.SHADOW || reviewOnly
+                rolloutMode == CandidatePipelineMode.SHADOW || requiresCorrection
             ) {
                 if (completePeerCount == 1) {
                     CandidatePipelineMode.AUTHORITATIVE_SINGLE
@@ -538,6 +540,12 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 visualStateVerified = analysis.visualVerification is CandidateVisualVerification.Verified,
                 visualStateContradiction = hasVisualContradiction
             )
+            val reviewOnly = requiresCorrection || galleryAttempt && !(
+                GalleryAutoSavePolicy.enabled && GalleryAutoSavePolicy.inScope(session) &&
+                    candidate.ownershipSource == HybridCandidateAdapter.SOURCE &&
+                    GalleryAutoSavePolicy.eligible(validation, peers.size == 1, analysis.completeMeasuredFields) &&
+                    commitCandidate.galleryCanInsert(session, info.storeName, offerText, code)
+                )
             val decision = if (reviewOnly) {
                 CandidateAutoSavePolicy.evaluateReview(
                     validation,

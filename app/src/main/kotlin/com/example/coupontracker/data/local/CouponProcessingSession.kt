@@ -1,5 +1,6 @@
 package com.example.coupontracker.data.local
 
+import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
 import androidx.room.Dao
 import androidx.room.Entity
 import androidx.room.Embedded
@@ -361,7 +362,9 @@ interface CouponProcessingSessionDao {
         """
         SELECT s.* FROM coupon_processing_sessions s
         WHERE s.sourceContentHash = :sourceContentHash
-          AND s.effectiveMode = :effectiveMode
+          AND (s.effectiveMode = :effectiveMode OR
+               (:includeAuthoritative = 1 AND
+                s.effectiveMode IN ('AUTHORITATIVE_REVIEW_ONLY','AUTHORITATIVE_MULTI')))
           AND s.status = 'COMPLETED'
           AND EXISTS (
               SELECT 1 FROM coupon_processing_candidates c JOIN coupons p ON p.id = c.selectedCouponId
@@ -379,8 +382,36 @@ interface CouponProcessingSessionDao {
     )
     suspend fun latestSavedBySourceIdentity(
         sourceContentHash: String,
-        effectiveMode: String
+        effectiveMode: String,
+        includeAuthoritative: Boolean = false
     ): CouponProcessingSession?
+
+    @Query(
+        """
+        SELECT EXISTS(SELECT 1 FROM coupon_intake_batches b JOIN coupon_intake_items i ON b.batchId=i.batchId
+            WHERE i.batchId || ':' || i.itemId = :itemKey AND i.durableUri = :uri
+              AND b.sourceType = 'GALLERY' AND i.sourceType = 'GALLERY' AND i.mediaKind = 'IMAGE'
+              AND b.status = 'CLAIMED' AND b.claimToken IS NOT NULL AND b.claimExpiresAt > :now
+              AND b.itemCount = 1 AND b.readyItemCount = 1 AND b.failedItemCount = 0
+              AND i.ordinal = 0 AND i.sessionId IS NULL AND i.status = 'READY'
+              AND NOT EXISTS (SELECT 1 FROM coupon_intake_items other
+                  WHERE other.batchId = i.batchId AND other.itemId <> i.itemId))
+        """
+    )
+    suspend fun isClaimedGalleryImage(itemKey: String, uri: String, now: Long): Boolean
+
+    @Query(
+        """
+        SELECT EXISTS(SELECT 1 FROM coupon_intake_batches b JOIN coupon_intake_items i ON b.batchId=i.batchId
+            WHERE i.batchId || ':' || i.itemId = :itemKey AND i.sessionId = :sessionId
+              AND b.sourceType = 'GALLERY' AND i.sourceType = 'GALLERY' AND i.mediaKind = 'IMAGE'
+              AND b.status = 'COMPLETED' AND b.itemCount = 1 AND b.readyItemCount = 1 AND b.failedItemCount = 0
+              AND i.ordinal = 0 AND i.status = 'SUBMITTED' AND i.durableUri IS NOT NULL
+              AND NOT EXISTS (SELECT 1 FROM coupon_intake_items other
+                  WHERE other.batchId = i.batchId AND other.itemId <> i.itemId))
+        """
+    )
+    suspend fun hasSubmittedGalleryImage(itemKey: String, sessionId: String): Boolean
 
     @Transaction
     suspend fun insertOrReuseUnresolved(session: CouponProcessingSession): CandidateSessionInsertOutcome {
@@ -388,12 +419,15 @@ interface CouponProcessingSessionDao {
             getByIntakeItemKey(key)?.let { return CandidateSessionInsertOutcome(it, false) }
         }
         session.sourceContentHash?.let { hash ->
+            val gallery = GalleryAutoSavePolicy.isGalleryAttempt(session)
+            if (gallery) {
+                latestSavedBySourceIdentity(hash, session.effectiveMode, includeAuthoritative = true)
+                    ?.let { return CandidateSessionInsertOutcome(it, false) }
+            }
             latestUnresolvedBySourceIdentity(
-                hash,
-                session.pipelineVersion,
-                session.effectiveMode
+                hash, session.pipelineVersion, session.effectiveMode
             )?.let { return CandidateSessionInsertOutcome(it, false) }
-            if (session.effectiveMode.startsWith("AUTHORITATIVE_")) {
+            if (!gallery && session.effectiveMode.startsWith("AUTHORITATIVE_")) {
                 latestSavedBySourceIdentity(hash, session.effectiveMode)
                     ?.let { return CandidateSessionInsertOutcome(it, false) }
             }
@@ -706,6 +740,28 @@ interface CouponProcessingSessionDao {
           AND effectiveMode IN ('AUTHORITATIVE_REVIEW_ONLY','AUTHORITATIVE_SINGLE','AUTHORITATIVE_MULTI')
           AND homeDismissedAt IS NULL
           AND status IN ('REVIEW_REQUIRED', 'FAILED')
+          AND NOT (pipelineVersion = 'candidate-v33' AND sourceType = 'GALLERY'
+            AND persistedCouponCount = 0 AND sourceContentHash IS NOT NULL
+            AND NOT EXISTS (
+                SELECT 1 FROM coupon_processing_candidates old
+                WHERE old.sessionId = coupon_processing_sessions.sessionId
+                  AND old.layoutRevision = coupon_processing_sessions.layoutRevision
+                  AND (old.selectedCouponId IS NOT NULL OR old.status <> 'REVIEW_REQUIRED'
+                    OR old.ownershipSource <> 'HYBRID_CLOSED_SURFACE'
+                    OR coalesce(old.rejectionReason,'') NOT IN ('NO_CROP_IDENTITY','MIXED_CANDIDATE_CROP')
+                    OR EXISTS (
+                        SELECT 1 FROM coupon_candidate_field_evidence f
+                        WHERE f.sessionId=old.sessionId AND f.candidateId=old.candidateId
+                          AND f.status='ACCEPTED'
+                    )))
+            AND EXISTS (
+                SELECT 1 FROM coupon_processing_sessions newer JOIN coupon_processing_candidates c
+                ON c.sessionId = newer.sessionId AND c.layoutRevision = newer.layoutRevision
+                JOIN coupons p ON p.id = c.selectedCouponId
+                WHERE newer.sourceContentHash = coupon_processing_sessions.sourceContentHash
+                  AND newer.createdAt > coupon_processing_sessions.createdAt
+                  AND newer.sourceType='GALLERY' AND newer.status='COMPLETED'
+                  AND newer.effectiveMode='AUTHORITATIVE_SINGLE' AND c.status='AUTO_SAVED'))
         ORDER BY updatedAt DESC
         """
     )

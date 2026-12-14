@@ -1,0 +1,64 @@
+# Gallery extraction and single-coupon automatic save
+
+Revision 1, December 13, 2026. Owner is the app orchestrator. Product Intake comes from the user's request to fix a silent gallery upload and automatically save the same coupon on their Moto. CRITICAL risk because errors can persist incorrect monetary or redemption information.
+
+## Workflow and outcome
+
+Selecting a screenshot in the gallery should recognize a complete owned coupon, save it once without confirmation when eligible, and show the result in the correct wallet tab. A repeated upload should preserve that record. Unsupported or ambiguous inputs must produce an actionable recovery path and no writes. The user should never have to select an uneditable diagnostic region.
+
+## Evidence and acceptance
+
+On Moto G82, version 1.1.29 candidate-v33 recorded two review candidates and zero saves for a single complete offer between partial cards. One crop contained only action controls. The complete crop failed primary ownership and the home count still included both. Test with the same locally held original. Verify Leaf, the complete wireless earphones offer with original price ₹3999 and sale price ₹899, exact printed code, and EXIF-relative expiry October 7, 2025. Check the expired wallet, initial and settled database rows, stage evidence, no manual save and idempotent repeat. Cross-card, stale, ambiguous, unsupported and missing-evidence cases stay closed. Test with Java 17 unit suite, debug assembly, candidate invariants and diff checks. Verify package and APK identity before and after Moto testing.
+
+## Scope and containment
+
+1. Repair generic crop evidence, ownership and recovery presentation independently. No brand rules, fixed screenshot coordinates, speculative price corrections, new model management, deletion, or weakening of write guards.
+2. Separately qualify single coupon automatic save for eligible gallery input. Require independent corpus and device evidence, accepted bundle, owned crop and exact field provenance, explicit eligibility, transactional idempotency and independent verification. Retain review-only on unqualified paths. No blanket rollout or multi-save change.
+
+Local debug build and device test only. Return to review-only or reinstall the prior matching APK without clearing data if regression occurs. Preserve uncommitted work and branches. No public shipment, publication, PR, CI change, merge, or cleanup authorized. Repository chetank2/coupontracker, remote origin. Base codex/hybrid-main-app at 1eeab1f7f38c915d4a55e516c20657d161a94e5f. Working branch codex/gallery-auto-save. Local spec revision 1 intended for docs/superpowers/specs/2026-12-13-gallery-auto-save.md. Open evidence question is which exact automatic save cohort satisfies the architecture contract.
+
+## Revision 2, December 13, 2026
+
+The user requested direct correction on Check coupon with editable store, description, expiry date and redeem code. Remove the Needs review screens and intermediate review actions from the upload flow. This supersedes the previous review-only UX. The user also specified the physical phone for remaining device tests. The risk, owner, local-only publication policy and rollback in revision 1 continue to apply.
+
+Continue on codex/gallery-auto-save from 6feff66d22eead659af31c9debab8379e448aa49. One owner coordinates intake, verification, transactional authority and presentation because the same session must have exactly one outcome. The built-in review status can remain a durable internal safeguard. Navigate directly to the editable Check coupon form, showing only supported values and offering inline corrections and recovery for missing or unsafe fields. Show a clear saved state with optional edits to the linked record. No mandatory edit, crop, review or Save action on eligible uploads. Keep safely isolated options for genuine multiple coupons. Reuse existing editing and date controls. Prevent stale or partial work from replacing a user edit.
+
+For this local Moto build, qualify one isolated complete card from a fresh gallery image using exact crop-owned merchant, description, present code and supported expiry. Require measured ownership, an unambiguous validated current evidence bundle, guarded transactional idempotency and no unsupported model inference. Reject conflicting identities or collisions instead of merging unrelated offers. Preserve duplicate replays including across app updates. Keep release, unrelated channels, shadow and multiple automatic saves disabled. Implement as a default-off controlled debug option, independently verify the closed build on Moto with five reference cases and the original before enabling it. Recheck the activated build, gallery import without Save, all four field values, expiry and visibility, repeat upload, safe negatives and preservation on the same phone. No new public CI, PR, reviewer, post-merge or cleanup action applies.
+
+### Explicit date corrections
+
+Only a confirmed date-picker change followed by an explicit save can replace
+or add a draft expiry. Bind the choice to the current session, candidate,
+layout revision and submitted instant, and record USER evidence. Keeping
+the same local calendar day preserves the original exact time. Automatic
+saving still requires a supported crop expiry.
+
+## Revision 3, December 14, 2026
+
+The current user requests one combined local debug build and five real
+Gallery uploads on a disposable emulator. The user should never need to
+select or draw a crop. Keep automatic measured cropping. Open the first
+editable coupon in Check coupon, with inline switching if more qualify.
+When none qualifies, offer a separate manual entry and preserve the
+failed upload for retry. Never populate manual entry from unsafe evidence.
+
+The app orchestrator owns this critical-risk integration on
+codex/gallery-harness-flow from 2dcfaef5b with the gallery changes from
+fcf93df3a. Revision 5 of the shared harness governs disputed amounts.
+Retain raw OCR, independent merchant corroboration, and blank editable
+fields with suggestions requiring explicit confirmation. This supersedes
+revision 1's expectations of automatic acceptance of corroborated prices.
+Keep automatic saves off. The earlier Moto requirement for qualifying any
+future automatic rollout remains. No phone, remote delivery, trust changes,
+new schema or model-specific work.
+
+Verify the actual form and Room workflow on the same five screenshots.
+Separate simulated user input from machine output. Verify a successful
+save, subsequent user edit and unchanged same-byte replay for eligible rows.
+An ineligible image must make no write. Cover stale evidence, collisions,
+mixed crops, inline selection and no mandatory crop navigation. Revert the
+integration commit to roll back. Both source branches stay intact.
+
+When restoring a legacy crop destination, retain the typed route and
+open Check coupon for its existing session. Never request a rectangle,
+submit a crop, initiate another upload or save from route restoration.

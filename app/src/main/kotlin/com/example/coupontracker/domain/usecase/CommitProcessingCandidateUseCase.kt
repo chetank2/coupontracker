@@ -1,5 +1,9 @@
 package com.example.coupontracker.domain.usecase
 
+import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
+import com.example.coupontracker.data.local.CouponProcessingSession
+import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
+import com.example.coupontracker.domain.processing.CandidatePipelineMode
 import androidx.room.withTransaction
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidenceDao
 import com.example.coupontracker.data.local.CouponCandidateOcrSpanDao
@@ -45,13 +49,15 @@ class CommitProcessingCandidateUseCase @Inject constructor(
         sessionId: String,
         candidateId: String,
         coupon: Coupon,
-        userEvidence: List<CouponCandidateFieldEvidence>
+        userEvidence: List<CouponCandidateFieldEvidence>,
+        expiryCorrection: PickedExpiryCorrection? = null
     ): CandidateCommitResult = commitReviewedForTest(
         sessionId,
         candidateId,
         coupon,
         userEvidence,
-        null
+        null,
+        expiryCorrection
     )
 
     internal suspend fun commitReviewedForTest(
@@ -59,7 +65,8 @@ class CommitProcessingCandidateUseCase @Inject constructor(
         candidateId: String,
         coupon: Coupon,
         userEvidence: List<CouponCandidateFieldEvidence>,
-        failAt: ReviewCommitFailurePoint?
+        failAt: ReviewCommitFailurePoint?,
+        expiryCorrection: PickedExpiryCorrection? = null
     ): CandidateCommitResult = database.withTransaction {
         val session = requireNotNull(sessionDao.getById(sessionId))
         val candidate = requireNotNull(candidateDao.get(sessionId, candidateId))
@@ -78,11 +85,18 @@ class CommitProcessingCandidateUseCase @Inject constructor(
                     it.fieldType == "EXPIRY" && it.source == "OCR" && it.status == "ACCEPTED" &&
                         it.proposedValue == coupon.expiryDate.time.toString()
                 },
+                expiryCorrection = expiryCorrection,
                 sourceWidth = session.sourceWidth,
                 sourceHeight = session.sourceHeight
             )
         )
         require(decision.eligible) { "Candidate cannot be saved: ${decision.reason}" }
+        if (expiryCorrection != null) {
+            val expiry = userEvidence.single { it.fieldType == "EXPIRY" }
+            require(expiry.source == "USER" && expiry.status == "ACCEPTED" &&
+                expiry.sessionId == sessionId && expiry.candidateId == candidateId &&
+                expiry.absenceState == null && expiry.proposedValue == expiryCorrection.submittedMillis.toString())
+        }
         require(
             candidate.ownershipSource == "USER_CROP" ||
                 persistedEvidence.any {
@@ -90,6 +104,11 @@ class CommitProcessingCandidateUseCase @Inject constructor(
                         it.fieldType == "RAW_CROP_OCR"
                 }
         ) { "Candidate has no typed review ownership source" }
+        if (GalleryAutoSavePolicy.isGalleryAttempt(session)) {
+            require(noGalleryCollision(coupon.storeName, coupon.description, coupon.redeemCode)) {
+                "Another coupon already has this offer or code"
+            }
+        }
         val now = System.currentTimeMillis()
         require(candidateDao.claimReviewCommitCas(sessionId, candidateId, session.layoutRevision, now) == 1) {
             "Candidate review decision is already owned"
@@ -132,6 +151,22 @@ class CommitProcessingCandidateUseCase @Inject constructor(
     ) {
         if (requested == current) throw ReviewCommitInjectedFailure(current)
     }
+
+    private suspend fun noGalleryCollision(store: String, description: String, code: String?): Boolean {
+        val dao = database.couponDao()
+        return dao.findByStoreAndDescription(
+            store, CouponDedupUtils.normalizeDescription(description), null, null
+        ) == null && (code == null || dao.findByRedeemCode(code) == null)
+    }
+
+    internal suspend fun galleryCanInsert(
+        session: CouponProcessingSession, store: String, description: String, code: String?
+    ): Boolean = !code.isNullOrBlank() && store.isNotBlank() && description.isNotBlank() &&
+        sessionDao.hasSubmittedGalleryImage(requireNotNull(session.intakeItemKey), session.sessionId) &&
+        sessionDao.latestSavedBySourceIdentity(
+            requireNotNull(session.sourceContentHash), CandidatePipelineMode.AUTHORITATIVE_SINGLE.name,
+            includeAuthoritative = true
+        ) == null && noGalleryCollision(store, description, code)
 
     suspend operator fun invoke(
         sessionId: String,
@@ -192,6 +227,33 @@ class CommitProcessingCandidateUseCase @Inject constructor(
         }
         require(candidate.cropArtifactUri != null) { "Candidate crop artifact is missing" }
         requireCurrentAcceptedBundle(sessionId, candidateId, coupon)
+        if (GalleryAutoSavePolicy.isGalleryAttempt(session) || candidate.ownershipSource == HybridCandidateAdapter.SOURCE) {
+            require(GalleryAutoSavePolicy.enabled && GalleryAutoSavePolicy.inScope(session))
+            require(session.status == "EXTRACTING" && candidate.autoSaveEligible &&
+                candidate.supersededByCandidateId == null && candidate.cropArtifactUri == coupon.imageUri &&
+                candidate.repeatedSectionCount == validation.repeatedSectionCount &&
+                candidate.ownershipConfidence == validation.ownershipConfidence &&
+                session.timestampConfidence == validation.timestampConfidence &&
+                candidate.regionType == validation.regionType.name && candidate.completeness == validation.completeness.name)
+            val edge = boundaryEvidenceDao.getForCandidate(sessionId, candidateId).single {
+                it.layoutRevision == session.layoutRevision && it.status == "ACCEPTED"
+            }
+            HybridCandidateAdapter.persistedProposal(candidate, session, edge)
+            val rows = evidenceDao.getForCandidate(sessionId, candidateId)
+            val expected = setOf("STORE", "OFFER", "CODE", "EXPIRY")
+            val fields = rows.filter { it.fieldType in expected }
+            val complete = fields.size == expected.size && fields.map { it.fieldType }.toSet() == expected &&
+                fields.all {
+                    it.status == "ACCEPTED" && it.source == "OCR" && it.absenceState == null &&
+                        it.extractionStrategy == "candidate_crop_deterministic" && !it.proposedValue.isNullOrBlank() &&
+                        !it.cropRelativeBoundsJson.isNullOrBlank() && (it.fieldType != "EXPIRY" ||
+                        it.timestampSource == session.timestampSource && it.timestampConfidence == session.timestampConfidence)
+                } && rows.hasAcceptedNonBlankRawCropOcr() && rows.all { it.source == "OCR" }
+            require(GalleryAutoSavePolicy.eligible(validation,
+                candidateDao.getForRevision(sessionId, session.layoutRevision).size == 1, complete))
+            require(coupon.codeState == validation.codeState && coupon.expiryState == validation.expiryState)
+            require(galleryCanInsert(session, coupon.storeName, coupon.description, coupon.redeemCode))
+        }
         if (validation.visualStateRequired) {
             require(evidenceDao.acceptedVisualStateVerificationCount(sessionId, candidateId) > 0) {
                 "Candidate required visual state lacks accepted typed VLM evidence"

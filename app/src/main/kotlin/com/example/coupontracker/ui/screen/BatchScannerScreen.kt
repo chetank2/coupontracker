@@ -203,7 +203,7 @@ fun BatchScannerScreen(
                             style = MaterialTheme.typography.headlineSmall
                         )
                         Text(
-                            text = "Each image is processed independently. Open a result to review its persisted candidates.",
+                            text = "Open an image to edit the coupon details.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -214,7 +214,7 @@ fun BatchScannerScreen(
                                 },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Text("Review image ${index + 1}")
+                                Text("Open image ${index + 1}")
                             }
                         }
                     }
@@ -325,7 +325,7 @@ fun BatchScanningFallbackBanner(modifier: Modifier = Modifier) {
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    text = "Results may need a quick review before saving.",
+                    text = "You can edit missing details before saving.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )

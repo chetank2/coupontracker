@@ -393,13 +393,17 @@ fun HomeScreen(
                     }
                 }
                 items(homeUiState.candidateSessions, key = { it.sessionId }) { session ->
+                    val editable = if (session.status == "REVIEW_REQUIRED") {
+                        val count by remember(session.sessionId, session.layoutRevision) {
+                            viewModel.editableCount(session.sessionId, session.layoutRevision)
+                        }.collectAsState(initial = null)
+                        count
+                    } else 0
                     CandidateSessionCard(
-                        session = session,
+                        session = session.copy(readyCandidateCount = editable ?: 0),
+                        loading = editable == null,
                         onOpen = { navController.navigate(Screen.CandidateSession.createRoute(session.sessionId)) },
                         onRetry = { viewModel.retryCandidateSession(session.sessionId, session.layoutRevision) },
-                        onCrop = {
-                            navController.navigate(Screen.UserCrop.createRoute(session.sessionId, session.layoutRevision))
-                        },
                     )
                 }
                 item(key = "queue-notices") { statusCards() }
@@ -457,10 +461,6 @@ fun HomeScreen(
                     }
                 }
             } else {
-                val readyCoupons = homeUiState.candidateSessions
-                    .filter { it.status == "REVIEW_REQUIRED" }
-                    .sumOf { it.readyCandidateCount }
-
                 WalletStack(
                     coupons = coupons.map { coupon ->
                         val eligibility = HomeCouponLifecyclePolicy.actionEligibility(
@@ -485,8 +485,8 @@ fun HomeScreen(
                     couponKey = { coupons[it].id },
                     beforeCoupons = if (!showActive && hasActiveFilters) filterHighlights else null,
                     afterFeatured = {
-                        if (readyCoupons > 0) {
-                            VaultReviewCallout(readyCoupons) { viewModel.selectTab(HomeLifecycleTab.IN_QUEUE) }
+                        if (showActive && homeUiState.actionRequiredCount > 0 && homeUiState.banner == null) {
+                            VaultReviewCallout(homeUiState.actionRequiredCount, viewModel::viewUploadsNeedingAttention)
                         }
                         if (coupons.size > 1) {
                             VaultCouponHeading(
@@ -556,7 +556,7 @@ private fun ProcessingAttentionEmptyState() {
     ) {
         EmptyState(
             title = "No uploads need attention",
-            message = "Uploads that need review or retry will appear here.",
+            message = "Uploads with missing details or processing errors will appear here.",
             icon = Icons.Outlined.Info,
             modifier = Modifier.fillMaxWidth(0.9f)
         )
@@ -685,19 +685,19 @@ private fun VaultStateHeading(title: String, description: String, modifier: Modi
 @Composable
 internal fun CandidateSessionCard(
     session: CandidateSessionUiModel,
+    loading: Boolean = false,
     onOpen: () -> Unit,
     onRetry: () -> Unit,
-    onCrop: () -> Unit,
 ) {
-    val (title, hint) = when (session.status) {
+    val (title, hint) = when (if (loading) "EXTRACTING" else session.status) {
         "ACCEPTED", "PROPOSING", "EXTRACTING" ->
             R.string.ticket_wallet_queue_extracting to R.string.ticket_wallet_queue_live_hint
         "AWAITING_LAYOUT" ->
             R.string.ticket_wallet_queue_finding to R.string.ticket_wallet_queue_live_hint
-        "REVIEW_REQUIRED" -> R.string.ticket_wallet_queue_review to if (session.readyCandidateCount == 0) {
-            R.string.ticket_wallet_queue_recovery_hint
+        "REVIEW_REQUIRED" -> if (session.readyCandidateCount == 0) {
+            R.string.ticket_wallet_queue_no_draft to R.string.ticket_wallet_queue_recovery_hint
         } else {
-            R.string.ticket_wallet_queue_review_hint
+            R.string.ticket_wallet_queue_review to R.string.ticket_wallet_queue_review_hint
         }
         else -> R.string.ticket_wallet_queue_failed to R.string.ticket_wallet_queue_recovery_hint
     }
@@ -705,7 +705,6 @@ internal fun CandidateSessionCard(
     val actions = ProcessingHomePolicy.actions(
         status = session.status,
         readyCandidateCount = session.readyCandidateCount,
-        hasSource = !session.sourceUri.isNullOrBlank(),
     )
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -744,16 +743,13 @@ internal fun CandidateSessionCard(
                 }
             }
             Text(stringResource(hint), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
-            if (actions.isNotEmpty()) {
+            if (!loading && actions.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
                     if (ProcessingHomeAction.REVIEW in actions) {
                         TextButton(onClick = onOpen) { Text(stringResource(R.string.ticket_wallet_queue_review_action)) }
                     }
                     if (ProcessingHomeAction.RETRY in actions) {
                         TextButton(onClick = onRetry) { Text(stringResource(R.string.ticket_wallet_queue_retry)) }
-                    }
-                    if (ProcessingHomeAction.CROP in actions) {
-                        TextButton(onClick = onCrop) { Text(stringResource(R.string.ticket_wallet_queue_crop)) }
                     }
                 }
             }

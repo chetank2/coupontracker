@@ -7551,3 +7551,100 @@ Tests/evidence:
   miss or disagree on small or connected glyphs. No general accuracy
   claim follows from the five development images. Unproven offers stay
   editable. Revert the revision 5 change to roll back.
+
+## December 13, 2026 — Gallery captures between clipped cards
+
+- Incident and first loss. One measured card contained only two footer controls.
+  In the complete card ML Kit fused one currency sign with the price, and
+  Tesseract disagreed on the other price. The parser lost the store anchor.
+  Hybrid projection had no accepted headline or store to bind the code and expiry.
+  The wallet counted two measured regions as drafts despite zero editable results.
+- Why previous checks missed it. Five reviewed uploads covered real saves
+  and replay, but did not test a two-price dispute with no editable companion.
+- Prevention. HybridCandidateAdapter filters isolated sibling footer rows.
+  CouponPipeline and CandidateCropFieldParser require a matching rating
+  caption, separate logo and headline. GlyphEvidence compares each segmented
+  mark with foreign signs and lookalikes. CropOcr checks the isolated digits
+  at two scales. A disagreement leaves the amount unresolved. Only the proven
+  crop lines are corrected before the existing ownership and bundle checks.
+  CouponProcessingModels advances to v34 so a fresh upload reprocesses older
+  unsaved input. CandidateReviewSettlement retains v33 reconciliation.
+- Recovery. HomeScreen and HomeViewModel check visible queue cards through
+  IntakePresentationAdapter. CouponFormScreen offers crop recovery with a
+  durable unsaved source when no draft can open. The upload count describes
+  uploads, not coupon drafts.
+- Quality and evidence. Good within the measured layouts. HybridCandidateReviewTest
+  checks a private input by digest and negative currency glyphs. The original
+  five-case review harness checks replay and edited rows. HybridCandidateAdapterTest,
+  IntakePresentationAdapterTest and CandidateReviewSettlementTest cover
+  disagreement, unrelated text, diagnostic crops and previous-version sessions.
+- Remaining prevention gap. Additional fonts and layouts may still require
+  review. This change leaves automatic saving closed. Verify subsequent
+  automatic eligibility and duplicate handling separately on the exact device.
+
+## December 13, 2026 — Direct gallery editing and scoped automatic saves
+
+- Incident. A valid gallery image reached a list of unusable results. Even a
+  complete draft required extra steps, and a completed session could reopen as
+  an empty result.
+- First loss. Mode resolution selected either review-only hybrid extraction
+  or the separate automatic path. Presentation did not load the selected
+  Coupon from a completed session.
+- Root cause. The existing automatic mode did not use the measured hybrid
+  surface. The form assumed an unsaved candidate and treated multi-candidate
+  selection as another screen. The date control also lacked a way to distinguish
+  a user-selected replacement from a date-only rendering of an exact instant.
+- Why previous checks missed it. The review harness explicitly accepted
+  drafts. A literal invariant required the old screen and button. Neither
+  checked the no-click path through a linked automatic result.
+- Prevention. GalleryAutoSavePolicy limits the debug option to one claimed
+  gallery image. The coordinator checks durable intake. Verification requires
+  one isolated measured card with all four supported fields. The commit
+  transaction rechecks the submitted image, current spans, boundary, timestamp,
+  accepted bundle and collisions. Source replays retain the linked edits.
+  Diagnostic-only v33 sessions disappear from Home only when a newer matching
+  gallery save still links to a Coupon. The Check coupon form opens saved rows
+  or editable drafts directly. It switches eligible crops inline and withholds
+  Save on unsafe recovery. A user-picked expiry requires an explicit Save,
+  matching session, candidate, revision, instant and USER evidence.
+- Evidence and quality. Host tests exercise a real Room and repository commit
+  with only the installed flag mocked, rollback, replay after edits, duplicate
+  offers and codes, no-write recovery, date selection and session settlement.
+  The UI invariant now checks direct editable bindings, recovery and identity.
+  The closed debug APK and instrumentation APK build. MCP status available,
+  with Kotlin absent from the graph. Source and runtime checks own this proof.
+- Remaining prevention gap. Device qualification remains separate. Run the
+  five-image and original EXIF probes on the physical phone before activating
+  the debug option. Confirm unchanged saved values, expired wallet visibility
+  and replay after an actual edit. Release and default builds keep the option
+  off. Reinstall the closed debug build without clearing data to roll back.
+
+## 2026-12-14 — Gallery harness and direct editing
+
+- Incident. A gallery user could be asked to draw a rectangle before
+  seeing extracted fields. An automatic price recovery from another
+  branch would have bypassed the harness’s explicit confirmation.
+- First loss. Candidate presentation routed through a separate chooser
+  and exposed crop recovery when no safe draft was available.
+- Root cause. The gallery and field harness diverged after the shared
+  base. Gallery presentation treated manual crop selection as a recovery
+  action and its historical amount path treated a reading as supported.
+- Why previous checks missed it. Isolated OCR tests ended before form
+  submission. The former navigation check even required the crop prompt.
+- Prevention added. Open Check coupon with editable values and inline
+  coupon switching. With no isolated draft, offer separate manual entry.
+  Restoring the old crop route observes the same session. The harness
+  retains crop ownership, scoped model suggestions and explicit price
+  confirmation. Gallery eligibility stays disabled in the default build.
+  The opt-in Android test records initial evidence before simulated
+  answers and checks reviewed save, subsequent edit, Home and Details
+  data sources, Room and a new URI with identical bytes.
+- Evidence and quality. The focused suite passed 88 tests. The full
+  Java 17 unit suite passed 1,477 with six skips. Both debug APKs built
+  using the matching local native libraries. Candidate and agent
+  invariants passed. MCP status available, Kotlin missing from graph,
+  confirmed against source.
+- Remaining prevention gap. Device results are separate. Form actions
+  simulated through the ViewModel do not prove touch behavior. Automatic
+  saving still needs independent qualification. Roll back with the
+  prior closed build, preserving application data.

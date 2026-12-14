@@ -490,6 +490,18 @@ class IntakePresentationAdapterTest {
         assertEquals("file://crop", fallback.coupon?.imageUri)
     }
 
+    @Test
+    fun `measured but uneditable crops offer recovery instead of phantom drafts`() {
+        val rejected = candidate(status = "REVIEW_REQUIRED").copy(rejectionReason = "MIXED_CANDIDATE_CROP")
+        val observed = evidence("RAW_CROP_OCR", value = "Controls", status = "OBSERVED")
+        val broken = snapshot(listOf(rejected, candidate(id = "controls")), listOf(observed))
+        assertEquals(0, adapter.editableCount(broken))
+        assertEquals(SESSION, (adapter.map(broken) as IntakePresentation.ReviewRequired).userCropTarget?.sessionId)
+        val saved = broken.copy(session = broken.session.copy(persistedCouponCount = 1))
+        assertNull((adapter.map(saved) as IntakePresentation.ReviewRequired).userCropTarget)
+        assertEquals(1, adapter.editableCount(snapshot(listOf(candidate(), candidate(id = "controls")), requiredEvidence())))
+    }
+
     private fun snapshot(
         candidates: List<CouponProcessingCandidate>,
         evidence: List<CouponCandidateFieldEvidence>,

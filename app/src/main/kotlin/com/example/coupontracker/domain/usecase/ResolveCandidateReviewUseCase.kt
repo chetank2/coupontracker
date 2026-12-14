@@ -28,7 +28,8 @@ enum class CandidateReviewCodeAbsence(val persistedState: String) {
 
 data class CandidateReviewSaveCommand(
     val coupon: Coupon,
-    val codeAbsence: CandidateReviewCodeAbsence? = null
+    val codeAbsence: CandidateReviewCodeAbsence? = null,
+    val expiryCorrection: PickedExpiryCorrection? = null
 )
 
 internal suspend fun CouponProcessingCandidateDao.activeCandidates(session: CouponProcessingSession) =
@@ -85,6 +86,7 @@ class ResolveCandidateReviewUseCase @Inject constructor(
                     it.fieldType == "EXPIRY" && it.source == "OCR" && it.status == "ACCEPTED" &&
                         it.proposedValue == coupon.expiryDate.time.toString()
                 },
+                expiryCorrection = command.expiryCorrection,
                 sourceWidth = session.sourceWidth,
                 sourceHeight = session.sourceHeight
             )
@@ -99,7 +101,8 @@ class ResolveCandidateReviewUseCase @Inject constructor(
                 sessionId,
                 candidateId,
                 coupon,
-                userEvidence(sessionId, candidateId, coupon, now)
+                userEvidence(sessionId, candidateId, coupon, now),
+                command.expiryCorrection
             )
         }.fold(
             onSuccess = { CandidateReviewResult.Accepted(it.couponId, it.alreadyCommitted) },
@@ -177,7 +180,7 @@ class ResolveCandidateReviewUseCase @Inject constructor(
             candidateId,
             "EXPIRY",
             coupon.expiryDate?.time?.toString(),
-            coupon.expiryDate?.let { null } ?: coupon.expiryState,
+            coupon.expiryState.takeIf { coupon.expiryDate == null },
             now
         )
     )

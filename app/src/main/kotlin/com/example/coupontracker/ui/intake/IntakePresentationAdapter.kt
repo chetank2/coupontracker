@@ -2,7 +2,6 @@ package com.example.coupontracker.ui.intake
 
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.model.Coupon
-import com.example.coupontracker.domain.processing.CandidateCompleteness
 import com.example.coupontracker.domain.processing.CandidatePipelineMode
 import com.example.coupontracker.domain.processing.CandidateRegionType
 import com.example.coupontracker.domain.processing.CouponProcessingOutcome
@@ -26,6 +25,7 @@ sealed interface IntakePresentation {
     val sessionId: String
 
     data class Processing(override val sessionId: String) : IntakePresentation
+    data class Saved(override val sessionId: String, val couponId: Long) : IntakePresentation
     data class SinglePreview(
         override val sessionId: String,
         val candidate: PersistedCandidatePresentation
@@ -72,11 +72,20 @@ class IntakePresentationAdapter @Inject constructor() {
         ) {
             return IntakePresentation.Processing(sessionId)
         }
+        if (snapshot.session.status == SessionStatus.COMPLETED.name &&
+            snapshot.session.persistedCouponCount == 1
+        ) {
+            val linkedId = snapshot.candidates.filter {
+                it.sessionId == sessionId && it.layoutRevision == snapshot.session.layoutRevision &&
+                    it.status in setOf("AUTO_SAVED", "COMMITTED")
+            }.mapNotNull { it.selectedCouponId }.distinct().singleOrNull()
+            if (linkedId != null && linkedId > 0L) return IntakePresentation.Saved(sessionId, linkedId)
+        }
         val visible = snapshot.candidates
             .filter { it.regionType != CandidateRegionType.FULL_IMAGE_SENTINEL.name }
             .map { candidate -> candidate.toPresentation(snapshot) }
         val selectable = visible.filter(PersistedCandidatePresentation::selectable)
-        val userCropTarget = snapshot.userCropRecoveryTarget()
+        val userCropTarget = if (selectable.isEmpty()) snapshot.userCropRecoveryTarget() else null
         return when {
             selectable.size == 1 -> IntakePresentation.SinglePreview(sessionId, selectable.single())
             selectable.size > 1 -> IntakePresentation.MultiPreview(
@@ -95,7 +104,7 @@ class IntakePresentationAdapter @Inject constructor() {
                 candidates = visible,
                 reason = snapshot.session.failureReason
                     ?: visible.firstNotNullOfOrNull(PersistedCandidatePresentation::reason)
-                    ?: "No complete coupon has enough crop-owned evidence to review.",
+                    ?: "Couldn’t read a complete coupon from this image.",
                 userCropTarget = userCropTarget
             )
         }
@@ -109,19 +118,15 @@ class IntakePresentationAdapter @Inject constructor() {
             session.sourceContentHash.isNullOrBlank() || (session.sourceWidth ?: 0) <= 0 ||
             (session.sourceHeight ?: 0) <= 0
         ) return null
-        val active = candidates.filter {
-            it.layoutRevision == session.layoutRevision && it.supersededByCandidateId == null
-        }
-        val hasProvenCompleteBoundary = active.any {
-            it.regionType in setOf(CandidateRegionType.CARD.name, CandidateRegionType.MODAL.name) &&
-                it.completeness == CandidateCompleteness.COMPLETE.name &&
-                it.boundaryValidated && !it.ownershipAmbiguous
-        }
-        return if (!hasProvenCompleteBoundary) {
-            UserCropRecoveryTarget(session.sessionId, session.layoutRevision)
-        } else {
-            null
-        }
+        if (session.persistedCouponCount != 0 || candidates.any { it.selectedCouponId != null }) return null
+        return UserCropRecoveryTarget(session.sessionId, session.layoutRevision)
+    }
+
+    /** Count drafts with exactly the same evidence and geometry checks as the editor. */
+    fun editableCount(snapshot: CouponProcessingSnapshot): Int = when (val result = map(snapshot)) {
+        is IntakePresentation.SinglePreview -> 1
+        is IntakePresentation.MultiPreview -> result.candidates.size
+        else -> 0
     }
 
     fun candidate(snapshot: CouponProcessingSnapshot, candidateId: String): PersistedCandidatePresentation? =
@@ -159,7 +164,7 @@ class IntakePresentationAdapter @Inject constructor() {
         )
         val store = candidateEvidence.unconflictedOcrValue("STORE")
         val offer = candidateEvidence.unconflictedOcrValue("OFFER")
-        val reviewFields = if (reviewDecision.eligible) {
+        val reviewFields = if (reviewDecision.eligible && selectedCouponId == null) {
             CandidateFieldReviewPolicy.derive(candidateEvidence)
         } else null
         val coupon = if (reviewFields != null) {
@@ -199,7 +204,7 @@ class IntakePresentationAdapter @Inject constructor() {
             acceptedFields = fields,
             reason = rejectionReason ?: bundleValidationReason,
             coupon = coupon,
-            selectable = reviewDecision.eligible,
+            selectable = reviewFields != null,
             reviewFields = reviewFields,
             reviewSourceImage = snapshot.session.normalizedSourceUri
                 ?.takeIf { reviewDecision.eligible && supersededByCandidateId == null && it.isNotBlank() }

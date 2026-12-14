@@ -704,21 +704,31 @@ def main() -> int:
         in verification_worker
     ):
         fail("model workers can overwrite a session after its durable deadline")
-    if not (
-        "CandidateFormStage.REVIEW_REQUIRED" in coupon_form
-        and 'title = "Coupon needs review"' in coupon_form
-        and "CandidateReviewPanel" in coupon_form
-        and "items(candidates" in coupon_form
-        and 'Text("Review this coupon")' in coupon_form
-        and "candidate.canReview" in coupon_form
-    ):
-        fail("insufficient candidate evidence is not rendered per candidate")
+    if not all(token in coupon_form for token in (
+        "UnifiedCouponForm(", "onStoreNameChange =", "onDescriptionChange =", "onCodeChange =",
+        "onExpiryDateStringChange =", "CandidateFormStage.REVIEW_REQUIRED",
+        "Screen.ManualEntry.route", "if (recovery ||", "CouponSelector(", "uiState.editableCandidateIds",
+    )):
+        fail("Check coupon lacks editable fields or inline recovery for insufficient evidence")
+    restored = app_navigation.partition("route = Screen.UserCrop.route,")[2].partition("composable(")[0]
+    if not all(token in restored for token in (
+        'navArgument("expectedRevision")', 'navArgument("sessionId")', "CouponFormScreen(",
+        "imageUri = null", 'processingSessionId = backStackEntry.arguments?.getString("sessionId")'
+    )):
+        fail("old crop destinations must resume the existing session without a new image")
+    if any("Screen.UserCrop.createRoute(" in route or "UserCropScreen(" in route for route in (
+        app_navigation, coupon_form, (MAIN / "ui/home/HomeScreen.kt").read_text(encoding="utf-8")
+    )):
+        fail("gallery intake must not require manual crop selection")
     if not (
         "fun reviewCandidate(candidateId: String)" in coupon_form_view_model
         and "latestCandidateSnapshot" in coupon_form_view_model
         and "candidateSessionId = snapshot.session.sessionId" in coupon_form_view_model
+        and "presentationAdapter.candidate(" in coupon_form_view_model
+        and "candidateId !in _uiState.value.editableCandidateIds" in coupon_form_view_model
+        and "it.selectable && it.coupon != null" in candidate_presentation_files[1].read_text(encoding="utf-8")
     ):
-        fail("candidate review selection can start a new session or lose persisted identity")
+        fail("inline selection can bypass selectable persisted candidate identity")
     crop_extraction = (
         MAIN / "worker/CandidateCropExtractionService.kt"
     ).read_text(encoding="utf-8")
@@ -751,8 +761,9 @@ def main() -> int:
         fail("Smart Capture starts processing before CouponForm owns the URI")
     smart_capture_screen = (MAIN / "ui/screen/SmartCaptureScreen.kt").read_text(encoding="utf-8")
     unified_camera_screen = (MAIN / "ui/screen/UnifiedCameraScreen.kt").read_text(encoding="utf-8")
-    if "viewModel.consumeMultiPreviewNavigation()" not in coupon_form:
-        fail("multi-candidate preview navigation is not consumed once")
+    if any(token in coupon_form + app_navigation + candidate_presentation_files[0].read_text(encoding="utf-8")
+           for token in ("Screen.MultiCandidatePreview.createRoute", "Coupon needs review", "Review this coupon")):
+        fail("upload detours through a mandatory review screen")
     if "viewModel.resetState()" not in smart_capture_screen:
         fail("Smart Capture can replay navigation for an already-owned image")
     if "viewModel.resetState()" not in unified_camera_screen:

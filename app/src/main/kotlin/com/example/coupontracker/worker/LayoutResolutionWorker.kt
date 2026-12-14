@@ -1,5 +1,6 @@
 package com.example.coupontracker.worker
 
+import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
@@ -150,7 +151,8 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 sessionId = sessionId,
                 sourceUri = requireNotNull(session.sourceUri),
                 layoutRevision = requestedRevision,
-                hybridReview = session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name,
+                hybridReview = session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name ||
+                    GalleryAutoSavePolicy.isGalleryAttempt(session),
                 gemmaOneShot = object : LayoutGemmaOneShot {
                     override suspend fun reserve(kind: LayoutGemmaRequestKind): Boolean =
                         stageLeaseCoordinator.claimLayoutGemmaOneShot(

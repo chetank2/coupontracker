@@ -35,8 +35,6 @@ import com.example.coupontracker.ui.screen.SmartCameraScreen
 import com.example.coupontracker.ui.screen.UnifiedCameraScreen
 import com.example.coupontracker.ui.screen.UnifiedUploadScreen
 import com.example.coupontracker.ui.viewmodel.ScannerViewModel
-import com.example.coupontracker.ui.review.MultiCouponPreviewScreen
-import com.example.coupontracker.ui.review.UserCropScreen
 import com.example.coupontracker.domain.processing.SourceType
 
 private const val SETTINGS_GRAPH_ROUTE = "settings_graph"
@@ -83,10 +81,6 @@ sealed class Screen(val route: String) {
     object UserCrop : Screen("candidate_crop/{sessionId}/{expectedRevision}") {
         fun createRoute(sessionId: String, expectedRevision: Int): String =
             "candidate_crop/${android.net.Uri.encode(sessionId)}/$expectedRevision"
-    }
-    object MultiCandidatePreview : Screen("candidate_preview/{sessionId}") {
-        fun createRoute(sessionId: String): String =
-            "candidate_preview/${android.net.Uri.encode(sessionId)}"
     }
     object Settings : Screen("settings")
     object PrivacyAndData : Screen("privacy_and_data")
@@ -300,28 +294,17 @@ fun AppNavigation(
         }
 
         composable(
-            route = Screen.MultiCandidatePreview.route,
-            arguments = listOf(navArgument("sessionId") { type = NavType.StringType })
-        ) { backStackEntry ->
-            MultiCouponPreviewScreen(
-                sessionId = requireNotNull(backStackEntry.arguments?.getString("sessionId")),
-                onReviewCandidate = { sessionId, candidateId ->
-                    navController.navigate(Screen.CandidateForm.createRoute(sessionId, candidateId))
-                },
-                onCancel = { navController.popBackStack() }
-            )
-        }
-
-        composable(
             route = Screen.UserCrop.route,
             arguments = listOf(
                 navArgument("sessionId") { type = NavType.StringType },
                 navArgument("expectedRevision") { type = NavType.IntType }
             )
-        ) {
-            UserCropScreen(
-                onSubmitted = { navController.popBackStack() },
-                onBack = { navController.popBackStack() },
+        ) { backStackEntry ->
+            // Restored back stacks may still contain this old route. Resume the same session.
+            CouponFormScreen(
+                navController = navController,
+                imageUri = null,
+                processingSessionId = backStackEntry.arguments?.getString("sessionId")
             )
         }
 
@@ -352,7 +335,7 @@ fun AppNavigation(
             val isBatchMode = backStackEntry.arguments?.getBoolean("isBatchMode") ?: false
             val sourceType = backStackEntry.arguments?.getString("sourceType")
                 ?.let { runCatching { SourceType.valueOf(it) }.getOrNull() }
-                ?: SourceType.GALLERY
+                ?: SourceType.IMAGE_URI
             val previewCoupon = remember(backStackEntry) {
                 val destinationHandle = backStackEntry.savedStateHandle
                 destinationHandle.get<com.example.coupontracker.data.model.Coupon>(

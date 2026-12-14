@@ -1,6 +1,32 @@
 package com.example.coupontracker.extraction
 
+import com.example.coupontracker.util.ImageMetadataExtractor
+import android.net.Uri
+import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
+import com.example.coupontracker.extraction.candidate.CandidateBundleValidationInput
+import com.example.coupontracker.extraction.candidate.CandidateFieldOwnershipPolicy
+import com.example.coupontracker.extraction.candidate.CandidateExpiryResolutionPolicy
+import com.example.coupontracker.extraction.candidate.CandidateLayoutResolution
+import com.example.coupontracker.extraction.candidate.CandidateRepeatedSectionCounter
+import com.example.coupontracker.extraction.ownership.CouponOwnershipConfig
+import com.example.coupontracker.worker.CandidateCropExtractionService
+import com.example.coupontracker.util.RedeemCodeSanitizer
 import android.content.ContentValues
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Color
+import android.graphics.Paint
+import android.graphics.Rect
+import com.example.couponprototype.AmountDisputeKind
+import com.example.couponprototype.CodeDisputeRead
+import com.example.couponprototype.DisputedAmount
+import com.example.couponprototype.GlyphEvidence
+import com.example.couponprototype.CouponPipeline
+import com.example.couponprototype.CouponRegionDetector
+import com.example.couponprototype.CropOcr
+import com.example.couponprototype.OwnedCrop
+import com.example.coupontracker.data.local.CouponProcessingSession
+import com.example.coupontracker.worker.CandidateCropReadyAnalysis
 import android.content.pm.ApplicationInfo
 import android.provider.MediaStore
 import com.example.coupontracker.data.model.Coupon
@@ -192,6 +218,176 @@ class HybridCandidateReviewTest {
             }
         } finally {
             modeProvider.set(previousMode)
+        }
+    }
+
+    @Test
+    fun measuredGalleryFields() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("galleryProbe") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val root = File(context.filesDir, "gallery-probe")
+        val bytes = File(root, "original.png").readBytes()
+        val oracle = JSONObject(File(root, "expected.json").readText())
+        check(digest(bytes) == oracle.getString("sha256"))
+        val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+        val global = CropOcr(context).mlkit(bitmap)
+        val proposals = CouponRegionDetector(bitmap).measured(global.lines)
+        val session = measuredSession(context, File(root, "original.png"))
+        check(session.captureTimestamp == oracle.getLong("capture"))
+        val measured = requireNotNull(HybridCandidateAdapter.measure(context, bitmap, session.sessionId, 0))
+        val selected = measured.regions.filter { it.boundaryValidated }.single()
+        val results = proposals.filter { it.id == selected.candidateId }.map { region ->
+            requireNotNull(OwnedCrop.create(bitmap, digest(bytes), region)).use { crop ->
+                val result = CouponPipeline(context).analyze(crop)
+                HybridCandidateAdapter.project(result, session, region.id, provePrice = {
+                    CropOcr(context).confirmedAmount(crop.bitmap, it)
+                }) { null }
+            }
+        }
+        val draft = results.filterIsInstance<CandidateCropReadyAnalysis>().single()
+        check(draft.storeSupported && digest(draft.info.storeName.toByteArray()) == oracle.getString("store"))
+        val suggestion = draft.reviewReadings.single { it.field == "OFFER" && it.visualAmount }
+        check(!draft.offerSupported && draft.offerText.isBlank() && draft.info.description.isNullOrBlank())
+        check(digest(suggestion.text.toByteArray()) == oracle.getString("offer"))
+        check(draft.codeSupported && digest(requireNotNull(draft.code).toByteArray()) == oracle.getString("code"))
+        check(draft.expirySupported && draft.info.expiryDate?.time == oracle.getLong("expiry"))
+        check(!dryRunEligible(measured, session, draft))
+        bitmap.recycle()
+    }
+
+    /** No Room, preferences, WorkManager or MediaStore operations. Only test inputs under filesDir. */
+    @Test
+    fun measuredGalleryFiveWithoutWrites() = runBlocking {
+        assumeTrue(InstrumentationRegistry.getArguments().getString("galleryProbe") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
+        val root = File(context.filesDir, "hybrid-review")
+        val manifest = File(root, "five-reference-digests.json").readBytes()
+        check(digest(manifest) == "41be4c3ecb6c940dabf01e3bf080e13bcce96324d81f801be38efe06de0eb0f8")
+        val cases = JSONObject(manifest.decodeToString())
+        check(cases.length() == 5)
+        cases.keys().asSequence().forEach { label ->
+            val oracle = cases.getJSONObject(label)
+            val bytes = File(root, "$label.png").readBytes()
+            check(digest(bytes) == oracle.getString("sha256"))
+            val bitmap = android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size)
+            try {
+                val session = measuredSession(context, File(root, "$label.png"))
+                val layout = requireNotNull(HybridCandidateAdapter.measure(context, bitmap, session.sessionId, 0))
+                val expected = oracle.getJSONArray("bounds")
+                val regions = CouponRegionDetector(bitmap).measured(CropOcr(context).mlkit(bitmap).lines)
+                val ready = layout.regions.filter { it.boundaryValidated }.mapNotNull { selected ->
+                    val region = regions.single { it.id == selected.candidateId }
+                    requireNotNull(OwnedCrop.create(bitmap, digest(bytes), region)).use { crop ->
+                        val projected = HybridCandidateAdapter.project(
+                            CouponPipeline(context).analyze(crop), session, region.id, provePrice = {
+                                CropOcr(context).confirmedAmount(crop.bitmap, it)
+                            }
+                        ) { null }
+                        if (projected !is CandidateCropReadyAnalysis) return@use null
+                        val bounds = listOf(region.bounds.left, region.bounds.top, region.bounds.right, region.bounds.bottom)
+                        check(bounds.indices.all { kotlin.math.abs(bounds[it] - expected.getInt(it)) <= 2 }) { "$label bounds" }
+                        projected
+                    }
+                }.single()
+                val fields = oracle.getJSONObject("fields")
+                check(ready.storeSupported && digest(ready.info.storeName.toByteArray()) == fields.getString("store_name"))
+                val offer = if (ready.offerSupported) ready.offerText else {
+                    check(ready.offerText.isBlank() && ready.info.description.isNullOrBlank())
+                    ready.reviewReadings.single { it.field == "OFFER" && it.visualAmount }.text
+                }
+                check(digest(offer.toByteArray()) == fields.getString("description"))
+                val printed = ready.reviewReadings.single { it.field == "EXPIRY_WORDING" }.text
+                check(digest(printed.toByteArray()) == fields.getString("expiry_info"))
+                val window = Regex("""(?i)(\d+)\s+(day|hour)s?\b""").find(printed)!!.groupValues
+                val expiry = Calendar.getInstance().apply {
+                    timeInMillis = requireNotNull(session.captureTimestamp)
+                    add(if (window[2].equals("day", true)) Calendar.DAY_OF_YEAR else Calendar.HOUR_OF_DAY, window[1].toInt())
+                }.time
+                check(ready.expirySupported && ready.info.expiryDate == expiry)
+                val hasCode = !fields.isNull("redeem_code")
+                if (hasCode) {
+                    check(ready.codeSupported && digest(requireNotNull(ready.code).toByteArray()) == fields.getString("redeem_code"))
+                } else check(ready.code == null)
+                val eligible = dryRunEligible(layout, session, ready)
+                Log.i(TAG, "$label verifiedOffer=${ready.offerSupported} regions=" + layout.regions.size + " eligible=$eligible")
+                check(eligible == (hasCode && ready.offerSupported && layout.regions.size == 1)) { "$label unexpected decision" }
+            } finally {
+                bitmap.recycle()
+            }
+        }
+    }
+
+    private fun measuredSession(context: android.content.Context, source: File): CouponProcessingSession {
+        val capture = requireNotNull(ImageMetadataExtractor.extractCaptureTimestampEvidence(context, Uri.fromFile(source)))
+        check(capture.source == "EXIF_HIGH" && capture.confidence == 1.0)
+        return CouponProcessingSession(
+            sessionId = UUID.randomUUID().toString(), sourceType = "GALLERY", status = "EXTRACTING",
+            captureTimestamp = capture.timestamp.time, timestampSource = capture.source,
+            timestampConfidence = capture.confidence
+        )
+    }
+
+    private fun dryRunEligible(
+        layout: CandidateLayoutResolution, session: CouponProcessingSession, draft: CandidateCropReadyAnalysis
+    ): Boolean {
+        val selected = layout.regions.singleOrNull { it.boundaryValidated } ?: return false
+        val bounds = selected.bounds
+        val count = CandidateRepeatedSectionCounter.count(draft.spans, bounds.right - bounds.left, bounds.bottom - bounds.top)
+        val ownership = CandidateFieldOwnershipPolicy.evaluate(
+            draft.spans, listOf(draft.info.storeName, draft.offerText), draft.code, draft.expirySupported
+        )
+        val validation = CandidateBundleValidationInput(
+            mode = CandidatePipelineMode.AUTHORITATIVE_SINGLE,
+            regionType = selected.regionType, completeness = selected.completeness,
+            boundaryValidated = selected.boundaryValidated, ownershipAmbiguous = selected.ownershipAmbiguous,
+            ownershipConfidence = selected.boundaryConfidence,
+            configuredOwnershipThreshold = CouponOwnershipConfig.MIN_PROOF_CONFIDENCE.toDouble(),
+            repeatedSectionCount = count,
+            spatiallyConsistent = count <= 1 && CandidateCropExtractionService.codeReadings(draft.cropOcr).size <= 1 &&
+                CandidateExpiryResolutionPolicy.signals(draft.cropOcr).count <= 1 &&
+                ownership.primaryFieldsOwned && ownership.codeOwned && ownership.expiryOwned,
+            fieldOwnershipConflictReason = draft.fieldConflictReasons.firstOrNull() ?: ownership.reason,
+            storeSupportedByCrop = draft.storeSupported, offerSupportedByCrop = draft.offerSupported,
+            codeState = if (draft.codeSupported) Coupon.CodeState.PRESENT else Coupon.CodeState.UNKNOWN,
+            codeHasSingleCropOwnedOcrEvidence = draft.codeSupported && ownership.codeOwned,
+            noCodeStateGroundedInCrop = draft.noCodeGrounded,
+            expiryState = if (draft.expirySupported) Coupon.ExpiryState.PRESENT else Coupon.ExpiryState.UNKNOWN,
+            expiryGroundedInCrop = draft.expirySupported && ownership.expiryOwned,
+            relativeExpiry = draft.relativeExpiry, timestampConfidence = session.timestampConfidence,
+            repositoryWouldDowngradeAcceptedField = draft.codeSupported && RedeemCodeSanitizer.sanitizePreserve(draft.code) == null,
+            completePeerCandidateCount = layout.regions.count { it.boundaryValidated },
+            visualStateRequired = draft.visualStateRequired
+        )
+        return GalleryAutoSavePolicy.eligible(
+            validation, layout.regions.size == 1 && selected.measuredClosure != null && !layout.gemmaAttempted,
+            draft.completeMeasuredFields
+        )
+    }
+
+    @Test
+    fun currencyProofRejectsForeignSignsAndDigitPrefixes() {
+        val bitmap = Bitmap.createBitmap(200, 104, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bitmap)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 78f }
+        val bounds = Rect(0, 0, bitmap.width, bitmap.height)
+        try {
+            for (symbol in "₹$£€¥7") {
+                canvas.drawColor(Color.WHITE)
+                canvas.drawText(symbol.toString(), 10f, 86f, paint)
+                canvas.drawText("80", 90f, 86f, paint)
+                val boxes = requireNotNull(GlyphEvidence.amountInkBoxes(bitmap, bounds, 3))
+                val slot = DisputedAmount(
+                    1, AmountDisputeKind.CURRENCY_UNPROVEN, bounds, bounds,
+                    listOf(CodeDisputeRead("MLKIT", "780"), CodeDisputeRead("TESSERACT", "¥80")),
+                    listOf("", "7", "¥", "₹"), "80", emptyList(), boxes.first()
+                )
+                check((GlyphEvidence.confirmedRupee(bitmap, slot) != null) == (symbol == '₹'))
+                check((GlyphEvidence.confirmedRupee(bitmap, slot.copy(currencyGlyphBounds = null)) != null) ==
+                    (symbol == '₹'))
+            }
+        } finally {
+            bitmap.recycle()
         }
     }
 

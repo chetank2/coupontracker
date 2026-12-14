@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.viewmodel
 
+import com.example.coupontracker.ui.components.pickerDateFormat
 import java.time.ZoneId
 import java.util.Date
 import org.junit.Assert.assertEquals
@@ -45,6 +46,13 @@ class ReviewedExpiryInstantTest {
         assertNull(preserveUneditedExpiryInstant(persisted, null, kolkata))
         val submitted = Date(MIDNIGHT_2025_05_08_IST_MS)
         assertSame(submitted, preserveUneditedExpiryInstant(null, submitted, kolkata))
+    }
+
+    @Test fun materialPickerUsesUtcMidnightForTheDisplayedCalendarDay() {
+        val formatter = pickerDateFormat()
+        val millis = java.time.Instant.parse("2025-05-08T00:00:00Z").toEpochMilli()
+        assertEquals(millis, formatter.parse("05/08/2025")?.time)
+        assertEquals("05/08/2025", formatter.format(Date(millis)))
     }
 
     private companion object {

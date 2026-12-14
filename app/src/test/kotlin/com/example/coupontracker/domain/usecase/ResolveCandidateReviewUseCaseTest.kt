@@ -70,6 +70,38 @@ class ResolveCandidateReviewUseCaseTest {
         assertEquals("COMPLETED", database.couponProcessingSessionDao().getById(SESSION)?.status)
     }
 
+    @Test fun pickerCorrectionMustBelongToThisDraftAndSubmittedValue() = runBlocking {
+        insertReviewState()
+        insertAcceptedOcrExpiry(PERSISTED_EXPIRY_MS)
+        val millis = PERSISTED_EXPIRY_MS + 86_400_000L
+        val changed = coupon().copy(expiryDate = Date(millis))
+        val picked = PickedExpiryCorrection(SESSION, CANDIDATE, 0, millis)
+        for (invalid in listOf(null, picked.copy(revision = 1), picked.copy(candidateId = "other"),
+            picked.copy(sessionId = "other"), picked.copy(submittedMillis = millis + 1))) {
+            val result = useCase().accept(SESSION, CANDIDATE, CandidateReviewSaveCommand(changed, expiryCorrection = invalid))
+            assertTrue(result is CandidateReviewResult.Invalid)
+        }
+        coVerify(exactly = 0) { repository.saveOrMergeCoupon(any(), any(), any(), any()) }
+        stubPersistingRepository()
+        assertTrue(useCase().accept(SESSION, CANDIDATE, CandidateReviewSaveCommand(
+            changed, expiryCorrection = picked
+        )) is CandidateReviewResult.Accepted)
+        val expiry = database.couponCandidateFieldEvidenceDao().getForCandidate(SESSION, CANDIDATE)
+            .single { it.fieldType == "EXPIRY" && it.source == "USER" }
+        assertEquals(millis.toString(), expiry.proposedValue)
+        assertEquals(null, expiry.absenceState)
+    }
+
+    @Test fun pickerAddsMissingExpiryOnlyThroughExplicitSave() = runBlocking {
+        insertReviewState()
+        stubPersistingRepository()
+        val added = coupon().copy(expiryDate = Date(PERSISTED_EXPIRY_MS))
+        val picked = PickedExpiryCorrection(SESSION, CANDIDATE, 0, PERSISTED_EXPIRY_MS)
+        assertTrue(useCase().accept(SESSION, CANDIDATE, CandidateReviewSaveCommand(
+            added, expiryCorrection = picked
+        )) is CandidateReviewResult.Accepted)
+    }
+
     @Test
     fun `incomplete user draft cannot bypass final save eligibility`() = runBlocking {
         insertReviewState()

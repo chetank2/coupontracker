@@ -41,31 +41,19 @@ class ProcessingHomePolicyTest {
     @Test
     fun `active sessions expose status only`() {
         ProcessingHomePolicy.liveStatuses.forEach { status ->
-            assertTrue(ProcessingHomePolicy.actions(status, 0, hasSource = true).isEmpty())
+            assertTrue(ProcessingHomePolicy.actions(status, 0).isEmpty())
         }
     }
 
     @Test
-    fun `ready review exposes review and optional crop`() {
-        val withoutSource = ProcessingHomePolicy.actions("REVIEW_REQUIRED", 1, hasSource = false)
-        val withSource = ProcessingHomePolicy.actions("REVIEW_REQUIRED", 1, hasSource = true)
-
-        assertEquals(setOf(ProcessingHomeAction.REVIEW), withoutSource)
-        assertEquals(setOf(ProcessingHomeAction.REVIEW, ProcessingHomeAction.CROP), withSource)
-        assertFalse(ProcessingHomeAction.RETRY in withSource)
+    fun `ready review goes directly to the coupon form`() {
+        assertEquals(setOf(ProcessingHomeAction.REVIEW), ProcessingHomePolicy.actions("REVIEW_REQUIRED", 1))
     }
 
     @Test
-    fun `unresolved review and failure expose retry and optional crop`() {
+    fun `unresolved review and failure offer retry without a crop prompt`() {
         listOf("REVIEW_REQUIRED", "FAILED").forEach { status ->
-            assertEquals(
-                setOf(ProcessingHomeAction.RETRY),
-                ProcessingHomePolicy.actions(status, 0, hasSource = false)
-            )
-            assertEquals(
-                setOf(ProcessingHomeAction.RETRY, ProcessingHomeAction.CROP),
-                ProcessingHomePolicy.actions(status, 0, hasSource = true)
-            )
+            assertEquals(setOf(ProcessingHomeAction.RETRY), ProcessingHomePolicy.actions(status, 0))
         }
     }
 

@@ -38,16 +38,21 @@ class HomeRecoveryComposeTest {
         renderCard(status = "EXTRACTING", readyCandidateCount = 0, sourceUri = "content://fixture")
 
         composeRule.onNodeWithText("Extracting coupon").assertExists()
-        listOf("Review", "Retry", "Crop").forEach {
+        listOf("Review", "Open coupon", "Retry", "Crop").forEach {
             composeRule.onNodeWithText(it).assertDoesNotExist()
         }
     }
 
     @Test
     fun readyCardExposesOnlyPolicyActions() {
-        renderCard(status = "REVIEW_REQUIRED", readyCandidateCount = 1, sourceUri = "content://fixture")
-        composeRule.onNodeWithText("Review").assertExists()
-        composeRule.onNodeWithText("Crop").assertExists()
+        var opened = false
+        renderCard(status = "REVIEW_REQUIRED", readyCandidateCount = 1, sourceUri = "content://fixture") {
+            opened = true
+        }
+        composeRule.onNodeWithText("Open coupon").assertExists().performClick()
+        composeRule.runOnIdle { assertTrue(opened) }
+        composeRule.onNodeWithText("Review").assertDoesNotExist()
+        composeRule.onNodeWithText("Crop").assertDoesNotExist()
         composeRule.onNodeWithText("Retry").assertDoesNotExist()
         composeRule.onNodeWithText("Dismiss").assertDoesNotExist()
     }
@@ -55,13 +60,14 @@ class HomeRecoveryComposeTest {
     @Test
     fun unresolvedCardExposesOnlyPolicyActions() {
         renderCard(status = "REVIEW_REQUIRED", readyCandidateCount = 0, sourceUri = "content://fixture")
+        composeRule.onNodeWithText("Open coupon").assertDoesNotExist()
         composeRule.onNodeWithText("Retry").assertExists()
-        composeRule.onNodeWithText("Crop").assertExists()
+        composeRule.onNodeWithText("Crop").assertDoesNotExist()
         composeRule.onNodeWithText("Review").assertDoesNotExist()
         composeRule.onNodeWithText("Dismiss").assertDoesNotExist()
     }
 
-    private fun renderCard(status: String, readyCandidateCount: Int, sourceUri: String?) {
+    private fun renderCard(status: String, readyCandidateCount: Int, sourceUri: String?, onOpen: () -> Unit = {}) {
         composeRule.setContent {
             CouponTrackerTheme {
                 CandidateSessionCard(
@@ -72,9 +78,8 @@ class HomeRecoveryComposeTest {
                         layoutRevision = 0,
                         readyCandidateCount = readyCandidateCount
                     ),
-                    onOpen = {},
+                    onOpen = onOpen,
                     onRetry = {},
-                    onCrop = {}
                 )
             }
         }

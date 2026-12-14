@@ -25,7 +25,7 @@ import com.example.coupontracker.domain.usecase.ReviewField
 import com.example.coupontracker.ui.components.StatusChip
 import com.example.coupontracker.ui.components.StatusType
 
-/** Label text is always shown, so colour is never the only signal. */
+/** A field needing attention always has a text label. */
 internal fun FieldReviewLabel.displayText(codeClass: CandidateCodeReviewClass? = null): String =
     when (this) {
         FieldReviewLabel.STRONG_MATCH -> when (codeClass) {
@@ -51,8 +51,7 @@ private fun FieldReviewLabel.statusType(): StatusType = when (this) {
 }
 
 /**
- * Per-field review label shown under a form field. Fields that are not a strong match show the
- * owned candidate crop beside the help text. Display only: it never saves or selects anything.
+ * Inline help for unreadable or disputed fields, shown after the editable values.
  */
 @Composable
 fun CandidateFieldReviewRow(
@@ -61,10 +60,11 @@ fun CandidateFieldReviewRow(
     codeClass: CandidateCodeReviewClass? = null,
     extra: (@Composable ColumnScope.() -> Unit)? = null
 ) {
+    if (review.label == FieldReviewLabel.STRONG_MATCH && extra == null) return
     val labelText = review.label.displayText(codeClass)
     val chip: @Composable () -> Unit = {
         StatusChip(
-            text = labelText,
+            text = review.field.displayName() + " · " + labelText,
             type = review.label.statusType(),
             modifier = Modifier.semantics {
                 contentDescription = "${review.field.displayName()}: $labelText"
@@ -73,11 +73,11 @@ fun CandidateFieldReviewRow(
     }
     val help: String? = when {
         review.label == FieldReviewLabel.CHECK_THIS && review.suggestion != null ->
-            "Check this reading against the crop. " + review.suggestion
+            "Check this reading against the coupon image. " + review.suggestion
         review.label == FieldReviewLabel.STRONG_MATCH -> null
         review.field == ReviewField.EXPIRY -> "Leave blank to save without an expiry."
-        review.label == FieldReviewLabel.CHECK_THIS -> "Compare with the coupon crop."
-        else -> "Read it from the coupon crop."
+        review.label == FieldReviewLabel.CHECK_THIS -> "Compare with the coupon image."
+        else -> "Read it from the coupon image."
     }
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -92,7 +92,7 @@ fun CandidateFieldReviewRow(
             ) {
                 AsyncImage(
                     model = ImageRequest.Builder(LocalContext.current).data(crop).crossfade(true).build(),
-                    contentDescription = "Coupon crop",
+                    contentDescription = "Coupon image",
                     contentScale = ContentScale.Fit,
                     modifier = Modifier.weight(0.45f).height(96.dp)
                 )

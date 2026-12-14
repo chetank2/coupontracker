@@ -1,5 +1,6 @@
 package com.example.coupontracker.data.processing
 
+import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
 import androidx.work.ExistingWorkPolicy
 import androidx.work.Constraints
 import androidx.work.BackoffPolicy
@@ -15,7 +16,7 @@ import com.example.coupontracker.data.local.CouponProcessingSessionDao
 import com.example.coupontracker.domain.processing.CANDIDATE_PIPELINE_VERSION
 import com.example.coupontracker.domain.processing.CandidatePipelineMode
 import com.example.coupontracker.domain.processing.CandidatePipelineModeProvider
-import com.example.coupontracker.domain.processing.CandidatePipelineReleasePolicy
+import com.example.coupontracker.domain.processing.SourceType
 import com.example.coupontracker.domain.processing.CouponProcessingCoordinator
 import com.example.coupontracker.domain.processing.CouponProcessingRequest
 import com.example.coupontracker.domain.processing.CouponProcessingResult
@@ -85,9 +86,12 @@ class RoomCouponProcessingCoordinator @Inject constructor(
         }
         // The installed flag is authoritative; an intake caller cannot escalate
         // itself from SHADOW/OFF into a writing mode.
-        val resolution = CandidatePipelineReleasePolicy.resolve(
-            configuredMode = modeProvider.current(),
-            requestedMode = request.requestedMode
+        val resolution = GalleryAutoSavePolicy.resolve(
+            modeProvider.current(), request.requestedMode, request.sourceType,
+            freshGalleryClaim = GalleryAutoSavePolicy.enabled && request.sourceType == SourceType.GALLERY &&
+                request.intakeItemKey?.let { key ->
+                    sessionDao.isClaimedGalleryImage(key, request.sourceUri.toString(), System.currentTimeMillis())
+                } == true
         )
         val effectiveMode = resolution.effectiveMode
         val sessionId = UUID.randomUUID().toString()

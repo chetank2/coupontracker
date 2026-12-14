@@ -1,5 +1,8 @@
 package com.example.coupontracker.ui.viewmodel
 
+import io.mockk.coEvery
+import com.example.coupontracker.data.model.Coupon
+import java.util.Date
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -106,6 +109,75 @@ class CouponFormReviewDraftZeroWriteTest {
         }
         coVerify(exactly = 0) { resolveCandidateReview.reject(any(), any()) }
         verify(exactly = 1) { couponInputManager.cleanup() }
+    }
+
+    private fun form() = CouponFormViewModel(
+        ApplicationProvider.getApplicationContext<Application>(), couponRepository, couponInputManager,
+        verificationScheduler, resolveCandidateReview, failDeadline, coordinator, IntakePresentationAdapter(), mockk()
+    )
+
+    @Test fun linkedUploadShowsCurrentEditsWithoutNavigationOrDuplicateWrites() {
+        val base = reviewRequiredSnapshot()
+        val complete = base.copy(
+            session = base.session.copy(status = "COMPLETED", persistedCouponCount = 1),
+            candidates = listOf(base.candidates.single().copy(status = "AUTO_SAVED", selectedCouponId = 42L))
+        )
+        val saved = Coupon(
+            id = 42, storeName = "Updated name", description = "Updated offer", redeemCode = "EDIT10",
+            expiryDate = Date(1_746_714_999_648L), imageUri = "file://crop"
+        )
+        every { coordinator.observe(SESSION) } returns flowOf(complete)
+        coEvery { couponRepository.getCouponById(42L) } returns saved
+        val viewModel = form()
+        viewModel.observeCandidateSession(SESSION)
+        val state = viewModel.uiState.value
+        assertTrue(state.isSaved)
+        assertNull(state.saveResult)
+        assertEquals(saved, state.editingCoupon)
+        assertEquals(saved.storeName, state.couponInfo?.storeName)
+        assertEquals(saved.description, state.couponInfo?.description)
+        assertEquals(saved.expiryDate, state.couponInfo?.expiryDate)
+        assertEquals(saved.redeemCode, state.couponInfo?.redeemCode)
+        viewModel.saveCoupon(saved.storeName, saved.description, "EDIT10", saved.expiryDate, "", saved.imageUri)
+        coVerify(exactly = 0) { couponRepository.updateCoupon(any()) }
+        viewModel.saveCoupon("Changed again", saved.description, "EDIT10", saved.expiryDate, "", saved.imageUri)
+        coVerify(exactly = 1) { couponRepository.updateCoupon(match {
+            it.id == 42L && it.storeName == "Changed again" && it.expiryDate == saved.expiryDate
+        }) }
+        coVerify(exactly = 0) { couponRepository.saveOrMergeCoupon(any(), any(), any(), any()) }
+    }
+
+    @Test fun unsafeBlankRecoveryCannotFallThroughToManualSave() {
+        every { coordinator.observe(SESSION) } returns flowOf(reviewRequiredSnapshot().copy(fieldEvidence = emptyList()))
+        val viewModel = form()
+        viewModel.observeCandidateSession(SESSION)
+        assertEquals(CandidateFormStage.REVIEW_REQUIRED, viewModel.uiState.value.candidateStage)
+        viewModel.saveCoupon("Store", "Offer", "CODE", null, "", null)
+        coVerify(exactly = 0) { couponRepository.updateCoupon(any()) }
+        coVerify(exactly = 0) { couponRepository.saveOrMergeCoupon(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { resolveCandidateReview.accept(any(), any(), any<CandidateReviewSaveCommand>()) }
+    }
+
+    @Test fun multipleDraftsOpenFirstAndOnlySwitchToAnotherEditableId() {
+        val base = reviewRequiredSnapshot()
+        val multiple = base.copy(
+            candidates = base.candidates + base.candidates.single().copy(candidateId = "second") +
+                base.candidates.single().copy(candidateId = "diagnostic", ownershipAmbiguous = true),
+            fieldEvidence = base.fieldEvidence + base.fieldEvidence.map {
+                it.copy(candidateId = "second", proposedValue = if (it.fieldType == "STORE") "Other" else it.proposedValue)
+            },
+            boundaryEvidence = base.boundaryEvidence + base.boundaryEvidence.single().copy(candidateId = "second")
+        )
+        every { coordinator.observe(SESSION) } returns flowOf(multiple)
+        val viewModel = form()
+        viewModel.observeCandidateSession(SESSION)
+        assertEquals(CANDIDATE, viewModel.uiState.value.candidateId)
+        assertEquals(listOf(CANDIDATE, "second"), viewModel.uiState.value.editableCandidateIds)
+        viewModel.reviewCandidate("diagnostic")
+        assertEquals(CANDIDATE, viewModel.uiState.value.candidateId)
+        viewModel.reviewCandidate("second")
+        assertEquals("Other", viewModel.uiState.value.couponInfo?.storeName)
+        coVerify(exactly = 0) { couponRepository.saveOrMergeCoupon(any(), any(), any(), any()) }
     }
 
     private fun assertNotNullReview(state: CouponFormUiState) =

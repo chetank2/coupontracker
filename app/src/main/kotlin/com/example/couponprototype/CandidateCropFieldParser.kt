@@ -2300,6 +2300,15 @@ internal object CandidateCropFieldParser {
         return diagnostics.copy(store = caption)
     }
 
+    internal fun footerOnly(bounds: Rect, lines: List<OcrLine>): Boolean {
+        val inside = lines.filter { bounds.contains(it.bounds) }
+        if (inside.size != 2) return false
+        val action = uniqueActionBounds(inside) ?: return false
+        val control = inside.singleOrNull { it.text.trim().lowercase(Locale.ROOT) in FOOTER_CONTROL_TEXTS }
+            ?: return false
+        return sameRow(action, control.bounds) && !horizontallyOverlaps(action, control.bounds)
+    }
+
     private fun uniqueActionBounds(lines: List<OcrLine>): Rect? =
         lines.singleOrNull { CouponRegionDetector.ACTION.matches(it.text.trim()) }?.bounds
 

@@ -10,8 +10,7 @@ enum class ProcessingHomeClassification {
 
 enum class ProcessingHomeAction {
     REVIEW,
-    RETRY,
-    CROP
+    RETRY
 }
 
 /** Single Home-facing classification for durable candidate processing sessions. */
@@ -48,7 +47,6 @@ object ProcessingHomePolicy {
     fun actions(
         status: String,
         readyCandidateCount: Int,
-        hasSource: Boolean
     ): Set<ProcessingHomeAction> = buildSet {
         when {
             status == "REVIEW_REQUIRED" && readyCandidateCount > 0 ->
@@ -57,6 +55,5 @@ object ProcessingHomePolicy {
                 add(ProcessingHomeAction.RETRY)
             else -> Unit
         }
-        if (isNotEmpty() && hasSource) add(ProcessingHomeAction.CROP)
     }
 }

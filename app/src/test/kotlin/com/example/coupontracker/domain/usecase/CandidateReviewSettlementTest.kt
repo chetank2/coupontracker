@@ -133,6 +133,33 @@ class CandidateReviewSettlementTest {
         assertEquals(before, variants.map { sessions.getById(it) })
     }
 
+    @Test fun currentVersionAlsoSettlesDiagnosticOnlyPeers() = runBlocking {
+        db.seedHybridReview("current")
+        val sessions = db.couponProcessingSessionDao()
+        val current = requireNotNull(sessions.getById("current"))
+        sessions.update(current.copy(pipelineVersion = com.example.coupontracker.domain.processing.CANDIDATE_PIPELINE_VERSION))
+        ReconcileCompletedHybridReviews(db)()
+        assertEquals("COMPLETED", sessions.getById("current")?.status)
+    }
+
+    @Test fun onlyCurrentScopedGallerySettlesDiagnosticPeersAfterManualSave() = runBlocking {
+        db.seedHybridReview("gallery")
+        val sessions = db.couponProcessingSessionDao()
+        val gallery = requireNotNull(sessions.getById("gallery")).copy(
+            pipelineVersion = com.example.coupontracker.domain.processing.CANDIDATE_PIPELINE_VERSION,
+            effectiveMode = "AUTHORITATIVE_SINGLE", rolloutMode = "AUTHORITATIVE_SINGLE"
+        )
+        for (other in listOf(gallery.copy(totalItems = 2), gallery.copy(sourceType = "BATCH"),
+            gallery.copy(configuredMode = "AUTHORITATIVE_SINGLE"), gallery.copy(pipelineVersion = "candidate-v33"))) {
+            sessions.update(other)
+            ReconcileCompletedHybridReviews(db)()
+            assertEquals(other, sessions.getById("gallery"))
+        }
+        sessions.update(gallery)
+        ReconcileCompletedHybridReviews(db)()
+        assertEquals("COMPLETED", sessions.getById("gallery")?.status)
+    }
+
     @Test fun upgradeSkipsUnreviewedStaleAndMismatchedSessions() = runBlocking {
         val sessions = db.couponProcessingSessionDao()
         db.seedHybridReview("stale")

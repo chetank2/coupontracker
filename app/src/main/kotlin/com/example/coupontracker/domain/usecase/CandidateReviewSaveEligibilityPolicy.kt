@@ -6,6 +6,14 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.domain.processing.CandidateCompleteness
 import com.example.coupontracker.domain.processing.CandidateRegionType
 
+/** Explicit date-picker confirmation belongs only to this draft and the submitted date. */
+data class PickedExpiryCorrection(
+    val sessionId: String,
+    val candidateId: String,
+    val revision: Int,
+    val submittedMillis: Long
+)
+
 data class CandidateReviewSaveEligibilityInput(
     val activeRevision: Int,
     val candidate: CouponProcessingCandidate,
@@ -14,7 +22,8 @@ data class CandidateReviewSaveEligibilityInput(
     val coupon: Coupon,
     val expirySupportedByCropOcr: Boolean = coupon.expiryDate == null,
     val sourceWidth: Int?,
-    val sourceHeight: Int?
+    val sourceHeight: Int?,
+    val expiryCorrection: PickedExpiryCorrection? = null
 )
 
 data class CandidateReviewSaveDecision(val eligible: Boolean, val reason: String? = null)
@@ -84,7 +93,13 @@ object CandidateReviewSaveEligibilityPolicy {
                 Coupon.CodeState.NO_CODE_NEEDED,
                 Coupon.CodeState.NOT_VISIBLE
             ) -> "CODE_STATE_REQUIRED"
-            coupon.expiryDate != null && !input.expirySupportedByCropOcr ->
+            input.expiryCorrection != null && (
+                input.expiryCorrection.sessionId != candidate.sessionId ||
+                    input.expiryCorrection.candidateId != candidate.candidateId ||
+                    input.expiryCorrection.revision != input.activeRevision ||
+                    input.expiryCorrection.submittedMillis != coupon.expiryDate?.time
+                ) -> "STALE_EXPIRY_CORRECTION"
+            coupon.expiryDate != null && !input.expirySupportedByCropOcr && input.expiryCorrection == null ->
                 "EXPIRY_NOT_CROP_SUPPORTED"
             else -> null
         }
