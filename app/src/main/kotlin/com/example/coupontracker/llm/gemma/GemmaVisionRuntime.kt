@@ -257,6 +257,21 @@ class GemmaVisionRuntime internal constructor(
         }
     }
 
+    internal suspend fun inferLiteRt(
+        bitmap: Bitmap,
+        request: LiteRtVisionRequest,
+        timeoutMs: Long = runtimePolicy.fieldLabelResponseTimeoutMs,
+        onAdmitted: suspend () -> Unit = {}
+    ): String = withContext(Dispatchers.IO) {
+        require(timeoutMs in 1..maxOf(runtimePolicy.layoutResponseTimeoutMs, runtimePolicy.fieldLabelResponseTimeoutMs))
+        readinessMutex.withLock {
+            gateway.inferLiteRt(bitmap, request, timeoutMs) {
+                onAdmitted()
+                currentProcessVerified = false
+            }
+        }
+    }
+
     internal suspend fun validateStagedModel(model: File) = readinessMutex.withLock {
         currentProcessVerified = false
         gateway.validateModel(model.absolutePath, ENGINE_PREPARE_TIMEOUT_MS)

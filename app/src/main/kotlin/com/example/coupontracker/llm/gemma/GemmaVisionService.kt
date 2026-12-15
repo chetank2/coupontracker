@@ -5,20 +5,24 @@ import com.example.couponprototype.FieldReply
 import android.app.Service
 import android.content.Intent
 import android.graphics.BitmapFactory
+import android.os.Build
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
 import android.os.Process
 import android.util.Log
+import java.io.DataInputStream
 import java.util.concurrent.Executors
 
 /** Private bound service hosted in `:gemma`; no Coupon or candidate state is available here. */
 class GemmaVisionService : Service() {
     private val executor = Executors.newSingleThreadExecutor()
     private lateinit var engine: GemmaVisionNativeEngine
+    private lateinit var liteRt: LiteRtVisionRunner
 
     override fun onCreate() {
         super.onCreate()
         engine = GemmaVisionNativeEngine(applicationContext)
+        liteRt = LiteRtVisionRunner(noBackupFilesDir)
     }
 
     private val binder = object : IGemmaVisionService.Stub() {
@@ -63,6 +67,36 @@ class GemmaVisionService : Service() {
                 respond(requestId, target) {
                     require(format == FieldReply.NUMBER.name)
                     engine.inferText(requireNotNull(filename), CouponFieldRequest(FieldReply.NUMBER, requireNotNull(prompt)))
+                }
+            }
+        }
+
+        override fun inferLiteRt(
+            requestId: Long, filename: String?, image: ParcelFileDescriptor?, prompt: String?,
+            reply: String?, maxOutputTokens: Int, callback: IGemmaVisionCallback?
+        ) {
+            if (callback == null || image == null) {
+                image?.close()
+                runCatching { callback?.onFailed(requestId, "LITERT_VISION", "INVALID_REQUEST") }
+                return
+            }
+            executor.execute {
+                respond(requestId, callback, customVision = true) {
+                    val png = DataInputStream(ParcelFileDescriptor.AutoCloseInputStream(image)).use { input ->
+                        val size = image.statSize
+                        require(size in 1L..LiteRtVisionRunner.MAX_IMAGE_BYTES.toLong())
+                        ByteArray(size.toInt()).also {
+                            input.readFully(it)
+                            require(input.read() == -1)
+                        }
+                    }
+                    check(Process.is64Bit() && Build.SUPPORTED_64_BIT_ABIS.firstOrNull() in
+                        setOf("arm64-v8a", "x86_64"))
+                    engine.release()
+                    liteRt.infer(
+                        requireNotNull(filename), png, requireNotNull(prompt),
+                        LiteRtVisionReply.valueOf(requireNotNull(reply)), maxOutputTokens
+                    )
                 }
             }
         }
@@ -116,18 +150,31 @@ class GemmaVisionService : Service() {
     override fun onBind(intent: Intent?): IBinder = binder
 
     override fun onDestroy() {
-        executor.shutdownNow()
+        executor.execute {
+            runCatching { liteRt.close() }
+            runCatching { engine.release() }
+        }
+        executor.shutdown()
         super.onDestroy()
     }
 
     private inline fun respond(
         requestId: Long,
         callback: IGemmaVisionCallback,
+        customVision: Boolean = false,
         block: () -> String
     ) {
         try {
+            if (!customVision) {
+                check(runCatching { liteRt.close() }.isSuccess) { "LiteRT disposal failed" }
+            }
             callback.onCompleted(requestId, block())
         } catch (error: Throwable) {
+            if (customVision) {
+                // Library exceptions can contain model paths, prompts or generated text.
+                runCatching { callback.onFailed(requestId, "LITERT_VISION", "REQUEST_FAILED") }
+                return
+            }
             val message = generateSequence(error) { it.cause }
                 .mapNotNull { it.message }
                 .joinToString(" | ")

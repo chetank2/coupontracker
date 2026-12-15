@@ -3,6 +3,7 @@ package com.example.coupontracker.llm.gemma
 import com.example.couponprototype.CouponFieldRequest
 import com.example.couponprototype.FieldReply
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
 import com.example.coupontracker.model.ModelPaths
 import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
@@ -426,6 +427,49 @@ class GemmaVisionRuntimeTest {
         assertEquals(1, admitted)
         assertEquals(GemmaVisionRuntimeState.READY, runtime.ensureCurrentProcessReady().state)
         coVerify(exactly = 2) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test
+    fun `custom image admission invalidates warm vision even after timeout`() = runBlocking {
+        val gateway = readyGateway()
+        val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)
+        val request = LiteRtVisionRequest("a".repeat(64) + ".litertlm", "read", LiteRtVisionReply.IMAGE_PROBE)
+        coEvery { gateway.inferLiteRt(image, request, 123L, any()) } coAnswers {
+            arg<suspend () -> Unit>(3).invoke()
+            throw java.util.concurrent.TimeoutException()
+        }
+        markReady()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        runtime.ensureCurrentProcessReady()
+        var admitted = 0
+        val failure = runCatching { runtime.inferLiteRt(image, request, 123L) { admitted++ } }
+        assertTrue(failure.exceptionOrNull() is java.util.concurrent.TimeoutException)
+        assertEquals(1, admitted)
+        assertEquals(GemmaVisionRuntimeState.READY, runtime.ensureCurrentProcessReady().state)
+        coVerify(exactly = 2) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { gateway.inferLiteRt(any(), any(), any(), any()) }
+        image.recycle()
+    }
+
+    @Test
+    fun `owner cancellation before dispatch keeps the current backend warm`() = runBlocking {
+        val gateway = readyGateway()
+        val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)
+        val request = LiteRtVisionRequest("a".repeat(64) + ".litertlm", "read", LiteRtVisionReply.OFFER_LINE)
+        coEvery { gateway.inferLiteRt(any(), any(), any(), any()) } coAnswers {
+            arg<suspend () -> Unit>(3).invoke()
+            error("Unexpected dispatch")
+        }
+        markReady()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        runtime.ensureCurrentProcessReady()
+        val result = runCatching {
+            runtime.inferLiteRt(image, request) { throw kotlinx.coroutines.CancellationException() }
+        }
+        assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(GemmaVisionRuntimeState.READY, runtime.ensureCurrentProcessReady().state)
+        coVerify(exactly = 1) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+        image.recycle()
     }
 
     @Test

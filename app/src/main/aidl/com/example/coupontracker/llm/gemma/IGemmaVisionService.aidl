@@ -18,4 +18,13 @@ interface IGemmaVisionService {
         int maxOutputTokens,
         IGemmaVisionCallback callback
     );
+    void inferLiteRt(
+        long requestId,
+        String filename,
+        in ParcelFileDescriptor image,
+        String prompt,
+        String reply,
+        int maxOutputTokens,
+        IGemmaVisionCallback callback
+    );
 }

@@ -394,6 +394,13 @@ dependencies {
     
     // Keep barcode scanning if needed (uses bundled model)
     implementation("com.google.mlkit:barcode-scanning:17.2.0")
+    // LiteRT-LM ships Java 21 classes. Keep it off the Java 17 compiler classpath.
+    runtimeOnly("com.google.ai.edge.litertlm:litertlm-android:0.18.1") {
+        // Otherwise Android aligns the app's Kotlin compiler classpath to Kotlin 2.4.
+        exclude(group = "org.jetbrains.kotlin")
+        exclude(group = "org.jetbrains.kotlinx")
+    }
+    runtimeOnly(kotlin("reflect"))
     implementation("com.google.mediapipe:tasks-genai:0.10.27")
     implementation("com.google.mediapipe:tasks-core:0.10.14")
 
