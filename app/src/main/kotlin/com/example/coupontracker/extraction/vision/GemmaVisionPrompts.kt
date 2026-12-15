@@ -44,11 +44,10 @@ object GemmaVisionPrompts {
 
     fun roughLayoutSeeds(maxSeeds: Int): String {
         require(maxSeeds in 1..8)
-        return """JSON only. Use {"v":2,"s":[[null,null,null,null]]} as the shape. Replace the four """ +
-            "nulls with left, top, right, bottom integer percentages of the image (0 to 100). " +
-            "Use up to $maxSeeds arrays, one per coupon offer and redemption area. Box rows are arrays, not objects. " +
-            "Use the visible outer edges in reading order. Ignore artwork, chrome and dialog background. " +
-            "Do not box the whole screen. Leave s empty if no coupon is visible."
+        return """Compact JSON only: {"v":2,"s":[[left,top,right,bottom]]}. """ +
+            "Use integer image percentages 0-100. Box up to $maxSeeds whole visible coupons in reading order. " +
+            "Include artwork, offer and redemption area inside each outer edge. Exclude screen chrome. " +
+            "No whole screen. No coupons: s=[]."
     }
 
     // Legacy reader receives plain crop OCR rather than request-local aliases.

@@ -8216,3 +8216,37 @@ Tests/evidence:
   Run notification delivery and denial on a device and inspect actual
   launch appearance across OS versions. Packaging tests do not verify
   runtime permissions, native inference, signing or store readiness.
+
+## 2026-12-15 — Rough outer-box recovery postmortem
+
+- Incident and first loss — The five Moto diagnostics returned valid
+  percentage hints but no measured proposal. Two had no qualifying joint
+  rectangle and three had composite evidence. Deterministic processing
+  already selected regions on all five. The 28.19-second mean describes
+  extra diagnostic inference, not a production fallback invocation.
+- Root cause — The detector searched outward first, which fits interior OCR
+  components. An approximate outer edge can lie just outside its actual
+  boundary. A qualifying distant panel then prevented nearer inward edges
+  from competing. The prompt also told Gemma to ignore artwork even when
+  it was part of the coupon.
+- Why previous checks missed it — The earlier seed fixture lay inside its
+  surface and the phone report omitted seed geometry. The synthetic nested
+  example reproduced a measured enclosing panel instead of the near card.
+  Original phone coordinates were unavailable, so the earlier individual
+  misses cannot be attributed solely to this mechanism.
+- Prevention — Only rough seeds rank the existing bounded inward and
+  outward edge bands together. Require a unique nearest measured rectangle
+  containing the hint center. Keep pixel closure, peer splitting, near-full
+  exclusion, role evidence and all save gates. The shorter v2 prompt asks
+  for the whole coupon. Phone diagnostics compare both scans on the same
+  generated hint and log geometry and refinement time without a second call.
+- Quality and evidence — 66 focused tests passed, covering oversized and
+  undersized hints, equally near alternatives, neighboring and clipped
+  surfaces, flat pixels, duplicate hints, closure, routing and parsing.
+  Candidate invariants passed.
+- Remaining prevention gap — Device timing and crop quality require an
+  independent matched run. Compare valid calls and safety before claiming
+  speed gains. A separate diagnostic seed cannot demonstrate recovery.
+  Count recovery only when the resolver actually requests assistance and a
+  new measured owned crop survives validation. Unseen evidence and rollout
+  approval remain outstanding.

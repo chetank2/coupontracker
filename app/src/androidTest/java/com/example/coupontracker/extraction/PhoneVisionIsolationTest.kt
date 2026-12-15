@@ -206,10 +206,15 @@ class PhoneVisionIsolationTest {
                                 val generation = vision.generateRoughSeedsAfterGate(
                                     RoughLayoutSeedRequest(session, artifact)
                                 ) { admit() }.generation
+                                val refinementStart = SystemClock.elapsedRealtime()
                                 val refined = RoughSeedSurfaceRefiner.refine(
                                     layout.bitmap, artifact.transform, generation.seeds, layout.globalOcrSpans
                                 ) { OcrEvidenceId.global(session, 0, it) }
-                                row.put("seedCount", generation.seeds.size)
+                                row.put("refinementMs", SystemClock.elapsedRealtime() - refinementStart)
+                                    .put("seedCount", generation.seeds.size)
+                                    .put("inputWidth", artifact.bitmap.width)
+                                    .put("inputHeight", artifact.bitmap.height)
+                                    .put("traces", traceSeeds(layout.bitmap, artifact.transform, generation.seeds))
                                     .put("diagnosticMs", generation.latencyMs)
                                     .put("refined", JSONArray(refined.proposals.map { it.bounds.box() }))
                                     .put("rejections", JSONArray(refined.rejections.map { it.reason.name }))
@@ -307,6 +312,42 @@ class PhoneVisionIsolationTest {
         } finally {
             bitmap.recycle()
         }
+    }
+
+    /** Replay the same generated hints through both scans without another model call. */
+    private fun traceSeeds(
+        bitmap: Bitmap,
+        transform: LayoutInferenceTransform,
+        seeds: List<RoughLayoutSeed>
+    ): JSONArray {
+        val width = bitmap.width
+        val height = bitmap.height
+        val pixels = IntArray(width * height)
+        bitmap.getPixels(pixels, 0, width, 0, 0, width, height)
+        fun scan(seed: PixelBounds, outerHint: Boolean): JSONObject {
+            val result = VisualSurfaceBoundaryDetector.detectWithDiagnostics(
+                pixels, width, height, seed, approximateOuterBounds = outerHint
+            )
+            return JSONObject().apply {
+                put("sides", JSONObject(result.sidePositions.mapKeys { it.key.name }))
+                put("closure", result.closure.name)
+                put("rejected", result.rejectionReason?.name)
+                result.measurement?.bounds?.let { bounds ->
+                    put("measured", bounds.box())
+                    val peers = RepeatedPeerSurfaceDetector.detect(pixels, width, height, bounds)
+                    put("composite", peers.compositeEvidence)
+                    put("children", JSONArray(peers.children.map { it.bounds.box() }))
+                }
+            }
+        }
+        return JSONArray(seeds.map { seed ->
+            val n = seed.normalizedBounds
+            val source = transform.normalizedInferenceToSource(n)
+            JSONObject().put("normalized", JSONArray(listOf(n.left, n.top, n.right, n.bottom)))
+                .put("source", source.box())
+                .put("outwardFirst", scan(source, false))
+                .put("joint", scan(source, true))
+        })
     }
 
     private object NoRecovery : SecureStoreRecoveryOperations {

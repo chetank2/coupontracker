@@ -130,6 +130,10 @@ class GemmaLayoutAdjudicatorTest {
             fixture.model.extractRawFromImage(any(), null, any(), any<VisionRequestOptions>())
         } coAnswers {
             receivedBitmap = firstArg()
+            val prompt = arg<String>(2)
+            assertTrue(prompt.contains("""{"v":2,"s":[[left,top,right,bottom]]}"""))
+            assertTrue(prompt.contains("integer image percentages"))
+            assertTrue(prompt.contains("s=[]"))
             receivedMaxEdge = arg<VisionRequestOptions>(3).maxImageEdge
             ModelExtractionResult(
                 canonicalJson = fixture.response,
