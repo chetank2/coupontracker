@@ -102,7 +102,7 @@ object CandidateFieldReviewPolicy {
                 if (codeSuggestion != null) FieldReviewLabel.CHECK_THIS else FieldReviewLabel.COULDNT_READ
         }
         return CandidateReviewFields(
-            store = store.checkedCaption(raw, offer.prefill),
+            store = rows.checkedMerchant(store, raw, offer.prefill),
             offer = if (raw != null && (rows.currencyConflict(offer.prefill) || rows.changedPrice(offer.prefill))) {
                 offer.copy(label = FieldReviewLabel.CHECK_THIS, prefill = null,
                     suggestion = rows.focused("OFFER", "VISUAL_AMOUNT_REREAD").singleOrNull())
@@ -157,6 +157,62 @@ object CandidateFieldReviewPolicy {
             .singleOrNull { (line, next) -> next == offer && line.equals(prefill, ignoreCase = true) }
             ?.first ?: return this
         return if (caption == prefill) this else copy(label = FieldReviewLabel.CHECK_THIS, prefill = caption)
+    }
+
+    private val pricedRow = Regex("""(?i)\d[^\n]*\b(?:off|back|cashback)\b""")
+    private val minimumRow = Regex("""(?i)^(min(?:imum)?)\s+order\b.*\d""")
+    private val domain = Regex("""(?:[\p{L}][\p{L}-]*\.)+[\p{L}]{2,}""")
+    private val captionWord = Regex("""\p{Lu}\p{Ll}{1,}""")
+    private val nonMerchant = Regex(
+        """(?i)\b(?:use|redeem|claim|collect|now|today|click|here|buy|scan to|activate|""" +
+            """view|tap|apply|get|save|flat|coupon|code|offers?|discount|deals?|terms|details|valid|expiry|order|minimum)\b"""
+    )
+
+    /** A header can be a typing hint only. Never reassemble a name across separate rows. */
+    private fun List<CouponCandidateFieldEvidence>.checkedMerchant(
+        store: CandidateFieldReview, text: String?, offer: String?
+    ): CandidateFieldReview {
+        val current = store.checkedCaption(text, offer)
+        val name = current.prefill ?: return current
+        val raw = singleOrNull { it.fieldType == "RAW_CROP_OCR" && it.status == "ACCEPTED" } ?: return current
+        val row = singleOrNull { it.fieldType == "STORE" && it.status == "ACCEPTED" } ?: return current
+        if (text == null || row.source != "OCR" || row.sessionId != raw.sessionId ||
+            row.candidateId != raw.candidateId || row.spanIds().let { it.isEmpty() || !raw.spanIds().containsAll(it) }
+        ) return current
+        val lines = text.lineSequence().map(String::trim).filter(String::isNotBlank).toList()
+        val spending = lines.any { minimumRow.find(it)?.groupValues?.get(1)?.equals(name, true) == true }
+        val check = current.copy(label = FieldReviewLabel.CHECK_THIS, prefill = null)
+        val unresolved = if (spending) check else current
+        val index = lines.indices.singleOrNull { pricedRow.containsMatchIn(lines[it]) } ?: return unresolved
+        // A second header, a separate grid caption or intervening text defeats the join.
+        if (index != 1) return unresolved
+        val header = lines.first()
+        if (lines.drop(index + 1).any { other ->
+                val first = other.substringBefore(' ')
+                other.contains('|') || other.equals(header, true) ||
+                    other.substringAfter(' ', "").substringBefore(' ').equals(first, true)
+            }) return unresolved
+        if (header.contains('|')) {
+            val parts = header.split('|').map(String::trim)
+            if (parts.size != 2) return unresolved
+            val (site, label) = parts
+            val words = label.split(' ')
+            if (!spending && words.none { it.equals(name, true) }) return current
+            if (!domain.matches(site) || nonMerchant.containsMatchIn(label) ||
+                words.size !in 1..3 || words.any { !captionWord.matches(it) && it != "&" } ||
+                words.first() == "&" || words.last() == "&"
+            ) return check
+            return check.copy(suggestion = "$site $label")
+        }
+        val logo = header.substringBefore(' ')
+        val caption = header.substringAfter(' ', "")
+        val words = caption.split(' ')
+        if (!logo.equals(name, true) || words.size !in 2..5 || words.any { !captionWord.matches(it) }) return unresolved
+        if (!logo.equals(words.first(), true)) {
+            // A stand-alone stylized logo preceding a title is incomplete. Do not guess its spelling.
+            return if (logo.count(Char::isUpperCase) > 1 && logo.all(Char::isLetter)) check else unresolved
+        }
+        return if (nonMerchant.containsMatchIn(caption)) check else check.copy(suggestion = caption)
     }
 
     // Compare price slots only within one owned crop. Never edit the accepted OCR evidence.

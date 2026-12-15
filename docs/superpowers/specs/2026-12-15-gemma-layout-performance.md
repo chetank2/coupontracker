@@ -155,3 +155,11 @@ No field changes, extra OCR, manual crop, production writes or save rollout. Use
 **Proof.** Compare five existing layouts on the JVM, using their measured crops and separately labelled recorded OCR inputs. Freeze machine projections before opening simulated answers. Score suggestions separately from prefills. Require measured improvement without new wrong prefills, seven exact simulated reviewed saves, a no-coupon refusal, zero premature writes and stable IDs on replay. Test malformed and conflicting amounts, peers, bounds, reader failure and cancellation. Run Java 17 debug tests, both debug assemblies, candidate invariants and diff checks. See the accompanying knowledge-base incident for limits. Host replay cannot establish live Android accuracy or latency.
 
 **Delivery.** Local commit only. Preserve both branches and closed automatic-save gates. No publication, PR, merge or cleanup requested. Revert this change alone to restore the integrated build if review quality regresses. Live verification and fresh evidence remain separate.
+
+## Revision 10b — merchant fragments in review (HIGH, local only)
+
+The five-layout replay revealed that an accepted logo token or minimum-order word could appear as a complete store. A gallery reviewer needs to see uncertainty before typing a merchant. From local `codex/gemma-layout-performance` at `edeb671afb9805c5fcacb056fadd7a1c8c5dc80f`, the CouponTracker team will change only the review projection and host tests.
+
+Require a unique current owned OCR record and store reading. Clear proven fragments for review and suggest only a unique printed caption on the same header row. Never reconstruct missing spelling, punctuation or separate rows. Preserve raw values, trust, all other fields, storage and automatic-save gates. A placeholder still requires typing.
+
+Compare both development OCR streams on the five recorded layouts. Require no new wrong defaults or suggestions, stable controls, seven exact simulated reviewed saves and stable retries per stream. Check conflicting and missing evidence, Java 17 tests, debug assemblies, candidate invariants and whitespace. Live recognition, timing and phone validation remain separate. Preserve branches. No publication, PR or merge. Revert this local change alone if merchant review regresses.

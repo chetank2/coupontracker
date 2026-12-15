@@ -423,6 +423,68 @@ class CandidateFieldReviewPolicyTest {
         assertEquals("Shop Flat ₹20 off", CandidateFieldReviewPolicy.derive(rows.dropLast(1)).offer.prefill)
     }
 
+    private fun merchant(
+        text: String, store: String, peer: Boolean = false, stale: Boolean = false,
+        duplicate: Boolean = false
+    ): CandidateFieldReview {
+        val raw = row("RAW_CROP_OCR", text, strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["header","amount"]""")
+        val accepted = row("STORE", store, strategy = "PARSER").copy(
+            candidateId = if (peer) "another" else raw.candidateId,
+            ocrSpanIdsJson = if (stale) """["different"]""" else """["header"]"""
+        )
+        return CandidateFieldReviewPolicy.derive(listOfNotNull(raw, accepted, raw.takeIf { duplicate })).store
+    }
+
+    @Test fun repeatedLogoAndPrintedDomainRemainEditableHintsOnly() {
+        for ((header, store, printed) in listOf(
+            Triple("SABLE Sable Green Goods", "Sable", "Sable Green Goods"),
+            Triple("oak.example|Cards & Gifts", "Cards", "oak.example Cards & Gifts"),
+            Triple("oak.example | Mobile Services", "Mobile", "oak.example Mobile Services")
+        )) {
+            val text = "$header\nUp to ₹50 back"
+            val review = merchant(text, store)
+            assertEquals(FieldReviewLabel.CHECK_THIS, review.label)
+            assertNull(review.prefill)
+            assertEquals(printed, review.suggestion)
+            for (stale in listOf(merchant(text, store, peer = true), merchant(text, store, stale = true),
+                merchant(text, store, duplicate = true))) {
+                assertEquals(store, stale.prefill)
+                assertNull(stale.suggestion)
+            }
+        }
+    }
+
+    @Test fun logoNoiseAndSpendingConditionsCannotInventAName() {
+        for ((header, store) in listOf(
+            "SAaBLE Sable Green Goods" to "SAaBLE",
+            "oakexample | Cards & Gifts" to "Min",
+            "oak.example|Buy Now" to "Buy",
+            "SABLE Sable Redeem Code" to "Sable"
+        )) {
+            val result = merchant("$header\nGet 40 off\nMin order: 180", store)
+            assertEquals(FieldReviewLabel.CHECK_THIS, result.label)
+            assertNull(result.prefill)
+            assertNull(result.suggestion)
+        }
+    }
+
+    @Test fun competingHeadersAfterTheOfferDoNotSupplyHints() {
+        for (other in listOf("SABLE Sable Goods", "ELM Elm Co", "elm.example | Gift Cards")) {
+            val review = merchant("SABLE Sable Goods\nGet 30 off\n$other", "Sable")
+            assertNull(review.suggestion)
+        }
+    }
+
+    @Test fun noJoiningCaptionsAcrossRowsOrOtherOffers() {
+        for (header in listOf("SABLE\nSable Green Goods", "SABLE Sable Code9", "Sable Green Goods",
+            "SABLE Sable Services\nSABLE Sable Services", "SABLE Sable Goods\n20% off\nOther")) {
+            val review = merchant("$header\nGet 30 off", "Sable")
+            assertEquals("Sable", review.prefill)
+            assertNull(review.suggestion)
+        }
+    }
+
     private fun row(
         field: String,
         value: String? = null,
