@@ -501,7 +501,12 @@ class PhoneVisionIsolationTest {
 
     private companion object {
         private val SAFE_REASON = Regex("[A-Z_]+")
-        private val REVIEW_DIAGNOSTIC = Regex("review_role=[A-Z_]+:[A-Z_]+|review_measured=[0-9,]+")
+        private val REVIEW_DIAGNOSTIC = Regex(
+            "review_role=[A-Z_]+:[A-Z_]+|review_measured=[0-9,]+|review_ticket=[A-Z_]+|" +
+                "(?:review_anchors=|review_prior=(?:PRIMARY|FUSED),[A-Z_]+,(?:[0-9]+,){4}ambiguous=(?:true|false)," +
+                "validated=(?:true|false),rejected=(?:true|false),eligible=(?:true|false),)" +
+                "offer=(?:true|false),label=(?:true|false)"
+        )
 
         val COUNT = Regex(
             "(?:vlm_crop_verification_inputs|vlm_adjudicated|vlm_rough_seeds|" +

@@ -37,9 +37,7 @@ internal object ClosedCouponContourProposer {
             val cue = rows.filter { labeledCode.matches(it.text) || action(it) }
             if (cue.isEmpty()) return null
             val other = rows - cue.toSet()
-            if (other.none { CouponOcrRoleClassifier.hasCandidateOffer(it.text) } &&
-                other.zipWithNext().none { (a, b) -> CouponOcrRoleClassifier.hasCandidateOffer(a.text + "\n" + b.text) }
-            ) return null
+            if (!hasOffer(other)) return null
         }
         val bitmap = context.bitmap
         val w = bitmap.width
@@ -97,6 +95,74 @@ internal object ClosedCouponContourProposer {
             directMeasurement = DirectGeometryMeasurement(source, outer.bounds, "ALIGNED_CONTOUR", outer.closure)
         )
         return CandidateSceneGraphFuser().fuse(listOf(proposal)).singleOrNull()
+    }
+
+    // The prior remains an exclusion. Never borrow its offer, redemption or boundary.
+    fun proposeBeside(
+        context: ProposalContext, prior: FusedCandidateRegion, stage: (String) -> Unit = {}
+    ): FusedCandidateRegion? {
+        val spans = context.globalOcrSpans
+        val rows = anchorRows(spans.filter { context.contentViewport.containsSpan(it) })
+        if (rows.none { labeledCode.matches(it.text) }) {
+            stage("NO_LABEL")
+            return null
+        }
+        // Run the ordinary independent scan, including its competing-contour veto.
+        val ticket = propose(context, null) ?: run {
+            stage("NO_UNIQUE_CONTOUR")
+            return null
+        }
+        val bounds = ticket.bounds
+        if (anchors(spans, bounds, replacing = true) == null) {
+            stage("NO_LOCAL_LABEL")
+            return null
+        }
+        val padded = CropPaddingPolicy.padded(bounds, context.bitmap.width, context.bitmap.height, emptyList(), 8)
+        val peer = prior.bounds
+        if (ticket.candidateId == prior.candidateId || ticket.ocrSpanIds.any { it in prior.ocrSpanIds } ||
+            padded.left <= peer.right && padded.right >= peer.left &&
+                padded.top <= peer.bottom && padded.bottom >= peer.top) {
+            stage("OVERLAP")
+            return null
+        }
+        val outside = spans.filterNot { bounds.containsSpan(it) }
+        if (outside.any {
+                val b = it.boundingBox
+                !b.isEmpty && b.left < padded.right && b.right > padded.left &&
+                    b.top < padded.bottom && b.bottom > padded.top
+            }) {
+            stage("PADDING_TEXT")
+            return null
+        }
+        // Bare navigation actions can occur above and below the ticket. Look for
+        // an independent redemption group, not a page-wide combination of hints.
+        val otherRows = anchorRows(outside)
+        val peerRows = otherRows.filter { peer.containsRow(it) }
+        if (otherRows.any { codeLabel.containsMatchIn(it.text) || form.containsMatchIn(it.text) ||
+                CouponOcrRoleClassifier.isStandaloneCodeToken(it.text) } ||
+            peerRows.any(::action) && hasOffer(peerRows.filterNot(::action)) ||
+            CouponBundleSeedGenerator.redemptionSearchSeeds(context.copy(globalOcrSpans = outside)).any { group ->
+                // A search seed locates a group but does not establish a competing coupon.
+                CouponOcrRoleClassifier.hasOfferWithRedemptionArea(outside.textInside(group.bounds))
+            }
+        ) {
+            stage("COMPETING_REDEMPTION")
+            return null
+        }
+        stage("ISOLATED")
+        return ticket
+    }
+
+    private fun PixelBounds.containsRow(row: BoundedOcrLine): Boolean =
+        row.bounds.let { it.left >= left && it.top >= top && it.right <= right && it.bottom <= bottom }
+
+    private fun hasOffer(rows: List<BoundedOcrLine>) =
+        rows.any { CouponOcrRoleClassifier.hasCandidateOffer(it.text) } ||
+            rows.zipWithNext().any { (a, b) -> CouponOcrRoleClassifier.hasCandidateOffer(a.text + "\n" + b.text) }
+
+    fun anchorFlags(spans: List<OcrTextSpan>, bounds: PixelBounds): String {
+        val rows = anchorRows(spans.filter { bounds.containsSpan(it) })
+        return "offer=${hasOffer(rows)},label=${rows.any { labeledCode.matches(it.text) }}"
     }
 
     private fun PixelBounds.containsSpan(span: OcrTextSpan) = span.boundingBox.let {

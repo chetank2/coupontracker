@@ -680,6 +680,20 @@ class CandidateLayoutProposalEngineAdmissionTest {
         val prior = listOf(pendingCard.copy(ocrSpanIds = contourSpans.indices.mapTo(mutableSetOf()) {
             OcrEvidenceId.global("s", 0, it)
         }))
+        checkContourClassification(prior, separate = false)
+    }
+
+    @Test fun onlyTheSeparateConfirmedTicketIsSelectedAndThePriorRemainsAnExclusion() = runTest {
+        mockkObject(HybridCandidateAdapter.Companion)
+        try {
+            coEvery { HybridCandidateAdapter.measure(any(), any(), any(), any()) } returns null
+            checkContourClassification(listOf(secondCard), separate = true)
+        } finally {
+            unmockkObject(HybridCandidateAdapter.Companion)
+        }
+    }
+
+    private suspend fun checkContourClassification(prior: List<FusedCandidateRegion>, separate: Boolean) {
         withContour(prior) {
             for (case in listOf("denied", "spent", "cancel", "timeout", "unknown", "wrong", "negative", "partial", "changed", "positive")) {
                 val vision = mockk<GemmaLayoutAdjudicator>()
@@ -697,6 +711,7 @@ class CandidateLayoutProposalEngineAdmissionTest {
                 )
                 coEvery { vision.adjudicateAfterGate(any(), any()) } coAnswers {
                     val p = firstArg<LayoutAdjudicationRequest>().proposals.single()
+                    assertTrue(p.candidateId != prior.single().candidateId)
                     secondArg<suspend () -> Unit>().invoke()
                     if (case == "changed") image.eraseColor(android.graphics.Color.BLACK)
                     if (case == "timeout") throw TimeoutException()
@@ -713,7 +728,8 @@ class CandidateLayoutProposalEngineAdmissionTest {
                     )))
                 }
                 suspend fun resolve() = CandidateLayoutProposalEngine(context, ocr, vision, MeasuredCropVerificationRenderer())
-                    .resolve("s", source.toURI().toString(), gemmaOneShot = lease)
+                    .resolve("s", source.toURI().toString(), gemmaOneShot = lease, hybridReview = separate,
+                        allowUnownedRecovery = separate, allowReviewGrid = separate)
                 if (case == "cancel") {
                     assertFailsWith<CandidateLayoutCancellationException> { resolve() }
                     coVerify(exactly = 1) { lease.settle(kind, LayoutGemmaRequestOutcome.CANCELLED, any()) }
@@ -722,7 +738,13 @@ class CandidateLayoutProposalEngineAdmissionTest {
                 val result = resolve()
                 try {
                     assertTrue(case, result.gemmaRequested)
-                    if (case == "positive") {
+                    if (case == "positive" && separate) {
+                        assertEquals(prior, result.regions.dropLast(1))
+                        val ticket = result.regions.last()
+                        assertEquals(listOf(prior.single().bounds), ticket.cropExclusionBounds(result.regions))
+                        assertEquals(ticket.candidateId, CandidateSelectionPolicy.decide(result.regions).single { it.selected }.candidateId)
+                        assertTrue("review_ticket=ISOLATED" in result.diagnostics)
+                    } else if (case == "positive") {
                         assertTrue(CandidateSelectionPolicy.decide(result.regions).single().selected)
                         assertTrue(result.regions.single().bounds != pendingCard.bounds)
                     } else {
@@ -750,6 +772,50 @@ class CandidateLayoutProposalEngineAdmissionTest {
                 coVerify(exactly = 0) { lease.reserve(any()) }
                 result.bitmap.recycle()
             }
+        }
+    }
+
+    @Test fun separateRecoveryNeverOverridesOtherRoutingOrEligiblePeerRules() = runTest {
+        mockkObject(HybridCandidateAdapter.Companion)
+        try {
+            for (case in listOf("owned", "primary", "validated", "modal", "grid", "rejected", "partial",
+                "two", "retry", "ordinary", "disabled", "otherChannel", "action")) {
+                val prior = listOf(when (case) {
+                    "owned" -> secondCard.copy(boundaryValidated = true, ownershipAmbiguous = false)
+                    "validated" -> secondCard.copy(boundaryValidated = true)
+                    "modal" -> secondCard.copy(regionType = CandidateRegionType.MODAL)
+                    "grid" -> secondCard.copy(compositeGridSupported = true)
+                    "rejected" -> secondCard.copy(ownershipRejectionReason = "CLIPPED")
+                    "partial" -> secondCard.copy(completeness = CandidateCompleteness.PARTIAL_TOP)
+                    else -> secondCard
+                }) + if (case == "two") listOf(secondCard.copy(candidateId = "another")) else emptyList()
+                coEvery { HybridCandidateAdapter.measure(any(), any(), any(), any()) } coAnswers {
+                    if (case != "primary") null else CandidateLayoutResolution(
+                        secondArg(), "", emptyList(), "primary", BoxedOcrResult("", emptyList(), "primary").attempt,
+                        prior, false, gemmaDiagnostic = VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED),
+                        diagnostics = emptyList()
+                    )
+                }
+                withContour(prior) {
+                    val vision = mockk<GemmaLayoutAdjudicator>()
+                    val lease = mockk<LayoutGemmaOneShot>()
+                    val spans = if (case == "action") listOf(contourSpans.first(),
+                        contourSpans.last().copy(text = "Claim now")) else contourSpans
+                    val result = engine(vision, spans).resolve("s", source.toURI().toString(), gemmaOneShot = lease,
+                        hybridReview = case != "ordinary", allowReviewGrid = case != "otherChannel",
+                        allowUnownedRecovery = case != "disabled", layoutRevision = if (case == "retry") 1 else 0)
+                    try {
+                        assertFalse(case, result.gemmaRequested)
+                        assertEquals(case, prior, result.regions)
+                        coVerify(exactly = 0) { vision.prepareLayoutSessionInference() }
+                        coVerify(exactly = 0) { lease.reserve(any()) }
+                    } finally {
+                        result.bitmap.recycle()
+                    }
+                }
+            }
+        } finally {
+            unmockkObject(HybridCandidateAdapter.Companion)
         }
     }
 

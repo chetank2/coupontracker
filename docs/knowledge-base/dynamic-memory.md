@@ -8468,3 +8468,37 @@ Tests/evidence:
   unseen-layout or save outcome. The isolated Android probe projects
   review in memory with field-model inference unavailable. All automatic
   save gates remain closed.
+
+## 2026-12-15 — Keep a separate panel out of ticket recovery
+
+- Incident — The revision 8 Android probe selected the popup and grouped
+  offer with one real layout decision each. Their model times were
+  51,832 and 36,488 ms. Android found 18 and 17 crop spans. The popup
+  lacked a confident code. The group lacked a confident offer, expiry
+  and code. The grid yielded four clean crops without a model call and
+  the form yielded none. The embedded ticket instead took 54,762 ms
+  in layout with no model request and no selection.
+- First loss — One uncorroborated upper panel remained. The lower
+  ticket was never submitted for classification. The earlier probe
+  recorded geometry and an ambiguity reason, without showing the exact
+  prior kind and validation flags.
+- Root cause — Previous recovery expected either no panel or shared
+  anchors inside a weak card. An unrelated, disjoint panel met neither
+  condition even when the ticket was independently measurable.
+- Why previous checks missed it — Recorded desktop OCR produced a
+  different layout. A replay using translated archived Android OCR
+  and a simulated unvalidated upper card reproduces the refusal.
+- Prevention — In eligible gallery review only, retain the unowned
+  exclusion and require a separate closed ticket with its own offer,
+  populated labeled code, distinct ID and clear padding. Confirm just
+  that ID and repeat the measurement. Test competing redemption groups,
+  clipping, changed measurements, refusals and restoration. The private
+  probe reports prior origin, geometry, eligibility and role flags.
+- Remaining prevention gap — Weak promotional text can create a search
+  seed without classified offer and redemption evidence. The panel stays
+  excluded in either case. Incomplete OCR may still miss a competing
+  role or a required label. Simulated classification establishes no live
+  recovery or performance gain. Device proof requires a separate run.
+  The field model was unavailable by design in the probe. Neither clean
+  crops nor prefill flags establish field accuracy or a saved coupon.
+  Automatic saving stays closed.

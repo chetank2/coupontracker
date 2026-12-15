@@ -38,14 +38,15 @@ class ClosedCouponContourProposerTest {
         spans: List<OcrTextSpan> = labels,
         previous: FusedCandidateRegion? = null,
         viewport: PixelBounds = PixelBounds(0, 0, 500, 700),
+        beside: FusedCandidateRegion? = null,
         draw: (Bitmap) -> Unit = { drawTicket(it, 0.0, 250, 350, 300, 190) }
     ): FusedCandidateRegion? {
         val image = Bitmap.createBitmap(500, 700, Bitmap.Config.ARGB_8888)
         return try {
             draw(image)
-            ClosedCouponContourProposer.propose(
-                ProposalContext("s", 0, image, spans, emptyList(), null, contentViewport = viewport), previous
-            )
+            val context = ProposalContext("s", 0, image, spans, emptyList(), null, contentViewport = viewport)
+            if (beside == null) ClosedCouponContourProposer.propose(context, previous)
+            else ClosedCouponContourProposer.proposeBeside(context, beside)
         } finally {
             image.recycle()
         }
@@ -80,6 +81,50 @@ class ClosedCouponContourProposerTest {
         val shared = old.copy(bounds = PixelBounds(170, 310, 318, 392))
         assertNull(proposal(listOf(offer, action), shared))
         assertEquals(old, proposal(previous = shared))
+    }
+
+    @Test fun separateTiltedTicketHasAnIndependentStableIdentityAndLocalAnchors() {
+        val peer = requireNotNull(proposal()).copy(
+            candidateId = "upper", bounds = PixelBounds(70, 40, 405, 181), ocrSpanIds = setOf("unrelated")
+        )
+        for (sign in listOf(-1, 1)) {
+            val spans = labels + action.copy(boundingBox = Rect(82, 70, 134, 96))
+            val draw = { bitmap: Bitmap ->
+                drawTicket(bitmap, sign * 0.11, 250 + 9 * sign, 350 - 7 * sign, 295 + sign * 21, 187, doubleOutline = true)
+            }
+            val result = requireNotNull(proposal(spans, beside = peer, draw = draw))
+            assertEquals(result, proposal(spans, beside = peer, draw = draw))
+            assertTrue(result.candidateId != peer.candidateId)
+            assertTrue(result.ocrSpanIds.intersect(peer.ocrSpanIds).isEmpty())
+            assertFalse(CandidateSelectionPolicy.decide(listOf(peer, result)).any { it.selected })
+        }
+    }
+
+    @Test fun adjacentPanelCannotDonateOrCompeteForASeparateRedemption() {
+        val ticket = requireNotNull(proposal())
+        val peer = ticket.copy(candidateId = "peer", bounds = PixelBounds(68, 42, 438, 184), ocrSpanIds = emptySet())
+        val peerOffer = offer.copy(boundingBox = Rect(85, 70, 210, 100))
+        val peerCode = code.copy(boundingBox = Rect(86, 115, 224, 145))
+        val peerAction = action.copy(boundingBox = peerCode.boundingBox)
+        val weakBanner = listOf(peerOffer.copy(text = "Discount"), peerAction.copy(text = "Shop now"))
+        assertEquals(ticket, proposal(labels + weakBanner, beside = peer))
+        for (spans in listOf(
+            listOf(offer, action), listOf(offer, peerCode), listOf(peerOffer, code),
+            labels + peerCode, labels + listOf(peerOffer, peerAction),
+            labels + peerCode.copy(text = "Enter coupon code"), labels + peerCode.copy(text = "XY12345")
+        )) assertNull(proposal(spans, beside = peer))
+        assertNull(proposal(labels + listOf(
+            peerOffer.copy(boundingBox = Rect(85, 510, 201, 544)),
+            peerAction.copy(boundingBox = Rect(85, 565, 196, 587))
+        ), beside = peer))
+        assertNull(proposal(beside = peer.copy(candidateId = ticket.candidateId)))
+        assertNull(proposal(beside = peer.copy(ocrSpanIds = ticket.ocrSpanIds)))
+        assertNull(proposal(beside = peer, viewport = PixelBounds(0, 260, 500, 700)))
+        for (gap in listOf(-1, 0, 7, 8)) {
+            assertNull(proposal(beside = peer.copy(bounds = peer.bounds.copy(bottom = ticket.bounds.top - gap))))
+        }
+        val top = ticket.bounds.top
+        assertNull(proposal(labels + code.copy(text = "Other", boundingBox = Rect(98, top - 7, 166, top - 2)), beside = peer))
     }
 
     @Test fun tiltedWordElementsRetainTheirSourceIndexesAndRefuseAPeerToken() {

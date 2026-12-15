@@ -632,10 +632,29 @@ class CandidateLayoutProposalEngine @Inject constructor(
         val review = if (eligible && reviewSurfaces && contour == null && (prior.isEmpty() || divider != null)) {
             ReviewCouponSurfaceProposer.propose(context, divider)
         } else null
-        val recovered = contour ?: review
+        val peer = replaceable?.takeIf {
+            eligible && reviewSurfaces && contour == null && review == null && fused.size == 1 &&
+                it.measuredClosure == null && gutterTileBounds.isEmpty()
+        }
+        if (reviewSurfaces) {
+            fun recordPrior(origin: String, region: FusedCandidateRegion) {
+                val b = region.bounds
+                diagnostics += "review_prior=$origin,${region.regionType.name},${b.left},${b.top},${b.right},${b.bottom}," +
+                    "ambiguous=${region.ownershipAmbiguous},validated=${region.boundaryValidated}," +
+                    "rejected=${region.ownershipRejectionReason != null},eligible=${region === peer}," +
+                    ClosedCouponContourProposer.anchorFlags(ocrSpans, b)
+            }
+            primary.singleOrNull()?.let { recordPrior("PRIMARY", it) }
+            prior.singleOrNull()?.let { recordPrior("FUSED", it) }
+        }
+        val separate = peer?.let {
+            ClosedCouponContourProposer.proposeBeside(context, it) { reason -> diagnostics += "review_ticket=$reason" }
+        }
+        val recovered = contour ?: review ?: separate
         if (reviewSurfaces && recovered != null) {
             val b = recovered.bounds
             diagnostics += "review_measured=${b.left},${b.top},${b.right},${b.bottom}"
+            diagnostics += "review_anchors=" + ClosedCouponContourProposer.anchorFlags(ocrSpans, b)
         }
         val adjudicationProposals = if (recovered != null) {
             corroboratedCouponIds += recovered.candidateId
@@ -761,16 +780,21 @@ class CandidateLayoutProposalEngine @Inject constructor(
                             decision.visualRole != VisualRole.COUPON ||
                             decision.completeness != CandidateCompleteness.COMPLETE
                         ) return@runCatching fused
-                        val repeated = if (review == null) {
-                            ClosedCouponContourProposer.propose(context, replaceable)
-                        } else ReviewCouponSurfaceProposer.propose(context, divider)
-                        if (repeated != recovered) return@runCatching fused
+                        val repeated = when {
+                            separate != null -> ClosedCouponContourProposer.proposeBeside(context, requireNotNull(peer))
+                            review != null -> ReviewCouponSurfaceProposer.propose(context, divider)
+                            else -> ClosedCouponContourProposer.propose(context, replaceable)
+                        }
+                        if (repeated != recovered) {
+                            if (separate != null) diagnostics += "review_ticket=CHANGED"
+                            return@runCatching fused
+                        }
                         val confirmed = ProposalAdjudicationPolicy.apply(
                             listOf(recovered), adjudicationProposals, adjudication, corroboratedCouponIds
                         )
-                        return@runCatching if (CandidateSelectionPolicy.decide(confirmed).single().selected) {
-                            confirmed
-                        } else fused
+                        val result = if (separate == null) confirmed else fused + confirmed
+                        val selected = CandidateSelectionPolicy.decide(result).singleOrNull { it.selected }
+                        return@runCatching if (selected?.candidateId == recovered.candidateId) result else fused
                     }
                     val proposalById = adjudicationProposals.associateBy { it.proposalId }
                     if (recovering) {
