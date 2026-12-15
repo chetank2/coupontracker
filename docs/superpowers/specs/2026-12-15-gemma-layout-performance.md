@@ -171,3 +171,11 @@ Gallery users wait for measured boundaries and a Gemma decision before seeing an
 Use exact per-channel upper medians, strict side majorities and identical sample positions. Preserve closure evidence, first failure, foreground exceptions and all geometry and ownership gates. Shorten only the single measured ID prompt. Keep v3 responses, OCR hints, exact IDs, uncertainty and multi-ID behavior. No change to automatic saving.
 
 Check sorted-reference parity, edge and clipping controls, pixel reads, prompt contracts, three paired five-layout host runs and both recorded OCR review streams. Require parity apart from timing. Run Java 17 tests, both debug builds, invariants and whitespace checks. Host timing cannot establish phone latency or model quality. No device, publication, PR or merge in this change. Revert this local commit alone on regression.
+
+## Revision 12 — live Android gallery review probe (HIGH, local test only)
+
+Gallery users need the same five development screenshots checked from input to reviewed storage on Android. Earlier diagnostics stopped after measurement or replayed archived OCR. From local `codex/gemma-layout-performance` at `b881c46cdde70d5b07edb46d4e67e90b59d7ff2b`, the CouponTracker team will add only an opt-in instrumentation method and its private fixture helper. No production, release, save-policy or schema changes.
+
+Require a disposable debug target on user 0, sealed files and model, empty database, pending MediaStore entries and review-only workers. Checkpoint private diagnostic counts and timings before opening any simulated answers or reference geometry. Require one, one, one, zero and four owned reviews respectively with no prior writes. Match crops to references after extraction. Check seven exact simulated reviewed records and duplicate retries while preserving an intervening edit. Record missing results and never fill failed cases. Stop on isolation failure and clean up each pending item.
+
+Run host checks and verify both APKs, disabled gates and signer before handing off to independent testing. Only the designated Tester may run the approved Moto campaign. Simulated choices cannot establish automatic accuracy or fresh holdout performance. No publishing, PR or merge. Revert this test-only change alone on regression. Tester removes the disposable packages after collecting private evidence.
