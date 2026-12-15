@@ -237,6 +237,8 @@ fun CouponFormScreen(
         if (reading) {
             CouponReadingScreen(
                 canLeave = uiState.candidateSessionId != null,
+                active = uiState.isProcessing && uiState.candidateStage == CandidateFormStage.PROCESSING &&
+                    uiState.error == null,
                 screenshot = sourceType == SourceType.GALLERY,
                 onBack = { navController.popBackStack() },
                 onVault = {

@@ -84,6 +84,10 @@ internal fun VaultCouponCard(
     interactionSource: MutableInteractionSource,
     modifier: Modifier,
 ) {
+    if (state == CouponCardState.Loading) {
+        VaultTicket(state = state, modifier = modifier)
+        return
+    }
     val label = when (state) {
         CouponCardState.Redeemed -> stringResource(R.string.ticket_wallet_vault_used)
         CouponCardState.Expired -> stringResource(R.string.ticket_wallet_vault_expired)
@@ -190,9 +194,12 @@ private fun TicketHeader(brand: String, label: String, state: CouponCardState, a
 internal fun VaultTicket(
     state: CouponCardState,
     modifier: Modifier = Modifier,
+    animateLoading: Boolean = false,
     body: @Composable () -> Unit = {},
     stub: @Composable () -> Unit = {},
 ) {
+    val loading = state == CouponCardState.Loading
+    val phase = rememberExtractionPhase(loading && animateLoading)
     val used = state == CouponCardState.Redeemed
     val palette = LocalBrandPalette.current
     val bodyColor = if (state == CouponCardState.Expired) palette.SurfaceVariant else palette.Surface
@@ -207,7 +214,7 @@ internal fun VaultTicket(
                     .ticketPiece(palette, bodyColor, contour, ink, stub = false),
                 contentAlignment = Alignment.CenterStart,
             ) {
-                if (state != CouponCardState.Loading) body()
+                if (loading) CouponExtractionSkeleton(stub = false, phase = phase) else body()
             }
             val tilt = if (used) Modifier.graphicsLayer {
                 transformOrigin = TransformOrigin(0f, 0f)
@@ -218,7 +225,7 @@ internal fun VaultTicket(
                     .ticketPiece(palette, stubColor, contour, ink, stub = true),
                 propagateMinConstraints = true,
             ) {
-                if (state != CouponCardState.Loading) stub()
+                if (loading) CouponExtractionSkeleton(stub = true, phase = phase) else stub()
             }
         },
     ) { pieces, constraints ->
@@ -280,7 +287,7 @@ private fun Modifier.ticketPiece(
                     top = if (stub) edge.width else 0f,
                     bottom = if (stub) size.height else size.height - edge.width,
                 ) {
-                    drawPath(border, palette.Divider, style = edge)
+                    drawPath(border, palette.CardKeyline, style = edge)
                 }
                 this@onDrawWithContent.drawContent()
             }

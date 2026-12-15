@@ -71,7 +71,7 @@ This is a source audit of the 25 destinations in [AppNavigation.kt](../../app/sr
 | Destination | Entry, empty or working state | Failure, recovery or gap |
 |---|---|---|
 | Onboarding | First-run steps with Skip, Back and Next | Finish records completion and opens Home. No collection to empty. |
-| Home | Wait for both the first saved collection and Queue observation. Active, Queue and History distinguish empty data and filtered results. | Retry failed reads without repeating startup reconciliation. A cancelled gallery choice leaves coupons intact. If Files cannot open, retry or use Camera or Manual entry. |
+| Home | Wait for both the first saved collection and Queue observation. Active, Queue and History distinguish empty data and filtered results. Live Queue tickets show field placeholders and one polite status. Checking draft availability stays static until the actions are known. | Retry failed reads without repeating startup reconciliation. A cancelled gallery choice leaves coupons intact. If Files cannot open, retry or use Camera or Manual entry. |
 | CouponDetail | Observe the requested visible ID. A loaded record shows the ticket, image and cleanup status. | A missing, hidden or deleted coupon offers Go back. A failed lookup offers Try again. Unavailable records have no edit, share, usage or delete controls. |
 | CouponEdit | Load the requested record in CouponFormScreen | A missing record blocks Save and shows an error. |
 | Scanner | Single shared image or capture. Pending delivery and scanning have separate progress. | A failed shared image offers another choice even without a preview. A dismissed or blocked picker and camera failure leave the scanner available. |
@@ -93,8 +93,12 @@ This is a source audit of the 25 destinations in [AppNavigation.kt](../../app/sr
 | Analytics | Publish event counts, processing times and recent activity together. Genuine empty reads use section-specific explanations. | If a read fails, data is incomplete or an event is malformed, retry the readings as a set. Retrying does not repeat Clear. |
 | UnifiedUpload | Unlinked. Single, multiple and PDF choices with progress. | Dismissal is neutral. Blocked Files offers retry or another choice. Upload failures use safe inline guidance. |
 | UnifiedCamera | Batch camera with permission, shutter and image count. | Retry a failed preview or photo. Wait for a nonempty prepared batch before navigating. Failed preparation keeps the selected photos for an explicit new attempt. |
-| CouponForm | Gallery or camera reading, incomplete fields, manual correction or saved coupon | Field errors support correction. No eligible draft can fall back to blank entry. |
+| CouponForm | Active reading shows the same ticket as Queue. At the foreground deadline, stop the sweep and show how to return via the Vault. Manual correction and saved coupons have no sweep. | Field errors support correction. No eligible draft can fall back to blank entry. |
 | ExtractionDashboard | Initial loading, refresh and optimization | Unavailable state with retry and operation feedback. |
+
+### Extraction animation
+
+Only live Queue sessions and an upload actively reading on screen run the field highlight. Pausing the screen or setting the animator scale to zero leaves a static ticket. Its five masks have no text, actions or accessibility announcements. The visible status remains available. Open and Retry depend on the persisted session and editable drafts. A foreground timeout leaves any ongoing work and its Queue status intact.
 
 ### Search, setup and modal states
 

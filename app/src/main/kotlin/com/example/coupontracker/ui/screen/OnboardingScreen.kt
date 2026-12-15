@@ -58,7 +58,9 @@ import com.example.coupontracker.ui.components.BrandIconButton
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.components.decorativeCardBorder
 import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.BrandElevation
 
 private val walkthrough = listOf(
     R.string.ticket_wallet_onboarding_add to R.string.ticket_wallet_onboarding_add_body,
@@ -224,7 +226,8 @@ private fun AddCouponExample() {
             color = BrandColors.SurfaceVariant,
             contentColor = BrandColors.OnSurface,
             shape = BrandShapes.CardShape,
-            shadowElevation = 8.dp,
+            shadowElevation = BrandElevation.RaisedCard,
+            border = decorativeCardBorder(),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(
@@ -355,8 +358,8 @@ private fun ExampleCard(modifier: Modifier, content: @Composable () -> Unit) {
         modifier = modifier,
         color = colors.surface,
         shape = BrandShapes.CardShape,
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, colors.outlineVariant),
+        shadowElevation = BrandElevation.RaisedCard,
+        border = decorativeCardBorder(),
         content = content,
     )
 }

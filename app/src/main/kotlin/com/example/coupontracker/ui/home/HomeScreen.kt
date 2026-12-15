@@ -5,7 +5,6 @@ import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
@@ -590,7 +589,9 @@ internal fun CandidateSessionCard(
     onOpen: () -> Unit,
     onRetry: () -> Unit,
 ) {
-    val (title, hint) = when (if (loading) "EXTRACTING" else session.status) {
+    val (title, hint) = if (loading) {
+        R.string.ticket_wallet_form_loading_coupon to null
+    } else when (session.status) {
         "ACCEPTED", "PROPOSING", "EXTRACTING" ->
             R.string.ticket_wallet_queue_extracting to R.string.ticket_wallet_queue_live_hint
         "AWAITING_LAYOUT" ->
@@ -604,7 +605,7 @@ internal fun CandidateSessionCard(
     }
     if (session.status in ProcessingHomePolicy.liveStatuses) {
         Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
-            VaultTicket(state = CouponCardState.Loading)
+            VaultTicket(state = CouponCardState.Loading, animateLoading = true)
             Text(
                 stringResource(title), style = BrandTypography.TitleSmall,
                 color = MaterialTheme.colorScheme.onBackground,
@@ -622,7 +623,7 @@ internal fun CandidateSessionCard(
         modifier = Modifier.fillMaxWidth(),
         shape = BrandShapes.InputShape,
         color = colors.surface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+        border = decorativeCardBorder(),
     ) {
         Column(
             modifier = Modifier.padding(BrandSpacing.Small),
@@ -654,7 +655,7 @@ internal fun CandidateSessionCard(
                     )
                 }
             }
-            Text(stringResource(hint), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
+            hint?.let { Text(stringResource(it), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant) }
             if (!loading && actions.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
                     if (ProcessingHomeAction.REVIEW in actions) {

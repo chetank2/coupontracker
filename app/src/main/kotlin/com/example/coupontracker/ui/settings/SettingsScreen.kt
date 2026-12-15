@@ -10,7 +10,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -336,7 +335,7 @@ private fun SettingsPanel(content: @Composable ColumnScope.() -> Unit) {
         modifier = Modifier.fillMaxWidth(),
         shape = BrandShapes.CardShape,
         color = colors.surface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+        border = decorativeCardBorder(),
     ) {
         Column(content = content)
     }

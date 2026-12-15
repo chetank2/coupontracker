@@ -377,7 +377,7 @@ private fun CouponFormSection(title: String, panel: Boolean, content: @Composabl
         shape = BrandShapes.CardShape,
         color = colors.surface,
         contentColor = colors.onSurface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+        border = decorativeCardBorder(),
     ) {
         Column(
             modifier = Modifier.padding(BrandSpacing.Medium),

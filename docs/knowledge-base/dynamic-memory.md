@@ -8447,3 +8447,35 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
 - **Remaining prevention gap.** Quality is good at the tested boundaries.
   Independent phone verification of this correction remains pending.
   Synthetic delays and provider failures cannot cover all device timing.
+
+### Extraction motion and decorative card edges, December 15, 2026
+
+- **Incident/failure.** The blank Queue ticket gave little sense of what
+  the app was reading. Upload used a separate progress bar. Heavy outlines
+  and raised examples competed with interactive controls.
+- **First loss.** VaultTicket skipped both content slots while loading.
+  CouponReadingScreen had no field layout. Individual panels reused
+  control outlines or local elevation for decoration.
+- **Root cause.** The loading state lacked a presentation shared with
+  uploads and an explicit condition for motion. Card edges shared styling
+  with controls that need higher contrast.
+- **Why previous process missed it.** Earlier tests checked still images,
+  ticket geometry and actions. A blank ticket could pass them. They never
+  compared frames or exercised a change in the motion setting.
+- **Prevention added.** One draw-time phase crosses the five field masks
+  per live ticket. The status owns the polite announcement. Background
+  handoff, paused screens and zero animation scale leave static masks.
+  Decorative edges use 8% foreground opacity. Only raised onboarding
+  examples use the new 2 dp elevation. The ticket path still cuts holes
+  through both halves. Control, warning and selection roles are unchanged.
+- **Tests and evidence.** Tester passed 24 recovery phone tests on the
+  previous commit 5ccb4110. For revision 5, Java 17 passed eight focused
+  and 1,529 full-suite tests with six skips. The debug and Android test
+  builds, candidate invariants and diff checks passed. The new controlled
+  clock tests compare 32 frames per theme at 48 ms intervals, check each
+  mask and stationary surroundings, and exercise the foreground deadline,
+  larger text, motion settings, lifecycle and actions.
+- **Remaining prevention gap.** Host checks cover build and regression
+  safety. The new animation still needs independent phone playback and
+  visual acceptance. Frame comparisons alone cannot establish smoothness
+  under real extraction load. No processing or save policy changed.

@@ -1,6 +1,5 @@
 package com.example.coupontracker.ui.screen
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -14,11 +13,16 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.view.WindowCompat
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.BrandButton
+import com.example.coupontracker.ui.components.CouponCardState
+import com.example.coupontracker.ui.components.VaultTicket
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import com.example.coupontracker.ui.theme.BrandShapes
@@ -59,7 +63,13 @@ internal fun UploadTaskHeader(title: String, onBack: () -> Unit) {
 }
 
 @Composable
-internal fun CouponReadingScreen(canLeave: Boolean, screenshot: Boolean, onBack: () -> Unit, onVault: () -> Unit) {
+internal fun CouponReadingScreen(
+    canLeave: Boolean,
+    screenshot: Boolean,
+    active: Boolean,
+    onBack: () -> Unit,
+    onVault: () -> Unit,
+) {
     val colors = MaterialTheme.colorScheme
     Scaffold(
         topBar = { UploadTaskHeader(stringResource(R.string.reading_coupon), onBack) },
@@ -76,23 +86,26 @@ internal fun CouponReadingScreen(canLeave: Boolean, screenshot: Boolean, onBack:
         }
     ) { insets ->
         Column(
-            Modifier.padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 58.dp),
+            Modifier.padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
-            Surface(shape = BrandShapes.CardShape, border = BorderStroke(1.dp, colors.outlineVariant)) {
-                Column(Modifier.fillMaxWidth().padding(18.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-                    Surface(color = colors.surfaceVariant, shape = BrandShapes.CardShapeSmall) {
-                        Icon(painterResource(R.drawable.ticket_wallet_add_scan), null, Modifier.padding(13.dp).size(22.dp))
-                    }
-                    Text(
-                        stringResource(if (screenshot) R.string.reading_screenshot else R.string.reading_image),
-                        style = BrandTypography.TitleLarge, fontWeight = FontWeight.Bold,
-                    )
-                    Text(stringResource(R.string.reading_details), style = BrandTypography.BodyMedium, color = colors.onSurfaceVariant)
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth(), trackColor = colors.surfaceVariant)
-                }
+            val continuing = !active && canLeave
+            val status = when {
+                continuing -> R.string.reading_leave
+                screenshot -> R.string.reading_screenshot
+                else -> R.string.reading_image
             }
-            if (canLeave) {
+            Text(
+                stringResource(status),
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+                style = BrandTypography.TitleLarge, fontWeight = FontWeight.Bold,
+            )
+            Text(
+                stringResource(if (continuing) R.string.reading_return else R.string.reading_details),
+                style = BrandTypography.BodyMedium, color = colors.onSurfaceVariant,
+            )
+            VaultTicket(state = CouponCardState.Loading, animateLoading = active)
+            if (active && canLeave) {
                 Surface(color = colors.surfaceVariant, shape = BrandShapes.CardShape) {
                     Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {

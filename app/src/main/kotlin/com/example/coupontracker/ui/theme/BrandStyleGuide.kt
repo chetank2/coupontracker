@@ -48,6 +48,8 @@ object BrandColors {
         val OnErrorContainer: Color,
         val Info: Color,
     ) {
+        val CardKeyline: Color get() = OnSurface.copy(alpha = 0.08f)
+
         // Legacy aliases for any consumer that still references "Primary".
         val Primary: Color get() = Accent
         val PrimaryVariant: Color get() = AccentVariant
@@ -305,6 +307,7 @@ object BrandElevation {
 
     // Component-specific
     val CardElevation             = None
+    val RaisedCard                = Lifted
     val FabElevation              = Hero
     val FloatingActionButtonElevation = FabElevation
     val BottomSheetElevation      = Subtle

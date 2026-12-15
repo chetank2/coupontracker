@@ -98,6 +98,8 @@ class VaultTicketComposeTest {
         }
         for (night in listOf(false, true)) {
             val palette = if (night) BrandColors.Dark else BrandColors.Light
+            assertEquals(palette.OnSurface.copy(alpha = 0.08f), palette.CardKeyline)
+            assertTrue(palette.CardKeyline != palette.Stroke && palette.CardKeyline != palette.Divider)
             val theme = if (night) "dark" else "light"
             compose.runOnIdle { dark.value = night; large.value = false; sample.value = null }
             compose.onNodeWithText("Extracting coupon").assertIsDisplayed()
@@ -226,7 +228,11 @@ class VaultTicketComposeTest {
                 ) {
                     VaultTicket(
                         state = state.value,
-                        body = { Box(Modifier.height(bodyHeight.value)) },
+                        body = {
+                            check(state.value != CouponCardState.Loading) { "Loading leaked the offer slot" }
+                            Box(Modifier.height(bodyHeight.value))
+                        },
+                        stub = { check(state.value != CouponCardState.Loading) { "Loading leaked the code slot" } },
                     )
                 }
             }

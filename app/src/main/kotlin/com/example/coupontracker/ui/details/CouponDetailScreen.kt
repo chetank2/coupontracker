@@ -10,7 +10,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -275,7 +274,7 @@ private fun CouponDetailContent(
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 shape = BrandShapes.CardShape,
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                border = decorativeCardBorder(),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
@@ -455,7 +454,7 @@ internal fun CouponOfferTicket(coupon: Coupon, offer: String, discount: String?,
         Modifier.fillMaxWidth()
             .clip(shape)
             .background(colors.surface)
-            .border(1.dp, colors.outlineVariant, shape),
+            .border(decorativeCardBorder(), shape),
     ) {
         Box(Modifier.matchParentSize()) {
             Image(
@@ -666,10 +665,7 @@ private fun CleanupStatusCard(
         modifier = modifier.fillMaxWidth(),
         shape = BrandShapes.CardShape,
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
+        border = decorativeCardBorder()
     ) {
         Row(
             modifier = Modifier
