@@ -8258,3 +8258,35 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
   demo ticket. CouponDetailScreen.kt line 441 uses an 18 dp offer shape.
   SettingsScreen.kt line 528 uses custom green for the ready state.
   ExtractionDashboard.kt lines 153, 162 and 218 use custom result colors.
+
+### Android design system and typography
+
+[Product brief, revision 1](../superpowers/specs/2026-12-15-design-system-audit.md) · December 15, 2026
+
+- **Incident/failure.** A coupon changed typeface and corner radius across
+  onboarding, Details and Vault. Scanner controls could disappear on white.
+- **First loss.** BrandTypography.DisplayHero selected a second family.
+  Legacy XML inherited system defaults or forced monospace. Local shapes,
+  text styles and tints bypassed the shared roles, including a white
+  shutter glyph on the dark theme's white primary button.
+- **Root cause.** Screens supplied their own versions of the same visual
+  roles. Camera and photo controls assumed a dark background even where
+  arbitrary image content could show through.
+- **Why previous process missed it.** The last review verified Vault only.
+  It did not compare legacy and Compose typography or exercise media
+  controls against bright images.
+- **Prevention added.** Use bundled DM Sans, weight and size for hierarchy,
+  0.1 and 0.2 sp tracking for medium and small labels, and equivalent XML
+  spacing in em. Use shared card, input and pill shapes. Pair controls
+  with their theme foregrounds and put media text over a strong scrim.
+  Preserve crop outlines, readiness decisions and dashboard thresholds.
+- **Tests and evidence.** Java 17 passed 17 focused tests and 1,506 tests
+  in the full debug suite with six skips. Both debug APKs assembled.
+  Checked 30 XML theme and text styles. The minimum calculated contrast
+  across 44 selected theme pairs was 5.44:1. White text over the preview
+  scrim on white measured 13.58:1 by calculation.
+- **Remaining prevention gap.** Source coverage is good. Independent
+  device checks must run DesignSystemAuditComposeTest in both themes,
+  inspect the 1.6× type sample, fallback glyphs and bright and dark
+  overlays. Synthetic images cannot prove live camera visibility on
+  every scene or glyph coverage on older Android releases.

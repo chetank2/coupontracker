@@ -11,8 +11,8 @@ import androidx.camera.core.Preview
 import androidx.camera.lifecycle.ProcessCameraProvider
 import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -20,10 +20,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.drawWithCache
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
@@ -43,6 +39,9 @@ import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
 import java.util.concurrent.Executors
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.MediaOverlay
 
 /**
  * Screen for scanning QR codes
@@ -229,8 +228,9 @@ fun QRScannerScreen(
                             .border(
                                 width = 2.dp,
                                 color = MaterialTheme.colorScheme.primary,
-                                shape = RoundedCornerShape(16.dp)
+                                shape = BrandShapes.CardShape
                             )
+                            .border(4.dp, BrandColors.Surface, BrandShapes.CardShape)
                     )
                 }
 
@@ -242,9 +242,10 @@ fun QRScannerScreen(
                         .padding(16.dp)
                 ) {
                     Card(
+                        shape = BrandShapes.CardShape,
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f)
+                            containerColor = MaterialTheme.colorScheme.surface
                         )
                     ) {
                         Text(
@@ -263,10 +264,11 @@ fun QRScannerScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .background(Color.Black.copy(alpha = 0.5f)),
+                            .background(MediaOverlay.Scrim),
                         contentAlignment = Alignment.Center
                     ) {
                         Card(
+                            shape = BrandShapes.CardShape,
                             modifier = Modifier
                                 .padding(16.dp)
                                 .width(200.dp),
@@ -336,21 +338,3 @@ fun QRScannerScreen(
         }
     }
 }
-
-@Composable
-private fun Modifier.border(
-    width: androidx.compose.ui.unit.Dp,
-    color: Color,
-    shape: RoundedCornerShape
-) = this
-    .clip(shape)
-    .drawWithCache {
-        onDrawWithContent {
-            drawContent()
-            // Draw the border on top of the content
-            drawRect(
-                color = color,
-                style = Stroke(width = width.toPx())
-            )
-        }
-    }

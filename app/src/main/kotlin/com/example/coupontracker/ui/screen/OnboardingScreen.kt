@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,8 +41,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -53,7 +50,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.BrandButton
@@ -61,6 +57,8 @@ import com.example.coupontracker.ui.components.BrandButtonTier
 import com.example.coupontracker.ui.components.BrandIconButton
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.theme.BrandTypography
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandColors
 
 private val walkthrough = listOf(
     R.string.ticket_wallet_onboarding_add to R.string.ticket_wallet_onboarding_add_body,
@@ -104,7 +102,7 @@ fun OnboardingScreen(navController: NavController) {
                     )
                     Text(
                         stringResource(title),
-                        style = BrandTypography.HeadlineMedium.copy(fontSize = 29.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold),
+                        style = BrandTypography.HeadlineMedium.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
@@ -164,7 +162,7 @@ private fun WalkthroughHeader(firstStep: Boolean, onBack: () -> Unit, onSkip: ()
             Image(
                 painterResource(R.drawable.ic_launcher),
                 contentDescription = null,
-                modifier = Modifier.size(29.dp).clip(RoundedCornerShape(6.dp)),
+                modifier = Modifier.size(29.dp).clip(BrandShapes.Small),
             )
             Text(
                 stringResource(R.string.ticket_wallet_onboarding_brand),
@@ -193,7 +191,7 @@ private fun WalkthroughHeader(firstStep: Boolean, onBack: () -> Unit, onSkip: ()
 private fun WalkthroughIllustration(step: Int) {
     val colors = MaterialTheme.colorScheme
     Box(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 289.dp).clip(RoundedCornerShape(18.dp))
+        modifier = Modifier.fillMaxWidth().heightIn(min = 289.dp).clip(BrandShapes.CardShape)
             .background(colors.surfaceContainerHighest).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
@@ -223,9 +221,9 @@ private fun AddCouponExample() {
     ) {
         Surface(
             modifier = Modifier.widthIn(max = 229.dp).fillMaxWidth(),
-            color = Color(0xFF222222),
-            contentColor = Color.White,
-            shape = RoundedCornerShape(15.dp),
+            color = BrandColors.SurfaceVariant,
+            contentColor = BrandColors.OnSurface,
+            shape = BrandShapes.CardShape,
             shadowElevation = 8.dp,
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -234,7 +232,7 @@ private fun AddCouponExample() {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        modifier = Modifier.size(42.dp).background(Color(0xFF454545), RoundedCornerShape(11.dp)),
+                        modifier = Modifier.size(42.dp).background(BrandColors.Surface, BrandShapes.Small),
                         contentAlignment = Alignment.Center,
                     ) {
                         Icon(painterResource(R.drawable.ticket_wallet_onboarding_preview_image), null, Modifier.size(19.dp))
@@ -244,13 +242,13 @@ private fun AddCouponExample() {
                         Text(
                             stringResource(R.string.ticket_wallet_onboarding_example_select),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFC4C4C4),
+                            color = BrandColors.OnSurfaceVariant,
                         )
                     }
                 }
                 Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth(0.72f).height(7.dp).background(Color(0xFF828282), CircleShape))
-                Box(Modifier.fillMaxWidth(0.47f).height(6.dp).background(Color(0xFF676767), CircleShape))
+                Box(Modifier.fillMaxWidth(0.72f).height(7.dp).background(BrandColors.Stroke, CircleShape))
+                Box(Modifier.fillMaxWidth(0.47f).height(6.dp).background(BrandColors.Divider, CircleShape))
                 Spacer(Modifier.height(4.dp))
             }
         }
@@ -275,7 +273,7 @@ private fun ReviewCouponExample() {
             Text(stringResource(R.string.ticket_wallet_review_title), style = MaterialTheme.typography.titleMedium)
             ExampleField(R.string.ticket_wallet_onboarding_example_store, R.string.ticket_wallet_onboarding_example_merchant)
             ExampleField(R.string.redeem_code, R.string.ticket_wallet_onboarding_example_code)
-            Surface(color = colors.primary, contentColor = colors.onPrimary, shape = RoundedCornerShape(9.dp)) {
+            Surface(color = colors.primary, contentColor = colors.onPrimary, shape = BrandShapes.ButtonShape) {
                 Box(Modifier.fillMaxWidth().heightIn(min = 39.dp).padding(6.dp), contentAlignment = Alignment.Center) {
                     ExampleIconLabel(R.drawable.ticket_wallet_onboarding_check, R.string.ticket_wallet_save_coupon)
                 }
@@ -290,7 +288,7 @@ private fun ExampleField(label: Int, value: Int) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = colors.background,
-        shape = RoundedCornerShape(8.dp),
+        shape = BrandShapes.InputShape,
         border = BorderStroke(1.dp, colors.outlineVariant),
     ) {
         Column(Modifier.heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 5.dp)) {
@@ -301,11 +299,11 @@ private fun ExampleField(label: Int, value: Int) {
 }
 
 @Composable
-private fun UseCouponExample() {
+internal fun UseCouponExample() {
     Column(Modifier.widthIn(max = 262.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 143.dp).clip(RoundedCornerShape(15.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF484848), Color(0xFF333333))))
+            modifier = Modifier.fillMaxWidth().heightIn(min = 143.dp).clip(BrandShapes.CouponCard)
+                .background(BrandColors.Surface)
                 .padding(horizontal = 17.dp, vertical = 13.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
@@ -313,22 +311,22 @@ private fun UseCouponExample() {
                 Text(
                     stringResource(R.string.ticket_wallet_onboarding_example_merchant),
                     Modifier.weight(1f),
-                    color = Color.White,
+                    color = BrandColors.OnSurface,
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Text(
                     stringResource(R.string.ticket_wallet_onboarding_example_expiry),
-                    modifier = Modifier.background(Color(0xFFFBEBD6), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
-                    color = Color(0xFF6B4216),
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                    modifier = Modifier.background(BrandColors.OnSurface, BrandShapes.PillShape).padding(horizontal = 8.dp, vertical = 4.dp),
+                    color = BrandColors.Surface,
+                    style = MaterialTheme.typography.labelSmall,
                 )
             }
             Text(
                 stringResource(R.string.ticket_wallet_onboarding_example_offer),
-                style = BrandTypography.DisplayHero.copy(fontSize = 39.sp, lineHeight = 42.sp, letterSpacing = 0.sp),
-                color = Color.White,
+                style = BrandTypography.DisplaySmall,
+                color = BrandColors.OnSurface,
             )
-            Text(stringResource(R.string.ticket_wallet_onboarding_example_minimum), style = MaterialTheme.typography.bodySmall, color = Color(0xFFEAEAEA))
+            Text(stringResource(R.string.ticket_wallet_onboarding_example_minimum), style = MaterialTheme.typography.bodySmall, color = BrandColors.OnSurfaceVariant)
         }
         ExampleCard(Modifier.fillMaxWidth()) {
             Row(
@@ -343,7 +341,7 @@ private fun UseCouponExample() {
                 ExampleIconLabel(
                     R.drawable.ticket_wallet_onboarding_copy,
                     R.string.ticket_wallet_onboarding_example_copy,
-                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(9.dp)).padding(horizontal = 9.dp, vertical = 6.dp),
+                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, BrandShapes.ButtonShape).padding(horizontal = 9.dp, vertical = 6.dp),
                 )
             }
         }
@@ -356,7 +354,7 @@ private fun ExampleCard(modifier: Modifier, content: @Composable () -> Unit) {
     Surface(
         modifier = modifier,
         color = colors.surface,
-        shape = RoundedCornerShape(15.dp),
+        shape = BrandShapes.CardShape,
         shadowElevation = 8.dp,
         border = BorderStroke(1.dp, colors.outlineVariant),
         content = content,

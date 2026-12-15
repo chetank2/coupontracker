@@ -24,7 +24,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
@@ -42,7 +41,6 @@ import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.sp
 import com.example.coupontracker.ui.components.ThemeSelector
 import com.example.coupontracker.ui.modelsettings.LicenseGateScreen
 import com.example.coupontracker.ui.modelsettings.ModelImportViewModel
@@ -60,6 +58,7 @@ import com.example.coupontracker.BuildConfig
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
+import com.example.coupontracker.ui.theme.BrandColors
 
 // Using keys from SecurePreferencesManager
 private const val GEMMA_MODEL_PAGE_URL = "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview"
@@ -282,7 +281,7 @@ internal fun SettingsPage(
                 title = {
                     Text(
                         title,
-                        style = BrandTypography.HeadlineSmall.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                        style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
                         modifier = Modifier.semantics { heading() },
                     )
                 },
@@ -408,7 +407,7 @@ private fun SettingsRow(
         ) {
             Text(
                 text = title,
-                style = BrandTypography.TitleSmall.copy(fontSize = 15.sp),
+                style = BrandTypography.TitleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -448,6 +447,16 @@ private fun CompactValue(text: String) {
 // Removed LlmStatusCard - too technical for users (Memory, Reference Count, etc.)
 // Removed ApiTypeSelector - only one OCR engine (Tesseract), no choice needed
 
+
+@Composable
+internal fun VerifierStatus(text: String, runtimeReady: Boolean) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (runtimeReady) BrandColors.Success else BrandColors.OnSurfaceVariant,
+        fontWeight = FontWeight.Bold,
+    )
+}
 
 @Composable
 private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
@@ -513,7 +522,7 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
 
             if (uiState.isGemmaVisionInstalled) {
                 val runtimeReady = uiState.gemmaRuntimeState == GemmaVisionRuntimeState.READY
-                Text(
+                VerifierStatus(
                     text = when (uiState.gemmaControlState) {
                         GemmaVisionControlState.ENABLED -> "Ready — verification enabled"
                         GemmaVisionControlState.DISABLED -> "Ready — verification off"
@@ -524,9 +533,7 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
                                 "Installed — runtime unavailable"
                             }
                     },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (runtimeReady) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Bold
+                    runtimeReady = runtimeReady,
                 )
                 val visionName = uiState.gemmaVisionInfo?.name ?: "Gemma Vision"
                 val visionSizeText = uiState.gemmaVisionSizeMB.takeIf { it > 0 }?.let { " • $it MB" }.orEmpty()
@@ -856,7 +863,7 @@ private fun BackupRestoreCard(
                 Text(
                     text = "Encrypted backups restore only through this app.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
     }

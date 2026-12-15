@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Camera
@@ -59,7 +58,6 @@ import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
@@ -84,6 +82,8 @@ import kotlinx.coroutines.launch
 import java.util.concurrent.Executor
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.MediaOverlay
 
 /**
  * Smart capture screen that provides a unified capture experience
@@ -218,7 +218,7 @@ fun SmartCaptureScreen(
                 ) {
                     Snackbar(
                         snackbarData = snackbarData,
-                        containerColor = Color.Transparent,
+                        containerColor = MaterialTheme.colorScheme.surface,
                         contentColor = MaterialTheme.colorScheme.onSurface,
                         actionColor = MaterialTheme.colorScheme.primary,
                     )
@@ -372,12 +372,13 @@ fun SmartCaptureScreen(
                                 .border(
                                     width = 2.dp,
                                     color = when (uiState.detectedMode) {
-                                        CaptureMode.QR_CODE -> Color.Green
-                                        CaptureMode.MULTIPLE_COUPONS -> Color.Yellow
+                                        CaptureMode.QR_CODE -> BrandColors.Success
+                                        CaptureMode.MULTIPLE_COUPONS -> BrandColors.Warning
                                         else -> MaterialTheme.colorScheme.primary
                                     },
-                                    shape = RoundedCornerShape(16.dp)
+                                    shape = BrandShapes.CardShape
                                 )
+                                .border(4.dp, BrandColors.Surface, BrandShapes.CardShape)
                         )
                     }
                 }
@@ -513,8 +514,11 @@ private fun QuickModeButton(
 
         Text(
             text = label,
+            modifier = Modifier
+                .background(MediaOverlay.Scrim, BrandShapes.PillShape)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MediaOverlay.OnScrim
         )
     }
 }
@@ -555,8 +559,11 @@ private fun CaptureButton(
 
         Text(
             text = if (isProcessing) "Processing..." else "Capture",
+            modifier = Modifier
+                .background(MediaOverlay.Scrim, BrandShapes.PillShape)
+                .padding(horizontal = 8.dp, vertical = 4.dp),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MediaOverlay.OnScrim
         )
     }
 }

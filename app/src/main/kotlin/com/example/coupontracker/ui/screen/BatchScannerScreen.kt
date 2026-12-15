@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -25,7 +24,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -43,6 +41,7 @@ import com.example.coupontracker.ui.viewmodel.SelectedImage
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
+import com.example.coupontracker.ui.theme.BrandShapes
 
 /**
  * Screen for batch scanning of multiple coupons
@@ -561,7 +560,7 @@ fun ImageItem(
         modifier = Modifier
             .fillMaxWidth()
             .height(120.dp),
-        shape = RoundedCornerShape(8.dp)
+        shape = BrandShapes.CardShape
     ) {
         Box(
             modifier = Modifier.fillMaxSize()
@@ -603,8 +602,8 @@ fun ImageItem(
                     .padding(4.dp)
                     .size(32.dp)
                     .background(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(16.dp)
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = BrandShapes.PillShape
                     )
             ) {
                 Icon(
@@ -619,8 +618,8 @@ fun ImageItem(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .background(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                        shape = RoundedCornerShape(topEnd = 8.dp)
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = BrandShapes.Sharp.copy(topEnd = BrandShapes.Small.topEnd)
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
@@ -717,7 +716,7 @@ fun CouponItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(8.dp)
+        shape = BrandShapes.CouponCard
     ) {
         Row(
             modifier = Modifier
@@ -727,7 +726,7 @@ fun CouponItem(
             Box(
                 modifier = Modifier
                     .size(72.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(BrandShapes.Small)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 coupon.imageUri?.let { imageUri ->

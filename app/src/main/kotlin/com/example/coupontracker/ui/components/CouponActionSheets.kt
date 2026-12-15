@@ -39,7 +39,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.util.DescriptionUtils
@@ -270,7 +269,7 @@ private fun CouponActionSheet(
                 Text(
                     title,
                     modifier = Modifier.weight(1f).semantics { heading() },
-                    style = BrandTypography.HeadlineSmall.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                    style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
                 )
                 BrandIconButton(
                     painterResource(R.drawable.ticket_wallet_add_close),

@@ -13,6 +13,8 @@
 
     <!-- Base application theme. -->
     <style name="Theme.CouponTracker" parent="Theme.MaterialComponents.Light.NoActionBar">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <!-- Primary brand colors -->
         <item name="colorPrimary">@color/primary</item>
         <item name="colorPrimaryVariant">@color/primary_variant</item>
@@ -52,10 +54,10 @@
         <item name="textAppearanceOverline">@style/TextAppearance.CouponTracker.Overline</item>
     </style>
 
-    <!-- Text styles (Vault: typography is driven by Compose BrandTypography;
-         these legacy styles preserve sizing/spacing for any non-Compose
-         consumer and inherit fontFamily from system default). -->
+    <!-- XML and Compose share DM Sans. XML letter spacing uses em. -->
     <style name="TextAppearance.CouponTracker.DisplayLarge" parent="TextAppearance.Material3.DisplayLarge">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">57sp</item>
         <item name="android:letterSpacing">-0.0089</item>
         <item name="android:textStyle">bold</item>
@@ -63,6 +65,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.DisplayMedium" parent="TextAppearance.Material3.DisplayMedium">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">45sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
@@ -70,6 +74,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.DisplaySmall" parent="TextAppearance.Material3.DisplaySmall">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">36sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
@@ -77,6 +83,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.HeadlineLarge" parent="TextAppearance.Material3.HeadlineLarge">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">32sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
@@ -84,6 +92,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.HeadlineMedium" parent="TextAppearance.Material3.HeadlineMedium">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">28sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
@@ -91,6 +101,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.HeadlineSmall" parent="TextAppearance.Material3.HeadlineSmall">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">24sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
@@ -98,6 +110,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.TitleLarge" parent="TextAppearance.Material3.TitleLarge">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">22sp</item>
         <item name="android:letterSpacing">0</item>
         <item name="android:textStyle">bold</item>
@@ -105,6 +119,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.TitleMedium" parent="TextAppearance.Material3.TitleMedium">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">16sp</item>
         <item name="android:letterSpacing">0.0094</item>
         <item name="android:textStyle">bold</item>
@@ -112,6 +128,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.TitleSmall" parent="TextAppearance.Material3.TitleSmall">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0.0071</item>
         <item name="android:textStyle">bold</item>
@@ -119,6 +137,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.BodyLarge" parent="TextAppearance.Material3.BodyLarge">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">16sp</item>
         <item name="android:letterSpacing">0.0031</item>
         <item name="android:textStyle">normal</item>
@@ -126,6 +146,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.BodyMedium" parent="TextAppearance.Material3.BodyMedium">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0.0179</item>
         <item name="android:textStyle">normal</item>
@@ -133,6 +155,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.BodySmall" parent="TextAppearance.Material3.BodySmall">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">12sp</item>
         <item name="android:letterSpacing">0.0333</item>
         <item name="android:textStyle">normal</item>
@@ -140,6 +164,8 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.LabelLarge" parent="TextAppearance.Material3.LabelLarge">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">14sp</item>
         <item name="android:letterSpacing">0.0071</item>
         <item name="android:textStyle">bold</item>
@@ -147,15 +173,19 @@
     </style>
 
     <style name="TextAppearance.CouponTracker.LabelMedium" parent="TextAppearance.Material3.LabelMedium">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">12sp</item>
-        <item name="android:letterSpacing">0.0417</item>
+        <item name="android:letterSpacing">0.00833333</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">@color/text_primary</item>
     </style>
 
     <style name="TextAppearance.CouponTracker.LabelSmall" parent="TextAppearance.Material3.LabelSmall">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <item name="android:textSize">11sp</item>
-        <item name="android:letterSpacing">0.0455</item>
+        <item name="android:letterSpacing">0.01818182</item>
         <item name="android:textStyle">bold</item>
         <item name="android:textColor">@color/text_primary</item>
     </style>

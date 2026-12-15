@@ -27,7 +27,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -74,7 +73,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
@@ -104,6 +102,7 @@ import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.coupontracker.ui.components.BrandTopBar
 import kotlinx.coroutines.launch
+import com.example.coupontracker.ui.theme.BrandShapes
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
 @Composable
@@ -238,7 +237,7 @@ fun ScannerScreen(
                                 Icon(
                                     imageVector = Icons.Default.Close,
                                     contentDescription = "Cancel",
-                                    tint = Color.White
+                                    tint = MaterialTheme.colorScheme.onError
                                 )
                             }
                         }
@@ -331,7 +330,7 @@ fun ScannerScreen(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .height(200.dp)
-                                            .clip(RoundedCornerShape(8.dp))
+                                            .clip(BrandShapes.CouponCard)
                                     ) {
                                         AsyncImage(
                                             model = ImageRequest.Builder(context)
@@ -670,7 +669,7 @@ fun CameraView(
                 Icon(
                     imageVector = Icons.Default.Camera,
                     contentDescription = "Take Photo",
-                    tint = Color.White,
+                    tint = MaterialTheme.colorScheme.onPrimary,
                     modifier = Modifier.size(36.dp)
                 )
             }

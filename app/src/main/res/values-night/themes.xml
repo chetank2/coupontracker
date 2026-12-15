@@ -2,6 +2,8 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <!-- Base application theme. -->
     <style name="Theme.CouponTracker" parent="Theme.MaterialComponents.DayNight.NoActionBar">
+        <item name="fontFamily">@font/dm_sans_variable</item>
+        <item name="android:fontFamily">@font/dm_sans_variable</item>
         <!-- Primary brand colors -->
         <item name="colorPrimary">@color/primary</item>
         <item name="colorPrimaryVariant">@color/primary_variant</item>
