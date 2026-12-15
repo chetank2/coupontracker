@@ -1,20 +1,13 @@
 package com.example.coupontracker.ui.screen
 
-import android.Manifest
+import androidx.compose.material3.IconButtonDefaults
+import com.example.coupontracker.ui.components.*
 import android.content.Context
 import android.net.Uri
-import android.util.Log
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.camera.core.CameraSelector
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -26,10 +19,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.CameraAlt
@@ -42,12 +33,7 @@ import androidx.compose.material.icons.filled.Image
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.ExtractionFeedbackDialog
 import com.example.coupontracker.ui.components.RepairNeededDialog
-import com.example.coupontracker.ui.components.CorrectedCoupon
 import com.example.coupontracker.data.util.DescriptionUtils
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.QrCode
-import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
@@ -62,23 +48,19 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -86,17 +68,10 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.viewmodel.ScannerUiState
 import com.example.coupontracker.ui.viewmodel.ScannerViewModel
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import java.util.concurrent.Executor
-import kotlin.coroutines.resume
-import kotlin.coroutines.suspendCoroutine
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
@@ -104,7 +79,7 @@ import com.example.coupontracker.ui.components.BrandTopBar
 import kotlinx.coroutines.launch
 import com.example.coupontracker.ui.theme.BrandShapes
 
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ScannerScreen(
     navController: NavController,
@@ -116,6 +91,7 @@ fun ScannerScreen(
     // Lifecycle owner is used in camera view
 
     val uiState by viewModel.uiState.collectAsState()
+    val shared by viewModel.shared.collectAsState()
 
     LaunchedEffect(uiState) {
         val accepted = uiState as? ScannerUiState.ProcessingAccepted
@@ -136,21 +112,18 @@ fun ScannerScreen(
     var description by remember { mutableStateOf("") }
     var expiryDateString by remember { mutableStateOf("") }
 
-    // Camera permission state
-    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
-
+    val choice = remember { FileChoice() }
     // Image picker launcher
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let {
+        choice.receive(uri) {
             capturedImageUri = it
             viewModel.scanImage(it, persistImmediately = false)
         }
     }
 
-    // The request ID changes for every warm share, so an already-composed scanner
-    // processes the new image. consume() clears the durable request exactly once.
+    // The view model observes each delivery once across recomposition and rotation.
     LaunchedEffect(sharedInputId) {
         sharedInputId?.let(viewModel::consumeSharedIntake)
     }
@@ -203,6 +176,7 @@ fun ScannerScreen(
         ) {
             val state = uiState
             when {
+                shared == SharedRead.Reading -> SharedFeedback(shared)
                 showCamera -> {
                     CameraView(
                         onImageCaptured = { uri ->
@@ -210,38 +184,8 @@ fun ScannerScreen(
                             showCamera = false
                             viewModel.scanImage(uri, persistImmediately = false)
                         },
-                        onError = { error ->
-                            Log.e("ScannerScreen", "Camera error: $error")
-                            Toast.makeText(context, "Camera error: $error", Toast.LENGTH_SHORT).show()
-                            showCamera = false
-                        },
-                        viewModel = viewModel
+                        onCancel = { showCamera = false },
                     )
-
-                    // Camera controls
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(16.dp),
-                        contentAlignment = Alignment.BottomCenter
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceEvenly
-                        ) {
-                            FloatingActionButton(
-                                onClick = { showCamera = false },
-                                modifier = Modifier.size(56.dp),
-                                containerColor = MaterialTheme.colorScheme.error
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Close,
-                                    contentDescription = "Cancel",
-                                    tint = MaterialTheme.colorScheme.onError
-                                )
-                            }
-                        }
-                    }
                 }
 
                 state is ScannerUiState.Scanning -> {
@@ -278,6 +222,11 @@ fun ScannerScreen(
                             .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        FileFeedback(choice)
+                        if (capturedImageUri == null) SharedFeedback(shared)
+                        if (state is ScannerUiState.Error) {
+                            ScreenMessage("Couldn’t finish scanning", "Check the Vault before scanning again or choose another image.")
+                        }
                         // Image capture options
                         Card(
                             modifier = Modifier
@@ -300,13 +249,7 @@ fun ScannerScreen(
                                     horizontalArrangement = Arrangement.SpaceEvenly
                                 ) {
                                     Button(
-                                        onClick = {
-                                            if (cameraPermissionState.status.isGranted) {
-                                                showCamera = true
-                                            } else {
-                                                cameraPermissionState.launchPermissionRequest()
-                                            }
-                                        }
+                                        onClick = { showCamera = true }
                                     ) {
                                         Icon(Icons.Default.CameraAlt, contentDescription = "Camera")
                                         Spacer(modifier = Modifier.size(8.dp))
@@ -314,7 +257,7 @@ fun ScannerScreen(
                                     }
 
                                     Button(
-                                        onClick = { imagePickerLauncher.launch("image/*") }
+                                        onClick = { choice.open { imagePickerLauncher.launch("image/*") } }
                                     ) {
                                         Icon(Icons.Default.Image, contentDescription = "Gallery")
                                         Spacer(modifier = Modifier.size(8.dp))
@@ -473,15 +416,6 @@ fun ScannerScreen(
                                     }
                                 }
 
-                                // Show error message
-                                if (state is ScannerUiState.Error) {
-                                    Spacer(modifier = Modifier.height(16.dp))
-                                    Text(
-                                        text = state.message,
-                                        color = MaterialTheme.colorScheme.error,
-                                        style = MaterialTheme.typography.bodyMedium
-                                    )
-                                }
                             }
                         }
                     }
@@ -574,105 +508,37 @@ private fun NavController.navigateToCouponForm(
 }
 
 @Composable
-fun CameraView(
-    onImageCaptured: (Uri) -> Unit,
-    onError: (String) -> Unit,
-    viewModel: ScannerViewModel
-) {
+private fun CameraView(onImageCaptured: (Uri) -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    val cameraProviderFuture = remember { ProcessCameraProvider.getInstance(context) }
-    val imageCapture = remember { ImageCapture.Builder().build() }
-
-    DisposableEffect(lifecycleOwner) {
-        onDispose {
-            try {
-                // Unbind use cases when leaving the screen
-                cameraProviderFuture.get()?.unbindAll()
-            } catch (e: Exception) {
-                Log.e("CameraView", "Error unbinding camera", e)
-            }
-        }
-    }
-
-    Box(modifier = Modifier.fillMaxSize()) {
-        AndroidView(
-            factory = { ctx ->
-                val previewView = PreviewView(ctx).apply {
-                    implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-                }
-
-                cameraProviderFuture.addListener({
-                    val cameraProvider = cameraProviderFuture.get()
-
-                    val preview = Preview.Builder().build().also {
-                        it.setSurfaceProvider(previewView.surfaceProvider)
-                    }
-
-                    val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-
-                    try {
-                        cameraProvider.unbindAll()
-                        cameraProvider.bindToLifecycle(
-                            lifecycleOwner,
-                            cameraSelector,
-                            preview,
-                            imageCapture
-                        )
-                    } catch (e: Exception) {
-                        onError("Failed to bind camera: ${e.message}")
-                    }
-                }, ContextCompat.getMainExecutor(ctx))
-
-                previewView
-            },
-            modifier = Modifier.fillMaxSize()
-        )
-
-        // Add a capture button
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp),
-            contentAlignment = Alignment.BottomCenter
-        ) {
-            FloatingActionButton(
-                onClick = {
-                    val outputDirectory = context.getOutputDirectory()
-                    val photoFile = File(
-                        outputDirectory,
-                        SimpleDateFormat("yyyy-MM-dd-HH-mm-ss-SSS", Locale.US)
-                            .format(System.currentTimeMillis()) + ".jpg"
+    CameraSurface("Back to image choices", onCancel) { attempt, capture ->
+        IconButton(
+            onClick = onCancel,
+            modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
+            colors = IconButtonDefaults.filledIconButtonColors(),
+        ) { Icon(Icons.Default.Close, "Cancel") }
+        FloatingActionButton(
+            onClick = {
+                attempt.take {
+                    val file = File(
+                        context.getOutputDirectory(),
+                        SimpleDateFormat("yyyy-MM-dd-HH-mm-ss-SSS", Locale.US).format(System.currentTimeMillis()) + ".jpg"
                     )
-
-                    val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
-
-                    imageCapture.takePicture(
-                        outputOptions,
+                    requireNotNull(capture).takePicture(
+                        ImageCapture.OutputFileOptions.Builder(file).build(),
                         ContextCompat.getMainExecutor(context),
                         object : ImageCapture.OnImageSavedCallback {
                             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                                val savedUri = Uri.fromFile(photoFile)
-                                onImageCaptured(savedUri)
+                                attempt.complete { onImageCaptured(Uri.fromFile(file)) }
                             }
-
-                            override fun onError(exception: ImageCaptureException) {
-                                onError(exception.message ?: "Unknown error")
-                            }
+                            override fun onError(exception: ImageCaptureException) = attempt.fail(CameraIssue.PHOTO)
                         }
                     )
-                },
-                modifier = Modifier.size(72.dp),
-                containerColor = MaterialTheme.colorScheme.primary
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Camera,
-                    contentDescription = "Take Photo",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(36.dp)
-                )
-            }
+                }
+            },
+            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).size(72.dp),
+            containerColor = MaterialTheme.colorScheme.primary,
+        ) {
+            Icon(Icons.Default.Camera, "Take Photo", tint = MaterialTheme.colorScheme.onPrimary)
         }
     }
 }
@@ -688,15 +554,4 @@ private fun Context.getOutputDirectory(): File {
         }
     }
     return if (mediaDir != null && mediaDir.exists()) mediaDir else filesDir
-}
-
-private suspend fun Context.getCameraProvider(): ProcessCameraProvider = suspendCoroutine { continuation ->
-    ProcessCameraProvider.getInstance(this).also { future ->
-        future.addListener(
-            {
-                continuation.resume(future.get())
-            },
-            ContextCompat.getMainExecutor(this)
-        )
-    }
 }

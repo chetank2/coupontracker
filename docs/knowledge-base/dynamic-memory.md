@@ -8373,3 +8373,43 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
   or an actual transfer. Manager messages can change, so unfamiliar
   failures use generic recovery. The inventory records the remaining
   missing-record, analytics, capture and external-entry gaps.
+
+### Screen state recovery, December 15, 2026
+
+[Product brief, revision 1](../superpowers/specs/2026-12-15-screen-state-recovery.md) · [All 25 destinations](ui-state-matrix.md#android-screen-inventory-december-15-2026)
+
+- **Incident/failure.** A missing coupon deep link left the phone spinning.
+  Vault could appear empty during startup. Several file, camera, sharing
+  and settings failures ended silently or with a short-lived toast.
+  Batch screens could navigate or report success before work finished.
+- **First loss.** HomeViewModel seeded the collection with an empty list.
+  DetailViewModel used null both before and after a missing lookup.
+  Picker and shared-entry callbacks discarded missing results. Individual
+  previews acquired camera resources outside their error handlers.
+- **Root cause.** Presentation did not separate loading, absence, failure
+  and completion. The screen could lose the result or outlive the camera
+  attempt that produced it. Restoring an action can repeat a write.
+- **Why previous process missed it.** Happy-path rendering checked populated
+  data and models. It missed a deleted ID, blocked providers, delayed frames
+  after disposal, rapid taps and the interval before a batch save completes.
+- **Prevention added.** Home, Details, Analytics and policy screens use
+  ScreenRecovery to track reads. Retry restarts failed reads. Vault startup
+  reconciliation runs once. Settings shows backup, notification and cleanup
+  outcomes. A chooser retry cannot itself restore data. MainActivity, Scanner,
+  Batch scanner and Unified upload provide safe feedback on failed or partial
+  input. CameraRecovery scopes use cases to each preview. Smart, QR, scanner
+  and unified capture expose permission, binding and capture recovery.
+  Failed saves direct users to inspect the Vault. A batch may already have
+  written some coupons. Claim, extraction, QR save and repository policies
+  are unchanged.
+- **Tests and evidence.** Java 17 passed 27 focused tests and 1,522 full-suite
+  tests with six skips. Both debug APKs built. Candidate invariants, the
+  registration inventory and diff checks passed. ScreenRecoveryTest exercises
+  read failures, cancellation, shared intake, preparation, duplicate taps,
+  QR restoration and late frame release.
+- **Remaining prevention gap.** Quality is good at the presentation boundary.
+  Independent phone verification of ScreenRecoveryComposeTest and
+  CameraRecoveryComposeTest is pending. Synthetic callbacks cannot prove
+  every camera or provider combination. Upstream failures returned as
+  consistent empty data remain indistinguishable from genuinely empty reads.
+  Keep real restores and uncertain writes out of recovery testing.

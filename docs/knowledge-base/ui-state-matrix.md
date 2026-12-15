@@ -66,33 +66,33 @@ fallback passes.
 
 ## Android screen inventory, December 15, 2026
 
-This is a source audit of the 25 destinations in [AppNavigation.kt](../../app/src/main/kotlin/com/example/coupontracker/ui/navigation/AppNavigation.kt), their Compose screens and MainActivity entry points. An unlinked route has a registration but no incoming call found in this flow. The search and model changes are scoped by the [product brief](../superpowers/specs/2026-12-15-vault-search-model-setup.md). Other gaps below remain open. This inventory does not establish device coverage.
+This is a source audit of the 25 destinations in [AppNavigation.kt](../../app/src/main/kotlin/com/example/coupontracker/ui/navigation/AppNavigation.kt), their Compose screens and MainActivity entry points. An unlinked route has a registration but no incoming call found in this flow. The [search and model brief](../superpowers/specs/2026-12-15-vault-search-model-setup.md) and [recovery brief](../superpowers/specs/2026-12-15-screen-state-recovery.md) describe the changes. The table covers the current presentation, including the previously silent and transient failures. This inventory does not establish device coverage.
 
 | Destination | Entry, empty or working state | Failure, recovery or gap |
 |---|---|---|
 | Onboarding | First-run steps with Skip, Back and Next | Finish records completion and opens Home. No collection to empty. |
-| Home | Active, Queue and History each explain an empty list. Live jobs show progress. | Open actionable work or retry failures. Initial collection can resemble an empty list. Dismissing the image picker returns without a notice. |
-| CouponDetail | Loading indicator, saved ticket, image and cleanup status | **Gap** — a missing or deleted record can leave the indicator spinning. CouponDetailScreen uses the same null branch for loading and absence. Offer Back to Vault when lookup completes without a record. |
+| Home | Wait for both the first saved collection and Queue observation. Active, Queue and History distinguish empty data and filtered results. | Retry failed reads without repeating startup reconciliation. A cancelled gallery choice leaves coupons intact. If Files cannot open, retry or use Camera or Manual entry. |
+| CouponDetail | Observe the requested visible ID. A loaded record shows the ticket, image and cleanup status. | A missing, hidden or deleted coupon offers Go back. A failed lookup offers Try again. Unavailable records have no edit, share, usage or delete controls. |
 | CouponEdit | Load the requested record in CouponFormScreen | A missing record blocks Save and shows an error. |
-| Scanner | Single shared image or camera, permission prompt and progress | Error feedback and repair options. Camera binding failure uses a transient toast. |
-| SmartCapture | Unlinked. Permission prompt, manual entry and progress | Snackbar feedback. Can open the QR scanner or unified camera. |
-| SmartCamera | Home camera, permission and camera readiness | **Gap** — SmartCameraScreen has an empty capture error callback and logs binding failures. Offer Retry and a file alternative. |
-| BatchScanner | Multiple shares or intake batch. Choose images, PDF or camera. Progress and results by item or session. | Warnings and fallback for failed items. Picker dismissal stays on screen. Permission denial lacks persistent retry. |
-| QRScanner | Reached from the unlinked SmartCapture route. Permission and processing states. | Save toast. Scan or binding failures can remain in logs. |
+| Scanner | Single shared image or capture. Pending delivery and scanning have separate progress. | A failed shared image offers another choice even without a preview. A dismissed or blocked picker and camera failure leave the scanner available. |
+| SmartCapture | Unlinked. Smart detection, permission prompt and quick mode controls. | Allow access, open settings, enter manually or retry camera. A disposed analyzer cannot navigate or publish a late result. |
+| SmartCamera | Home camera, permission prompt, readiness indicator and capture. | Recover from denied access, preview or capture failure with settings, a fresh camera attempt or Gallery. The shutter becomes available after binding. |
+| BatchScanner | Shared or selected images, PDF and camera. Shows file problems, OCR fallback, scan progress, accepted sessions and results. | File cancellation keeps selection. Denial offers settings. Partial intake reports skipped files. Save All waits for completion. An uncertain write asks the user to check the Vault and provides no replay. |
+| QRScanner | Only reached from unlinked SmartCapture. Permission, preview and processing states. | Retry the camera after binding or decode errors. After processing or saving starts, failure or lost input offers Back and a Vault check. No save retry. |
 | ManualEntry | Blank coupon form with Back and saving feedback | Store validation and save feedback allow correction. |
 | ManualEntryWithCode | Shared text or code initializes the same form | URL processing and the manual form’s validation and save feedback. |
 | CandidateForm | Unlinked compatibility route for a specific session item | Uses the candidate form’s loading and recovery states. |
 | CandidateSession | Queue or shared intake. Reading and resumable correction. | Save errors and manual fallback when no draft can open. |
 | UserCrop | Compatibility alias resumes CouponFormScreen for a session | Shares session recovery. This route does not open the standalone UserCropScreen. |
-| Settings | Shared SettingsViewModel with theme, notifications and tools | Permission result controls the notification toggle. |
+| Settings | Shared SettingsViewModel with theme, notifications and tools. | A denied notification grant keeps reminders off and offers another request or phone settings. |
 | PrivacyAndData | Static data summaries and link to privacy policy | Back and policy navigation. No asynchronous list. |
 | OfflineReaderSettings | OCR works without optional models. Separate text and Gemma setup, progress and device checks. | See model states below. Actual compatibility still requires the phone check. |
-| BackupSettings | Export and restore pickers, working state and completion toast | Failure toast. Dismissal is silent and an unavailable provider lacks a fallback. |
-| AdvancedSettings | Cleanup progress and diagnostics | Completion or error toast. |
-| PrivacyPolicy | Initially blank while the bundled policy loads | Missing content has a fallback. External browser launch, when configured, lacks an unavailable-browser branch. |
-| Analytics | Loading, empty counts, times and recent activity | **Gap** — AnalyticsScreen runs sequential loads without an error state or retry. A failed load can leave the screen busy. |
-| UnifiedUpload | Unlinked. Single, multiple and PDF choices with progress | Inline errors. Picker dismissal is silent. |
-| UnifiedCamera | Batch camera with permission and capture count | Failure toast and return to capture. |
+| BackupSettings | File selection, neutral dismissal, busy and persistent completion states. | Retry an unavailable picker. An operation failure suggests file and storage checks. Only a new selection can start restore. The page warns that importing replaces saved coupons. |
+| AdvancedSettings | Diagnostics links and cleanup progress. | Show duplicate count, no duplicates, cleared metadata or failure inline. Avoid starting another cleanup while busy. |
+| PrivacyPolicy | Named loading state until the bundled text is available. | Missing or blank policy text offers retry. A blocked external browser retains the local page and offers another launch. |
+| Analytics | Publish event counts, processing times and recent activity together. Genuine empty reads use section-specific explanations. | If a read fails, data is incomplete or an event is malformed, retry the readings as a set. Retrying does not repeat Clear. |
+| UnifiedUpload | Unlinked. Single, multiple and PDF choices with progress. | Dismissal is neutral. Blocked Files offers retry or another choice. Upload failures use safe inline guidance. |
+| UnifiedCamera | Batch camera with permission, shutter and image count. | Retry a failed preview or photo. Wait for a nonempty prepared batch before navigating. Failed preparation keeps the selected photos for an explicit new attempt. |
 | CouponForm | Gallery or camera reading, incomplete fields, manual correction or saved coupon | Field errors support correction. No eligible draft can fall back to blank entry. |
 | ExtractionDashboard | Initial loading, refresh and optimization | Unavailable state with retry and operation feedback. |
 
@@ -103,4 +103,6 @@ This is a source audit of the 25 destinations in [AppNavigation.kt](../../app/sr
 - **Gemma Vision** separates missing, importing, installed without a check, checking, failed, incompatible, recovery required, unavailable and ready with verification on or off. Retry Check or remove and import another file as appropriate. Removal is direct. Import progress uses the manager’s reported value when available.
 - **Files and license dialog** handle unavailable launchers and dismissal. A blocked model page offers retry in both settings and the terms dialog. Opening a page never accepts the license. Acceptance and secure storage remain separate prerequisites for the gated download.
 - **Other overlays** include Home capture choices, mark-used and delete confirmation, date and missing-code dialogs, image preview, extraction feedback and repair. Cancellation returns to the owning screen. No active call site surfaced for DataSafetyDialog, PasswordDialog or UnifiedCaptureBottomSheet.
-- **External entry** still has a gap when MainActivity cannot deliver shared content and only logs the failure. Surface a retry or manual alternative before the upload flow starts.
+- **External entry** uses a dismissible failure dialog with instructions to share again or enter manually. A normal launch shows no dialog. MainActivity keeps the notice as a Boolean and offers no replay action. The existing external owner continues to handle Android deliveries. Shared media can reach the scanner even after staging fails. Scanner and Batch scanner distinguish unreadable files, partial availability and a batch already received. A completed batch is never claimed by the notice.
+- **Capture recovery** shares one binding owner per preview. Camera availability is checked when returning from Settings. Denial offers another request, Settings and a route-specific alternative. Retrying a camera cannot itself start a capture, process a share or write a coupon.
+- **Verification limits** include hardware binding, Android provider behavior and runtime failures that lower layers convert to ordinary empty data. The UI can detect exceptions and inconsistent analytics results, but cannot distinguish a complete upstream fallback to empty from a genuinely unused app.

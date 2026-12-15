@@ -1,7 +1,10 @@
 package com.example.coupontracker.ui.screen
 
+import androidx.compose.runtime.remember
+import com.example.coupontracker.ui.components.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.content.Intent
-import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -41,7 +44,6 @@ import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.viewmodel.UnifiedUploadViewModel
-import com.example.coupontracker.extraction.rules.CouponInfo
 
 /**
  * Screen for unified upload functionality (single image, multiple images, PDFs)
@@ -55,20 +57,18 @@ fun UnifiedUploadScreen(
     val context = LocalContext.current
     val uiState by viewModel.uiState.collectAsState()
     
-    // Single image picker launcher
+    val choice = remember { FileChoice() }
     val singleImagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let {
-            viewModel.addSingleImage(it)
-        }
+        choice.receive(uri, viewModel::addSingleImage)
     }
     
     // Multiple image picker launcher
     val multipleImagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        if (uris.isNotEmpty()) {
+        choice.receive(uris) {
             uris.forEach { uri ->
                 try {
                     context.contentResolver.takePersistableUriPermission(
@@ -87,9 +87,7 @@ fun UnifiedUploadScreen(
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let {
-            viewModel.addPdf(it)
-        }
+        choice.receive(uri, viewModel::addPdf)
     }
     
     // Handle navigation to coupon details
@@ -148,6 +146,7 @@ fun UnifiedUploadScreen(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
+                .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
@@ -178,9 +177,14 @@ fun UnifiedUploadScreen(
             
             Spacer(modifier = Modifier.height(32.dp))
             
+            FileFeedback(choice)
+            if (uiState.error != null && !choice.dismissed && !choice.unavailable) {
+                ScreenMessage("Couldn’t open the upload", "Check file access or choose a different file.")
+            }
             // Single image upload button
             Button(
-                onClick = { singleImagePickerLauncher.launch("image/*") },
+                onClick = { choice.open { singleImagePickerLauncher.launch("image/*") } },
+                enabled = !uiState.isProcessing,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.Image, contentDescription = null)
@@ -192,7 +196,8 @@ fun UnifiedUploadScreen(
             
             // Multiple images upload button
             Button(
-                onClick = { multipleImagePickerLauncher.launch(arrayOf("image/*")) },
+                onClick = { choice.open { multipleImagePickerLauncher.launch(arrayOf("image/*")) } },
+                enabled = !uiState.isProcessing,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.PhotoLibrary, contentDescription = null)
@@ -204,7 +209,8 @@ fun UnifiedUploadScreen(
             
             // PDF upload button
             Button(
-                onClick = { pdfPickerLauncher.launch("application/pdf") },
+                onClick = { choice.open { pdfPickerLauncher.launch("application/pdf") } },
+                enabled = !uiState.isProcessing,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.PictureAsPdf, contentDescription = null)
@@ -223,16 +229,6 @@ fun UnifiedUploadScreen(
                 )
             }
             
-            // Show error if any
-            uiState.error?.let { error ->
-                Spacer(modifier = Modifier.height(16.dp))
-                Text(
-                    text = error,
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.error,
-                    textAlign = TextAlign.Center
-                )
-            }
         }
     }
 }

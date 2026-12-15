@@ -1,17 +1,16 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.Manifest
-import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -60,13 +59,22 @@ fun BatchScannerScreen(
     LaunchedEffect(intakeBatchId) { intakeBatchId?.let(viewModel::consumeIntakeBatch) }
 
     // Camera permission state
-    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
+    var denied by remember { mutableStateOf(false) }
+    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA) { granted ->
+        denied = !granted
+        if (granted) navController.navigate(Screen.UnifiedCamera.route)
+    }
+    val choice = remember { FileChoice() }
+    val shared by viewModel.shared.collectAsState()
+    val busy = uiState.isProcessing || uiState.isSaving || uiState.saveFailed || uiState.saved
+    val canScan = !busy && shared != SharedRead.Reading && uiState.selectedImages.isNotEmpty() && uiState.processedCoupons.isEmpty() &&
+        uiState.processingSessionIds.isEmpty()
 
     // Image picker launcher for multiple images
     val multipleImagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        if (uris.isNotEmpty()) {
+        choice.receive(uris) {
             uris.forEach { uri ->
                 try {
                     context.contentResolver.takePersistableUriPermission(
@@ -74,7 +82,7 @@ fun BatchScannerScreen(
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 } catch (e: SecurityException) {
-                    Log.w("BatchScannerScreen", "Unable to persist permission for uri=$uri", e)
+                    Log.w("BatchScannerScreen", "Using temporary file access")
                 }
             }
             viewModel.addImages(uris)
@@ -85,15 +93,14 @@ fun BatchScannerScreen(
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let {
-            viewModel.addPdf(it)
-        }
+        choice.receive(uri, viewModel::addPdf)
     }
 
-    // Reset state when leaving the screen
-    DisposableEffect(Unit) {
-        onDispose {
-            viewModel.resetState()
+    // Navigation and rotation can dispose this composition while the batch is still active.
+    LaunchedEffect(uiState.saved) {
+        if (uiState.saved) {
+            Toast.makeText(context, "All coupons saved", Toast.LENGTH_SHORT).show()
+            navController.popBackStack()
         }
     }
 
@@ -107,7 +114,7 @@ fun BatchScannerScreen(
                     }
                 },
                 actions = {
-                    if (uiState.selectedImages.isNotEmpty()) {
+                    if (canScan) {
                         IconButton(
                             onClick = { viewModel.clearImages() }
                         ) {
@@ -118,7 +125,7 @@ fun BatchScannerScreen(
             )
         },
         floatingActionButton = {
-            if (uiState.selectedImages.isNotEmpty()) {
+            if (canScan) {
                 ExtendedFloatingActionButton(
                     onClick = { viewModel.processImages() },
                     icon = { Icon(Icons.Default.Scanner, contentDescription = null) },
@@ -134,7 +141,25 @@ fun BatchScannerScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            val usingFallback = viewModel.isOcrFallbackActive()
+            if (uiState.isSaving || uiState.saveFailed || uiState.saved) {
+                BatchSaveFeedback(uiState.isSaving, uiState.saveFailed) { navController.popBackStack() }
+                return@Column
+            }
+            Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                SharedFeedback(shared)
+                FileFeedback(choice)
+                if (denied && !cameraPermissionState.status.isGranted) {
+                    PermissionHelp("Allow camera access or choose a file") { cameraPermissionState.launchPermissionRequest() }
+                }
+            }
+            if (shared == SharedRead.Reading) return@Column
+            if (uiState.error != null) {
+                ScreenMessage("Couldn’t finish scanning", "Check the selected files and scan again, or choose another image.")
+            }
+            val usingFallback = viewModel.isOcrFallbackActive() && uiState.error == null && !busy
+            if (!usingFallback && uiState.notice != null && uiState.error == null) {
+                ScreenMessage("Scanning options changed", "Check the reader settings if results are incomplete.")
+            }
 
             if (usingFallback) {
                 BatchScanningFallbackBanner(
@@ -194,6 +219,7 @@ fun BatchScannerScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
+                            .verticalScroll(rememberScrollState())
                             .padding(24.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
@@ -223,11 +249,7 @@ fun BatchScannerScreen(
                     ProcessedCouponsView(
                         coupons = uiState.processedCoupons,
                         imageStatuses = uiState.imageProcessingStatuses,
-                        onSaveAll = {
-                            viewModel.saveAllCoupons()
-                            Toast.makeText(context, "All coupons saved", Toast.LENGTH_SHORT).show()
-                            navController.popBackStack()
-                        },
+                        onSaveAll = viewModel::saveAllCoupons,
                         onEditCoupon = { index ->
                             // Navigate to CouponFormScreen with the coupon image
                             val coupon = uiState.processedCoupons[index]
@@ -253,17 +275,17 @@ fun BatchScannerScreen(
                     // Show empty state with options to add images
                     EmptyBatchScannerView(
                         onAddFromGallery = {
-                            multipleImagePickerLauncher.launch(arrayOf("image/*"))
+                            choice.open { multipleImagePickerLauncher.launch(arrayOf("image/*")) }
                         },
                         onAddFromCamera = {
                             if (cameraPermissionState.status.isGranted) {
                                 navController.navigate(Screen.UnifiedCamera.route)
                             } else {
-                                cameraPermissionState.launchPermissionRequest()
+                                denied = !launchAvailable { cameraPermissionState.launchPermissionRequest() }
                             }
                         },
                         onAddFromPdf = {
-                            pdfPickerLauncher.launch("application/pdf")
+                            choice.open { pdfPickerLauncher.launch("application/pdf") }
                         }
                     )
                 }
@@ -275,7 +297,7 @@ fun BatchScannerScreen(
                             viewModel.removeImage(index)
                         },
                         onAddMore = {
-                            multipleImagePickerLauncher.launch(arrayOf("image/*"))
+                            choice.open { multipleImagePickerLauncher.launch(arrayOf("image/*")) }
                         }
                     )
                 }
@@ -433,7 +455,7 @@ fun EmptyBatchScannerView(
 ) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().verticalScroll(rememberScrollState())
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -885,7 +907,7 @@ fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
                             text = if (status.success) {
                                 "${status.couponsFound} coupon(s) extracted"
                             } else {
-                                status.message ?: "Extraction failed"
+                                "Couldn’t read this image. Try a clearer copy."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -894,5 +916,18 @@ fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun BatchSaveFeedback(saving: Boolean, failed: Boolean, back: () -> Unit) {
+    when {
+        saving -> ScreenMessage("Saving coupons…")
+        failed -> ScreenMessage(
+            "Couldn’t save every coupon",
+            "Some coupons may already be saved. Check the Vault before adding any again.",
+            "Go back", back,
+        )
+        else -> ScreenMessage("Coupons saved")
     }
 }

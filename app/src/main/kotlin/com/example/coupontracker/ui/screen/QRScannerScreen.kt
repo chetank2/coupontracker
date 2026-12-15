@@ -1,16 +1,10 @@
 package com.example.coupontracker.ui.screen
 
-import android.Manifest
-import android.util.Log
+import com.example.coupontracker.ui.viewmodel.QRScannerUiState
+import com.example.coupontracker.ui.components.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.widget.Toast
-import androidx.camera.core.CameraSelector
-import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.ImageProxy
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
-import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -21,47 +15,33 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.viewmodel.QRScannerViewModel
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
 import com.google.mlkit.vision.barcode.BarcodeScanning
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.common.InputImage
-import java.util.concurrent.Executors
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandColors
-import com.example.coupontracker.ui.theme.MediaOverlay
 
 /**
  * Screen for scanning QR codes
  */
-@OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun QRScannerScreen(
     navController: NavController,
     viewModel: QRScannerViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
     val uiState by viewModel.uiState.collectAsState()
-
-    // Camera permission state
-    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
-
-    // Camera executor
-    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
+    var processingStarted by rememberSaveable { mutableStateOf(false) }
+    var saveStarted by rememberSaveable { mutableStateOf(false) }
 
     // Barcode scanner options
     val options = remember {
@@ -75,20 +55,11 @@ fun QRScannerScreen(
             .build()
     }
 
-    // Barcode scanner
-    val scanner = remember { BarcodeScanning.getClient(options) }
-
-    // Clean up resources when leaving the screen
-    DisposableEffect(Unit) {
-        onDispose {
-            cameraExecutor.shutdown()
-            scanner.close()
-        }
-    }
-
     // Handle scan result
     LaunchedEffect(uiState.scannedBarcode) {
+        if (!uiState.isProcessing || processingStarted) return@LaunchedEffect
         uiState.scannedBarcode?.let { barcode ->
+            processingStarted = true
             when (barcode.valueType) {
                 Barcode.TYPE_URL -> {
                     barcode.url?.let { url ->
@@ -111,8 +82,9 @@ fun QRScannerScreen(
 
     // Handle processing result
     LaunchedEffect(uiState.coupon) {
-        uiState.coupon?.let { coupon ->
-            Toast.makeText(context, "Coupon found: ${coupon.storeName}", Toast.LENGTH_SHORT).show()
+        uiState.coupon?.let {
+            if (!uiState.canStartSave(saveStarted)) return@LaunchedEffect
+            saveStarted = true
             viewModel.saveCoupon()
         }
     }
@@ -142,79 +114,26 @@ fun QRScannerScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            if (cameraPermissionState.status.isGranted) {
-                // Camera preview
-                AndroidView(
-                    factory = { ctx ->
-                        val previewView = PreviewView(ctx)
-                        val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-
-                        cameraProviderFuture.addListener({
-                            val cameraProvider = cameraProviderFuture.get()
-
-                            // Preview use case
-                            val preview = Preview.Builder().build().also {
-                                it.setSurfaceProvider(previewView.surfaceProvider)
-                            }
-
-                            // Image analysis use case
-                            val imageAnalysis = ImageAnalysis.Builder()
-                                .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                                .build()
-                                .also { analysis ->
-                                    val analyzer = object : ImageAnalysis.Analyzer {
-                                        @ExperimentalGetImage
-                                        override fun analyze(imageProxy: ImageProxy) {
-                                            val mediaImage = imageProxy.image
-                                            if (mediaImage != null && !uiState.isProcessing) {
-                                                val image = InputImage.fromMediaImage(
-                                                    mediaImage,
-                                                    imageProxy.imageInfo.rotationDegrees
-                                                )
-
-                                                // Process the image
-                                                scanner.process(image)
-                                                    .addOnSuccessListener { barcodes ->
-                                                        if (barcodes.isNotEmpty()) {
-                                                            viewModel.onBarcodeDetected(barcodes[0])
-                                                        }
-                                                    }
-                                                    .addOnFailureListener { e ->
-                                                        Log.e("QRScannerScreen", "Barcode scanning failed", e)
-                                                    }
-                                                    .addOnCompleteListener {
-                                                        imageProxy.close()
-                                                    }
-                                            } else {
-                                                imageProxy.close()
-                                            }
-                                        }
-                                    }
-
-                                    analysis.setAnalyzer(cameraExecutor, analyzer)
-                                }
-
-                            try {
-                                // Unbind all use cases before rebinding
-                                cameraProvider.unbindAll()
-
-                                // Bind use cases to camera
-                                cameraProvider.bindToLifecycle(
-                                    lifecycleOwner,
-                                    CameraSelector.DEFAULT_BACK_CAMERA,
-                                    preview,
-                                    imageAnalysis
-                                )
-                            } catch (e: Exception) {
-                                Log.e("QRScannerScreen", "Use case binding failed", e)
-                            }
-                        }, ContextCompat.getMainExecutor(ctx))
-
-                        previewView
-                    },
-                    modifier = Modifier.fillMaxSize()
+            if (uiState.stopScan(processingStarted, saveStarted)) {
+                ScreenMessage(
+                    "Couldn’t finish the scan",
+                    "Check the Vault before adding this coupon again.",
+                    "Go back", { navController.popBackStack() },
                 )
-
+            } else if (uiState.isProcessing || uiState.coupon != null || uiState.isSaving) {
+                CircularProgressIndicator(Modifier.align(Alignment.Center))
+            } else CameraSurface(
+                alternative = "Go back",
+                onAlternative = { navController.popBackStack() },
+                captureMode = null,
+                analyzer = { attempt ->
+                    val scanner = BarcodeScanning.getClient(options)
+                    attempt.release = scanner::close
+                    qrAnalyzer(scanner, attempt) { barcode ->
+                        if (viewModel.uiState.value.scannedBarcode == null) viewModel.onBarcodeDetected(barcode)
+                    }
+                },
+            ) { _, _ ->
                 // Scanning overlay
                 Box(
                     modifier = Modifier
@@ -258,83 +177,44 @@ fun QRScannerScreen(
                         )
                     }
                 }
-
-                // Processing indicator
-                if (uiState.isProcessing) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .background(MediaOverlay.Scrim),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Card(
-                            shape = BrandShapes.CardShape,
-                            modifier = Modifier
-                                .padding(16.dp)
-                                .width(200.dp),
-                            colors = CardDefaults.cardColors(
-                                containerColor = MaterialTheme.colorScheme.surface
-                            )
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .padding(16.dp)
-                                    .fillMaxWidth(),
-                                horizontalAlignment = Alignment.CenterHorizontally
-                            ) {
-                                CircularProgressIndicator()
-                                Spacer(modifier = Modifier.height(16.dp))
-                                Text(
-                                    text = "Processing...",
-                                    style = MaterialTheme.typography.bodyMedium
-                                )
-                            }
-                        }
-                    }
-                }
-            } else {
-                // Permission request
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.CameraAlt,
-                        contentDescription = null,
-                        modifier = Modifier.size(72.dp),
-                        tint = MaterialTheme.colorScheme.primary
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Text(
-                        text = "Camera Permission Required",
-                        style = MaterialTheme.typography.headlineSmall,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    Text(
-                        text = "We need camera permission to scan QR codes and barcodes",
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(24.dp))
-
-                    Button(
-                        onClick = { cameraPermissionState.launchPermissionRequest() }
-                    ) {
-                        Icon(Icons.Default.CameraAlt, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text("Grant Permission")
-                    }
-                }
             }
         }
     }
 }
+
+@android.annotation.SuppressLint("UnsafeOptInUsageError")
+private fun qrAnalyzer(
+    scanner: BarcodeScanner,
+    attempt: CameraAttempt,
+    onCode: (Barcode) -> Unit,
+) = ImageAnalysis.Analyzer { proxy ->
+    val lease = FrameLease(proxy::close)
+    try {
+        val media = proxy.image
+        if (!attempt.current || media == null) {
+            lease.close()
+        } else {
+            scanner.process(InputImage.fromMediaImage(media, proxy.imageInfo.rotationDegrees))
+                .addOnCompleteListener { task ->
+                    lease.finish(attempt) {
+                        if (!task.isSuccessful) attempt.fail(CameraIssue.DECODE)
+                        else task.result.firstOrNull()?.let { code ->
+                            val value = if (code.valueType == Barcode.TYPE_URL) code.url?.url else code.rawValue
+                            if (value.isNullOrBlank()) attempt.fail(CameraIssue.DECODE) else onCode(code)
+                        }
+                    }
+                }
+        }
+    } catch (_: Exception) {
+        lease.close()
+        attempt.fail(CameraIssue.DECODE)
+    }
+}
+
+// A restored save marker without the original scan is ambiguous. Do not restart scanning or saving.
+internal fun QRScannerUiState.stopScan(processingStarted: Boolean, saveStarted: Boolean) =
+    error != null || (scannedBarcode == null && (processingStarted || saveStarted)) ||
+        (scannedBarcode != null && !isProcessing && coupon == null)
+
+internal fun QRScannerUiState.canStartSave(saveStarted: Boolean) =
+    coupon != null && !saveStarted && !isSaved && !isSaving && error == null

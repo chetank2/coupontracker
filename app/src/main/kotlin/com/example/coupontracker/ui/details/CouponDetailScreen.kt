@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.details
 
+import com.example.coupontracker.ui.components.*
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -77,7 +78,13 @@ fun CouponDetailScreen(
     val isDebugBuild = remember {
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     }
-    val coupon by viewModel.coupon.collectAsState()
+    val lookup by viewModel.lookup.collectAsState()
+    val coupon = (lookup as? ScreenRead.Loaded)?.value?.takeIf { it.id == couponId }
+    fun leave() {
+        if (!navController.popBackStack()) {
+            navController.navigate(Screen.Home.route) { launchSingleTop = true }
+        }
+    }
     val originalScreenshot by viewModel.originalScreenshot.collectAsState()
     val verificationQueueState by viewModel.verificationQueueState.collectAsState()
     val debugSnapshot by viewModel.debugSnapshot.collectAsState()
@@ -104,20 +111,19 @@ fun CouponDetailScreen(
                     BrandIconButton(
                         painterResource(R.drawable.ticket_wallet_back),
                         stringResource(R.string.content_back),
-                        onClick = { navController.popBackStack() },
+                        onClick = ::leave,
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                actions = {
+                actions = actions@{
+                    if (coupon == null) return@actions
                     var menuExpanded by remember { mutableStateOf(false) }
-                    val shareEnabled = coupon != null
-                    val verificationRunning = coupon?.let(CleanupStatusFreshness::isFreshInProgress) == true ||
+                    val verificationRunning = CleanupStatusFreshness.isFreshInProgress(coupon) ||
                         verificationQueueState.isLiveVerificationState()
                     BrandIconButton(
                         painterResource(R.drawable.ticket_wallet_details_edit),
                         stringResource(R.string.edit_coupon),
-                        onClick = { coupon?.let { navController.navigate(Screen.CouponEdit.createRoute(it.id)) } },
-                        enabled = shareEnabled,
+                        onClick = { navController.navigate(Screen.CouponEdit.createRoute(coupon.id)) },
                     )
                     Box {
                         BrandIconButton(
@@ -128,13 +134,12 @@ fun CouponDetailScreen(
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.content_clean_coupon)) },
-                                enabled = shareEnabled && !verificationRunning,
+                                enabled = !verificationRunning,
                                 onClick = { menuExpanded = false; viewModel.verifyCoupon() },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.content_share_coupon)) },
-                                enabled = shareEnabled,
-                                onClick = { menuExpanded = false; coupon?.let { shareCoupon(context, it) } },
+                                onClick = { menuExpanded = false; shareCoupon(context, coupon) },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.content_delete)) },
@@ -184,7 +189,7 @@ fun CouponDetailScreen(
                     isDebugBuild = isDebugBuild,
                     verificationQueueState = verificationQueueState,
                 )
-            } ?: CircularProgressIndicator(Modifier.align(Alignment.Center))
+            } ?: DetailRecovery(lookup, { viewModel.loadCoupon(couponId) }, ::leave)
         }
     }
 
@@ -203,6 +208,15 @@ fun CouponDetailScreen(
                 },
             )
         }
+    }
+}
+
+@Composable
+internal fun DetailRecovery(read: ScreenRead<Coupon?>, retry: () -> Unit, back: () -> Unit) {
+    if (read is ScreenRead.Loaded) {
+        ScreenMessage("Coupon unavailable", "This coupon may have been removed.", "Go back", back)
+    } else {
+        ReadingScreen("coupon details", read == ScreenRead.Failed, retry)
     }
 }
 

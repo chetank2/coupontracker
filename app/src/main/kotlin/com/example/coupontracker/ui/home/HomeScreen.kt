@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.home
 
+import com.example.coupontracker.ui.components.*
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -124,11 +125,11 @@ fun HomeScreen(
         context.getSharedPreferences("coupon_tracker_prefs", Context.MODE_PRIVATE)
     }
 
-    // Image picker launcher
+    val fileChoice = remember { FileChoice() }
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let {
+        fileChoice.receive(uri) {
             // Navigate to CouponForm with the selected image
             navController.navigate(
                 Screen.CouponForm.createRoute(
@@ -194,7 +195,7 @@ fun HomeScreen(
                     },
                     onUpload = {
                         // Launch image picker directly instead of navigating to another screen
-                        imagePickerLauncher.launch("image/*")
+                        fileChoice.open { imagePickerLauncher.launch("image/*") }
                     },
                     onManualEntry = {
                         navController.navigate(Screen.ManualEntry.route)
@@ -239,6 +240,11 @@ fun HomeScreen(
             .fillMaxSize()
             .padding(paddingValues)
     ) {
+        FileFeedback(fileChoice)
+        if (homeUiState.loading || homeUiState.readFailed) {
+            ReadingScreen("your Vault", homeUiState.readFailed, viewModel::retryCollection)
+            return@Column
+        }
         val showActive = !searching && selectedTab == HomeLifecycleTab.ACTIVE
         val statusCards: @Composable () -> Unit = {
             homeUiState.banner?.let { banner ->
@@ -425,7 +431,9 @@ fun HomeScreen(
         }
     }
 
-    when (val action = pendingAction) {
+    val currentAction = pendingAction?.takeIf { action -> coupons.any { it.id == action.coupon.id } }
+    LaunchedEffect(currentAction) { if (currentAction == null) pendingAction = null }
+    when (val action = currentAction) {
         is HomeCouponAction.MarkUsed -> MarkCouponUsedSheet(
             coupon = action.coupon,
             onDismiss = { pendingAction = null },

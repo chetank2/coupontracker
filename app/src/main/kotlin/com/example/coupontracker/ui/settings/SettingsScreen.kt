@@ -1,12 +1,13 @@
 package com.example.coupontracker.ui.settings
 
+import com.example.coupontracker.ui.components.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -71,22 +72,23 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
     val settings by viewModel.settings.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
     var permissionGranted by remember(context) { mutableStateOf(hasNotificationPermission(context)) }
+    var showDenied by rememberSaveable { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         permissionGranted = hasNotificationPermission(context)
         viewModel.updateNotificationsEnabled(granted)
-        Toast.makeText(
-            context,
-            if (granted) R.string.settings_reminders_enabled else R.string.settings_reminders_denied,
-            Toast.LENGTH_SHORT,
-        ).show()
+        showDenied = !granted
+    }
+    fun requestNotifications() {
+        showDenied = !launchAvailable { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 permissionGranted = hasNotificationPermission(context)
+                if (permissionGranted) showDenied = false
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -113,7 +115,7 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
                         .toggleable(checked, role = Role.Switch, onValueChange = { enabled ->
                             permissionGranted = hasNotificationPermission(context)
                             if (enabled && !permissionGranted) {
-                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                requestNotifications()
                             } else {
                                 viewModel.updateNotificationsEnabled(enabled)
                             }
@@ -129,6 +131,7 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
                     )
                     Switch(checked = checked, onCheckedChange = null)
                 }
+                if (showDenied && !permissionGranted) PermissionHelp("Reminders need notification access", ::requestNotifications)
             }
         }
 
@@ -201,28 +204,20 @@ fun BackupSettingsScreen(navController: NavController, viewModel: SettingsViewMo
 
 @Composable
 fun AdvancedSettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
-    val context = LocalContext.current
     val cleanupState by viewModel.cleanupState.collectAsState()
-    LaunchedEffect(cleanupState) {
-        when (val state = cleanupState) {
-            is SettingsViewModel.CleanupState.Success -> {
-                Toast.makeText(
-                    context,
-                    if (state.removedCount == 0) "No duplicates found" else "Removed ${state.removedCount} duplicate coupon${if (state.removedCount == 1) "" else "s"}",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-            is SettingsViewModel.CleanupState.Error -> {
-                Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
-            }
-            SettingsViewModel.CleanupState.MetadataReset -> {
-                Toast.makeText(context, "Cleared stale extraction metadata", Toast.LENGTH_SHORT).show()
-            }
-            else -> Unit
-        }
-    }
-
+    val running = cleanupState == SettingsViewModel.CleanupState.Running
     SettingsPage(stringResource(R.string.settings_advanced), onBack = { navController.popBackStack() }) {
+        when (val state = cleanupState) {
+            is SettingsViewModel.CleanupState.Error -> ScreenMessage(
+                "Cleanup didn’t finish", "Check the Vault before running cleanup again.",
+            )
+            is SettingsViewModel.CleanupState.Success -> ScreenMessage(
+                if (state.removedCount == 0) "No duplicates found" else "Removed ${state.removedCount} duplicate coupons",
+            )
+            SettingsViewModel.CleanupState.MetadataReset -> ScreenMessage("Extraction metadata cleared")
+            SettingsViewModel.CleanupState.Running -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            SettingsViewModel.CleanupState.Idle -> Unit
+        }
         SettingsPanel {
             SettingsRow(
                 title = "Diagnostics",
@@ -238,19 +233,14 @@ fun AdvancedSettingsScreen(navController: NavController, viewModel: SettingsView
             SettingsDivider()
             SettingsRow(
                 title = "Clean duplicate coupons",
-                subtitle = when (val state = cleanupState) {
-                    SettingsViewModel.CleanupState.Running -> "Checking saved coupons..."
-                    is SettingsViewModel.CleanupState.Success -> "Last cleanup removed ${state.removedCount} duplicate coupons."
-                    SettingsViewModel.CleanupState.MetadataReset -> "Stale extraction metadata was cleared."
-                    else -> "Merge repeated scans of the same coupon."
-                },
-                onClick = { viewModel.cleanupDuplicateCoupons() },
+                subtitle = "Merge repeated scans of the same coupon.",
+                onClick = if (running) null else viewModel::cleanupDuplicateCoupons,
             )
             SettingsDivider()
             SettingsRow(
                 title = "Reset extraction metadata",
                 subtitle = "Clear OCR/debug/verification state without deleting saved coupons.",
-                onClick = { viewModel.resetExtractionMetadata() },
+                onClick = if (running) null else viewModel::resetExtractionMetadata,
             )
             SettingsDivider()
             val commitHash = remember(BuildConfig.APP_VERSION) {
@@ -586,7 +576,7 @@ private fun BackupRestoreCard(
     viewModel: SettingsViewModel,
     onPickerReturn: () -> Unit,
 ) {
-    val context = LocalContext.current
+    val fileChoice = remember { FileChoice() }
     val backupState by viewModel.backupState.collectAsState()
 
     // File pickers
@@ -594,46 +584,27 @@ private fun BackupRestoreCard(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         onPickerReturn()
-        uri?.let { viewModel.exportData(it) }
+        fileChoice.receive(uri, viewModel::exportData)
     }
 
     val exportEncryptedBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         onPickerReturn()
-        uri?.let { viewModel.exportEncryptedBackup(it) }
+        fileChoice.receive(uri, viewModel::exportEncryptedBackup)
     }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         onPickerReturn()
-        uri?.let { viewModel.importBackup(it) }
+        fileChoice.receive(uri, viewModel::importBackup)
     }
 
-    // Show result dialog
-    when (val state = backupState) {
-        is SettingsViewModel.BackupState.Success -> {
-            LaunchedEffect(state) {
-                Toast.makeText(
-                    context,
-                    "${state.message} (${state.count} coupons)",
-                    Toast.LENGTH_LONG
-                ).show()
-                viewModel.resetBackupState()
-            }
-        }
-        is SettingsViewModel.BackupState.Error -> {
-            LaunchedEffect(state) {
-                Toast.makeText(
-                    context,
-                    state.message,
-                    Toast.LENGTH_LONG
-                ).show()
-                viewModel.resetBackupState()
-            }
-        }
-        else -> {}
+    fun choose(launch: () -> Unit) {
+        viewModel.resetBackupState()
+        fileChoice.open(launch)
+        onPickerReturn()
     }
 
     Column(
@@ -641,7 +612,8 @@ private fun BackupRestoreCard(
             .fillMaxWidth()
             .padding(BrandSpacing.Medium),
     ) {
-            // Header
+            FileFeedback(fileChoice)
+            BackupFeedback(backupState)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.Storage,
@@ -659,7 +631,7 @@ private fun BackupRestoreCard(
             Spacer(modifier = Modifier.height(12.dp))
 
             Text(
-                text = "Export readable JSON for viewing, or create an encrypted backup for restore.",
+                text = "Export readable JSON or create an encrypted backup. Importing a backup replaces the coupons in your Vault.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -673,7 +645,7 @@ private fun BackupRestoreCard(
                 OutlinedButton(
                     onClick = {
                         val timestamp = System.currentTimeMillis()
-                        exportDataLauncher.launch("coupons_export_$timestamp.json")
+                        choose { exportDataLauncher.launch("coupons_export_$timestamp.json") }
                     },
                     enabled = backupState !is SettingsViewModel.BackupState.Exporting &&
                              backupState !is SettingsViewModel.BackupState.Importing,
@@ -700,7 +672,7 @@ private fun BackupRestoreCard(
 
                 Button(
                     onClick = {
-                        importLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                        choose { importLauncher.launch(arrayOf("application/octet-stream", "*/*")) }
                     },
                     enabled = backupState !is SettingsViewModel.BackupState.Exporting &&
                              backupState !is SettingsViewModel.BackupState.Importing,
@@ -729,7 +701,7 @@ private fun BackupRestoreCard(
             OutlinedButton(
                 onClick = {
                     val timestamp = System.currentTimeMillis()
-                    exportEncryptedBackupLauncher.launch("coupons_backup_$timestamp.ctbackup")
+                    choose { exportEncryptedBackupLauncher.launch("coupons_backup_$timestamp.ctbackup") }
                 },
                 enabled = backupState !is SettingsViewModel.BackupState.Exporting &&
                          backupState !is SettingsViewModel.BackupState.Importing,
@@ -763,5 +735,22 @@ private fun BackupRestoreCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+    }
+}
+
+@Composable
+internal fun BackupFeedback(state: SettingsViewModel.BackupState) {
+    when (state) {
+        is SettingsViewModel.BackupState.Success -> ScreenMessage(
+            if (state.message == "Imported successfully") "Backup restored" else "Export complete",
+            "Coupons processed: ${state.count}",
+        )
+        is SettingsViewModel.BackupState.Error -> ScreenMessage(
+            "Backup operation failed",
+            "Check file access and free space. For restore, choose a valid encrypted backup again.",
+        )
+        SettingsViewModel.BackupState.Importing -> Text("Restoring coupons…")
+        SettingsViewModel.BackupState.Exporting -> Text("Exporting coupons…")
+        SettingsViewModel.BackupState.Idle -> Unit
     }
 }
