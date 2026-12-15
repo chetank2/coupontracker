@@ -80,6 +80,7 @@ class CandidateCropExtractionService @Inject constructor(
         merchantCaptionBounds: PixelBounds? = null,
         reviewContext: android.content.Context? = null,
         reviewGrid: Boolean = false,
+        beforeVisualVerification: suspend () -> CandidateVisualVerification.ReviewRequired? = { null },
         onVisualInferenceAdmitted: suspend () -> Unit = {}
     ): CandidateCropAnalysis {
         val boxedOcr = ocrEngine.recognizeBoxed(bitmap)
@@ -283,7 +284,7 @@ class CandidateCropExtractionService @Inject constructor(
             ownershipAmbiguous = ownershipAmbiguous
         ) || roleAdjudicationRequired || (!expirySupported && !deferExpiry)
         var visualVerification = if (visualStateRequired) {
-            visualStateVerifier.verify(
+            beforeVisualVerification() ?: visualStateVerifier.verify(
                 crop = bitmap,
                 ocr = CandidateCropOcrAuthority(
                     rawText = cropOcr,

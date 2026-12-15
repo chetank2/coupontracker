@@ -8939,3 +8939,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added — The source store verifies both the staged and canonical forms against the expected original and normalized filenames under this session. Every child must resolve to its exact expected location. Keep the displayed stored identity and recheck the source, alignment, hash, peers and session in the confirmation transaction.
 - Remaining prevention gap — A simulated root alias demonstrates a reproducible host defect. The phone’s path and full live settlement still require independent evidence. All save gates remain unchanged.
 - Evidence — Before the fix only the alias failed, on both synthetic and existing development inputs. Afterward each run passed 29 focused tests. Java 17 passed 1,599 full-suite tests with seven skips. Both debug assemblies, candidate invariants and whitespace passed locally.
+
+### Deferred field preparation · 15 December 2026
+
+- Incident / failure — A measured phone run logged 29 ms of warm field preparation on four deterministic crops. All four later reported NOT_NEEDED. Preparing a cold process can also start a native health probe.
+- First loss — The scheduler placed preparation ahead of the first ordinary crop and recovery jobs between siblings, before OCR could decide whether any visual evidence was needed.
+- Root cause — Preparing the whole lane made candidate availability stand in for actual visual demand.
+- Why previous checks missed it — Scheduler tests expected preparation and the restart mock only registered work appended after the first request. Crop tests counted verifier calls independently of worker preparation.
+- Prevention added — Schedule only serial candidates. Check ownership and renew the attempt deadline before preparation on demand, then recheck ownership before visual verification. Reuse the original durable one-shot stages, preserve queued workers, bound recovery to eligible later siblings, and keep the verifier's own admission checks. Test the initial and appended requests during restart.
+- Remaining prevention gap — Synthetic host controls cover worker routing, Room and gate behavior. They do not measure cold-device latency, native compatibility or alternate models. Layout and hybrid verification retain their own admission rules. All automatic-save gates remain unchanged.
+- Evidence — In the Room grid replay, four deterministic crops triggered zero health or field calls. When two later crops needed visual evidence they shared one preparation and received two checks. Both scenarios wrote zero coupons. The 51 focused tests and the Java 17 suite passed with seven full-suite skips. Both debug assemblies, candidate invariants and whitespace checks passed locally.

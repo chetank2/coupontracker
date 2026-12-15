@@ -16,6 +16,7 @@ import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.data.local.CouponProcessingStageLease
 import com.example.coupontracker.data.processing.CandidateCropArtifactReconciler
 import com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator
+import com.example.coupontracker.worker.CandidateVerificationWorker
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
@@ -55,7 +56,7 @@ class RecoverSelectedCandidateVerificationUseCaseTest {
             )
         } returns mockk(relaxed = true)
         every {
-            workManager.beginUniqueWork(capture(laneNames), any(), any<OneTimeWorkRequest>())
+            workManager.beginUniqueWork(capture(laneNames), any(), capture(chainedRequests))
         } returns mockk<WorkContinuation> {
             every { then(capture(chainedRequests)) } returns this
             every { enqueue() } answers {
@@ -130,6 +131,12 @@ class RecoverSelectedCandidateVerificationUseCaseTest {
         // A newly constructed recovery object simulates process recreation over the same DB.
         assertEquals(0, useCase()("recovery-session"))
 
+        assertEquals(2, chainedRequests.size)
+        assertTrue(chainedRequests.all { it.workSpec.workerClassName == CandidateVerificationWorker::class.java.name })
+        assertEquals(
+            listOf("selected", "stale"),
+            chainedRequests.map { it.workSpec.input.getString(CandidateVerificationWorker.KEY_CANDIDATE_ID) }
+        )
         assertEquals(1, laneNames.size)
         assertEquals(1, laneNames.toSet().size)
         assertEquals(2, enqueuedNames.size)

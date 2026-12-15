@@ -9,65 +9,30 @@ import com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator
 import com.example.coupontracker.data.processing.CandidateStageScope
 import com.example.coupontracker.data.processing.CandidateStageTerminalOutcome
 import com.example.coupontracker.data.processing.OwnedStageMutation
+import com.example.coupontracker.extraction.candidate.CandidateVisualVerification
 import com.example.coupontracker.llm.gemma.GemmaVisionBlockReason
 import com.example.coupontracker.llm.gemma.GemmaVisionControl
 import com.example.coupontracker.llm.gemma.GemmaVisionGateDecision
 import dagger.assisted.Assisted
 import dagger.assisted.AssistedInject
+import javax.inject.Inject
+import kotlinx.coroutines.CancellationException
 
-/** Prepares the field lane and allows one recovery before an unstarted sibling. */
+/** Kept for chains persisted before field preparation moved behind crop OCR. */
 @HiltWorker
 class CandidateGemmaPreflightWorker @AssistedInject constructor(
     @Assisted appContext: Context,
     @Assisted workerParams: WorkerParameters,
-    private val gemmaVisionControl: GemmaVisionControl,
-    private val stageLeaseCoordinator: CandidateStageLeaseCoordinator
+    private val preflight: CandidateFieldPreflight
 ) : CoroutineWorker(appContext, workerParams) {
     override suspend fun doWork(): Result {
         val sessionId = inputData.getString(KEY_SESSION_ID) ?: return Result.failure()
         val revision = inputData.getInt(KEY_LAYOUT_REVISION, INVALID_REVISION)
         if (revision < 0) return Result.failure()
         val recovery = inputData.getBoolean(KEY_RECOVERY, false)
-        if (recovery && gemmaVisionControl.gate().blockReason !=
-            GemmaVisionBlockReason.RECOVERY_REQUIRED
-        ) return Result.success()
-        val scope = CandidateStageScope(
-            sessionId = sessionId,
-            layoutRevision = revision,
-            stage = if (recovery) RECOVERY_STAGE else STAGE
-        )
-        val ownerId = id.toString()
-        val claim = stageLeaseCoordinator.claim(
-            scope = scope,
-            ownerId = ownerId,
-            leaseDurationMs = CandidateStageDeadlinePolicy.gemmaPreflightBudgetMs(),
-            maxAttempts = 1
-        )
-        when (claim.outcome) {
-            CandidateStageClaimOutcome.ACQUIRED -> Unit
-            CandidateStageClaimOutcome.BUSY_LIVE_LEASE -> return Result.retry()
-            CandidateStageClaimOutcome.RECOVERED_STALE_LEASE,
-            CandidateStageClaimOutcome.TERMINAL,
-            CandidateStageClaimOutcome.INVALID_STATE,
-            CandidateStageClaimOutcome.ATTEMPTS_EXHAUSTED -> return Result.success()
-        }
-
-        val outcome = runCatching {
-            if (recovery) gemmaVisionControl.gateForInference()
-            else gemmaVisionControl.prepareSessionInference()
-        }
-            .fold(
-                onSuccess = CandidateGemmaPreflightOutcome::fromDecision,
-                onFailure = CandidateGemmaPreflightOutcome::fromFailure
-            )
-        stageLeaseCoordinator.completeOwned(scope, ownerId) {
-            OwnedStageMutation(
-                value = Unit,
-                outcome = outcome.terminalOutcome,
-                failureCode = outcome.failureCode
-            )
-        }
-        return Result.success()
+        val result = preflight.runStage(sessionId, revision, id.toString(), recovery)
+        return if (result.claim == CandidateStageClaimOutcome.BUSY_LIVE_LEASE) Result.retry()
+        else Result.success()
     }
 
     companion object {
@@ -80,9 +45,75 @@ class CandidateGemmaPreflightWorker @AssistedInject constructor(
     }
 }
 
+/** The session claims are shared by new candidates and older queued workers. */
+class CandidateFieldPreflight @Inject constructor(
+    private val control: GemmaVisionControl,
+    private val leases: CandidateStageLeaseCoordinator
+) {
+    internal data class Attempt(
+        val claim: CandidateStageClaimOutcome,
+        val blocked: GemmaVisionBlockReason? = null
+    )
+
+    internal suspend fun prepare(
+        sessionId: String,
+        revision: Int,
+        ownerId: String,
+        allowRecovery: Boolean
+    ): CandidateVisualVerification.ReviewRequired? {
+        var result = runStage(sessionId, revision, ownerId, recovery = false)
+        // Never recover on the same candidate that spent the initial preparation.
+        if (allowRecovery && result.claim == CandidateStageClaimOutcome.TERMINAL) {
+            result = runStage(sessionId, revision, ownerId, recovery = true)
+        }
+        // The verifier still checks live availability before any inference.
+        return result.blocked?.let { CandidateVisualVerification.ReviewRequired("GEMMA_GATE_${it.name}", it) }
+    }
+
+    internal suspend fun runStage(
+        sessionId: String,
+        revision: Int,
+        ownerId: String,
+        recovery: Boolean
+    ): Attempt {
+        if (recovery && control.gate().blockReason != GemmaVisionBlockReason.RECOVERY_REQUIRED) {
+            return Attempt(CandidateStageClaimOutcome.TERMINAL)
+        }
+        val scope = CandidateStageScope(
+            sessionId = sessionId,
+            layoutRevision = revision,
+            stage = if (recovery) CandidateGemmaPreflightWorker.RECOVERY_STAGE else CandidateGemmaPreflightWorker.STAGE
+        )
+        val claim = leases.claim(
+            scope = scope,
+            ownerId = ownerId,
+            leaseDurationMs = CandidateStageDeadlinePolicy.gemmaPreflightBudgetMs(),
+            maxAttempts = 1
+        )
+        val unavailable = GemmaVisionBlockReason.RUNTIME_NOT_READY
+        if (claim.outcome == CandidateStageClaimOutcome.TERMINAL) return Attempt(claim.outcome)
+        if (claim.outcome != CandidateStageClaimOutcome.ACQUIRED) return Attempt(claim.outcome, unavailable)
+
+        val outcome = try {
+            CandidateGemmaPreflightOutcome.fromDecision(
+                if (recovery) control.gateForInference() else control.prepareSessionInference()
+            )
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (error: Throwable) {
+            CandidateGemmaPreflightOutcome.fromFailure(error)
+        }
+        val settled = leases.completeOwned(scope, ownerId) {
+            OwnedStageMutation(Unit, outcome.terminalOutcome, outcome.failureCode)
+        }
+        return Attempt(claim.outcome, if (settled == null) unavailable else outcome.blockReason)
+    }
+}
+
 internal data class CandidateGemmaPreflightOutcome(
     val terminalOutcome: CandidateStageTerminalOutcome,
-    val failureCode: String?
+    val failureCode: String?,
+    val blockReason: GemmaVisionBlockReason? = null
 ) {
     companion object {
         fun fromDecision(decision: GemmaVisionGateDecision): CandidateGemmaPreflightOutcome =
@@ -94,14 +125,16 @@ internal data class CandidateGemmaPreflightOutcome(
             } else {
                 CandidateGemmaPreflightOutcome(
                     CandidateStageTerminalOutcome.PREFLIGHT_BLOCKED,
-                    "GEMMA_PREFLIGHT_${requireNotNull(decision.blockReason).name}"
+                    "GEMMA_PREFLIGHT_${requireNotNull(decision.blockReason).name}",
+                    decision.blockReason
                 )
             }
 
         fun fromFailure(error: Throwable): CandidateGemmaPreflightOutcome =
             CandidateGemmaPreflightOutcome(
                 CandidateStageTerminalOutcome.PREFLIGHT_FAILED_SAFE,
-                "GEMMA_PREFLIGHT_EXCEPTION_${error.javaClass.simpleName.take(80)}"
+                "GEMMA_PREFLIGHT_EXCEPTION_${error.javaClass.simpleName.take(80)}",
+                GemmaVisionBlockReason.RUNTIME_NOT_READY
             )
     }
 }

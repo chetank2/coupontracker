@@ -114,7 +114,8 @@ class CandidateVerificationWorker @AssistedInject constructor(
     private val commitCandidate: CommitProcessingCandidateUseCase,
     private val stageLeaseCoordinator: CandidateStageLeaseCoordinator,
     private val stageEventDao: CouponProcessingStageEventDao,
-    private val verificationScheduler: CandidateVerificationWorkScheduler
+    private val verificationScheduler: CandidateVerificationWorkScheduler,
+    private val fieldPreflight: CandidateFieldPreflight
 ) : CoroutineWorker(appContext, workerParams) {
     override suspend fun doWork(): Result {
         val sessionId = inputData.getString(KEY_SESSION_ID) ?: return Result.failure()
@@ -258,6 +259,26 @@ class CandidateVerificationWorker @AssistedInject constructor(
                         },
                         reviewGrid = session.allowsReviewGrid() &&
                             candidate.hasReviewGridPeers(candidateDao.getForRevision(sessionId, candidate.layoutRevision)),
+                        beforeVisualVerification = {
+                            // The DAO renewal itself only checks the active owner. Never revive an expired lease.
+                            check(stageLeaseCoordinator.stillOwns(scope, ownerId))
+                            check(candidateDao.get(sessionId, candidateId) == candidate)
+                            check(
+                                stageLeaseCoordinator.renewOwned(
+                                    scope, ownerId, CandidateStageDeadlinePolicy.gemmaPreflightBudgetMs()
+                                )
+                            )
+                            verificationScheduler.refreshCandidatePreflightDeadline(
+                                sessionId, candidateId, session.pipelineVersion, candidate.layoutRevision, claim.attempt
+                            )
+                            val refusal = fieldPreflight.prepare(
+                                sessionId, candidate.layoutRevision, ownerId,
+                                allowRecovery = claim.attempt == 1 && inputData.getBoolean(KEY_ALLOW_RECOVERY, false)
+                            )
+                            check(stageLeaseCoordinator.stillOwns(scope, ownerId))
+                            check(candidateDao.get(sessionId, candidateId) == candidate)
+                            refusal
+                        },
                         onVisualInferenceAdmitted = onAdmitted
                     )
                 }
@@ -916,6 +937,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
         const val KEY_SESSION_ID = "session_id"
         const val KEY_CANDIDATE_ID = "candidate_id"
         const val KEY_CROP_ARTIFACT_URI = "crop_artifact_uri"
+        const val KEY_ALLOW_RECOVERY = "allow_field_recovery"
         private const val STAGE = "CANDIDATE_VERIFICATION"
         private val TERMINAL_CANDIDATE_STATUSES = setOf(
             "AUTO_SAVED",

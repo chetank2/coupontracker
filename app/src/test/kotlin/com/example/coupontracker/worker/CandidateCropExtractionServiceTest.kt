@@ -50,6 +50,7 @@ class CandidateCropExtractionServiceTest {
             BoxedOcrResult(firstSpans.joinToString("\n") { it.text }, firstSpans, "PRIMARY"),
             BoxedOcrResult(secondSpans.joinToString("\n") { it.text }, secondSpans, "ALTERNATE")
         )
+        var preparations = 0
         var visualCall = 0
         val visualBatches = mutableListOf<List<CandidateOcrSpanRef>>()
         coEvery { visualVerifier.verify(any(), any(), any()) } coAnswers {
@@ -68,10 +69,12 @@ class CandidateCropExtractionServiceTest {
             baseDate = null,
             boundaryValidated = true,
             ownershipAmbiguous = false,
-            spanIdPrefix = "s-c-crop"
+            spanIdPrefix = "s-c-crop",
+            beforeVisualVerification = { preparations++; null }
         ) as CandidateCropReadyAnalysis
         bitmap.recycle()
 
+        assertEquals(1, preparations)
         assertEquals(2, visualBatches.size)
         assertTrue(visualBatches.first().all { "-primary-" in it.id })
         assertTrue(analysis.spanRefs.all { "-alternate-" in it.id })
@@ -110,7 +113,8 @@ class CandidateCropExtractionServiceTest {
             bitmap,
             null,
             boundaryValidated = true,
-            ownershipAmbiguous = false
+            ownershipAmbiguous = false,
+            beforeVisualVerification = { error("Mixed crops must skip preparation") }
         )
         bitmap.recycle()
 
@@ -571,16 +575,21 @@ class CandidateCropExtractionServiceTest {
         coEvery { visualVerifier.verify(any(), any(), any()) } returns
             CandidateVisualVerification.ReviewRequired("control")
         val bitmap = Bitmap.createBitmap(300, 210, Bitmap.Config.ARGB_8888)
+        var preparations = 0
         suspend fun analyze(lines: List<OcrTextSpan>, optIn: Boolean = true, ambiguous: Boolean = false): CandidateCropReadyAnalysis {
             coEvery { ocrEngine.recognizeBoxed(any()) } returns BoxedOcrResult(
                 lines.joinToString("\n") { it.text }, lines, "PRIMARY"
             )
-            return service.analyze(bitmap, null, true, ambiguous, reviewGrid = optIn) as CandidateCropReadyAnalysis
+            return service.analyze(
+                bitmap, null, true, ambiguous, reviewGrid = optIn,
+                beforeVisualVerification = { preparations++; null }
+            ) as CandidateCropReadyAnalysis
         }
         try {
             val deferred = analyze(spans)
             assertTrue(deferred.toString(), !deferred.visualStateRequired)
             assertNull(deferred.visualVerification)
+            assertEquals(0, preparations)
             assertNull(deferred.info.expiryDate)
             assertFalse(deferred.expirySupported)
             coVerify(exactly = 0) { visualVerifier.verify(any(), any(), any()) }
@@ -590,6 +599,7 @@ class CandidateCropExtractionServiceTest {
             for (heading in listOf("Expiry", "Valid till", "Expires in 3 days")) {
                 assertTrue(analyze(spans + OcrTextSpan(heading, Rect(20, 150, 240, 170), 1f)).visualStateRequired)
             }
+            assertEquals(6, preparations)
             coVerify(exactly = 6) { visualVerifier.verify(any(), any(), any()) }
         } finally {
             bitmap.recycle()

@@ -10,6 +10,7 @@ import com.example.coupontracker.data.local.CouponDatabase
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponProcessingSession
 import com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator
+import com.example.coupontracker.data.processing.CandidateStageScope
 import com.example.coupontracker.data.processing.CandidateStageTerminalOutcome
 import com.example.coupontracker.llm.gemma.GemmaVisionBlockReason
 import com.example.coupontracker.llm.gemma.GemmaVisionControl
@@ -19,6 +20,7 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import java.util.UUID
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -51,8 +53,7 @@ class CandidateGemmaPreflightWorkerTest {
     @After
     fun tearDown() = database.close()
 
-    @Test
-    fun `durable terminal replay calls session preflight exactly once`() = runTest {
+    private suspend fun seed() {
         database.couponProcessingSessionDao().insert(
             CouponProcessingSession(
                 sessionId = SESSION,
@@ -74,6 +75,11 @@ class CandidateGemmaPreflightWorkerTest {
                 )
             )
         )
+    }
+
+    @Test
+    fun `durable terminal replay calls session preflight exactly once`() = runTest {
+        seed()
         val control = mockk<GemmaVisionControl>()
         coEvery { control.prepareSessionInference() } returns GemmaVisionGateDecision(true, true)
 
@@ -119,6 +125,67 @@ class CandidateGemmaPreflightWorkerTest {
         assertEquals("GEMMA_PREFLIGHT_EXCEPTION_IllegalStateException", failed.failureCode)
     }
 
+    @Test fun onlyAnEligibleLaterSiblingCanRecoverOnce() = runTest {
+        seed()
+        val control = mockk<GemmaVisionControl>()
+        val preparation = CandidateFieldPreflight(control, coordinator)
+        coEvery { control.prepareSessionInference() } returns GemmaVisionGateDecision(true, true)
+        every { control.gate() } returns GemmaVisionGateDecision(
+            true, false, GemmaVisionBlockReason.RECOVERY_REQUIRED
+        )
+        coEvery { control.gateForInference() } returns GemmaVisionGateDecision(true, true)
+        preparation.prepare(SESSION, 2, "first", allowRecovery = true)
+        preparation.prepare(SESSION, 2, "first", allowRecovery = false)
+        coVerify(exactly = 0) { control.gateForInference() }
+        preparation.prepare(SESSION, 2, "later", allowRecovery = true)
+        preparation.prepare(SESSION, 2, "last", allowRecovery = true)
+        coVerify(exactly = 1) { control.prepareSessionInference() }
+        coVerify(exactly = 1) { control.gateForInference() }
+    }
+
+    @Test fun busyAndExpiredClaimsNeverStartOrBypassPreparation() = runTest {
+        seed()
+        val control = mockk<GemmaVisionControl>()
+        val preparation = CandidateFieldPreflight(control, coordinator)
+        val stage = CandidateStageScope(SESSION, layoutRevision = 2, stage = CandidateGemmaPreflightWorker.STAGE)
+        assertTrue(coordinator.claim(stage, "other").acquired)
+        assertTrue(worker(control, UUID.randomUUID()).doWork() is ListenableWorker.Result.Retry)
+        assertTrue(preparation.prepare(SESSION, 2, "busy", false) != null)
+        coordinator.renewOwned(stage, "other", 1, now = 0)
+        assertTrue(preparation.prepare(SESSION, 2, "stale", false) != null)
+        assertTrue(preparation.prepare(SESSION, 3, "wrong-revision", false) != null)
+        coVerify(exactly = 0) { control.prepareSessionInference() }
+    }
+
+    @Test fun failedProbeSettlesOnceAndWithholdsInference() = runTest {
+        seed()
+        val control = mockk<GemmaVisionControl>()
+        coEvery { control.prepareSessionInference() } throws IllegalStateException("private")
+        val preparation = CandidateFieldPreflight(control, coordinator)
+        val blocked = preparation.prepare(SESSION, 2, "owner", false)
+        assertEquals(GemmaVisionBlockReason.RUNTIME_NOT_READY, blocked?.blockReason)
+        val event = database.couponProcessingStageEventDao()
+            .getForStage(SESSION, 2, CandidateGemmaPreflightWorker.STAGE).single()
+        assertEquals("GEMMA_FAILED_SAFE", event.outcome)
+        assertEquals("GEMMA_PREFLIGHT_EXCEPTION_IllegalStateException", event.failureCode)
+    }
+
+    @Test fun blockedInitialGatePreservesItsReasonAndCancellationEscapes() = runTest {
+        seed()
+        val control = mockk<GemmaVisionControl>()
+        val preparation = CandidateFieldPreflight(control, coordinator)
+        coEvery { control.prepareSessionInference() } returns
+            GemmaVisionGateDecision(true, false, GemmaVisionBlockReason.USER_DISABLED)
+        val blocked = preparation.prepare(SESSION, 2, "owner", false)
+        assertEquals(GemmaVisionBlockReason.USER_DISABLED, blocked?.blockReason)
+        every { control.gate() } returns GemmaVisionGateDecision(
+            true, false, GemmaVisionBlockReason.RECOVERY_REQUIRED
+        )
+        coEvery { control.gateForInference() } throws CancellationException("stop")
+        val error = runCatching { preparation.prepare(SESSION, 2, "later", true) }.exceptionOrNull()
+        assertTrue(error is CancellationException)
+    }
+
     private fun worker(control: GemmaVisionControl, workerId: UUID, recovery: Boolean = false): CandidateGemmaPreflightWorker {
         val parameters = mockk<WorkerParameters>(relaxed = true)
         every { parameters.id } returns workerId
@@ -127,7 +194,7 @@ class CandidateGemmaPreflightWorkerTest {
             CandidateGemmaPreflightWorker.KEY_LAYOUT_REVISION to 2,
             CandidateGemmaPreflightWorker.KEY_RECOVERY to recovery
         )
-        return CandidateGemmaPreflightWorker(context, parameters, control, coordinator)
+        return CandidateGemmaPreflightWorker(context, parameters, CandidateFieldPreflight(control, coordinator))
     }
 
     private companion object {

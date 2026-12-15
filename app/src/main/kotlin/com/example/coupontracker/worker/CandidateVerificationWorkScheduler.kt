@@ -12,7 +12,6 @@ import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator
 import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
-import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -110,20 +109,15 @@ class CandidateVerificationWorkScheduler @Inject constructor(
                 pipelineVersion,
                 revision
             )
-            val requests = missing.map { request(it, pipelineVersion) }
-            val measured = missing.all { it.ownershipSource == HybridCandidateAdapter.SOURCE }
+            val requests = missing.mapIndexed { index, candidate ->
+                request(candidate, pipelineVersion, allowRecovery = index > 0)
+            }
             var continuation = workManager.beginUniqueWork(
                 lane,
                 ExistingWorkPolicy.APPEND_OR_REPLACE,
-                if (measured) requests.first() else preflightRequest(sessionId, pipelineVersion, revision)
+                requests.first()
             )
-            if (!measured) continuation = continuation.then(requests.first())
-            requests.drop(1).forEach { request ->
-                if (!measured) {
-                    continuation = continuation.then(preflightRequest(sessionId, pipelineVersion, revision, recovery = true))
-                }
-                continuation = continuation.then(request)
-            }
+            requests.drop(1).forEach { continuation = continuation.then(it) }
             continuation.enqueue().await()
         }
         scheduleVerificationSequenceDeadline(
@@ -179,6 +173,22 @@ class CandidateVerificationWorkScheduler @Inject constructor(
         expectedStage = CandidateSessionDeadlineWorker.STAGE_CANDIDATE_VERIFICATION,
         generation = attempt,
         delayMs = CandidateStageDeadlinePolicy.candidatePreparationAndQueueBudgetMs()
+    )
+
+    fun refreshCandidatePreflightDeadline(
+        sessionId: String,
+        candidateId: String,
+        pipelineVersion: String,
+        revision: Int,
+        attempt: Int
+    ) = scheduleDeadline(
+        sessionId = sessionId,
+        candidateId = candidateId,
+        pipelineVersion = pipelineVersion,
+        revision = revision,
+        expectedStage = CandidateSessionDeadlineWorker.STAGE_CANDIDATE_VERIFICATION,
+        generation = attempt,
+        delayMs = CandidateStageDeadlinePolicy.gemmaPreflightBudgetMs()
     )
 
     fun refreshCandidateInferenceDeadline(
@@ -307,7 +317,8 @@ class CandidateVerificationWorkScheduler @Inject constructor(
 
     private fun request(
         candidate: CouponProcessingCandidate,
-        pipelineVersion: String
+        pipelineVersion: String,
+        allowRecovery: Boolean
     ): OneTimeWorkRequest {
         val identity = ProcessingWorkIdentity.candidateVerification(
             candidate.sessionId,
@@ -320,34 +331,12 @@ class CandidateVerificationWorkScheduler @Inject constructor(
                 workDataOf(
                     CandidateVerificationWorker.KEY_SESSION_ID to candidate.sessionId,
                     CandidateVerificationWorker.KEY_CANDIDATE_ID to candidate.candidateId,
-                    CandidateVerificationWorker.KEY_CROP_ARTIFACT_URI to candidate.cropArtifactUri
+                    CandidateVerificationWorker.KEY_CROP_ARTIFACT_URI to candidate.cropArtifactUri,
+                    CandidateVerificationWorker.KEY_ALLOW_RECOVERY to allowRecovery
                 )
             )
             .addTag(identity)
             .setBackoffCriteria(BackoffPolicy.LINEAR, 30L, TimeUnit.SECONDS)
             .build()
     }
-
-    private fun preflightRequest(
-        sessionId: String,
-        pipelineVersion: String,
-        revision: Int,
-        recovery: Boolean = false
-    ): OneTimeWorkRequest = OneTimeWorkRequestBuilder<CandidateGemmaPreflightWorker>()
-        .setInputData(
-            workDataOf(
-                CandidateGemmaPreflightWorker.KEY_SESSION_ID to sessionId,
-                CandidateGemmaPreflightWorker.KEY_LAYOUT_REVISION to revision,
-                CandidateGemmaPreflightWorker.KEY_RECOVERY to recovery
-            )
-        )
-        .addTag(
-            ProcessingWorkIdentity.candidateGemmaPreflight(
-                sessionId,
-                pipelineVersion,
-                revision
-            )
-        )
-        .build()
-
 }
