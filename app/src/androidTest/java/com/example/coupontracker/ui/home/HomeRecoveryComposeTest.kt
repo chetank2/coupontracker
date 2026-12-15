@@ -73,6 +73,28 @@ class HomeRecoveryComposeTest {
     }
 
     @Test
+    fun everyLiveSessionHasStatusAndNoDraftOrRecoveryAction() {
+        val status = mutableStateOf("ACCEPTED")
+        composeRule.setContent {
+            CouponTrackerTheme {
+                CandidateSessionCard(
+                    CandidateSessionUiModel("live", null, status.value, 0, 0),
+                    onOpen = { error("Live work cannot open a draft") },
+                    onRetry = { error("Live work cannot retry") },
+                )
+            }
+        }
+        for (value in ProcessingHomePolicy.liveStatuses) {
+            composeRule.runOnIdle { status.value = value }
+            val label = if (value == "AWAITING_LAYOUT") "Finding coupon region" else "Extracting coupon"
+            composeRule.onNodeWithText(label).assertExists()
+            listOf("Open coupon", "Retry", "Code ••••••", "No code").forEach {
+                composeRule.onNodeWithText(it).assertDoesNotExist()
+            }
+        }
+    }
+
+    @Test
     fun activeCardShowsStatusWithoutActions() {
         renderCard(status = "EXTRACTING", readyCandidateCount = 0, sourceUri = "content://fixture")
 

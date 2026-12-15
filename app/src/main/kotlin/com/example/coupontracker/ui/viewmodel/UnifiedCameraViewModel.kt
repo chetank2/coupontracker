@@ -1,15 +1,15 @@
 package com.example.coupontracker.ui.viewmodel
 
+import kotlinx.coroutines.CancellationException
+import com.example.coupontracker.data.processing.CouponIntakeSubmission
 import android.app.Application
 import android.content.Context
 import android.net.Uri
 import android.os.Environment
-import android.util.Log
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
-import com.google.gson.Gson
 import dagger.hilt.android.lifecycle.HiltViewModel
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -44,6 +44,7 @@ class UnifiedCameraViewModel @Inject constructor(
      * Toggle between single and batch mode
      */
     fun toggleBatchMode() {
+        if (_uiState.value.busy) return
         _uiState.value = _uiState.value.copy(
             isBatchMode = !_uiState.value.isBatchMode
         )
@@ -54,38 +55,39 @@ class UnifiedCameraViewModel @Inject constructor(
      * @param imageCapture ImageCapture use case
      * @param executor Executor for the capture callback
      */
-    fun captureImage(imageCapture: ImageCapture, executor: Executor) {
-        // Create output file
-        val photoFile = createImageFile()
-        
-        // Create output options
-        val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
-        
-        // Capture the image
-        imageCapture.takePicture(
-            outputOptions,
-            executor,
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                    val savedUri = outputFileResults.savedUri ?: Uri.fromFile(photoFile)
-                    Log.d(TAG, "Image captured: $savedUri")
-                    
-                    if (_uiState.value.isBatchMode) {
-                        // Add to batch images
-                        addToBatchImages(savedUri)
-                    } else {
-                        // Set as single captured image
-                        setCapturedImage(savedUri)
-                    }
-                }
-                
-                override fun onError(exception: ImageCaptureException) {
-                    Log.e(TAG, "Image capture failed", exception)
-                }
+    fun captureImage(imageCapture: ImageCapture, executor: Executor, current: () -> Boolean, finished: () -> Unit) {
+        if (!current() || _uiState.value.busy) return
+        _uiState.value = _uiState.value.copy(capturing = true, captureFailed = false)
+        fun complete(uri: Uri?) {
+            if (!_uiState.value.capturing) return
+            _uiState.value = _uiState.value.copy(capturing = false, captureFailed = current() && uri == null)
+            if (!current()) return
+            if (uri != null) {
+                if (_uiState.value.isBatchMode) addToBatchImages(uri) else setCapturedImage(uri)
             }
-        )
+            finished()
+        }
+        try {
+            val file = createImageFile()
+            imageCapture.takePicture(
+                ImageCapture.OutputFileOptions.Builder(file).build(),
+                executor,
+                object : ImageCapture.OnImageSavedCallback {
+                    override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) =
+                        complete(outputFileResults.savedUri ?: Uri.fromFile(file))
+
+                    override fun onError(exception: ImageCaptureException) = complete(null)
+                }
+            )
+        } catch (_: Exception) {
+            complete(null)
+        }
     }
-    
+
+    fun retryCamera() {
+        _uiState.value = _uiState.value.copy(captureFailed = false)
+    }
+
     /**
      * Set the captured image URI
      * @param uri URI of the captured image
@@ -112,19 +114,35 @@ class UnifiedCameraViewModel @Inject constructor(
      * Process all batch images
      */
     fun processBatchImages() {
+        val images = _uiState.value.capturedBatchImages
+        if (images.isEmpty() || _uiState.value.busy) return
+        _uiState.value = _uiState.value.copy(preparing = true, preparationFailed = false)
         viewModelScope.launch {
-            val images = _uiState.value.capturedBatchImages
-            if (images.isNotEmpty()) {
+            try {
                 val submission = mediaIntake.prepare(images.map {
                     com.example.coupontracker.data.processing.CouponMediaInput(
                         it, com.example.coupontracker.domain.processing.SourceType.BATCH
                     )
                 })
-                _uiState.value = _uiState.value.copy(intakeBatchId = submission.batchId)
+                val id = submission.preparedId()
+                _uiState.value = _uiState.value.copy(
+                    preparing = false, intakeBatchId = id, preparationFailed = id == null,
+                )
+            } catch (cancelled: CancellationException) {
+                _uiState.value = _uiState.value.copy(preparing = false)
+                throw cancelled
+            } catch (_: Exception) {
+                _uiState.value = _uiState.value.copy(preparing = false, preparationFailed = true)
             }
         }
     }
-    
+
+    fun takePreparedBatch(): String? {
+        val id = _uiState.value.intakeBatchId ?: return null
+        resetState()
+        return id
+    }
+
     /**
      * Create a temporary image file
      * @return The created file
@@ -155,5 +173,14 @@ data class UnifiedCameraUiState(
     val isBatchMode: Boolean = false,
     val capturedImageUri: Uri? = null,
     val capturedBatchImages: List<Uri> = emptyList(),
-    val intakeBatchId: String? = null
-)
+    val intakeBatchId: String? = null,
+    val preparing: Boolean = false,
+    val preparationFailed: Boolean = false,
+    val capturing: Boolean = false,
+    val captureFailed: Boolean = false,
+) {
+    val busy get() = preparing || capturing || intakeBatchId != null || capturedImageUri != null
+}
+
+internal fun CouponIntakeSubmission.preparedId() =
+    batchId.takeIf { it.isNotBlank() && readyItemCount > 0 && itemCount > 0 }

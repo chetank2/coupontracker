@@ -14,6 +14,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -23,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
+import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 
@@ -37,14 +40,12 @@ fun WalletStack(
     onDelete: ((Int) -> Unit)? = null,
     ticketWallet: Boolean = false,
     couponKey: (Int) -> Long = { it.toLong() },
-    afterFeatured: (@Composable () -> Unit)? = null,
     afterCoupons: (@Composable () -> Unit)? = null,
-    compactVaultRows: Boolean = false,
     beforeCoupons: (@Composable () -> Unit)? = null,
 ) {
     LazyColumn(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(if (ticketWallet) BrandSpacing.Tiny else BrandSpacing.Medium),
+        verticalArrangement = Arrangement.spacedBy(if (ticketWallet) BrandSpacing.Small else BrandSpacing.Medium),
         contentPadding = PaddingValues(bottom = if (ticketWallet) BrandSpacing.Small else BrandSpacing.Giant + BrandSpacing.Large),
     ) {
         if (beforeCoupons != null) item(key = "wallet-header") {
@@ -64,11 +65,14 @@ fun WalletStack(
             ) {
                 {
                     Box {
-                        BrandIconButton(
-                            imageVector = Icons.Default.MoreVert,
-                            contentDescription = "Coupon actions for ${model.brandName.ifBlank { "Coupon" }}",
-                            onClick = { menuExpanded = true }
-                        )
+                        val label = "Coupon actions for ${model.brandName.ifBlank { "Coupon" }}"
+                        if (ticketWallet) {
+                            IconButton(onClick = { menuExpanded = true }) {
+                                Icon(Icons.Default.MoreVert, label, tint = BrandColors.OnSurface)
+                            }
+                        } else {
+                            BrandIconButton(Icons.Default.MoreVert, label, onClick = { menuExpanded = true })
+                        }
                         DropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false }
@@ -95,21 +99,17 @@ fun WalletStack(
                     }
                 }
             } else null
-            Column {
-                CouponCard(
-                    model = model,
-                    state = model.state,
-                    variant = CouponCardVariant.WalletStack,
-                    isHero = index == activeIndex,
-                    showBorder = index != activeIndex,
-                    onTap = { onCouponTap(index) },
-                    modifier = Modifier.fillMaxWidth(),
-                    headerAction = headerAction,
-                    ticketWallet = ticketWallet,
-                    compactVaultRow = compactVaultRows,
-                )
-                if (index == activeIndex) afterFeatured?.invoke()
-            }
+            CouponCard(
+                model = model,
+                state = model.state,
+                variant = CouponCardVariant.WalletStack,
+                isHero = !ticketWallet && index == activeIndex,
+                showBorder = index != activeIndex,
+                onTap = { onCouponTap(index) },
+                modifier = Modifier.fillMaxWidth(),
+                headerAction = headerAction,
+                ticketWallet = ticketWallet,
+            )
         }
         if (afterCoupons != null) item(key = "wallet-footer") {
             if (ticketWallet) {

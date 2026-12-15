@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.details
 
+import com.example.coupontracker.ui.components.*
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,7 +10,6 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -17,7 +17,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -27,15 +26,12 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.example.coupontracker.ui.components.CouponSourcePreview
 import com.example.coupontracker.ui.components.ImagePreviewDialog
@@ -67,6 +63,8 @@ import java.io.File
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +77,13 @@ fun CouponDetailScreen(
     val isDebugBuild = remember {
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     }
-    val coupon by viewModel.coupon.collectAsState()
+    val lookup by viewModel.lookup.collectAsState()
+    val coupon = (lookup as? ScreenRead.Loaded)?.value?.takeIf { it.id == couponId }
+    fun leave() {
+        if (!navController.popBackStack()) {
+            navController.navigate(Screen.Home.route) { launchSingleTop = true }
+        }
+    }
     val originalScreenshot by viewModel.originalScreenshot.collectAsState()
     val verificationQueueState by viewModel.verificationQueueState.collectAsState()
     val debugSnapshot by viewModel.debugSnapshot.collectAsState()
@@ -106,20 +110,19 @@ fun CouponDetailScreen(
                     BrandIconButton(
                         painterResource(R.drawable.ticket_wallet_back),
                         stringResource(R.string.content_back),
-                        onClick = { navController.popBackStack() },
+                        onClick = ::leave,
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                actions = {
+                actions = actions@{
+                    if (coupon == null) return@actions
                     var menuExpanded by remember { mutableStateOf(false) }
-                    val shareEnabled = coupon != null
-                    val verificationRunning = coupon?.let(CleanupStatusFreshness::isFreshInProgress) == true ||
+                    val verificationRunning = CleanupStatusFreshness.isFreshInProgress(coupon) ||
                         verificationQueueState.isLiveVerificationState()
                     BrandIconButton(
                         painterResource(R.drawable.ticket_wallet_details_edit),
                         stringResource(R.string.edit_coupon),
-                        onClick = { coupon?.let { navController.navigate(Screen.CouponEdit.createRoute(it.id)) } },
-                        enabled = shareEnabled,
+                        onClick = { navController.navigate(Screen.CouponEdit.createRoute(coupon.id)) },
                     )
                     Box {
                         BrandIconButton(
@@ -130,13 +133,12 @@ fun CouponDetailScreen(
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.content_clean_coupon)) },
-                                enabled = shareEnabled && !verificationRunning,
+                                enabled = !verificationRunning,
                                 onClick = { menuExpanded = false; viewModel.verifyCoupon() },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.content_share_coupon)) },
-                                enabled = shareEnabled,
-                                onClick = { menuExpanded = false; coupon?.let { shareCoupon(context, it) } },
+                                onClick = { menuExpanded = false; shareCoupon(context, coupon) },
                             )
                             DropdownMenuItem(
                                 text = { Text(stringResource(R.string.content_delete)) },
@@ -186,7 +188,7 @@ fun CouponDetailScreen(
                     isDebugBuild = isDebugBuild,
                     verificationQueueState = verificationQueueState,
                 )
-            } ?: CircularProgressIndicator(Modifier.align(Alignment.Center))
+            } ?: DetailRecovery(lookup, { viewModel.loadCoupon(couponId) }, ::leave)
         }
     }
 
@@ -205,6 +207,15 @@ fun CouponDetailScreen(
                 },
             )
         }
+    }
+}
+
+@Composable
+internal fun DetailRecovery(read: ScreenRead<Coupon?>, retry: () -> Unit, back: () -> Unit) {
+    if (read is ScreenRead.Loaded) {
+        ScreenMessage("Coupon unavailable", "This coupon may have been removed.", "Go back", back)
+    } else {
+        ReadingScreen("coupon details", read == ScreenRead.Failed, retry)
     }
 }
 
@@ -262,8 +273,8 @@ private fun CouponDetailContent(
         if (!coupon.redeemCode.isNullOrEmpty() || codeStateText != null) {
             Card(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(13.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                shape = BrandShapes.CardShape,
+                border = decorativeCardBorder(),
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
@@ -436,18 +447,19 @@ private fun CouponDetailContent(
 }
 
 @Composable
-private fun CouponOfferTicket(coupon: Coupon, offer: String, discount: String?, storeIsOcrGuess: Boolean) {
+internal fun CouponOfferTicket(coupon: Coupon, offer: String, discount: String?, storeIsOcrGuess: Boolean) {
     val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
+    val shape = BrandShapes.CouponCard
     Box(
         Modifier.fillMaxWidth()
             .clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xFF484848), Color(0xFF303030), Color(0xFF232323))))
-            .border(1.dp, Color(0xFF585858), shape),
+            .background(colors.surface)
+            .border(decorativeCardBorder(), shape),
     ) {
         Box(Modifier.matchParentSize()) {
             Image(
                 painterResource(R.drawable.ticket_wallet_contour),
+                colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(colors.outlineVariant),
                 contentDescription = null,
                 modifier = Modifier.align(Alignment.TopEnd)
                     .wrapContentSize(Alignment.TopEnd, unbounded = true)
@@ -464,17 +476,17 @@ private fun CouponOfferTicket(coupon: Coupon, offer: String, discount: String?, 
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
-                    Text(coupon.storeName, style = MaterialTheme.typography.titleMedium, color = Color.White)
+                    Text(coupon.storeName, style = MaterialTheme.typography.titleMedium, color = colors.onSurface)
                     if (storeIsOcrGuess) {
-                        Text("Scanned from image", style = MaterialTheme.typography.bodySmall, color = Color(0xFFEAEAEA))
+                        Text("Scanned from image", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
                     }
                 }
                 coupon.expiryDate?.let { expiry ->
                     val warning = DateFormatter.getExpiryStatus(expiry) == StatusType.WARNING
                     Surface(
-                        shape = CircleShape,
-                        color = if (warning) Color(0xFFFBEBD6) else colors.surfaceVariant,
-                        contentColor = if (warning) Color(0xFF6B4216) else colors.onSurface,
+                        shape = BrandShapes.PillShape,
+                        color = colors.surfaceVariant,
+                        contentColor = if (warning) BrandColors.Warning else colors.onSurface,
                     ) {
                         Text(
                             text = DateFormatter.getExpiryText(expiry),
@@ -487,14 +499,14 @@ private fun CouponOfferTicket(coupon: Coupon, offer: String, discount: String?, 
             Text(
                 discount ?: offer,
                 style = if (discount != null) {
-                    BrandTypography.DisplayHero.copy(fontSize = 42.sp, lineHeight = 51.sp, letterSpacing = 0.sp)
+                    BrandTypography.DisplayMedium
                 } else {
                     BrandTypography.TitleLarge
                 },
-                color = Color.White,
+                color = colors.onSurface,
             )
             if (discount != null && !discount.equals(offer, ignoreCase = true)) {
-                Text(offer, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFEAEAEA))
+                Text(offer, style = MaterialTheme.typography.bodyMedium, color = colors.onSurfaceVariant)
             }
         }
     }
@@ -507,7 +519,7 @@ private fun CouponStructuredFieldsCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = BrandShapes.CardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(
@@ -651,12 +663,9 @@ private fun CleanupStatusCard(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = BrandShapes.CardShape,
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
+        border = decorativeCardBorder()
     ) {
         Row(
             modifier = Modifier
@@ -825,7 +834,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
     val statusColor = when (insights.status) {
         QualityStatus.EXCELLENT -> MaterialTheme.colorScheme.primary
         QualityStatus.GOOD -> MaterialTheme.colorScheme.tertiary
-        QualityStatus.REVIEW -> Color(0xFFFFA000)
+        QualityStatus.REVIEW -> BrandColors.Warning
         QualityStatus.POOR -> MaterialTheme.colorScheme.error
     }
     val statusIcon = insights.status.icon
@@ -837,7 +846,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(),
-        shape = RoundedCornerShape(12.dp),
+        shape = BrandShapes.CardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
@@ -873,8 +882,8 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                     horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = statusColor.copy(alpha = 0.16f)
+                        shape = BrandShapes.PillShape,
+                        color = MaterialTheme.colorScheme.surface
                     ) {
                         Row(
                             modifier = Modifier
@@ -936,7 +945,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .height(6.dp)
-                                        .clip(RoundedCornerShape(8.dp)),
+                                        .clip(BrandShapes.PillShape),
                                     color = statusColor,
                                     trackColor = statusColor.copy(alpha = 0.16f)
                                 )
@@ -963,7 +972,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
 
                         if (!insights.telemetryAvailable) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
+                                shape = BrandShapes.CardShape,
                                 color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
                             ) {
                                 Text(

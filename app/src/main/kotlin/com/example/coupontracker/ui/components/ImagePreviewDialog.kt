@@ -23,7 +23,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -47,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
@@ -60,6 +58,9 @@ import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.MediaOverlay
 
 /**
  * A dialog that displays a full-screen image preview with zoom and pan capabilities
@@ -150,14 +151,14 @@ fun ImagePreviewDialog(
                         )
                     }
             if (reviewLabel != null) {
-                FittedCouponSourceImage(imageUri, reviewLabel, selection, zoomModifier, Color.White, Color.White)
+                FittedCouponSourceImage(imageUri, reviewLabel, selection, zoomModifier, MediaOverlay.OnScrim, MediaOverlay.OnScrim)
             } else {
                 SubcomposeAsyncImage(
                     model = ImageRequest.Builder(context).data(imageUri).crossfade(true).build(),
                     contentDescription = "Coupon Image Preview",
                     loading = {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Color.White)
+                            CircularProgressIndicator(color = MediaOverlay.OnScrim)
                         }
                     },
                     contentScale = ContentScale.Fit,
@@ -181,12 +182,12 @@ fun ImagePreviewDialog(
                     onClick = onDismiss,
                     modifier = Modifier
                         .size(48.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                        .background(MediaOverlay.Scrim, shape = CircleShape)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
-                        tint = Color.White
+                        tint = MediaOverlay.OnScrim
                     )
                 }
 
@@ -196,12 +197,12 @@ fun ImagePreviewDialog(
                         onClick = onShare,
                         modifier = Modifier
                             .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                            .background(MediaOverlay.Scrim, shape = CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
                             contentDescription = "Share",
-                            tint = Color.White
+                            tint = MediaOverlay.OnScrim
                         )
                     }
                 }
@@ -220,8 +221,8 @@ fun ImagePreviewDialog(
                         .fillMaxWidth()
                         .padding(horizontal = 32.dp, vertical = 8.dp)
                         .height(2.dp),
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.3f)
+                    color = MediaOverlay.OnScrim,
+                    trackColor = BrandColors.Dark.Divider
                 )
 
                 // Control buttons
@@ -243,12 +244,12 @@ fun ImagePreviewDialog(
                         },
                         modifier = Modifier
                             .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                            .background(MediaOverlay.Scrim, shape = CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Remove,
                             contentDescription = "Zoom out",
-                            tint = Color.White
+                            tint = MediaOverlay.OnScrim
                         )
                     }
 
@@ -262,12 +263,12 @@ fun ImagePreviewDialog(
                         },
                         modifier = Modifier
                             .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                            .background(MediaOverlay.Scrim, shape = CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Reset zoom",
-                            tint = Color.White
+                            tint = MediaOverlay.OnScrim
                         )
                     }
 
@@ -281,12 +282,12 @@ fun ImagePreviewDialog(
                         },
                         modifier = Modifier
                             .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                            .background(MediaOverlay.Scrim, shape = CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = "Zoom in",
-                            tint = Color.White
+                            tint = MediaOverlay.OnScrim
                         )
                     }
                 }
@@ -302,16 +303,16 @@ fun ImagePreviewDialog(
             ) {
                 Text(
                     text = "Double-tap to zoom",
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = MediaOverlay.OnScrim,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.5f), shape = RoundedCornerShape(16.dp))
+                        .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
                         .padding(horizontal = 16.dp, vertical = 8.dp)
                 )
             }
         }
         if (reviewLayout) {
-            Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Column(Modifier.fillMaxSize().background(MediaOverlay.Backdrop).windowInsetsPadding(WindowInsets.safeDrawing)) {
                 topActions()
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     previewImage(Modifier)
@@ -320,7 +321,7 @@ fun ImagePreviewDialog(
                 zoomControls(Modifier)
             }
         } else {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.95f))) {
+            Box(Modifier.fillMaxSize().background(MediaOverlay.Backdrop)) {
                 previewImage(Modifier.clip(RectangleShape))
                 topActions()
                 zoomControls(Modifier.align(Alignment.BottomCenter).navigationBarsPadding())

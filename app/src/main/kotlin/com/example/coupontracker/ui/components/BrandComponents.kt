@@ -15,14 +15,12 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -278,10 +276,10 @@ fun StatusChip(
     modifier: Modifier = Modifier
 ) {
     val (backgroundColor, textColor) = when (type) {
-        StatusType.SUCCESS -> Pair(BrandColors.Success.copy(alpha = 0.12f), BrandColors.Success)
-        StatusType.ERROR -> Pair(BrandColors.Error.copy(alpha = 0.12f), BrandColors.Error)
-        StatusType.WARNING -> Pair(BrandColors.Warning.copy(alpha = 0.12f), BrandColors.Warning)
-        StatusType.INFO -> Pair(BrandColors.Info.copy(alpha = 0.12f), BrandColors.Info)
+        StatusType.SUCCESS -> Pair(BrandColors.SurfaceVariant, BrandColors.Success)
+        StatusType.ERROR -> Pair(BrandColors.SurfaceVariant, BrandColors.Error)
+        StatusType.WARNING -> Pair(BrandColors.SurfaceVariant, BrandColors.Warning)
+        StatusType.INFO -> Pair(BrandColors.SurfaceVariant, BrandColors.Info)
         StatusType.NEUTRAL -> Pair(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
@@ -372,7 +370,7 @@ fun EnhancedCouponCard(
         modifier = modifier
             .fillMaxWidth()
             .clickable(onClick = onClick),
-        shape = BrandShapes.CardShape,
+        shape = BrandShapes.CouponCard,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
         colors = CardDefaults.cardColors(
@@ -398,7 +396,12 @@ fun EnhancedCouponCard(
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+                            .clip(
+                                BrandShapes.CouponCard.copy(
+                                    topEnd = BrandShapes.Sharp.topEnd,
+                                    bottomEnd = BrandShapes.Sharp.bottomEnd,
+                                )
+                            )
                     )
                 }
             }

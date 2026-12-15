@@ -18,7 +18,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
@@ -31,9 +30,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -41,6 +38,8 @@ import androidx.compose.ui.zIndex
 import com.example.coupontracker.ui.theme.BrandSpacing
 import kotlinx.coroutines.delay
 import kotlin.math.roundToInt
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.MediaOverlay
 
 /**
  * A tooltip overlay that provides guidance to users
@@ -73,8 +72,7 @@ fun TooltipOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .alpha(alpha * 0.5f)
-            .background(Color.Black.copy(alpha = 0.5f))
+            .background(MediaOverlay.Backdrop.copy(alpha = alpha * 0.5f))
             .zIndex(10f)
     ) {
         AnimatedVisibility(
@@ -91,7 +89,7 @@ fun TooltipOverlay(
                 modifier = Modifier
                     .padding(16.dp)
                     .fillMaxWidth(0.8f),
-                shape = RoundedCornerShape(16.dp),
+                shape = BrandShapes.CardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
@@ -152,7 +150,7 @@ fun PulsatingHighlight(
     if (visible) {
         Box(
             modifier = modifier
-                .clip(RoundedCornerShape(50))
+                .clip(BrandShapes.PillShape)
                 .background(
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
                 )

@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.viewmodel
 
+import com.example.coupontracker.ui.components.*
+import kotlinx.coroutines.CancellationException
 import android.app.Application
 import android.content.Context
 import android.net.Uri
@@ -38,16 +40,33 @@ class BatchScannerViewModel @Inject constructor(
     ,private val mediaIntake: com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator
 ) : AndroidViewModel(application) {
 
+    private val _shared = MutableStateFlow<SharedRead?>(null)
+    internal val shared = _shared.asStateFlow()
+    private var sharedBatch: String? = null
+
     fun consumeIntakeBatch(batchId: String) {
+        if (sharedBatch == batchId) return
+        sharedBatch = batchId
+        _shared.value = SharedRead.Reading
         viewModelScope.launch {
-            val prepared = mediaIntake.getPrepared(batchId) ?: return@launch
-            prepared.items
-                .filter { it.status == "READY" }
-                .groupBy { SourceType.valueOf(it.sourceType) }
-                .forEach { (sourceType, items) ->
-                    addImages(items.mapNotNull { it.durableUri?.let(Uri::parse) }, sourceType)
-                }
-            updateState { it.copy(intakeBatchId = batchId) }
+            try {
+                val prepared = mediaIntake.getPrepared(batchId)
+                if (sharedBatch != batchId) return@launch
+                val read = sharedRead(prepared)
+                _shared.value = read
+                if (read !is SharedRead.Available || prepared == null) return@launch
+                prepared.items
+                    .filter { it.status == "READY" && !it.durableUri.isNullOrBlank() }
+                    .groupBy { SourceType.valueOf(it.sourceType) }
+                    .forEach { (sourceType, items) ->
+                        addImages(items.mapNotNull { it.durableUri?.let(Uri::parse) }, sourceType)
+                    }
+                updateState { it.copy(intakeBatchId = batchId) }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (sharedBatch == batchId) _shared.value = SharedRead.Unavailable
+            }
         }
     }
 
@@ -187,6 +206,9 @@ class BatchScannerViewModel @Inject constructor(
      * V2: REAL IMPLEMENTATION - Routes through selected strategy
      */
     fun processImages() {
+        val state = _uiState.value
+        val busy = state.beginScan() ?: return
+        if (!_uiState.compareAndSet(state, busy)) return
         viewModelScope.launch {
             try {
                 // V2: Get active strategy
@@ -299,6 +321,9 @@ class BatchScannerViewModel @Inject constructor(
                         currentlyProcessingImage = null
                     )
                 }
+            } catch (cancelled: CancellationException) {
+                updateState { it.copy(isProcessing = false, currentlyProcessingImage = null) }
+                throw cancelled
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing images", e)
                 updateState {
@@ -335,28 +360,19 @@ class BatchScannerViewModel @Inject constructor(
      * Save all processed coupons
      */
     fun saveAllCoupons() {
+        val state = _uiState.value
+        val busy = state.beginSave() ?: return
+        if (!_uiState.compareAndSet(state, busy)) return
         viewModelScope.launch {
             try {
-                updateState { it.copy(isSaving = true, error = null) }
-
-                val coupons = _uiState.value.processedCoupons
-                if (coupons.isEmpty()) {
-                    updateState { it.copy(isSaving = false, error = "No coupons to save") }
-                    return@launch
-                }
-
-                // Save all coupons in a transaction if possible
-                try {
-                    saveBatchCouponsUseCase(coupons)
-                    // Reset state after saving
-                    resetState()
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error saving coupons", e)
-                    updateState { it.copy(isSaving = false, error = "Error saving coupons: ${e.message}") }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error in saveAllCoupons", e)
-                updateState { it.copy(isSaving = false, error = "Error: ${e.message}") }
+                saveBatchCouponsUseCase(state.processedCoupons)
+                _uiState.value = BatchScannerUiState(saved = true)
+            } catch (cancelled: CancellationException) {
+                updateState { it.copy(isSaving = false, saveFailed = true) }
+                throw cancelled
+            } catch (_: Exception) {
+                // Individual inserts may already have committed. Never replay the batch here.
+                updateState { it.copy(isSaving = false, saveFailed = true) }
             }
         }
     }
@@ -408,8 +424,19 @@ data class BatchScannerUiState(
     val notice: String? = null,
     val processingAccepted: Boolean = false,
     val processingSessionIds: List<String> = emptyList(),
-    val intakeBatchId: String? = null
-)
+    val intakeBatchId: String? = null,
+    val saved: Boolean = false,
+    val saveFailed: Boolean = false,
+) {
+    internal fun beginScan(): BatchScannerUiState? =
+        if (isProcessing || isSaving || saved || saveFailed || selectedImages.isEmpty() ||
+            processingSessionIds.isNotEmpty() || processedCoupons.isNotEmpty()) null
+        else copy(isProcessing = true, error = null)
+
+    internal fun beginSave(): BatchScannerUiState? =
+        if (isProcessing || isSaving || saved || saveFailed || processedCoupons.isEmpty()) null
+        else copy(isSaving = true, error = null)
+}
 
 data class SelectedImage(
     val uri: Uri,

@@ -1,15 +1,15 @@
 package com.example.coupontracker.ui.viewmodel
 
+import com.example.coupontracker.ui.components.CameraAttempt
+import com.example.coupontracker.ui.components.FrameLease
 import android.app.Application
 import android.content.Context
 import android.net.Uri
-import android.util.Log
 import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.camera.core.ImageProxy
 import androidx.lifecycle.AndroidViewModel
-import androidx.lifecycle.viewModelScope
 
 import com.google.mlkit.vision.barcode.BarcodeScanner
 import com.google.mlkit.vision.barcode.BarcodeScannerOptions
@@ -21,7 +21,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.launch
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -76,126 +75,62 @@ class SmartCaptureViewModel @Inject constructor(
     private val barcodeScanner: BarcodeScanner = BarcodeScanning.getClient(barcodeOptions)
 
     companion object {
-        private const val TAG = "SmartCaptureViewModel"
         private const val FILENAME_FORMAT = "yyyy-MM-dd-HH-mm-ss-SSS"
     }
 
-    /**
-     * Reset the UI state
-     */
-    fun resetState() {
+    private var analysisOwner: CameraAttempt? = null
+
+    // Retry has already disposed its preview. A delayed retry must not clear a newer one.
+    internal fun resetState() {
+        if (analysisOwner == null) _uiState.value = SmartCaptureUiState()
+    }
+
+    internal fun owns(owner: CameraAttempt) = analysisOwner === owner && owner.current
+
+    internal fun attachAnalysis(owner: CameraAttempt) {
+        if (!owner.current || analysisOwner === owner) return
+        analysisOwner?.dispose()
+        analysisOwner = owner
+        owner.release = { detachAnalysis(owner) }
+    }
+
+    internal fun detachAnalysis(owner: CameraAttempt) {
+        if (analysisOwner !== owner) return
+        analysisOwner = null
         _uiState.value = SmartCaptureUiState()
     }
 
-    /**
-     * Process an image for smart detection
-     */
     @ExperimentalGetImage
-    fun processImage(imageProxy: ImageProxy, executor: Executor) {
-        val mediaImage = imageProxy.image ?: return
-
-        _uiState.value = _uiState.value.copy(isProcessing = true)
-
-        // Track capture started
-        viewModelScope.launch {
-            try {
-                // Analytics tracking removed for simplicity
-                Log.d(TAG, "Capture started")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error logging", e)
-            }
+    internal fun processImage(imageProxy: ImageProxy, owner: CameraAttempt) {
+        val frame = FrameLease(imageProxy::close)
+        if (!owns(owner) || owner.taking || _uiState.value.isProcessing) {
+            frame.close()
+            return
         }
-
-        val startTime = System.currentTimeMillis()
-
         try {
-            val image = InputImage.fromMediaImage(
-                mediaImage,
-                imageProxy.imageInfo.rotationDegrees
-            )
-
-            // First, check for QR codes
-            barcodeScanner.process(image)
-                .addOnSuccessListener { barcodes ->
-                    if (barcodes.isNotEmpty()) {
-                        // QR code detected
-                        _uiState.value = _uiState.value.copy(
-                            detectedMode = CaptureMode.QR_CODE,
-                            detectedBarcode = barcodes[0]
-                        )
-                        Log.d(TAG, "QR code detected: ${barcodes[0].rawValue}")
-
-                        // Track QR code detection
-                        viewModelScope.launch {
-                            try {
-                                // Analytics tracking removed for simplicity
-                                Log.d(TAG, "QR code detected with value type: ${barcodes[0].valueType}")
-
-                                // Track processing time
-                                val processingTime = System.currentTimeMillis() - startTime
-                                Log.d(TAG, "QR code detection took $processingTime ms")
-                            } catch (e: Exception) {
-                                Log.e(TAG, "Error logging QR code detection", e)
-                            }
-                        }
-                    } else {
-                        // No QR code, assume it's a single coupon for simplicity
-                        _uiState.value = _uiState.value.copy(
-                            detectedMode = CaptureMode.SINGLE_COUPON,
-                            isProcessing = false
-                        )
-
-                        // Track single coupon detection
-                        viewModelScope.launch {
-                            try {
-                                // Analytics tracking removed for simplicity
-                                Log.d(TAG, "Single coupon detected")
-
-                                // Track processing time
-                                val processingTime = System.currentTimeMillis() - startTime
-                                Log.d(TAG, "Single coupon detection took $processingTime ms")
-                            } catch (e: Exception) {
-                                Log.e(TAG, "Error logging single coupon", e)
-                            }
+            val mediaImage = imageProxy.image
+            if (mediaImage == null) {
+                frame.close()
+                return
+            }
+            _uiState.value = _uiState.value.copy(isProcessing = true)
+            val image = InputImage.fromMediaImage(mediaImage, imageProxy.imageInfo.rotationDegrees)
+            barcodeScanner.process(image).addOnCompleteListener { task ->
+                frame.finish(owner) {
+                    if (owns(owner) && !owner.taking) {
+                        val code = if (task.isSuccessful) task.result.firstOrNull() else null
+                        _uiState.value = when {
+                            !task.isSuccessful -> _uiState.value.copy(isProcessing = false, errorMessage = "Scan failed")
+                            code != null -> _uiState.value.copy(detectedMode = CaptureMode.QR_CODE, detectedBarcode = code)
+                            else -> _uiState.value.copy(detectedMode = CaptureMode.SINGLE_COUPON, isProcessing = false)
                         }
                     }
                 }
-                .addOnFailureListener { e ->
-                    Log.e(TAG, "Barcode scanning failed", e)
-                    _uiState.value = _uiState.value.copy(
-                        isProcessing = false,
-                        errorMessage = "Failed to process image: ${e.message}"
-                    )
-
-                    // Track failure
-                    viewModelScope.launch {
-                        try {
-                            // Analytics tracking removed for simplicity
-                            Log.e(TAG, "Capture failed: ${e.message}")
-                        } catch (ex: Exception) {
-                            Log.e(TAG, "Error logging failure", ex)
-                        }
-                    }
-                }
-                .addOnCompleteListener {
-                    imageProxy.close()
-                }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error processing image", e)
-            _uiState.value = _uiState.value.copy(
-                isProcessing = false,
-                errorMessage = "Error processing image: ${e.message}"
-            )
-            imageProxy.close()
-
-            // Track failure
-            viewModelScope.launch {
-                try {
-                    // Analytics tracking removed for simplicity
-                    Log.e(TAG, "Capture failed: ${e.message}")
-                } catch (ex: Exception) {
-                    Log.e(TAG, "Error logging failure", ex)
-                }
+            }
+        } catch (_: Exception) {
+            frame.close()
+            if (owns(owner) && !owner.taking) {
+                _uiState.value = _uiState.value.copy(isProcessing = false, errorMessage = "Scan failed")
             }
         }
     }
@@ -203,69 +138,50 @@ class SmartCaptureViewModel @Inject constructor(
     /**
      * Capture an image and save it to a file
      */
-    fun captureImage(
+    internal fun captureImage(
+        owner: CameraAttempt,
         imageCapture: ImageCapture,
         executor: Executor,
         onImageSaved: (Uri) -> Unit,
-        onError: (ImageCaptureException) -> Unit
+        onError: (ImageCaptureException) -> Unit,
     ) {
-        // Create a timestamped file
-        val photoFile = File(
+        if (!owns(owner)) return
+        val file = File(
             context.cacheDir,
             SimpleDateFormat(FILENAME_FORMAT, Locale.US).format(System.currentTimeMillis()) + ".jpg"
         )
-
-        // Create output options
-        val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
-
-        // Capture the image
         imageCapture.takePicture(
-            outputOptions,
+            ImageCapture.OutputFileOptions.Builder(file).build(),
             executor,
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
-                    val savedUri = Uri.fromFile(photoFile)
-                    _uiState.value = _uiState.value.copy(capturedImageUri = savedUri)
-                    onImageSaved(savedUri)
-                }
-
-                override fun onError(exception: ImageCaptureException) {
-                    Log.e(TAG, "Image capture failed", exception)
-                    _uiState.value = _uiState.value.copy(
-                        isProcessing = false,
-                        errorMessage = "Failed to capture image: ${exception.message}"
-                    )
-                    onError(exception)
-                }
-            }
+            photoCallback(owner, Uri.fromFile(file), onImageSaved, onError),
         )
     }
 
-    /**
-     * Set the detected mode manually
-     */
-    fun setDetectedMode(mode: CaptureMode) {
-        _uiState.value = _uiState.value.copy(detectedMode = mode)
+    internal fun photoCallback(
+        owner: CameraAttempt,
+        uri: Uri,
+        onImageSaved: (Uri) -> Unit,
+        onError: (ImageCaptureException) -> Unit,
+    ) = object : ImageCapture.OnImageSavedCallback {
+        private var finished = false
 
-        // Track mode selection
-        viewModelScope.launch {
-            try {
-                // Analytics tracking removed for simplicity
-                Log.d(TAG, "Mode selected: ${mode.name}")
-            } catch (e: Exception) {
-                Log.e(TAG, "Error logging mode selection", e)
-            }
+        override fun onImageSaved(outputFileResults: ImageCapture.OutputFileResults) {
+            if (!owns(owner) || finished) return
+            finished = true
+            _uiState.value = _uiState.value.copy(capturedImageUri = uri)
+            if (owns(owner)) onImageSaved(uri)
+        }
+
+        override fun onError(exception: ImageCaptureException) {
+            if (!owns(owner) || finished) return
+            finished = true
+            _uiState.value = _uiState.value.copy(isProcessing = false, errorMessage = "Capture failed")
+            if (owns(owner)) onError(exception)
         }
     }
 
-    /**
-     * Clear the error message
-     */
-    fun clearError() {
-        _uiState.value = _uiState.value.copy(errorMessage = null)
-    }
-
     override fun onCleared() {
+        analysisOwner?.dispose()
         super.onCleared()
         barcodeScanner.close()
     }

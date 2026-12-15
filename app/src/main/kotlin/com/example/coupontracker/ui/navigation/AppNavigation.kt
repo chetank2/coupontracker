@@ -195,6 +195,9 @@ fun AppNavigation(
 
         composable(Screen.SmartCamera.route) {
             SmartCameraScreen(
+                onGallery = { uri ->
+                    navController.navigate(Screen.CouponForm.createRoute(imageUri = uri.toString(), isBatchMode = false))
+                },
                 onPhotoTaken = { uri ->
                     // Navigate to CouponForm with the captured image
                     navController.navigate(

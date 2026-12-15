@@ -8,7 +8,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -20,6 +19,7 @@ import androidx.compose.ui.unit.dp
 import com.example.coupontracker.debug.ExtractionDebugSnapshot
 import com.example.coupontracker.debug.StageStatus
 import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.BrandShapes
 
 private const val HEALTHY_THRESHOLD = 75
 private const val DEGRADED_THRESHOLD = 45
@@ -31,7 +31,7 @@ fun ExtractionDebugPanel(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = BrandShapes.CardShape,
         color = MaterialTheme.colorScheme.surfaceVariant,
         tonalElevation = 0.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
@@ -75,7 +75,7 @@ fun ExtractionDebugPanel(
                     Text(
                         text = stage.notes.first(),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
@@ -85,7 +85,7 @@ fun ExtractionDebugPanel(
                 Text(
                     text = snapshot.notes.joinToString(separator = " • "),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

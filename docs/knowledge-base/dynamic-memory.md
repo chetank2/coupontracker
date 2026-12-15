@@ -8502,3 +8502,361 @@ Tests/evidence:
   The field model was unavailable by design in the probe. Neither clean
   crops nor prefill flags establish field accuracy or a saved coupon.
   Automatic saving stays closed.
+
+## Vault lifecycle tickets
+
+December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** A later Active coupon or a result in Search or History
+  lost the full ticket layout. Live uploads used an unrelated status card.
+- **First loss.** HomeScreen selected index zero for Active and no featured
+  index for other lists, before WalletStack rendered any coupons.
+- **Root cause.** CouponCard tied its Vault layout to that position and a
+  compact flag. CouponUiMapper also rejected short offers by length.
+- **Why previous process missed it.** Queue tests covered counts and recovery
+  callbacks. Mapper tests covered long offers. Neither exercised the same
+  ticket at different list positions with a short offer and a masked code.
+- **Prevention added.** HomeScreen and WalletStack now keep sort controls
+  ahead of the list. CouponCard delegates all Vault rows to VaultTicket.
+  CouponCardModel, CouponUiMapper and strings.xml carry real terms, local
+  calendar expiry and lifecycle labels. Used takes precedence over expiry.
+  There is no time of use. Weak codes direct users to check the details.
+  Only live sessions receive the empty ticket. The queue policy still
+  determines Open and Retry. No save, extraction or eligibility rules changed.
+- **Tests and evidence.** CouponUiMapperTest covers date and offer boundaries.
+  Java 17 passed 17 focused tests, 1,506 full-suite tests with six skips and
+  both debug assemblies. HomeRecoveryComposeTest and VaultTicketComposeTest
+  cover live status, recovery, second and filtered rows, menu actions, timed
+  reveal and synthetic screenshots for light, dark and enlarged type.
+- **Remaining prevention gap.** Good source coverage. The Developer compiled
+  the Android tests. Tester still needs to run them independently, inspect
+  the captures and check real scrolling, search, sorting and navigation.
+
+### Dark queue label follow-up, December 15, 2026
+
+- **Incident/failure.** The first Moto run on e5d4a6067 passed all nine
+  synthetic Compose tests. Its dark live ticket screenshot still showed
+  black “Extracting coupon” text against #141414.
+- **First loss.** CandidateSessionCard in HomeScreen.kt placed the live
+  status directly on the background without choosing a foreground.
+- **Root cause.** Text inherited a black content color in the fixture.
+  The background alone did not supply its matching text color.
+- **Why previous process missed it.** The assertions found the label in
+  the semantics tree but did not measure its contrast. Inspection of the
+  generated PNG exposed the issue.
+- **Prevention added.** Use the theme’s onBackground color explicitly for
+  the live label. The default dark palette gives 17.2:1 calculated contrast
+  and the light palette gives 16.6:1. Queue actions and live announcements
+  are unchanged.
+- **Tests and evidence.** Java 17 passed the 17 focused tests, 1,506 full
+  suite tests with six skips and both debug assemblies after the fix.
+- **Remaining prevention gap.** Good source coverage. Tester must rerun the
+  corrected commit and inspect both live screenshots for legibility.
+
+### History introduction and expired palette, December 15, 2026
+
+[Product brief, revision 2](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** The phone capture showed a crowded History
+  introduction and a gray expired ticket with the same badge as Active.
+- **First loss.** HomeScreen.kt applied only 8 dp below the History
+  introduction. VaultTicket.kt reused the used stub gray and cream chip.
+- **Root cause.** The heading shared one vertical inset and status colors
+  only distinguished the fills. The expired state needed its own palette.
+- **Why previous process missed it.** The earlier tests checked labels and
+  actions on isolated tickets. They did not check status colors or spacing
+  between the heading and the first ticket on the actual screen.
+- **Prevention added.** Keep the top inset at 8 dp and give History 20 dp
+  below its introduction outside Search. Only Expired gets a navy body
+  and stub, rose badge, lighter secondary text and softer artwork. The
+  computed minimum supporting text contrast over the contour is 4.89:1.
+- **Tests and evidence.** VaultTicketComposeTest checks rendered colors
+  in both themes and protects Active, Used and Loading. Java 17 passed 17
+  focused tests, 1,506 full-suite tests with six skips and both debug builds.
+- **Remaining prevention gap.** Good source coverage. Tester must run the
+  new checks on the phone and compare the History spacing with the prior
+  capture. Color assertions alone cannot prove the entire layout.
+
+### Vault design system alignment, December 15, 2026
+
+[Product brief, revision 3](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** Expired tickets introduced a blue cast in the
+  black theme. All states had square outer corners.
+- **First loss.** VaultTicket.kt supplied local colors and a rectangular
+  path. WalletStack.kt supplied a fixed white menu icon.
+- **Root cause.** The reference guided the ticket geometry and palette
+  without checking the existing BrandShapes and BrandColors contracts.
+- **Why previous process missed it.** The previous screenshot assertions
+  enshrined the same literal colors as the renderer. They never checked
+  outer corners or menu visibility against either shared palette.
+- **Prevention added.** Apply the CouponCard radius to the outer corners,
+  keep the seam square and draw both cuts. Use neutral theme surfaces,
+  pill badges, a Divider contour and outline, a Stroke seam and OnSurface
+  menu icons. The minimum calculated contrast over the contour is 5.43:1
+  for supporting text and 10.94:1 for the icon.
+- **Tests and evidence.** VaultTicketComposeTest now samples the rendered
+  fills, badges, text, menu, corners and notches against independent
+  light and dark theme expectations. Java 17 passed 17 focused tests,
+  1,506 full-suite tests with six skips and both debug assemblies.
+- **Remaining prevention gap.** Good source coverage. Tester still needs
+  to inspect the phone captures in both themes. Separate audit findings
+  remain outside this change. OnboardingScreen.kt line 307 uses a 15 dp
+  demo ticket. CouponDetailScreen.kt line 441 uses an 18 dp offer shape.
+  SettingsScreen.kt line 528 uses custom green for the ready state.
+  ExtractionDashboard.kt lines 153, 162 and 218 use custom result colors.
+
+### Android design system and typography
+
+[Product brief, revision 1](../superpowers/specs/2026-12-15-design-system-audit.md) · December 15, 2026
+
+- **Incident/failure.** A coupon changed typeface and corner radius across
+  onboarding, Details and Vault. Scanner controls could disappear on white.
+- **First loss.** BrandTypography.DisplayHero selected a second family.
+  Legacy XML inherited system defaults or forced monospace. Local shapes,
+  text styles and tints bypassed the shared roles, including a white
+  shutter glyph on the dark theme's white primary button.
+- **Root cause.** Screens supplied their own versions of the same visual
+  roles. Camera and photo controls assumed a dark background even where
+  arbitrary image content could show through.
+- **Why previous process missed it.** The last review verified Vault only.
+  It did not compare legacy and Compose typography or exercise media
+  controls against bright images.
+- **Prevention added.** Use bundled DM Sans, weight and size for hierarchy,
+  0.1 and 0.2 sp tracking for medium and small labels, and equivalent XML
+  spacing in em. Use shared card, input and pill shapes. Pair controls
+  with their theme foregrounds and put media text over a strong scrim.
+  Preserve crop outlines, readiness decisions and dashboard thresholds.
+- **Tests and evidence.** Java 17 passed 17 focused tests and 1,506 tests
+  in the full debug suite with six skips. Both debug APKs assembled.
+  Checked 30 XML theme and text styles. The minimum calculated contrast
+  across 44 selected theme pairs was 5.44:1. White text over the preview
+  scrim on white measured 13.58:1 by calculation.
+- **Remaining prevention gap.** Source coverage is good. Independent
+  device checks must run DesignSystemAuditComposeTest in both themes,
+  inspect the 1.6× type sample, fallback glyphs and bright and dark
+  overlays. Synthetic images cannot prove live camera visibility on
+  every scene or glyph coverage on older Android releases.
+
+### Android typography checks on the phone, December 15, 2026
+
+[Design system brief, revision 1](../superpowers/specs/2026-12-15-design-system-audit.md)
+
+- **Incident/failure.** The first independent phone pass succeeded on
+  10 of 11 checks. DesignSystemAuditComposeTest rejected “Active 4”.
+- **First loss.** The layout assertion used hasVisualOverflow on the
+  semantics result of a horizontally scrolling tab.
+- **Root cause.** The reported paragraph used an unbounded width of
+  2,147,483,648 px. The actual line occupied 120.15 of 122 px and all
+  39 px of measured height. At 1.6× the line occupied 190.25 of 192 px.
+  Both images showed the complete label.
+- **Why previous process missed it.** JVM and build checks cannot measure
+  real Android text. The test stopped before writing the first capture.
+- **Prevention added.** Save captures before assertions. Verify complete
+  content, no ellipses, no line limit overflow and every line's positive
+  width and height within the measured box. Allow no pixel tolerance.
+- **Tests and evidence.** Both isolated phone tests passed with 18
+  synthetic captures across light and dark. Java 17 passed 17 focused
+  tests and 1,506 full-suite tests with six skips. Both debug assemblies
+  and whitespace checks passed. Production rendering stayed unchanged.
+- **Remaining prevention gap.** This checks the sampled labels at two
+  sizes on one phone. Other scripts and devices can differ.
+
+### Vault perforations and redeem code sizing, December 15, 2026
+
+[Product brief, revision 4](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** The painted seam hid the wallet background and
+  the 48 dp redeem section crowded the code under a 146 dp offer.
+- **First loss.** VaultTicket drew a dashed line on top of two filled
+  pieces. The stub and its reveal target each requested a 48 dp minimum.
+- **Root cause.** The side notches were cut from the clip, but the small
+  openings had no geometry. The code section ignored the measured offer.
+- **Why previous process missed it.** Existing captures had a uniform
+  background and checked the side notches, colors and text. They did
+  not check the small openings, height ratio or taps near both edges.
+- **Prevention added.** Clip matching halves of 4 dp circles through
+  all ticket layers. Distribute the holes about 8 dp apart and rotate
+  the lower edge with the Used stub. Size the stub from the measured
+  offer divided by the golden ratio. Cap the proportional calculation
+  at 200 dp of offer height and allow wrapped code to grow further.
+  Pass the minimum height through to the centered reveal target.
+- **Tests and evidence.** Java 17 passed 17 focused tests and 1,506
+  full-suite tests with six skips. Debug and instrumentation APKs built.
+  VaultTicketComposeTest now checks both edges against a two-color
+  background, the opaque bridges, the ratio without tilt or gap, both
+  tap locations and clearance below a wrapped Used code at 1.6× type.
+- **Remaining prevention gap.** Independent phone execution and visual
+  inspection are pending. Density and rotation can affect antialiasing
+  at the rims. The pixel checks sample the openings and bridges inside
+  those boundaries.
+
+### Vault search and optional model setup, December 15, 2026
+
+[Product brief, revision 1](../superpowers/specs/2026-12-15-vault-search-model-setup.md) · [Screen inventory](ui-state-matrix.md#android-screen-inventory-december-15-2026)
+
+- **Incident/failure.** Search occupied a separate row and empty results
+  could blame filters even with none applied. Adding a model could end
+  without feedback or leave installation and readiness unclear.
+- **First loss.** HomeScreen rendered the second search entry and reused
+  one empty branch. The setup launchers dropped null picker results,
+  and the panels lacked a safe mapping from setup outcomes to actions.
+- **Root cause.** The UI conflated empty scopes, queries and filters.
+  Model setup mixed file presence, selection and device health, and a
+  missing browser could interrupt the terms dialog.
+- **Why previous process missed it.** Ticket rendering and management
+  tests did not exercise search transitions, cancelled pickers, denied
+  browser launches or how a failed health check appears in settings.
+- **Prevention added.** Keep one Home search owner and preserve its
+  origin. Render distinct empty actions. Convert setup outcomes to
+  app-authored messages with retry, alternative file or device check.
+  Keep terms acceptance independent of opening the model page.
+- **Tests and evidence.** Java 17 passed 23 focused tests and 1,510
+  full-suite tests with six skips. Debug and instrumentation APKs built.
+  VaultSearchComposeTest and ModelSetupComposeTest exercise production
+  controls with synthetic callbacks and save screenshots in target cache.
+- **Remaining prevention gap.** Independent device execution is pending.
+  Synthetic states cannot prove provider behavior, model compatibility
+  or an actual transfer. Manager messages can change, so unfamiliar
+  failures use generic recovery. The inventory records the remaining
+  missing-record, analytics, capture and external-entry gaps.
+
+### Screen state recovery, December 15, 2026
+
+[Product brief, revision 1](../superpowers/specs/2026-12-15-screen-state-recovery.md) · [All 25 destinations](ui-state-matrix.md#android-screen-inventory-december-15-2026)
+
+- **Incident/failure.** A missing coupon deep link left the phone spinning.
+  Vault could appear empty during startup. Several file, camera, sharing
+  and settings failures ended silently or with a short-lived toast.
+  Batch screens could navigate or report success before work finished.
+- **First loss.** HomeViewModel seeded the collection with an empty list.
+  DetailViewModel used null both before and after a missing lookup.
+  Picker and shared-entry callbacks discarded missing results. Individual
+  previews acquired camera resources outside their error handlers.
+- **Root cause.** Presentation did not separate loading, absence, failure
+  and completion. The screen could lose the result or outlive the camera
+  attempt that produced it. Restoring an action can repeat a write.
+- **Why previous process missed it.** Happy-path rendering checked populated
+  data and models. It missed a deleted ID, blocked providers, delayed frames
+  after disposal, rapid taps and the interval before a batch save completes.
+- **Prevention added.** Home, Details, Analytics and policy screens use
+  ScreenRecovery to track reads. Retry restarts failed reads. Vault startup
+  reconciliation runs once. Settings shows backup, notification and cleanup
+  outcomes. A chooser retry cannot itself restore data. MainActivity, Scanner,
+  Batch scanner and Unified upload provide safe feedback on failed or partial
+  input. CameraRecovery scopes use cases to each preview. Smart, QR, scanner
+  and unified capture expose permission, binding and capture recovery.
+  Failed saves direct users to inspect the Vault. A batch may already have
+  written some coupons. Claim, extraction, QR save and repository policies
+  are unchanged.
+- **Tests and evidence.** Java 17 passed 27 focused tests and 1,522 full-suite
+  tests with six skips. Both debug APKs built. Candidate invariants, the
+  registration inventory and diff checks passed. ScreenRecoveryTest exercises
+  read failures, cancellation, shared intake, preparation, duplicate taps,
+  QR restoration and late frame release.
+- **Remaining prevention gap.** Quality is good at the presentation boundary.
+  Independent phone verification of ScreenRecoveryComposeTest and
+  CameraRecoveryComposeTest is pending. Synthetic callbacks cannot prove
+  every camera or provider combination. Upstream failures returned as
+  consistent empty data remain indistinguishable from genuinely empty reads.
+  Keep real restores and uncertain writes out of recovery testing.
+
+### Recovery callback corrections, December 15, 2026
+
+[Product brief, revision 2](../superpowers/specs/2026-12-15-screen-state-recovery.md) · [Screen inventory](ui-state-matrix.md#android-screen-inventory-december-15-2026)
+
+- **Incident/failure.** Independent review found delayed smart camera results,
+  empty Android shares and unreadable batch metadata could still bypass the
+  intended feedback. All 22 phone checks on the preceding commit passed.
+- **First loss.** The two smart camera view models accepted results after
+  a preview had ended. MainActivity lost the share action when the owner
+  returned None. The batch picker guarded launch but missed provider errors
+  while reading the selected files.
+- **Root cause.** The active preview did not own every photo, crop and text
+  observation. The delivery and picker boundaries did not carry enough
+  context to distinguish missing input from an ordinary launch or dismissal.
+- **Why previous process missed it.** The earlier checks used simulated
+  frame disposal and chooser launch failures. They did not delay the actual
+  saved-photo callbacks, replace an analyzer during a crop, distinguish an
+  empty share or inject a failure halfway through reading a batch.
+- **Prevention added.** SmartCamera and SmartCapture invalidate pending work
+  before navigation. Each preview owns its analyzer observations, and a
+  replacement drops stale callbacks, crop fallbacks and errors. MainActivity
+  retains the share kind while awaiting the existing owner. Batch selection
+  propagates provider failures and cancellation. Only a fresh picker result
+  can replace the selection after an access error.
+- **Tests and evidence.** Java 17 passed 22 focused tests and 1,529 full-suite
+  tests with six skips. Debug and instrumentation builds, candidate invariants
+  and diff checks passed. CameraOwnershipTest delays actual camera callbacks
+  and crop completions. BatchSelectedImageManagerTest uses a provider that
+  denies, rejects or cancels metadata access. ScreenRecoveryTest checks
+  empty shares and ordinary launches separately.
+- **Remaining prevention gap.** Quality is good at the tested boundaries.
+  Independent phone verification of this correction remains pending.
+  Synthetic delays and provider failures cannot cover all device timing.
+
+### Extraction motion and decorative card edges, December 15, 2026
+
+- **Incident/failure.** The blank Queue ticket gave little sense of what
+  the app was reading. Upload used a separate progress bar. Heavy outlines
+  and raised examples competed with interactive controls.
+- **First loss.** VaultTicket skipped both content slots while loading.
+  CouponReadingScreen had no field layout. Individual panels reused
+  control outlines or local elevation for decoration.
+- **Root cause.** The loading state lacked a presentation shared with
+  uploads and an explicit condition for motion. Card edges shared styling
+  with controls that need higher contrast.
+- **Why previous process missed it.** Earlier tests checked still images,
+  ticket geometry and actions. A blank ticket could pass them. They never
+  compared frames or exercised a change in the motion setting.
+- **Prevention added.** One draw-time phase crosses the five field masks
+  per live ticket. The status owns the polite announcement. Background
+  handoff, paused screens and zero animation scale leave static masks.
+  Decorative edges use 8% foreground opacity. Only raised onboarding
+  examples use the new 2 dp elevation. The ticket path still cuts holes
+  through both halves. Control, warning and selection roles are unchanged.
+- **Tests and evidence.** Tester passed 24 recovery phone tests on the
+  previous commit 5ccb4110. For revision 5, Java 17 passed eight focused
+  and 1,529 full-suite tests with six skips. The debug and Android test
+  builds, candidate invariants and diff checks passed. The new controlled
+  clock tests compare 32 frames per theme at 48 ms intervals, check each
+  mask and stationary surroundings, and exercise the foreground deadline,
+  larger text, motion settings, lifecycle and actions.
+- **Remaining prevention gap.** Host checks cover build and regression
+  safety. The new animation still needs independent phone playback and
+  visual acceptance. Frame comparisons alone cannot establish smoothness
+  under real extraction load. No processing or save policy changed.
+
+### Vault startup correction, December 15, 2026
+
+- **Incident/failure.** The installed 54de817a build crashed entering the
+  Vault on the phone. The separate QA build reproduced the same SlotTable
+  exception after skipping onboarding. The orchestrator restored the
+  working main app.
+- **First loss.** HomeScreen returned from an inline Column while loading
+  or showing a read failure. Scaffold could fail before the first saved
+  collection appeared. Batch save feedback had the same defect.
+- **Root cause.** In the debug bytecode both paths opened five replaceable
+  groups and closed six. The early exit and shared layout cleanup closed
+  an extra group. The separate shared reading branch was balanced.
+- **Why previous process missed it.** Isolated controls and state tests
+  never launched MainActivity with onboarding complete. The header alone
+  cannot prove the content composed.
+- **Prevention added.** Use mutually exclusive branches in Home and Batch
+  Scanner. Preserve file feedback, save priority and shared reading. The new
+  MainActivityStartupTest guards the exact isolated QA package, restores
+  the onboarding preference and requires resolved tabs and content through
+  recreation, relaunch and a round trip to an unavailable coupon.
+- **Tests and evidence.** Traversing compiled debug paths with javap after
+  the change showed four opens and four closes for Home reading and batch
+  save feedback, eight of each for shared reading. Java 17 passed 18 focused
+  and 1,529 full-suite tests with six skips. Both debug assemblies, candidate
+  invariants and diff checks passed.
+- **Remaining prevention gap.** The generated paths are balanced. Independent
+  phone startup proof remains pending. Hilt instrumentation substitutes the
+  application and initializes a test WorkManager, so retain a separate
+  installed-app launch check. No coupon or processing rules changed.
+
+## 2026-12-15 — Vault and measured recovery integration
+
+The UI and extraction fixes reached separate local branches. The [integration brief](../superpowers/specs/2026-12-15-vault-gemma-integration.md) joins the Vault startup correction with measured recovery revision 9. Keep dark launch styling in the shared parent, light navigation flags in qualified resources and DM Sans on the application styles. File comparisons against both parents protect the two histories. All 39 focused Java 17 tests passed. The full debug suite passed 1,566 tests and skipped six. Both debug assemblies and candidate invariants passed with all three automatic save flags off. The Android launch test was compiled. Live launch, recognition timing and reviewed saves on this combined build remain unverified.

@@ -6,14 +6,12 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
@@ -23,9 +21,10 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.coupontracker.util.*
 import kotlin.math.max
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandColors
 
 /**
  * Comprehensive dashboard for extraction performance monitoring
@@ -130,7 +129,7 @@ fun ExtractionDashboard(
 }
 
 @Composable
-private fun SystemOverviewCards(systemPerformance: SystemPerformance) {
+internal fun SystemOverviewCards(systemPerformance: SystemPerformance) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -150,7 +149,7 @@ private fun SystemOverviewCards(systemPerformance: SystemPerformance) {
             value = "${(systemPerformance.overallSuccessRate * 100).toInt()}%",
             icon = Icons.Default.CheckCircle,
             color = if (systemPerformance.overallSuccessRate > 0.8f) 
-                Color(0xFF4CAF50) else Color(0xFFFF9800),
+                BrandColors.Success else BrandColors.Warning,
             modifier = Modifier.weight(1f)
         )
 
@@ -159,7 +158,7 @@ private fun SystemOverviewCards(systemPerformance: SystemPerformance) {
             title = "Best Method",
             value = systemPerformance.topPerformingMethod?.name?.replace("_", " ") ?: "N/A",
             icon = Icons.Default.Star,
-            color = Color(0xFFFFD700),
+            color = BrandColors.OnSurface,
             modifier = Modifier.weight(1f)
         )
     }
@@ -168,6 +167,7 @@ private fun SystemOverviewCards(systemPerformance: SystemPerformance) {
 @Composable
 private fun LearningProgressCard(learningProgress: LearningProgress) {
     Card(
+        shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -215,7 +215,7 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
                     value = "${(learningProgress.improvementRate * 100).toInt()}%",
                     icon = Icons.Default.TrendingUp,
                     color = if (learningProgress.improvementRate > 0) 
-                        Color(0xFF4CAF50) else Color(0xFFFF5722)
+                        BrandColors.Success else BrandColors.Error
                 )
             }
         }
@@ -225,6 +225,7 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
 @Composable
 private fun PerformanceTrendChart(trends: List<TrendPoint>) {
     Card(
+        shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -272,6 +273,7 @@ private fun MethodPerformanceCard(
     onClick: () -> Unit
 ) {
     Card(
+        shape = BrandShapes.CardShape,
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
@@ -311,7 +313,7 @@ private fun MethodPerformanceCard(
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = FontWeight.Bold,
                         color = if (performance.successRate > 0.8f) 
-                            Color(0xFF4CAF50) else Color(0xFFFF9800)
+                            BrandColors.Success else BrandColors.Warning
                     )
                     
                     Spacer(modifier = Modifier.width(8.dp))
@@ -342,6 +344,7 @@ private fun MethodDetailCard(
     performance: MethodPerformance
 ) {
     Card(
+        shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer
@@ -406,6 +409,7 @@ private fun OptimizationControls(
     onOptimizeLearning: () -> Unit
 ) {
     Card(
+        shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
@@ -477,9 +481,11 @@ private fun MetricCard(
     modifier: Modifier = Modifier
 ) {
     Card(
+        shape = BrandShapes.CardShape,
         modifier = modifier,
         colors = CardDefaults.cardColors(
-            containerColor = color.copy(alpha = 0.1f)
+            containerColor = BrandColors.Surface,
+            contentColor = BrandColors.OnSurface
         )
     ) {
         Column(
@@ -583,7 +589,7 @@ private fun FieldAccuracyBar(
         LinearProgressIndicator(
             progress = accuracy,
             modifier = Modifier.fillMaxWidth(),
-            color = if (accuracy > 0.8f) Color(0xFF4CAF50) else Color(0xFFFF9800)
+            color = if (accuracy > 0.8f) BrandColors.Success else BrandColors.Warning
         )
         
         Spacer(modifier = Modifier.height(8.dp))

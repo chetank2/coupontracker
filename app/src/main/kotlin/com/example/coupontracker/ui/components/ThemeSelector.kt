@@ -20,7 +20,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
@@ -63,7 +62,7 @@ fun ThemeSelector(
                 ) {
                     Text(
                         stringResource(label),
-                        style = BrandTypography.LabelSmall.copy(letterSpacing = 0.sp),
+                        style = BrandTypography.LabelSmall,
                         color = if (selected) colors.onSecondaryContainer else colors.onSurfaceVariant,
                     )
                 }

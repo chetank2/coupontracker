@@ -1,22 +1,20 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.Manifest
-import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -25,7 +23,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
@@ -43,6 +40,7 @@ import com.example.coupontracker.ui.viewmodel.SelectedImage
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
+import com.example.coupontracker.ui.theme.BrandShapes
 
 /**
  * Screen for batch scanning of multiple coupons
@@ -61,13 +59,24 @@ fun BatchScannerScreen(
     LaunchedEffect(intakeBatchId) { intakeBatchId?.let(viewModel::consumeIntakeBatch) }
 
     // Camera permission state
-    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
+    var denied by remember { mutableStateOf(false) }
+    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA) { granted ->
+        denied = !granted
+        if (granted) navController.navigate(Screen.UnifiedCamera.route)
+    }
+    val choice = remember { FileChoice() }
+    var chosePdf by remember { mutableStateOf(false) }
+    val shared by viewModel.shared.collectAsState()
+    val busy = uiState.isProcessing || uiState.isSaving || uiState.saveFailed || uiState.saved
+    val canScan = !busy && shared != SharedRead.Reading && uiState.selectedImages.isNotEmpty() && uiState.processedCoupons.isEmpty() &&
+        uiState.processingSessionIds.isEmpty()
 
     // Image picker launcher for multiple images
     val multipleImagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        if (uris.isNotEmpty()) {
+        chosePdf = false
+        choice.receiveBatch(uris) {
             uris.forEach { uri ->
                 try {
                     context.contentResolver.takePersistableUriPermission(
@@ -75,7 +84,7 @@ fun BatchScannerScreen(
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 } catch (e: SecurityException) {
-                    Log.w("BatchScannerScreen", "Unable to persist permission for uri=$uri", e)
+                    Log.w("BatchScannerScreen", "Using temporary file access")
                 }
             }
             viewModel.addImages(uris)
@@ -86,15 +95,15 @@ fun BatchScannerScreen(
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let {
-            viewModel.addPdf(it)
-        }
+        chosePdf = true
+        choice.receiveBatch(uri, viewModel::addPdf)
     }
 
-    // Reset state when leaving the screen
-    DisposableEffect(Unit) {
-        onDispose {
-            viewModel.resetState()
+    // Navigation and rotation can dispose this composition while the batch is still active.
+    LaunchedEffect(uiState.saved) {
+        if (uiState.saved) {
+            Toast.makeText(context, "All coupons saved", Toast.LENGTH_SHORT).show()
+            navController.popBackStack()
         }
     }
 
@@ -108,7 +117,7 @@ fun BatchScannerScreen(
                     }
                 },
                 actions = {
-                    if (uiState.selectedImages.isNotEmpty()) {
+                    if (canScan) {
                         IconButton(
                             onClick = { viewModel.clearImages() }
                         ) {
@@ -119,7 +128,7 @@ fun BatchScannerScreen(
             )
         },
         floatingActionButton = {
-            if (uiState.selectedImages.isNotEmpty()) {
+            if (canScan) {
                 ExtendedFloatingActionButton(
                     onClick = { viewModel.processImages() },
                     icon = { Icon(Icons.Default.Scanner, contentDescription = null) },
@@ -135,155 +144,176 @@ fun BatchScannerScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            val usingFallback = viewModel.isOcrFallbackActive()
-
-            if (usingFallback) {
-                BatchScanningFallbackBanner(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .weight(1f, fill = true)
-            ) {
-                val batchScanningSupported = viewModel.isBatchScanningSupported()
-
-                if (!batchScanningSupported && uiState.selectedImages.isNotEmpty() && !uiState.isProcessing) {
-                    // Show warning about batch scanning unavailability
-                    BatchScanningUnavailableWarning(
-                        onUseSingleScan = {
-                            Toast.makeText(context, "Please use single scan mode", Toast.LENGTH_SHORT).show()
-                            navController.popBackStack()
-                        },
-                        onClearImages = {
-                            viewModel.clearImages()
-                        }
-                    )
-                } else when {
-                uiState.isProcessing -> {
-                    // Show loading indicator
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            CircularProgressIndicator()
-                            Spacer(modifier = Modifier.height(16.dp))
-                            val currentLabel = uiState.currentlyProcessingImage?.displayName
-                            Text(
-                                text = buildString {
-                                    append("Processing ${uiState.processedCount}/${uiState.selectedImages.size} images")
-                                    if (!currentLabel.isNullOrBlank()) {
-                                        append("\n")
-                                        append(currentLabel)
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodyLarge,
-                                textAlign = TextAlign.Center
-                            )
+            if (uiState.isSaving || uiState.saveFailed || uiState.saved) {
+                BatchSaveFeedback(uiState.isSaving, uiState.saveFailed) { navController.popBackStack() }
+            } else {
+                Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                    SharedFeedback(shared)
+                    FileFeedback(choice) {
+                        choice.open {
+                            if (chosePdf) pdfPickerLauncher.launch("application/pdf")
+                            else multipleImagePickerLauncher.launch(arrayOf("image/*"))
                         }
                     }
+                    if (denied && !cameraPermissionState.status.isGranted) {
+                        PermissionHelp("Allow camera access or choose a file") { cameraPermissionState.launchPermissionRequest() }
+                    }
                 }
-                uiState.processingSessionIds.isNotEmpty() -> {
-                    Column(
+                if (shared != SharedRead.Reading) {
+                    if (uiState.error != null) {
+                        ScreenMessage("Couldn’t finish scanning", "Check the selected files and scan again, or choose another image.")
+                    }
+                    val usingFallback = viewModel.isOcrFallbackActive() && uiState.error == null && !busy
+                    if (!usingFallback && uiState.notice != null && uiState.error == null) {
+                        ScreenMessage("Scanning options changed", "Check the reader settings if results are incomplete.")
+                    }
+
+                    if (usingFallback) {
+                        BatchScanningFallbackBanner(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                        )
+                    }
+
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .weight(1f, fill = true)
                     ) {
-                        Text(
-                            text = "Batch accepted",
-                            style = MaterialTheme.typography.headlineSmall
-                        )
-                        Text(
-                            text = "Open an image to edit the coupon details.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        uiState.processingSessionIds.forEachIndexed { index, sessionId ->
-                            OutlinedButton(
-                                onClick = {
-                                    navController.navigate(Screen.CandidateSession.createRoute(sessionId))
+                        val batchScanningSupported = viewModel.isBatchScanningSupported()
+
+                        if (!batchScanningSupported && uiState.selectedImages.isNotEmpty() && !uiState.isProcessing) {
+                            // Show warning about batch scanning unavailability
+                            BatchScanningUnavailableWarning(
+                                onUseSingleScan = {
+                                    Toast.makeText(context, "Please use single scan mode", Toast.LENGTH_SHORT).show()
+                                    navController.popBackStack()
                                 },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Open image ${index + 1}")
+                                onClearImages = {
+                                    viewModel.clearImages()
+                                }
+                            )
+                        } else when {
+                            uiState.isProcessing -> {
+                                // Show loading indicator
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        CircularProgressIndicator()
+                                        Spacer(modifier = Modifier.height(16.dp))
+                                        val currentLabel = uiState.currentlyProcessingImage?.displayName
+                                        Text(
+                                            text = buildString {
+                                                append("Processing ${uiState.processedCount}/${uiState.selectedImages.size} images")
+                                                if (!currentLabel.isNullOrBlank()) {
+                                                    append("\n")
+                                                    append(currentLabel)
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                            uiState.processingSessionIds.isNotEmpty() -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(24.dp),
+                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = "Batch accepted",
+                                        style = MaterialTheme.typography.headlineSmall
+                                    )
+                                    Text(
+                                        text = "Open an image to edit the coupon details.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    uiState.processingSessionIds.forEachIndexed { index, sessionId ->
+                                        OutlinedButton(
+                                            onClick = {
+                                                navController.navigate(Screen.CandidateSession.createRoute(sessionId))
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Open image ${index + 1}")
+                                        }
+                                    }
+                                }
+                            }
+                            uiState.processedCoupons.isNotEmpty() -> {
+                                // Show processed coupons
+                                ProcessedCouponsView(
+                                    coupons = uiState.processedCoupons,
+                                    imageStatuses = uiState.imageProcessingStatuses,
+                                    onSaveAll = viewModel::saveAllCoupons,
+                                    onEditCoupon = { index ->
+                                        // Navigate to CouponFormScreen with the coupon image
+                                        val coupon = uiState.processedCoupons[index]
+                                        coupon.imageUri?.let { imageUri ->
+                                            navController.navigate(
+                                                Screen.CouponForm.createRoute(
+                                                    imageUri = imageUri,
+                                                    isBatchMode = true,
+                                                    sourceType = com.example.coupontracker.domain.processing.SourceType.BATCH
+                                                )
+                                            )
+                                        }
+                                    },
+                                    onRemoveCoupon = { index ->
+                                        viewModel.removeCoupon(index)
+                                    },
+                                    onScanMore = {
+                                        viewModel.resetProcessedCoupons()
+                                    }
+                                )
+                            }
+                            uiState.selectedImages.isEmpty() -> {
+                                // Show empty state with options to add images
+                                EmptyBatchScannerView(
+                                    onAddFromGallery = {
+                                        choice.open { multipleImagePickerLauncher.launch(arrayOf("image/*")) }
+                                    },
+                                    onAddFromCamera = {
+                                        if (cameraPermissionState.status.isGranted) {
+                                            navController.navigate(Screen.UnifiedCamera.route)
+                                        } else {
+                                            denied = !launchAvailable { cameraPermissionState.launchPermissionRequest() }
+                                        }
+                                    },
+                                    onAddFromPdf = {
+                                        choice.open { pdfPickerLauncher.launch("application/pdf") }
+                                    }
+                                )
+                            }
+                            else -> {
+                                // Show selected images
+                                SelectedImagesView(
+                                    images = uiState.selectedImages,
+                                    onRemoveImage = { index ->
+                                        viewModel.removeImage(index)
+                                    },
+                                    onAddMore = {
+                                        choice.open { multipleImagePickerLauncher.launch(arrayOf("image/*")) }
+                                    }
+                                )
                             }
                         }
                     }
-                }
-                uiState.processedCoupons.isNotEmpty() -> {
-                    // Show processed coupons
-                    ProcessedCouponsView(
-                        coupons = uiState.processedCoupons,
-                        imageStatuses = uiState.imageProcessingStatuses,
-                        onSaveAll = {
-                            viewModel.saveAllCoupons()
-                            Toast.makeText(context, "All coupons saved", Toast.LENGTH_SHORT).show()
-                            navController.popBackStack()
-                        },
-                        onEditCoupon = { index ->
-                            // Navigate to CouponFormScreen with the coupon image
-                            val coupon = uiState.processedCoupons[index]
-                            coupon.imageUri?.let { imageUri ->
-                                navController.navigate(
-                                    Screen.CouponForm.createRoute(
-                                        imageUri = imageUri,
-                                        isBatchMode = true,
-                                        sourceType = com.example.coupontracker.domain.processing.SourceType.BATCH
-                                    )
-                                )
-                            }
-                        },
-                        onRemoveCoupon = { index ->
-                            viewModel.removeCoupon(index)
-                        },
-                        onScanMore = {
-                            viewModel.resetProcessedCoupons()
-                        }
-                    )
-                }
-                uiState.selectedImages.isEmpty() -> {
-                    // Show empty state with options to add images
-                    EmptyBatchScannerView(
-                        onAddFromGallery = {
-                            multipleImagePickerLauncher.launch(arrayOf("image/*"))
-                        },
-                        onAddFromCamera = {
-                            if (cameraPermissionState.status.isGranted) {
-                                navController.navigate(Screen.UnifiedCamera.route)
-                            } else {
-                                cameraPermissionState.launchPermissionRequest()
-                            }
-                        },
-                        onAddFromPdf = {
-                            pdfPickerLauncher.launch("application/pdf")
-                        }
-                    )
-                }
-                else -> {
-                    // Show selected images
-                    SelectedImagesView(
-                        images = uiState.selectedImages,
-                        onRemoveImage = { index ->
-                            viewModel.removeImage(index)
-                        },
-                        onAddMore = {
-                            multipleImagePickerLauncher.launch(arrayOf("image/*"))
-                        }
-                    )
                 }
             }
         }
     }
-}
 }
 
 
@@ -434,7 +464,7 @@ fun EmptyBatchScannerView(
 ) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
+            .fillMaxSize().verticalScroll(rememberScrollState())
             .padding(16.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
@@ -561,7 +591,7 @@ fun ImageItem(
         modifier = Modifier
             .fillMaxWidth()
             .height(120.dp),
-        shape = RoundedCornerShape(8.dp)
+        shape = BrandShapes.CardShape
     ) {
         Box(
             modifier = Modifier.fillMaxSize()
@@ -603,8 +633,8 @@ fun ImageItem(
                     .padding(4.dp)
                     .size(32.dp)
                     .background(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(16.dp)
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = BrandShapes.PillShape
                     )
             ) {
                 Icon(
@@ -619,8 +649,8 @@ fun ImageItem(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .background(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                        shape = RoundedCornerShape(topEnd = 8.dp)
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = BrandShapes.Sharp.copy(topEnd = BrandShapes.Small.topEnd)
                     )
                     .padding(horizontal = 8.dp, vertical = 4.dp)
             ) {
@@ -717,7 +747,7 @@ fun CouponItem(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(8.dp)
+        shape = BrandShapes.CouponCard
     ) {
         Row(
             modifier = Modifier
@@ -727,7 +757,7 @@ fun CouponItem(
             Box(
                 modifier = Modifier
                     .size(72.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .clip(BrandShapes.Small)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 coupon.imageUri?.let { imageUri ->
@@ -886,7 +916,7 @@ fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
                             text = if (status.success) {
                                 "${status.couponsFound} coupon(s) extracted"
                             } else {
-                                status.message ?: "Extraction failed"
+                                "Couldn’t read this image. Try a clearer copy."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -895,5 +925,18 @@ fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun BatchSaveFeedback(saving: Boolean, failed: Boolean, back: () -> Unit) {
+    when {
+        saving -> ScreenMessage("Saving coupons…")
+        failed -> ScreenMessage(
+            "Couldn’t save every coupon",
+            "Some coupons may already be saved. Check the Vault before adding any again.",
+            "Go back", back,
+        )
+        else -> ScreenMessage("Coupons saved")
     }
 }

@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.activity
 
+import androidx.compose.runtime.*
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -34,6 +38,7 @@ class MainActivity : ComponentActivity() {
 
     private val TAG = "MainActivity"
 
+    private var shareFailed by mutableStateOf(false)
     private val navigationReady = CompletableDeferred<NavController>()
 
     @Inject
@@ -58,6 +63,7 @@ class MainActivity : ComponentActivity() {
                     val navController = rememberNavController()
 
                     AppNavigation(navController = navController)
+                    if (shareFailed) ShareFailureDialog { shareFailed = false }
                     LaunchedEffect(navController) {
                         navController.currentBackStackEntryFlow.first()
                         navigationReady.complete(navController)
@@ -81,7 +87,14 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleSharedContent(intent: Intent) {
-        val submission = externalIntentOwner.submit(intent)
+        val isShare = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
+        shareFailed = false
+        val submission = try {
+            externalIntentOwner.submit(intent)
+        } catch (_: RuntimeException) {
+            shareFailed = true
+            return
+        }
         lifecycleScope.launch {
             when (val accepted = submission.await()) {
                 is ExternalCouponIntent.CouponDeepLink -> navigateWhenReady(
@@ -100,9 +113,7 @@ class MainActivity : ComponentActivity() {
                     }
                     navigateWhenReady(route, singleTop = true)
                 }
-                is ExternalCouponIntent.Failed ->
-                    Log.e(TAG, "External coupon delivery failed code=${accepted.code}")
-                ExternalCouponIntent.None -> Unit
+                is ExternalCouponIntent.Failed, ExternalCouponIntent.None -> shareFailed = showShareFailure(accepted, isShare)
             }
         }
     }
@@ -117,4 +128,17 @@ class MainActivity : ComponentActivity() {
     companion object {
         const val EXTRA_COUPON_ID = "couponId"
     }
+}
+
+internal fun showShareFailure(delivery: ExternalCouponIntent, isShare: Boolean) =
+    delivery is ExternalCouponIntent.Failed || (isShare && delivery == ExternalCouponIntent.None)
+
+@Composable
+internal fun ShareFailureDialog(dismiss: () -> Unit) {
+    AlertDialog(
+        onDismissRequest = dismiss,
+        title = { Text("Couldn’t open the share") },
+        text = { Text("Share it again from the original app or add the coupon manually in the Vault.") },
+        confirmButton = { TextButton(onClick = dismiss) { Text("Dismiss") } },
+    )
 }

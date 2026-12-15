@@ -51,6 +51,7 @@ import com.example.coupontracker.ui.theme.BrandTypography
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import com.example.coupontracker.ui.theme.BrandColors
 
 /**
  * A unified coupon form component that ensures consistent input fields
@@ -314,9 +315,9 @@ internal fun reviewDateLabel(date: String): String {
 }
 
 @Composable
-private fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean, hint: String?, onClick: () -> Unit) {
+internal fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean, hint: String?, onClick: () -> Unit) {
     val missing = review && date.isBlank()
-    val amber = androidx.compose.ui.graphics.Color(0xFF99560F)
+    val warning = BrandColors.Warning
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
@@ -324,7 +325,7 @@ private fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean,
         shape = BrandShapes.InputShape,
         color = colors.surface,
         contentColor = colors.onSurface,
-        border = BorderStroke(BrandSpacing.Hairline, if (missing) amber else colors.outlineVariant),
+        border = BorderStroke(BrandSpacing.Hairline, if (missing) warning else colors.outlineVariant),
     ) {
         Column(Modifier.padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall)) {
             Text(
@@ -342,7 +343,7 @@ private fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean,
                     else -> date.ifBlank { stringResource(R.string.ticket_wallet_form_select_date) }
                 },
                 style = BrandTypography.BodyLarge,
-                color = if (missing) amber else colors.onSurface,
+                color = if (missing) warning else colors.onSurface,
                 fontWeight = if (missing) FontWeight.SemiBold else null
             )
         }
@@ -376,7 +377,7 @@ private fun CouponFormSection(title: String, panel: Boolean, content: @Composabl
         shape = BrandShapes.CardShape,
         color = colors.surface,
         contentColor = colors.onSurface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+        border = decorativeCardBorder(),
     ) {
         Column(
             modifier = Modifier.padding(BrandSpacing.Medium),

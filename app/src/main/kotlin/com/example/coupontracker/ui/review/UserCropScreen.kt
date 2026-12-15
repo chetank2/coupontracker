@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -54,6 +53,8 @@ import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.BrandIconButton
 import com.example.coupontracker.ui.theme.BrandTypography
 import kotlin.math.roundToInt
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -143,10 +144,10 @@ fun UserCropScreen(
 }
 
 @Composable
-private fun CropPreview(state: UserCropUiState, modifier: Modifier = Modifier) {
+internal fun CropPreview(state: UserCropUiState, modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF292929)).padding(8.dp),
+        modifier = modifier.fillMaxWidth().clip(BrandShapes.CouponCard)
+            .background(BrandColors.SurfaceVariant).padding(8.dp),
         contentAlignment = Alignment.Center,
     ) {
         if (state.sourceWidth > 0 && state.sourceHeight > 0) {

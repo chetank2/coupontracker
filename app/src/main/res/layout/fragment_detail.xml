@@ -102,7 +102,7 @@
                             android:textAppearance="?attr/textAppearanceTitleLarge"
                             android:textColor="@color/black"
                             android:textStyle="bold"
-                            android:fontFamily="monospace"
+                            android:fontFamily="@font/dm_sans_variable"
                             android:textIsSelectable="true"
                             tools:text="8CREDDR25WDH9QDHDK4" />
 

@@ -48,6 +48,8 @@ object BrandColors {
         val OnErrorContainer: Color,
         val Info: Color,
     ) {
+        val CardKeyline: Color get() = OnSurface.copy(alpha = 0.08f)
+
         // Legacy aliases for any consumer that still references "Primary".
         val Primary: Color get() = Accent
         val PrimaryVariant: Color get() = AccentVariant
@@ -156,9 +158,12 @@ private fun variableFont(resourceId: Int, weight: FontWeight) = Font(
     variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
 )
 
-val DisplayFamily: FontFamily = FontFamily(
-    variableFont(R.font.playfair_display_variable, FontWeight.Normal),
-)
+/** Fixed contrast over user images, independent of the surrounding theme. */
+internal object MediaOverlay {
+    val Backdrop = Color.Black
+    val Scrim = Backdrop.copy(alpha = 0.82f)
+    val OnScrim = Color.White
+}
 
 val BodyFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
     FontFamily(
@@ -172,12 +177,12 @@ val BodyFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
     FontFamily(Font(R.font.dm_sans_variable))
 }
 
-/** Apply tabular figures to any numeric body / title / label style. */
+/** Request tabular figures when supported by the resolved face. */
 fun TextStyle.tabularNumerals(): TextStyle = copy(fontFeatureSettings = "tnum")
 
 object BrandTypography {
     val DisplayHero = TextStyle(
-        fontFamily = DisplayFamily,
+        fontFamily = BodyFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 72.sp,
         lineHeight = 76.sp,
@@ -237,11 +242,11 @@ object BrandTypography {
     )
     val LabelMedium = TextStyle(
         fontFamily = BodyFamily, fontWeight = FontWeight.Medium,
-        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.4.sp,
+        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.1.sp,
     )
     val LabelSmall = TextStyle(
         fontFamily = BodyFamily, fontWeight = FontWeight.Medium,
-        fontSize = 10.sp, lineHeight = 14.sp, letterSpacing = 1.6.sp,
+        fontSize = 10.sp, lineHeight = 14.sp, letterSpacing = 0.2.sp,
     )
 }
 
@@ -302,6 +307,7 @@ object BrandElevation {
 
     // Component-specific
     val CardElevation             = None
+    val RaisedCard                = Lifted
     val FabElevation              = Hero
     val FloatingActionButtonElevation = FabElevation
     val BottomSheetElevation      = Subtle

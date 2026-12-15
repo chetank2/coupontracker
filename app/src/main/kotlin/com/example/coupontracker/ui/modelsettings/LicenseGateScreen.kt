@@ -2,7 +2,6 @@ package com.example.coupontracker.ui.modelsettings
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -19,6 +18,7 @@ import androidx.compose.ui.unit.dp
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.BrandButtonTier
 import com.example.coupontracker.ui.components.BrandTopBar
+import com.example.coupontracker.ui.components.decorativeCardBorder
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
@@ -107,7 +107,7 @@ fun LicenseGateScreen(
                 .fillMaxWidth()
                 .padding(horizontal = BrandSpacing.ContentEdge),
             shape = BrandShapes.Large,
-            border = BorderStroke(BrandSpacing.Hairline, MaterialTheme.colorScheme.outline),
+            border = decorativeCardBorder(),
             color = MaterialTheme.colorScheme.surface
         ) {
             Column(
@@ -132,11 +132,12 @@ fun LicenseGateScreen(
 
         Spacer(modifier = Modifier.height(BrandSpacing.Medium))
 
+        var pageNotice by remember { mutableStateOf<SetupNotice?>(null) }
         BrandButton(
             text = "View model page",
             onClick = {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(config.modelPageUrl))
-                context.startActivity(intent)
+                pageNotice = launchSetupAction(SetupNotice.BROWSER) { context.startActivity(intent) }
             },
             tier = BrandButtonTier.Secondary,
             leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
@@ -144,6 +145,10 @@ fun LicenseGateScreen(
                 .fillMaxWidth()
                 .padding(horizontal = BrandSpacing.ContentEdge)
         )
+
+        pageNotice?.let {
+            SetupMessage(it, Modifier.padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.ExtraSmall))
+        }
 
         Spacer(modifier = Modifier.height(BrandSpacing.Large))
 

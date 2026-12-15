@@ -1,6 +1,15 @@
 package com.example.coupontracker.ui.viewmodel
 
 import android.content.Context
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
+import com.example.coupontracker.ui.components.FileChoice
+import java.util.concurrent.CancellationException
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
+import org.robolectric.shadows.ShadowContentResolver
 import android.net.Uri
 import androidx.test.core.app.ApplicationProvider
 import com.example.coupontracker.domain.processing.SourceType
@@ -62,5 +71,68 @@ class BatchSelectedImageManagerTest {
             emptyList(),
             Uri.parse("content://batch/pdf")
         ).single().sourceType)
+    }
+
+    @Test fun mixedMetadataFailuresLeavePreviousSelectionIntactAndAllowFreshSelection() {
+        val provider = MetadataProvider()
+        ShadowContentResolver.registerProviderInternal("unreadable-batch", provider)
+        val first = Uri.parse("content://unreadable-batch/first")
+        val next = Uri.parse("content://unreadable-batch/next")
+        val denied = Uri.parse("content://unreadable-batch/denied")
+        val previous = manager.addImages(emptyList(), listOf(first))
+        var selected = previous
+        val choice = FileChoice()
+        for (failure in listOf(SecurityException("denied"), IllegalArgumentException("invalid"))) {
+            provider.failure = failure
+            choice.receiveBatch(listOf(next, denied)) { selected = manager.addImages(selected, it) }
+            assertTrue(choice.readFailed)
+            assertSame(previous, selected)
+            provider.failName = true
+            choice.receiveBatch(denied) { selected = manager.addPdf(selected, it) }
+            assertTrue(choice.readFailed)
+            assertSame(previous, selected)
+            provider.failName = false
+        }
+        provider.failure = null
+        choice.receiveBatch(listOf(next)) { selected = manager.addImages(selected, it) }
+        assertFalse(choice.readFailed)
+        assertEquals(listOf(first, next), selected.map { it.uri })
+        assertEquals("image/png", selected.last().mimeType)
+    }
+
+    @Test fun cancellationDuringDisplayNameLookupIsNotAnAccessFailure() {
+        val provider = MetadataProvider().apply {
+            failName = true
+            failure = CancellationException()
+        }
+        ShadowContentResolver.registerProviderInternal("cancel-batch", provider)
+        val choice = FileChoice()
+        try {
+            choice.receiveBatch(Uri.parse("content://cancel-batch/denied")) { manager.addPdf(emptyList(), it) }
+            fail("Expected cancellation")
+        } catch (_: CancellationException) {
+            assertFalse(choice.readFailed)
+            assertFalse(choice.dismissed)
+        }
+    }
+
+    private class MetadataProvider : ContentProvider() {
+        var failure: RuntimeException? = null
+        var failName = false
+        override fun onCreate() = true
+        override fun getType(uri: Uri): String {
+            if (uri.lastPathSegment == "denied") failure?.let { throw it }
+            return "image/png"
+        }
+        override fun query(
+            uri: Uri, projection: Array<out String>?, selection: String?, args: Array<out String>?, order: String?,
+        ): Cursor? {
+            if (failName && uri.lastPathSegment == "denied") failure?.let { throw it }
+            return null
+        }
+        override fun insert(uri: Uri, values: ContentValues?): Uri? = error("Unexpected write")
+        override fun delete(uri: Uri, selection: String?, args: Array<out String>?) = error("Unexpected write")
+        override fun update(uri: Uri, values: ContentValues?, selection: String?, args: Array<out String>?) =
+            error("Unexpected write")
     }
 }

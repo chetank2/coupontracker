@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.home
 
+import com.example.coupontracker.ui.components.*
+import kotlinx.coroutines.flow.flatMapLatest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.LiveData
@@ -63,6 +65,8 @@ data class HomeUiState(
     val verificationQueueStates: Map<Long, CouponVerificationQueueState> = emptyMap(),
     val candidateSessions: List<CandidateSessionUiModel> = emptyList(),
     val hiddenUnsafeCouponCount: Int = 0,
+    val loading: Boolean = true,
+    val readFailed: Boolean = false,
     val banner: HomeBanner? = null
 )
 
@@ -114,31 +118,44 @@ class HomeViewModel @Inject constructor(
     private val _uiState = MutableStateFlow(HomeUiState())
     val uiState: StateFlow<HomeUiState> = _uiState.asStateFlow()
 
-    private val couponCollectionFlow = couponRepository.getCouponCollectionSnapshot()
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000),
-            initialValue = CouponCollectionSnapshot(
-                visible = emptyList(),
-                hiddenUnsafe = emptyList()
-            )
-        )
-    private val allCouponsFlow: StateFlow<List<Coupon>> = couponCollectionFlow
-        .map { it.visible }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
-    private val processingSessions = flow {
-        reconcileStalePreDurabilitySessions()
-        reconcileCompletedHybridReviews()
-        emitAll(
-            combine(
-                sessionDao.observeAuthoritativeLiveSessions().onEach { live ->
-                    // Display deduplication must never mask a live verification.
-                    live.forEach { recoverSelectedVerification(it.sessionId) }
-                },
-                sessionDao.observeAuthoritativeActionRequiredSessions()
-            ) { live, actionRequired -> processingHomeDisplay(live, actionRequired) }
-        )
+    private val readAttempt = MutableStateFlow(0)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val couponCollectionFlow = readAttempt
+        .flatMapLatest { screenReads(couponRepository::getCouponCollectionSnapshot) }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ScreenRead.Loading)
+
+    fun retryCollection() {
+        if (couponCollectionFlow.value == ScreenRead.Failed) readAttempt.value++
+        if (processingSessions.value == ScreenRead.Failed) queueAttempt.value++
     }
+
+    private val allCouponsFlow = couponCollectionFlow.map { snapshot ->
+        (snapshot as? ScreenRead.Loaded)?.value?.visible.orEmpty()
+    }
+
+    private val queueAttempt = MutableStateFlow(0)
+
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    private val processingSessions = queueAttempt.flatMapLatest { attempt ->
+        screenReads {
+            flow {
+                if (attempt == 0) {
+                    reconcileStalePreDurabilitySessions()
+                    reconcileCompletedHybridReviews()
+                }
+                emitAll(
+                    combine(
+                        sessionDao.observeAuthoritativeLiveSessions().onEach { live ->
+                            // Display deduplication must never mask a live verification.
+                            live.forEach { recoverSelectedVerification(it.sessionId) }
+                        },
+                        sessionDao.observeAuthoritativeActionRequiredSessions()
+                    ) { live, actionRequired -> processingHomeDisplay(live, actionRequired) }
+                )
+            }
+        }
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, ScreenRead.Loading)
 
     private val verificationQueueStatesFlow =
         MutableStateFlow<Map<Long, CouponVerificationQueueState>>(emptyMap())
@@ -171,7 +188,21 @@ class HomeViewModel @Inject constructor(
             startupEvents.events,
             dismissedBanners
         ) { values ->
-            val collection = values[0] as CouponCollectionSnapshot
+            @Suppress("UNCHECKED_CAST")
+            val read = values[0] as ScreenRead<CouponCollectionSnapshot>
+            @Suppress("UNCHECKED_CAST")
+            val sessions = values[5] as ScreenRead<List<CandidateSessionUiModel>>
+            if (read !is ScreenRead.Loaded || sessions !is ScreenRead.Loaded) {
+                val failed = read == ScreenRead.Failed || sessions == ScreenRead.Failed
+                syncVerificationQueueObservers(emptySet())
+                return@combine HomeUiState(
+                    loading = !failed,
+                    readFailed = failed,
+                    selectedTab = values[2] as HomeLifecycleTab,
+                    filters = values[1] as CouponFilters,
+                )
+            }
+            val collection = read.value
             val coupons = collection.visible
             val filters = values[1] as CouponFilters
             val tab = values[2] as HomeLifecycleTab
@@ -179,8 +210,7 @@ class HomeViewModel @Inject constructor(
             val debugSnapshots = values[3] as Map<Long, ExtractionDebugSnapshot>
             @Suppress("UNCHECKED_CAST")
             val verificationQueueStates = values[4] as Map<Long, CouponVerificationQueueState>
-            @Suppress("UNCHECKED_CAST")
-            val queue = values[5] as List<CandidateSessionUiModel>
+            val queue = sessions.value
             @Suppress("UNCHECKED_CAST")
             val dismissed = values[7] as Set<HomeBannerKind>
             val partition = HomeCouponLifecyclePolicy.partition(coupons, System.currentTimeMillis())
@@ -194,6 +224,8 @@ class HomeViewModel @Inject constructor(
                 dismissed = dismissed
             )
             _uiState.value.copy(
+                loading = false,
+                readFailed = false,
                 coupons = filteredCoupons,
                 selectedTab = tab,
                 filters = filters,
