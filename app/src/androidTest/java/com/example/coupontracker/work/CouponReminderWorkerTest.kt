@@ -1,8 +1,13 @@
 package com.example.coupontracker.work
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationManager
 import android.content.Context
+import android.content.ContextWrapper
+import android.content.SharedPreferences
+import android.content.pm.PackageManager
+import androidx.test.filters.SdkSuppress
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.work.Data
@@ -17,6 +22,7 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.runtime.NotificationStartupSubsystem
 import io.mockk.coEvery
 import io.mockk.coVerify
+import io.mockk.every
 import io.mockk.mockk
 import java.util.Date
 import java.util.concurrent.TimeUnit
@@ -72,6 +78,32 @@ class CouponReminderWorkerTest {
     }
 
     @Test
+    @SdkSuppress(minSdkVersion = 33)
+    fun deniedPermissionSkipsDeliveryWithoutRetry() = runBlocking {
+        val denied = object : ContextWrapper(context) {
+            override fun checkPermission(permission: String, pid: Int, uid: Int): Int =
+                if (permission == Manifest.permission.POST_NOTIFICATIONS) PackageManager.PERMISSION_DENIED
+                else super.checkPermission(permission, pid, uid)
+        }
+        runWorker(Data.EMPTY, denied)
+        delay(500)
+        assertTrue(testNotifications().isEmpty())
+    }
+
+    @Test
+    fun disabledPreferenceSkipsDeliveryWithoutRetry() = runBlocking {
+        val settings = mockk<SharedPreferences>()
+        every { settings.getBoolean("notifications_enabled", true) } returns false
+        val disabled = object : ContextWrapper(context) {
+            override fun getSharedPreferences(name: String, mode: Int): SharedPreferences =
+                if (name == "coupon_settings") settings else super.getSharedPreferences(name, mode)
+        }
+        runWorker(Data.EMPTY, disabled)
+        delay(500)
+        assertTrue(testNotifications().isEmpty())
+    }
+
+    @Test
     fun threeDayReminder() = verifyScheduledReminder(3)
 
     @Test
@@ -122,7 +154,7 @@ class CouponReminderWorkerTest {
         )
     }
 
-    private suspend fun runWorker(input: Data) {
+    private suspend fun runWorker(input: Data, workerContext: Context = context) {
         val worker = TestListenableWorkerBuilder<CouponReminderWorker>(context)
             .setInputData(input)
             .setWorkerFactory(object : WorkerFactory() {
@@ -130,7 +162,7 @@ class CouponReminderWorkerTest {
                     appContext: Context,
                     workerClassName: String,
                     workerParameters: WorkerParameters
-                ) = CouponReminderWorker(appContext, workerParameters, dao)
+                ) = CouponReminderWorker(workerContext, workerParameters, dao)
             })
             .build()
         assertEquals(ListenableWorker.Result.success(), worker.doWork())

@@ -8179,3 +8179,40 @@ Tests/evidence:
 - Remaining risk and follow-up — External callers hardcoding the old path
   must switch to the archive. Check actual model conversion before retraining.
   Release size and device behavior were outside this packaging check.
+
+## 2026-12-15 — Android release compatibility postmortem
+
+- Incident and first loss — Release lint found nine errors despite passing
+  debug checks. Reminder delivery reached a permission-sensitive call, model
+  validation and the launch theme referenced APIs newer than minSdk 24, and
+  verification depended on restricted WorkManager interfaces.
+- Root cause and previous gap — A notification preference cannot establish
+  runtime permission. Compilation against a current SDK also permitted newer
+  platform calls and AndroidX internals. Debug tests alone did not run the
+  release lint checks that flag those dependencies.
+- Prevention — `CouponReminderWorker` checks notification permission on API
+  33+ and handles revocation at delivery. `GemmaVisionNativeEngine` checks
+  canonical file ancestry before touching the engine. The default and v27
+  launch themes share a dark parent and keep the API 31 splash chain.
+- Worker safety — `CandidateVerificationWorkScheduler` takes the first
+  public tagged-work emission under its existing lock and awaits enqueue.
+  `CandidateVerificationWorker` records retry intent at both owned decisions
+  and uses the settled outcome for refresh and logging. Keep retries out of
+  terminal reconciliation. Ownership loss and cancellation must not cancel
+  another attempt's deadline or advance its sequence.
+- Tests — The scheduler, recovery and crop submission tests use flow mocks.
+  `CandidateVerificationWorkerMixedCropTest` exercises both retry causes,
+  terminal review, cancellation and lost ownership. `GemmaStagedModelPathTest`
+  checks files, directories, sibling prefixes, traversal and symlink escapes.
+  `CouponReminderWorkerTest` adds denied permission and disabled preference
+  cases alongside targeted and boot delivery.
+- Quality and evidence — Good for local compatibility. Java 17 ran 53
+  focused tests. Debug and release each passed 1,509 tests and skipped 6.
+  Both debug packages, packaged style inspection, candidate invariants and
+  whitespace checks passed. Release lint found zero errors and 424 warnings
+  offline. The online comparison included 60 more version warnings. No
+  suppressions or dependency changes were made.
+- Remaining gap and follow-up — Keep release lint in release preparation.
+  Run notification delivery and denial on a device and inspect actual
+  launch appearance across OS versions. Packaging tests do not verify
+  runtime permissions, native inference, signing or store readiness.

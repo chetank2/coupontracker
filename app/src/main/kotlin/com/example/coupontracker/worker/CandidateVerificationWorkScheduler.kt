@@ -16,6 +16,7 @@ import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
 import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 
@@ -101,7 +102,7 @@ class CandidateVerificationWorkScheduler @Inject constructor(
                 pipelineVersion,
                 revision
             )
-            workManager.getWorkInfosByTag(tag).await().none(::isActive)
+            workManager.getWorkInfosByTagFlow(tag).first().none(::isActive)
         }
         if (missing.isNotEmpty()) {
             val lane = ProcessingWorkIdentity.candidateVerificationLane(

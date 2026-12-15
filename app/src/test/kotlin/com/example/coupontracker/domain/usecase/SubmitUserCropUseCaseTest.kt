@@ -21,6 +21,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -48,8 +49,8 @@ class SubmitUserCropUseCaseTest {
             .allowMainThreadQueries()
             .build()
         workManager = mockk(relaxed = true)
-        every { workManager.getWorkInfosByTag(any()) } returns
-            Futures.immediateFuture(emptyList())
+        every { workManager.getWorkInfosByTagFlow(any()) } returns
+            flowOf(emptyList())
         every {
             workManager.beginUniqueWork(
                 any<String>(),

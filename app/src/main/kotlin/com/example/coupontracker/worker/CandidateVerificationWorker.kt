@@ -342,6 +342,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 prepared.analysis.ocrAttempt,
                 preparedVisualDiagnostic
             )
+            var retrying = false
             val result = runCatching {
             val cropWidth = prepared.cropWidth
             val cropHeight = prepared.cropHeight
@@ -502,6 +503,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 )
                 return@runCatching when (settlement.action) {
                     CandidateVisualFailureSettlementAction.RETRY -> {
+                        retrying = true
                         Result.retry()
                     }
                     CandidateVisualFailureSettlementAction.REVIEW -> {
@@ -704,6 +706,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
                         candidateDao.update(latest.copy(rejectionReason = reason))
                     }
                     releaseExtractionClaim(sessionId, candidateId)
+                    retrying = true
                     Result.retry()
                 }
                 CandidateWorkerFailureAction.FAIL -> {
@@ -712,7 +715,6 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 }
             }
             }
-            val retrying = result is Result.Retry
             val latestCandidate = candidateDao.get(sessionId, candidateId)
             val terminalOutcome = when {
                 retrying -> CandidateStageTerminalOutcome.RETRYABLE_FAILURE
@@ -743,7 +745,8 @@ class CandidateVerificationWorker @AssistedInject constructor(
         verificationScheduler.cancelCandidateAttemptDeadline(
             sessionId, candidateId, session.pipelineVersion, candidate.layoutRevision
         )
-        if (workResult !is Result.Retry) verificationScheduler.refreshVerificationSequence(
+        val retrying = completedOutcome == CandidateStageTerminalOutcome.RETRYABLE_FAILURE
+        if (!retrying) verificationScheduler.refreshVerificationSequence(
             sessionId,
             session.pipelineVersion,
             candidate.layoutRevision,
@@ -757,7 +760,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
             claim.attempt,
             claim.outcome,
             completedOutcome?.persisted ?: "UNKNOWN",
-            if (workResult is Result.Retry) "RETRY" else "SUCCESS"
+            if (retrying) "RETRY" else "SUCCESS"
         )
         return workResult
     }

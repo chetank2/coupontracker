@@ -20,6 +20,7 @@ import io.mockk.verify
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -90,7 +91,8 @@ class CandidateVerificationWorkSchedulerTest {
         val operation = successfulOperation()
         val first = slot<OneTimeWorkRequest>()
         val chained = mutableListOf<OneTimeWorkRequest>()
-        every { workManager.getWorkInfosByTag(any()) } returns Futures.immediateFuture(emptyList())
+        val finished = mockk<WorkInfo> { every { state } returns WorkInfo.State.SUCCEEDED }
+        every { workManager.getWorkInfosByTagFlow(any()) } returns flowOf(listOf(finished))
         every {
             workManager.beginUniqueWork(
                 ProcessingWorkIdentity.candidateVerificationLane(SESSION, VERSION, 2),
@@ -136,8 +138,8 @@ class CandidateVerificationWorkSchedulerTest {
             every { state } returns WorkInfo.State.ENQUEUED
         }
         every { operation.result } returns operationResult
-        every { workManager.getWorkInfosByTag(any()) } answers {
-            Futures.immediateFuture(if (candidateActive.get()) listOf(activeInfo) else emptyList())
+        every { workManager.getWorkInfosByTagFlow(any()) } answers {
+            flowOf(if (candidateActive.get()) listOf(activeInfo) else emptyList())
         }
         every { workManager.beginUniqueWork(any(), ExistingWorkPolicy.APPEND_OR_REPLACE, any<OneTimeWorkRequest>()) } returns continuation
         every { continuation.then(any<OneTimeWorkRequest>()) } returns continuation
@@ -152,14 +154,14 @@ class CandidateVerificationWorkSchedulerTest {
         enqueueEntered.await()
         val repeated = async { scheduler.enqueueChain(listOf(candidate("candidate")), VERSION) }
         yield()
-        verify(exactly = 1) { workManager.getWorkInfosByTag(any()) }
+        verify(exactly = 1) { workManager.getWorkInfosByTagFlow(any()) }
         candidateActive.set(true)
         operationResult.set(Operation.SUCCESS)
 
         assertEquals(1, first.await())
         assertEquals(0, repeated.await())
         verify(exactly = 1) { continuation.enqueue() }
-        verify(exactly = 2) { workManager.getWorkInfosByTag(any()) }
+        verify(exactly = 2) { workManager.getWorkInfosByTagFlow(any()) }
     }
 
     @Test
@@ -168,10 +170,10 @@ class CandidateVerificationWorkSchedulerTest {
         val coordinator = mockk<CandidateStageLeaseCoordinator>()
         val continuation = mockk<WorkContinuation>()
         val active = mockk<WorkInfo> { every { state } returns WorkInfo.State.RUNNING }
-        every { workManager.getWorkInfosByTag(match { it.endsWith("-active") }) } returns
-            Futures.immediateFuture(listOf(active))
-        every { workManager.getWorkInfosByTag(match { it.endsWith("-missing") }) } returns
-            Futures.immediateFuture(emptyList())
+        every { workManager.getWorkInfosByTagFlow(match { it.endsWith("-active") }) } returns
+            flowOf(listOf(active))
+        every { workManager.getWorkInfosByTagFlow(match { it.endsWith("-missing") }) } returns
+            flowOf(emptyList())
         val appendRoot = slot<OneTimeWorkRequest>()
         val appended = slot<OneTimeWorkRequest>()
         every {

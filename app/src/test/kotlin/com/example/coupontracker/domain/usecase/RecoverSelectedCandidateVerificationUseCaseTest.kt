@@ -21,6 +21,7 @@ import io.mockk.mockk
 import io.mockk.verify
 import com.google.common.util.concurrent.Futures
 import java.io.File
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import org.junit.After
 import org.junit.Assert.assertEquals
@@ -64,9 +65,9 @@ class RecoverSelectedCandidateVerificationUseCaseTest {
                 }
             }
         }
-        every { workManager.getWorkInfosByTag(any()) } answers {
+        every { workManager.getWorkInfosByTagFlow(any()) } answers {
             val tag = firstArg<String>()
-            Futures.immediateFuture(
+            flowOf(
                 if (tag in activeCandidateTags) {
                     listOf(mockk<WorkInfo> { every { state } returns WorkInfo.State.ENQUEUED })
                 } else {

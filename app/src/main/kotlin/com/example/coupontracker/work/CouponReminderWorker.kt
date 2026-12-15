@@ -1,11 +1,15 @@
 package com.example.coupontracker.work
 
-import android.content.Context
+import android.Manifest
 import android.app.PendingIntent
+import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
+import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import androidx.core.content.ContextCompat
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
@@ -79,6 +83,11 @@ class CouponReminderWorker @AssistedInject constructor(
             return
         }
 
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                PackageManager.PERMISSION_GRANTED
+        ) return
+
         val notificationManager = NotificationManagerCompat.from(context)
         if (!notificationManager.areNotificationsEnabled()) {
             Log.d(TAG, "System notifications disabled; skipping reminder for coupon ${coupon.id}")
@@ -114,7 +123,12 @@ class CouponReminderWorker @AssistedInject constructor(
             .setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
             .build()
 
-        notificationManager.notify(notificationId(coupon), notification)
+        try {
+            notificationManager.notify(notificationId(coupon), notification)
+        } catch (_: SecurityException) {
+            // Permission can be revoked after the check. Retrying cannot restore it.
+            Log.d(TAG, "Permission denied while posting a coupon reminder")
+        }
     }
 
     private fun notificationId(coupon: Coupon): Int = coupon.id.hashCode()
