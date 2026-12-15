@@ -46,3 +46,20 @@ incorrect proposals across the 35 simulated hints (two pixels per side).
 Measure actual phone results separately from simulations. No release,
 device-data change or automatic saving is authorized by this revision.
 Revert this second local commit independently if regressions appear.
+
+## Revision 3 · 2026-12-15 · HIGH risk
+
+Avoid a measured classification request when even a positive model
+answer cannot establish ownership. The scope is limited to nonempty
+measured proposals with no locally corroborated proposal, including
+grid evidence, no complete validated unambiguous region, and no selected
+region. Exit before preparing Gemma or reserving a call. Report a fixed
+policy skip and counts only. Preserve OCR, all exclusion zones and
+restoration of the first detector's unowned results.
+
+Tests must cover an offer with expiry only, a form, primary restoration,
+true rough recovery, owned and mixed candidates, corroborated timeouts
+and grids. Keep geometry, prompts, model runtime, authority and saving
+unchanged. Measure avoided requests separately from native latency.
+Record this as a local change on 3f49c5f4df8d37b502bc901c09e3ddce5f0fb24d.
+Revert this commit alone if a viable request is lost.

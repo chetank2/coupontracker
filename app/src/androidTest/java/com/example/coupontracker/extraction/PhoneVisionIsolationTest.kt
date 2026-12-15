@@ -165,6 +165,8 @@ class PhoneVisionIsolationTest {
                         .put("latencyMs", layout.gemmaDiagnostic.latencyMs)
                         .put("block", layout.gemmaDiagnostic.blockReason?.name)
                         .put("requested", layout.gemmaRequested)
+                        .put("attempted", layout.gemmaAttempted)
+                        .put("inferenceStarted", layout.gemmaInferenceStarted)
                         .put("selected", selected.size)
                         .put("counts", JSONArray(layout.diagnostics.filter { COUNT.matches(it) }))
                         .put("regions", JSONArray(layout.regions.map { region ->
@@ -384,6 +386,9 @@ class PhoneVisionIsolationTest {
     }
 
     private companion object {
-        val COUNT = Regex("(?:vlm_crop_verification_inputs|vlm_adjudicated|vlm_rough_seeds|recovery_[a-z_]+)=[0-9]+")
+        val COUNT = Regex(
+            "(?:vlm_crop_verification_inputs|vlm_adjudicated|vlm_rough_seeds|" +
+                "vlm_measured|vlm_corroborated|recovery_[a-z_]+)=[0-9]+"
+        )
     }
 }

@@ -608,6 +608,27 @@ class CandidateLayoutProposalEngine @Inject constructor(
         if (recovering) diagnostics += "recovery_local_roles=${corroboratedCouponIds.size}"
         val measuredProposals = fused.toGemmaAdjudicationProposals(bitmap.width, bitmap.height)
         val corroboratedProposals = measuredProposals.filter { it.candidateId in corroboratedCouponIds }
+        diagnostics += "vlm_measured=${measuredProposals.size}"
+        diagnostics += "vlm_corroborated=${corroboratedProposals.size}"
+        // A positive classification cannot establish ownership without local
+        // corroboration. Empty measurements still need the rough-seed route.
+        if (measuredProposals.isNotEmpty() && corroboratedProposals.isEmpty() &&
+            fused.none { it.completeness == CandidateCompleteness.COMPLETE &&
+                it.boundaryValidated && !it.ownershipAmbiguous } &&
+            CandidateSelectionPolicy.decide(fused).none { it.selected }
+        ) {
+            return CandidateLayoutResolution(
+                bitmap, ocrText, ocrSpans, boxedOcr.engineIdentity, boxedOcr.attempt, fused,
+                gemmaAttempted = false,
+                gemmaRequested = false,
+                gemmaInferenceStarted = false,
+                gemmaDiagnostic = VisualDiagnostic(
+                    VisualDiagnosticOutcome.POLICY_SKIPPED,
+                    failureCode = "NO_CORROBORATED_MEASURED_ROLE"
+                ),
+                diagnostics = diagnostics
+            )
+        }
         val adjudicationProposals = corroboratedProposals.ifEmpty { measuredProposals }
         val route = LayoutGemmaRoutePolicy.decide(
             LayoutGemmaRouteInput(

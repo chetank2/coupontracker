@@ -8288,3 +8288,30 @@ Tests/evidence:
   Simulated hints measure boundary selection only. Matched native timings
   on valid generated responses, real fallback recovery, safety on unseen
   layouts and separate approval are still needed before rollout.
+
+## 2026-12-15 — Measured classification without local evidence
+
+- Incident — Two development controls each sent one measured region to
+  Gemma and selected none. The recorded calls took 34,956 and 32,956 ms.
+  A four-tile control selected all four after one 82,304 ms request.
+- First loss — When no measured candidate had local evidence, routing
+  substituted the entire measured list, then prepared and reserved Gemma.
+- Root cause — A positive model answer alone cannot give an unowned
+  surface a redemption area. The admission path did not distinguish an
+  uncorroborated measured list from a useful classification request.
+- Why previous checks missed it — A timeout test supplied no local offer
+  or redemption action. It required inference even for a request that
+  could never establish ownership. Device evidence lacked paired counts.
+- Prevention — Before preparation, skip only nonempty measured lists
+  with zero corroborated proposals, no complete unambiguous validated
+  region and no current selection. Keep all geometry and OCR evidence.
+  Counts, request flags and a fixed policy reason distinguish this exit
+  from a failed call. Expiry alone still cannot prove redemption.
+- Evidence — Before the change the offer plus expiry, form and primary
+  restoration fixtures each tried to prepare Gemma. The timeout and gate
+  denial fixtures now supply local redemption evidence. Controls cover rough
+  recovery, mixed and already owned candidates, and corroborated grids.
+- Remaining prevention gap — Device timing and natural recovery need
+  independent checks. An avoided call says nothing about the speed of a
+  request that still runs. Revisit this guard if ownership rules change.
+  No save gate was opened.

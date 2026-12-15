@@ -130,7 +130,9 @@ class CandidateLayoutProposalEngineAdmissionTest {
         mockkConstructor(CandidateSceneGraphFuser::class)
         try {
             every { anyConstructed<CandidateSceneGraphFuser>().fuse(any()) } returns regions
-            val result = engine(adjudicator).resolve("session", source.toURI().toString(), gemmaOneShot = reservation)
+            val result = engine(adjudicator, offerAndRedemption).resolve(
+                "session", source.toURI().toString(), gemmaOneShot = reservation
+            )
 
             assertEquals(VisualDiagnosticOutcome.TIMEOUT, result.gemmaDiagnostic.outcome)
             assertTrue(result.gemmaInferenceStarted)
@@ -159,6 +161,90 @@ class CandidateLayoutProposalEngineAdmissionTest {
         candidateId = "primary", completeness = CandidateCompleteness.OCCLUDED,
         boundaryValidated = false, ownershipAmbiguous = true, ownershipRejectionReason = "MEASURE_ONLY"
     )
+
+    private val pendingCard = complete.copy(boundaryValidated = false, ownershipAmbiguous = true)
+    private val secondCard = pendingCard.copy(candidateId = "other", bounds = PixelBounds(30, 30, 280, 150))
+    private val offerAndRedemption = listOf(
+        OcrTextSpan("50% off", Rect(50, 210, 140, 240), 1f),
+        OcrTextSpan("Redeem Now", Rect(50, 300, 180, 330), 1f)
+    )
+
+    @Test fun offerWithOnlyExpiryDoesNotReserveMeasuredClassification() = runTest {
+        val spans = listOf(
+            offerAndRedemption.first(),
+            OcrTextSpan("Expires 31 Dec 2027", Rect(50, 300, 250, 330), 1f)
+        )
+        assertNoMeasuredRequest(spans, recover = false)
+    }
+
+    @Test fun nonCouponFormRetainsMeasuredExclusionsWithoutPreparingVision() = runTest {
+        assertNoMeasuredRequest(listOf(
+            OcrTextSpan("Enter your email", Rect(50, 210, 220, 240), 1f)
+        ), recover = false)
+    }
+
+    @Test fun skippedSecondaryClassificationRestoresPrimaryEvidence() = runTest {
+        assertNoMeasuredRequest(emptyList(), recover = true)
+    }
+
+    private suspend fun assertNoMeasuredRequest(spans: List<OcrTextSpan>, recover: Boolean) {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        val permit = mockk<LayoutGemmaOneShot>()
+        val measured = listOf(pendingCard, secondCard.copy(
+            completeness = CandidateCompleteness.PARTIAL_TOP, regionType = CandidateRegionType.PARTIAL_CARD
+        ))
+        mockkConstructor(CandidateSceneGraphFuser::class)
+        try {
+            every { anyConstructed<CandidateSceneGraphFuser>().fuse(any()) } returns measured
+            withHybrid {
+                val result = engine(vision, spans).resolve("s", source.toURI().toString(),
+                    hybridReview = recover, allowUnownedRecovery = recover, gemmaOneShot = permit)
+                assertEquals(VisualDiagnosticOutcome.POLICY_SKIPPED, result.gemmaDiagnostic.outcome)
+                assertEquals("NO_CORROBORATED_MEASURED_ROLE", result.gemmaDiagnostic.failureCode)
+                assertFalse(result.gemmaAttempted || result.gemmaRequested || result.gemmaInferenceStarted)
+                assertTrue("vlm_measured=1" in result.diagnostics)
+                assertTrue("vlm_corroborated=0" in result.diagnostics)
+                assertEquals(if (recover) listOf(unowned) else measured, result.regions)
+                assertEquals(if (recover) "primary" else "test", result.ocrEngineIdentity)
+                assertEquals(if (recover) emptyList() else spans, result.globalOcrSpans)
+                assertTrue(CandidateSelectionPolicy.decide(result.regions).none { it.selected })
+                result.bitmap.recycle()
+            }
+            coVerify(exactly = 0) { vision.prepareLayoutSessionInference() }
+            coVerify(exactly = 0) { vision.generateRoughSeedsAfterGate(any(), any()) }
+            coVerify(exactly = 0) { vision.adjudicateAfterGate(any(), any()) }
+            coVerify(exactly = 0) { permit.reserve(any()) }
+            coVerify(exactly = 0) { permit.settle(any(), any(), any()) }
+        } finally {
+            unmockkConstructor(CandidateSceneGraphFuser::class)
+        }
+    }
+
+    @Test fun mixedMeasuredCandidatesKeepOnlyTheCorroboratedRequest() = runTest {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        coEvery { vision.prepareLayoutSessionInference() } returns GemmaVisionGateDecision(true, true)
+        val permit = mockk<LayoutGemmaOneShot>(relaxed = true)
+        coEvery { permit.reserve(LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION) } returns true
+        coEvery { vision.adjudicateAfterGate(any(), any()) } coAnswers {
+            val request = firstArg<LayoutAdjudicationRequest>()
+            assertEquals(listOf(pendingCard.candidateId), request.proposals.map { it.candidateId })
+            secondArg<suspend () -> Unit>().invoke()
+            LayoutAdjudication(emptyList())
+        }
+        mockkConstructor(CandidateSceneGraphFuser::class)
+        try {
+            every { anyConstructed<CandidateSceneGraphFuser>().fuse(any()) } returns listOf(pendingCard, secondCard)
+            val result = engine(vision, offerAndRedemption).resolve("s", source.toURI().toString(), gemmaOneShot = permit)
+            assertTrue("vlm_measured=2" in result.diagnostics)
+            assertTrue("vlm_corroborated=1" in result.diagnostics)
+            assertTrue(result.gemmaInferenceStarted)
+            coVerify(exactly = 1) { permit.reserve(LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION) }
+            coVerify(exactly = 1) { vision.adjudicateAfterGate(any(), any()) }
+            result.bitmap.recycle()
+        } finally {
+            unmockkConstructor(CandidateSceneGraphFuser::class)
+        }
+    }
 
     private suspend fun withHybrid(
         rows: List<FusedCandidateRegion> = listOf(unowned),
@@ -206,7 +292,7 @@ class CandidateLayoutProposalEngineAdmissionTest {
                 coEvery { vision.prepareLayoutSessionInference() } returns GemmaVisionGateDecision(
                     true, allowed, if (allowed) null else GemmaVisionBlockReason.USER_DISABLED
                 )
-                val result = engine(vision).resolve("s", source.toURI().toString(),
+                val result = engine(vision, offerAndRedemption).resolve("s", source.toURI().toString(),
                     hybridReview = true, allowUnownedRecovery = true)
                 assertEquals(listOf(unowned), result.regions)
                 assertEquals("primary", result.ocrEngineIdentity)
@@ -240,6 +326,8 @@ class CandidateLayoutProposalEngineAdmissionTest {
                         hybridReview = true, gemmaOneShot = permit, allowUnownedRecovery = true)
                     assertEquals(listOf(unowned), result.regions)
                     assertTrue(result.gemmaInferenceStarted)
+                    assertTrue("vlm_measured=0" in result.diagnostics)
+                    coVerify(exactly = 1) { permit.reserve(LayoutGemmaRequestKind.ROUGH_SEED_RECOVERY) }
                     assertEquals(if (malformed) VisualDiagnosticOutcome.MALFORMED
                         else VisualDiagnosticOutcome.SUCCESS_EMPTY, result.gemmaDiagnostic.outcome)
                     coVerify(exactly = 1) { permit.reserve(any()) }
@@ -282,6 +370,7 @@ class CandidateLayoutProposalEngineAdmissionTest {
                     )
                     coVerify(exactly = 1) { permit.reserve(any()) }
                     assertTrue(result.gemmaInferenceStarted)
+                    if (!local) assertTrue("vlm_corroborated=0" in result.diagnostics)
                     val accepted = local && state == CandidateCompleteness.COMPLETE && role == VisualRole.COUPON
                     assertEquals(if (accepted) "secondary" else "primary", result.regions.single().candidateId)
                     assertEquals(accepted, CandidateSelectionPolicy.decide(result.regions).single().selected)
@@ -365,6 +454,7 @@ class CandidateLayoutProposalEngineAdmissionTest {
                 }
                 val result = engine(vision, offers).resolve("s", source.toURI().toString(),
                     hybridReview = true, gemmaOneShot = permit, allowUnownedRecovery = true)
+                assertTrue("vlm_corroborated=4" in result.diagnostics)
                 assertTrue(result.diagnostics.toString(), "recovery_grid_cells=4" in result.diagnostics)
                 assertEquals(if (role == VisualRole.COUPON) 4 else 0,
                     CandidateSelectionPolicy.decide(result.regions).count { it.selected })
