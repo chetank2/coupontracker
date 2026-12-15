@@ -8184,3 +8184,24 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
 - **Remaining prevention gap.** Good source coverage. The Developer compiled
   the Android tests. Tester still needs to run them independently, inspect
   the captures and check real scrolling, search, sorting and navigation.
+
+### Dark queue label follow-up, December 15, 2026
+
+- **Incident/failure.** The first Moto run on e5d4a6067 passed all nine
+  synthetic Compose tests. Its dark live ticket screenshot still showed
+  black “Extracting coupon” text against #141414.
+- **First loss.** CandidateSessionCard in HomeScreen.kt placed the live
+  status directly on the background without choosing a foreground.
+- **Root cause.** Text inherited a black content color in the fixture.
+  The background alone did not supply its matching text color.
+- **Why previous process missed it.** The assertions found the label in
+  the semantics tree but did not measure its contrast. Inspection of the
+  generated PNG exposed the issue.
+- **Prevention added.** Use the theme’s onBackground color explicitly for
+  the live label. The default dark palette gives 17.2:1 calculated contrast
+  and the light palette gives 16.6:1. Queue actions and live announcements
+  are unchanged.
+- **Tests and evidence.** Java 17 passed the 17 focused tests, 1,506 full
+  suite tests with six skips and both debug assemblies after the fix.
+- **Remaining prevention gap.** Good source coverage. Tester must rerun the
+  corrected commit and inspect both live screenshots for legibility.

@@ -670,6 +670,7 @@ internal fun CandidateSessionCard(
             VaultTicket(state = CouponCardState.Loading)
             Text(
                 stringResource(title), style = BrandTypography.TitleSmall,
+                color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
         }
