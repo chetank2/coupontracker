@@ -10,8 +10,8 @@ import json
 import shutil
 from datetime import datetime
 
-# Base directories
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# The repository-level entry point supplies its own data root via run_path.
+BASE_DIR = globals().get("_data_root", os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 RAW_IMAGES_DIR = os.path.join(BASE_DIR, 'raw_images')
 PROCESSED_IMAGES_DIR = os.path.join(BASE_DIR, 'processed_images')
 ANNOTATIONS_DIR = os.path.join(BASE_DIR, 'annotations')

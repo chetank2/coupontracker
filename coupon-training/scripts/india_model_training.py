@@ -8,6 +8,7 @@ This script prepares the augmented data for model training:
 - Generates configuration files for training
 """
 
+import hashlib
 import os
 import json
 import random
@@ -33,15 +34,50 @@ BASE_DIR = os.path.join('coupon-training', 'data', 'reddit_india')
 AUGMENTED_DIR = os.path.join(BASE_DIR, 'augmented')
 TRAINING_DIR = os.path.join(BASE_DIR, 'training')
 
-def create_training_directories():
-    """Create directories for training, validation, and test sets."""
-    os.makedirs(TRAINING_DIR, exist_ok=True)
-    os.makedirs(os.path.join(TRAINING_DIR, 'train', 'images'), exist_ok=True)
-    os.makedirs(os.path.join(TRAINING_DIR, 'train', 'labels'), exist_ok=True)
-    os.makedirs(os.path.join(TRAINING_DIR, 'val', 'images'), exist_ok=True)
-    os.makedirs(os.path.join(TRAINING_DIR, 'val', 'labels'), exist_ok=True)
-    os.makedirs(os.path.join(TRAINING_DIR, 'test', 'images'), exist_ok=True)
-    os.makedirs(os.path.join(TRAINING_DIR, 'test', 'labels'), exist_ok=True)
+SPLITS = ("train", "val", "test")
+
+
+def split_annotations(annotation_files, train_split, val_split, format):
+    """Keep every copy of the same image together, independent of traversal order."""
+    groups = {}
+    image_names = set()
+    label_names = set()
+    for path in annotation_files:
+        annotation = json.loads(path.read_text())
+        image = Path(BASE_DIR) / annotation["image_path"]
+        label = image.with_suffix(".txt").name if format == "yolo" else path.name
+        if image.name.casefold() in image_names or label.casefold() in label_names:
+            raise ValueError(f"Duplicate output name for {path}")
+        image_names.add(image.name.casefold())
+        label_names.add(label.casefold())
+        digest = hashlib.sha256(image.read_bytes()).digest()
+        groups.setdefault(digest, []).append((image, path, annotation, label))
+
+    ordered = sorted(groups.values(), key=lambda group: min(row[0].name for row in group))
+    random.Random(0).shuffle(ordered)
+    ordered.sort(key=len, reverse=True)
+
+    total = len(annotation_files)
+    train_count, val_count = int(total * train_split), int(total * val_split)
+    remaining = dict(zip(SPLITS, (train_count, val_count, total - train_count - val_count)))
+    assignments = {split: [] for split in SPLITS}
+    sources = set()
+    pending = []
+    for group in ordered:
+        parents = {row[0].parent for row in group}
+        if parents - sources and len(group) <= remaining["train"]:
+            assignments["train"].extend(group)
+            remaining["train"] -= len(group)
+            sources.update(parents)
+        else:
+            pending.append(group)
+    for group in pending:
+        # SPLITS order breaks quota ties. An indivisible group can exceed a quota.
+        split = max(SPLITS, key=remaining.get)
+        assignments[split].extend(group)
+        remaining[split] -= len(group)
+    return assignments
+
 
 def convert_annotation_to_yolo(annotation, class_mapping):
     """Convert annotation to YOLO format."""
@@ -71,32 +107,15 @@ def convert_annotation_to_yolo(annotation, class_mapping):
 
 def prepare_data_for_training(augmented_dir, training_dir, train_split=0.7, val_split=0.15, test_split=0.15, format="yolo"):
     """Prepare data for model training."""
-    # Create training directories
-    create_training_directories()
-    
-    # Get all annotation files
-    annotation_files = []
-    for root, _, files in os.walk(augmented_dir):
-        for file in files:
-            if file.lower().endswith('_annotations.json'):
-                annotation_files.append(os.path.join(root, file))
-    
-    logger.info(f"Found {len(annotation_files)} annotation files to prepare")
-    
-    # Shuffle annotation files
-    random.shuffle(annotation_files)
-    
-    # Calculate split indices
-    train_end = int(len(annotation_files) * train_split)
-    val_end = train_end + int(len(annotation_files) * val_split)
-    
-    # Split into train, val, and test sets
-    train_files = annotation_files[:train_end]
-    val_files = annotation_files[train_end:val_end]
-    test_files = annotation_files[val_end:]
-    
-    logger.info(f"Split: {len(train_files)} train, {len(val_files)} val, {len(test_files)} test")
-    
+    annotation_files = [
+        path for path in Path(augmented_dir).rglob("*")
+        if path.is_file() and path.name.lower().endswith("_annotations.json")
+    ]
+    if not annotation_files:
+        raise ValueError(f"No annotations found in {augmented_dir}")
+    assignments = split_annotations(annotation_files, train_split, val_split, format)
+    output = Path(training_dir)
+
     # Define class mapping
     class_mapping = {
         "store_name": 0,
@@ -107,58 +126,51 @@ def prepare_data_for_training(augmented_dir, training_dir, train_split=0.7, val_
         "min_purchase": 5
     }
     
-    # Save class mapping
-    with open(os.path.join(training_dir, 'class_mapping.json'), 'w') as f:
-        json.dump(class_mapping, f, indent=4)
-    
-    # Process each set
-    process_set(train_files, 'train', training_dir, class_mapping, format)
-    process_set(val_files, 'val', training_dir, class_mapping, format)
-    process_set(test_files, 'test', training_dir, class_mapping, format)
-    
-    # Create dataset.yaml for YOLO
+    # Validate the complete plan before touching any existing dataset.
+    files = {}
+    for split, rows in assignments.items():
+        for image, path, annotation, label in rows:
+            files[output / split / "images" / image.name] = image
+            files[output / split / "labels" / label] = (
+                "\n".join(convert_annotation_to_yolo(annotation, class_mapping)).encode()
+                if format == "yolo" else path
+            )
+
+    files[output / "class_mapping.json"] = json.dumps(class_mapping, indent=4).encode()
     if format == "yolo":
-        create_yolo_dataset_yaml(training_dir, class_mapping)
-    
+        files[output / "dataset.yaml"] = yolo_dataset_yaml(class_mapping).encode()
+
+    directories = [output / split / kind for split in SPLITS for kind in ("images", "labels")]
+    for directory in directories:
+        if directory.is_symlink() or directory.parent.is_symlink():
+            raise FileExistsError(f"Linked output directory: {directory}")
+        if directory.exists():
+            for existing in directory.iterdir():
+                if existing not in files:
+                    raise FileExistsError(f"Unexpected output {existing}. Use a clean output directory.")
+    for target, source in files.items():
+        if target.is_symlink():
+            raise FileExistsError(f"Linked output file: {target}")
+        if target.exists():
+            expected = source.read_bytes() if isinstance(source, Path) else source
+            if target.read_bytes() != expected:
+                raise FileExistsError(f"Conflicting output {target}. Use a clean output directory.")
+
+    for directory in directories:
+        directory.mkdir(parents=True, exist_ok=True)
+    for target, source in tqdm(files.items(), desc="Preparing training data"):
+        if target.exists():
+            continue
+        if isinstance(source, Path):
+            shutil.copy(source, target)
+        else:
+            target.write_bytes(source)
     logger.info("Data preparation complete.")
 
-def process_set(annotation_files, set_name, training_dir, class_mapping, format):
-    """Process a set of annotation files."""
-    logger.info(f"Processing {set_name} set")
-    
-    for i, annotation_file in tqdm(enumerate(annotation_files), total=len(annotation_files), desc=f"Processing {set_name} set"):
-        # Read annotation
-        with open(annotation_file, 'r') as f:
-            annotation = json.load(f)
-        
-        # Get image path
-        image_path = os.path.join(BASE_DIR, annotation["image_path"])
-        
-        # Copy image to training directory
-        image_filename = os.path.basename(image_path)
-        dest_image_path = os.path.join(training_dir, set_name, 'images', image_filename)
-        shutil.copy(image_path, dest_image_path)
-        
-        # Convert annotation to required format
-        if format == "yolo":
-            yolo_annotations = convert_annotation_to_yolo(annotation, class_mapping)
-            
-            # Save YOLO annotation
-            base_name = os.path.splitext(image_filename)[0]
-            label_filename = f"{base_name}.txt"
-            label_path = os.path.join(training_dir, set_name, 'labels', label_filename)
-            with open(label_path, 'w') as f:
-                f.write('\n'.join(yolo_annotations))
-        else:
-            # Copy original annotation
-            annotation_filename = os.path.basename(annotation_file)
-            dest_annotation_path = os.path.join(training_dir, set_name, 'labels', annotation_filename)
-            shutil.copy(annotation_file, dest_annotation_path)
 
-def create_yolo_dataset_yaml(training_dir, class_mapping):
+def yolo_dataset_yaml(class_mapping):
     """Create dataset.yaml file for YOLO training."""
-    yaml_content = f"""# YOLOv5 dataset configuration
-path: {os.path.abspath(training_dir)}
+    return f"""# YOLOv5 dataset configuration
 train: train/images
 val: val/images
 test: test/images
@@ -167,9 +179,7 @@ test: test/images
 nc: {len(class_mapping)}  # number of classes
 names: {list(class_mapping.keys())}  # class names
 """
-    
-    with open(os.path.join(training_dir, 'dataset.yaml'), 'w') as f:
-        f.write(yaml_content)
+
 
 def main():
     """Main function to prepare data for model training."""
