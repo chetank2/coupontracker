@@ -132,11 +132,12 @@ fun LicenseGateScreen(
 
         Spacer(modifier = Modifier.height(BrandSpacing.Medium))
 
+        var pageNotice by remember { mutableStateOf<SetupNotice?>(null) }
         BrandButton(
             text = "View model page",
             onClick = {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(config.modelPageUrl))
-                context.startActivity(intent)
+                pageNotice = launchSetupAction(SetupNotice.BROWSER) { context.startActivity(intent) }
             },
             tier = BrandButtonTier.Secondary,
             leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
@@ -144,6 +145,10 @@ fun LicenseGateScreen(
                 .fillMaxWidth()
                 .padding(horizontal = BrandSpacing.ContentEdge)
         )
+
+        pageNotice?.let {
+            SetupMessage(it, Modifier.padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.ExtraSmall))
+        }
 
         Spacer(modifier = Modifier.height(BrandSpacing.Large))
 

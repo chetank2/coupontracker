@@ -8343,3 +8343,33 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
   inspection are pending. Density and rotation can affect antialiasing
   at the rims. The pixel checks sample the openings and bridges inside
   those boundaries.
+
+### Vault search and optional model setup, December 15, 2026
+
+[Product brief, revision 1](../superpowers/specs/2026-12-15-vault-search-model-setup.md) · [Screen inventory](ui-state-matrix.md#android-screen-inventory-december-15-2026)
+
+- **Incident/failure.** Search occupied a separate row and empty results
+  could blame filters even with none applied. Adding a model could end
+  without feedback or leave installation and readiness unclear.
+- **First loss.** HomeScreen rendered the second search entry and reused
+  one empty branch. The setup launchers dropped null picker results,
+  and the panels lacked a safe mapping from setup outcomes to actions.
+- **Root cause.** The UI conflated empty scopes, queries and filters.
+  Model setup mixed file presence, selection and device health, and a
+  missing browser could interrupt the terms dialog.
+- **Why previous process missed it.** Ticket rendering and management
+  tests did not exercise search transitions, cancelled pickers, denied
+  browser launches or how a failed health check appears in settings.
+- **Prevention added.** Keep one Home search owner and preserve its
+  origin. Render distinct empty actions. Convert setup outcomes to
+  app-authored messages with retry, alternative file or device check.
+  Keep terms acceptance independent of opening the model page.
+- **Tests and evidence.** Java 17 passed 23 focused tests and 1,510
+  full-suite tests with six skips. Debug and instrumentation APKs built.
+  VaultSearchComposeTest and ModelSetupComposeTest exercise production
+  controls with synthetic callbacks and save screenshots in target cache.
+- **Remaining prevention gap.** Independent device execution is pending.
+  Synthetic states cannot prove provider behavior, model compatibility
+  or an actual transfer. Manager messages can change, so unfamiliar
+  failures use generic recovery. The inventory records the remaining
+  missing-record, analytics, capture and external-entry gaps.

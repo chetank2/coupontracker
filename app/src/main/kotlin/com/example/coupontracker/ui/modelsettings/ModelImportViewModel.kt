@@ -27,7 +27,8 @@ import javax.inject.Inject
 data class ModelChoiceState(
     val model: CouponTextModel?,
     val progress: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val cancelled: Boolean = false,
 )
 
 data class ModelImportUiState(
@@ -90,9 +91,11 @@ class ModelImportViewModel @Inject constructor(
         installJob = viewModelScope.launch {
             _choice.value = ModelChoiceState(couponModels.installed, progress = "Preparing…")
             var failure: String? = null
+            var wasCancelled = false
             try {
                 action { status -> _choice.update { it.copy(progress = status) } }
             } catch (cancelled: CancellationException) {
+                wasCancelled = true
                 throw cancelled
             } catch (error: ModelInputException) {
                 failure = error.message
@@ -103,7 +106,7 @@ class ModelImportViewModel @Inject constructor(
             } catch (_: Exception) {
                 failure = "Couldn’t run this model. Check device support or try a smaller model."
             } finally {
-                _choice.value = ModelChoiceState(couponModels.installed, error = failure)
+                _choice.value = ModelChoiceState(couponModels.installed, error = failure, cancelled = wasCancelled)
             }
         }
     }
@@ -196,6 +199,7 @@ class ModelImportViewModel @Inject constructor(
             withContext(Dispatchers.Main) {
                 _uiState.value = _uiState.value.copy(
                     gemmaRuntimeCheckRunning = true,
+                    importError = null,
                     gemmaRuntimeMessage = "Testing image inference..."
                 )
             }

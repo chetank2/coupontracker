@@ -7,7 +7,6 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -71,7 +70,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
@@ -83,7 +82,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -143,43 +141,20 @@ fun HomeScreen(
 
     val filters by viewModel.filters.collectAsState()
     val selectedTab = homeUiState.selectedTab
-    var searchOrigin by rememberSaveable { mutableStateOf<HomeLifecycleTab?>(null) }
-    val searching = searchOrigin != null
-    val searchScope = when (searchOrigin) {
-        HomeLifecycleTab.IN_QUEUE -> HomeLifecycleTab.ACTIVE
-        else -> searchOrigin ?: selectedTab
-    }
     val searchQuery = filters.searchQuery
     val focusManager = LocalFocusManager.current
-    val searchFocusRequester = remember { FocusRequester() }
-    var requestSearchFocus by remember { mutableStateOf(false) }
-
     var showCaptureBottomSheet by remember { mutableStateOf(false) }
     var showFilterSortBottomSheet by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<HomeCouponAction?>(null) }
-
-    fun openSearch() {
-        val origin = viewModel.uiState.value.selectedTab
-        searchOrigin = origin
-        if (origin == HomeLifecycleTab.IN_QUEUE) viewModel.selectTab(HomeLifecycleTab.ACTIVE)
-        requestSearchFocus = true
-    }
-
-    fun closeSearch() {
-        val origin = searchOrigin ?: return
-        focusManager.clearFocus()
-        viewModel.updateSearchQuery("")
-        viewModel.selectTab(origin)
-        searchOrigin = null
-        requestSearchFocus = false
-    }
+    val search = rememberVaultSearch(selectedTab, showFilterSortBottomSheet, viewModel::selectTab, viewModel::updateSearchQuery)
+    val searching = search.active
+    val searchScope = search.scope
+    val hasActiveFilters = filters.filterState.hasActiveFilters()
 
     fun openFilters() {
         focusManager.clearFocus()
         showFilterSortBottomSheet = true
     }
-
-    BackHandler(enabled = searching && !showFilterSortBottomSheet, onBack = ::closeSearch)
 
     LaunchedEffect(key1 = true) {
         val isFirstLaunchPref = sharedPreferences.getBoolean("is_first_launch", true)
@@ -191,44 +166,8 @@ fun HomeScreen(
 
     Scaffold(
         topBar = {
-            if (searching) {
-                TopAppBar(
-                    title = {
-                        Text(
-                            stringResource(R.string.ticket_wallet_search_title),
-                            style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                    },
-                    navigationIcon = {
-                        BrandIconButton(
-                            painterResource(R.drawable.ticket_wallet_back),
-                            stringResource(R.string.content_back),
-                            onClick = ::closeSearch,
-                            modifier = Modifier.padding(start = BrandSpacing.Small),
-                        )
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                )
-            } else {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
-                        ) {
-                            Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(34.dp).clip(CircleShape))
-                            Text(stringResource(R.string.ticket_wallet_vault), style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold))
-                        }
-                    },
-                    actions = {
-                        BrandIconButton(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = stringResource(R.string.settings),
-                            onClick = { navController.navigate(Screen.Settings.route) },
-                        )
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                )
+            VaultHeader(selectedTab, search, hasActiveFilters, ::openFilters) {
+                navController.navigate(Screen.Settings.route)
             }
         },
         bottomBar = {
@@ -288,7 +227,7 @@ fun HomeScreen(
                         showFilterSortBottomSheet = false
                     },
                     onReset = {
-                        viewModel.resetFilters()
+                        viewModel.updateFilters(CouponFilters(searchQuery = searchQuery))
                         showFilterSortBottomSheet = false
                     }
                 )
@@ -322,27 +261,9 @@ fun HomeScreen(
             statusCards()
         }
 
-        val hasActiveFilters = filters.filterState.hasActiveFilters()
         if (searching) {
-            VaultSearchField(
-                query = searchQuery,
-                onQueryChange = viewModel::updateSearchQuery,
-                modifier = Modifier.focusRequester(searchFocusRequester).onGloballyPositioned {
-                    if (requestSearchFocus) {
-                        requestSearchFocus = false
-                        searchFocusRequester.requestFocus()
-                    }
-                },
-            )
-            Spacer(Modifier.height(BrandSpacing.ExtraSmall))
-            VaultSearchResultsHeading(coupons.size, hasActiveFilters, onFiltersClick = ::openFilters)
+            VaultSearchControls(search, searchQuery, viewModel::updateSearchQuery, coupons.size, hasActiveFilters, ::openFilters)
         } else {
-            VaultSearchEntry(
-                onSearchClick = ::openSearch,
-                onFiltersClick = if (selectedTab == HomeLifecycleTab.IN_QUEUE) null else ::openFilters,
-                hasActiveFilters = hasActiveFilters,
-            )
-            Spacer(Modifier.height(BrandSpacing.ExtraSmall))
             HomeLifecycleTabs(
                 selected = selectedTab,
                 counts = homeUiState.tabCounts,
@@ -416,18 +337,23 @@ fun HomeScreen(
                         viewModel.updateFilterState { it.copy(expiryRange = ExpiryRange.ALL) }
                     },
                     onClearSearch = { viewModel.updateSearchQuery("") },
-                    onClearAll = viewModel::resetFilters,
+                    onClearAll = { viewModel.setFilterState(FilterState()) },
                 )
             }
             if (showActive) filterHighlights()
 
             if (coupons.isEmpty()) {
                 val emptyContent: @Composable () -> Unit = {
-                    if (searching || filters.filterState.hasActiveFilters(includeSearchQuery = true, searchQuery = searchQuery)) {
-                        FilteredEmptyState(onClearFilters = viewModel::resetFilters)
-                    } else {
-                        LifecycleEmptyState(selectedTab)
-                    }
+                    VaultEmptyState(
+                        scope = searchScope,
+                        available = if (searchScope == HomeLifecycleTab.EXPIRED) homeUiState.tabCounts.expired else homeUiState.tabCounts.active,
+                        query = searchQuery,
+                        filtered = hasActiveFilters,
+                        searching = searching,
+                        clearQuery = { viewModel.updateSearchQuery("") },
+                        clearFilters = { viewModel.setFilterState(FilterState()) },
+                        closeSearch = search.close,
+                    )
                 }
                 if (showActive) {
                     Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
@@ -629,7 +555,7 @@ private fun LifecycleEmptyState(tab: HomeLifecycleTab) {
         HomeLifecycleTab.EXPIRED -> "No coupon history" to "Used and expired coupons will appear here."
     }
     Box(
-        modifier = Modifier.fillMaxWidth().fillMaxSize(),
+        modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
         EmptyState(
@@ -735,50 +661,137 @@ internal fun CandidateSessionCard(
     }
 }
 
+internal data class VaultSearch(
+    val active: Boolean,
+    val scope: HomeLifecycleTab,
+    val focusOnEntry: Boolean,
+    val focused: () -> Unit,
+    val open: () -> Unit,
+    val close: () -> Unit,
+)
+
 @Composable
-private fun VaultSearchEntry(
-    onSearchClick: () -> Unit,
-    onFiltersClick: (() -> Unit)?,
-    hasActiveFilters: Boolean,
+internal fun rememberVaultSearch(
+    selected: HomeLifecycleTab,
+    sheetOpen: Boolean,
+    onSelect: (HomeLifecycleTab) -> Unit,
+    onQueryChange: (String) -> Unit,
+): VaultSearch {
+    var origin by rememberSaveable { mutableStateOf<HomeLifecycleTab?>(null) }
+    var focusOnEntry by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val scope = when (origin) {
+        HomeLifecycleTab.IN_QUEUE -> HomeLifecycleTab.ACTIVE
+        else -> origin ?: selected
+    }
+    fun close() {
+        val previous = origin ?: return
+        focusManager.clearFocus()
+        onQueryChange("")
+        if (selected != previous) onSelect(previous)
+        origin = null
+        focusOnEntry = false
+    }
+    BackHandler(enabled = origin != null && !sheetOpen, onBack = ::close)
+    return VaultSearch(
+        active = origin != null,
+        scope = scope,
+        focusOnEntry = focusOnEntry,
+        focused = { focusOnEntry = false },
+        open = {
+            origin = selected
+            if (selected == HomeLifecycleTab.IN_QUEUE) onSelect(HomeLifecycleTab.ACTIVE)
+            focusOnEntry = true
+        },
+        close = ::close,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun VaultHeader(
+    selected: HomeLifecycleTab,
+    search: VaultSearch,
+    filtered: Boolean,
+    onFilters: () -> Unit,
+    onSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = BrandSpacing.CardPadding),
-        shape = BrandShapes.InputShape,
-        color = colors.surface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    .clickable(role = Role.Button, onClick = onSearchClick)
-                    .padding(horizontal = BrandSpacing.Small),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ticket_wallet_vault_search),
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                    tint = colors.onSurfaceVariant,
-                )
+    val title = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold)
+    TopAppBar(
+        title = {
+            if (search.active) {
                 Text(
-                    stringResource(R.string.ticket_wallet_search),
-                    style = BrandTypography.BodyMedium,
-                    color = colors.onSurfaceVariant,
+                    stringResource(if (search.scope == HomeLifecycleTab.EXPIRED) R.string.search_history else R.string.search_active),
+                    style = title,
                 )
-            }
-            if (onFiltersClick != null) {
-                IconButton(onClick = onFiltersClick) {
-                    Icon(
-                        painterResource(R.drawable.ticket_wallet_vault_filter),
-                        stringResource(R.string.ticket_wallet_filters),
-                        Modifier.size(18.dp),
-                        tint = if (hasActiveFilters) colors.primary else colors.onSurfaceVariant,
-                    )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+                    if (LocalDensity.current.fontScale <= 1.2f) {
+                        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(34.dp).clip(CircleShape))
+                    }
+                    Text(stringResource(R.string.ticket_wallet_vault), style = title)
                 }
             }
+        },
+        navigationIcon = {
+            if (search.active) {
+                BrandIconButton(
+                    painterResource(R.drawable.ticket_wallet_back), stringResource(R.string.content_back),
+                    onClick = search.close, modifier = Modifier.padding(start = BrandSpacing.Small),
+                )
+            }
+        },
+        actions = {
+            if (!search.active) {
+                BrandIconButton(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = stringResource(R.string.ticket_wallet_search),
+                    onClick = search.open,
+                    modifier = Modifier.size(48.dp),
+                )
+                if (selected != HomeLifecycleTab.IN_QUEUE) {
+                    IconButton(onClick = onFilters, modifier = Modifier.size(48.dp)) {
+                        Icon(
+                            painterResource(R.drawable.ticket_wallet_vault_filter),
+                            stringResource(R.string.ticket_wallet_filters), Modifier.size(20.dp),
+                            tint = if (filtered) colors.primary else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                BrandIconButton(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.settings),
+                    onClick = onSettings,
+                )
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
+    )
+}
+
+@Composable
+internal fun VaultSearchControls(
+    search: VaultSearch,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    count: Int,
+    filtered: Boolean,
+    onFilters: () -> Unit,
+) {
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    VaultSearchField(query, onQueryChange, Modifier.focusRequester(focus))
+    LaunchedEffect(search.focusOnEntry) {
+        if (search.focusOnEntry) {
+            focus.requestFocus()
+            search.focused()
         }
+    }
+    Spacer(Modifier.height(BrandSpacing.ExtraSmall))
+    VaultSearchResultsHeading(count, query.isNotBlank(), filtered) {
+        focusManager.clearFocus()
+        onFilters()
     }
 }
 
@@ -817,7 +830,7 @@ private fun VaultSearchField(
 }
 
 @Composable
-private fun VaultSearchResultsHeading(count: Int, hasActiveFilters: Boolean, onFiltersClick: () -> Unit) {
+private fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFilters: Boolean, onFiltersClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val filterColor = if (hasActiveFilters) colors.primary else colors.onSurfaceVariant
     Row(
@@ -826,7 +839,7 @@ private fun VaultSearchResultsHeading(count: Int, hasActiveFilters: Boolean, onF
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
-            pluralStringResource(R.plurals.ticket_wallet_search_results, count, count),
+            pluralStringResource(if (hasQuery) R.plurals.ticket_wallet_search_results else R.plurals.search_scope_count, count, count),
             style = BrandTypography.TitleSmall,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
@@ -1061,38 +1074,46 @@ private fun AppliedFiltersBar(
 }
 
 @Composable
-private fun FilteredEmptyState(
-    onClearFilters: () -> Unit
+internal fun VaultEmptyState(
+    scope: HomeLifecycleTab,
+    available: Int,
+    query: String,
+    filtered: Boolean,
+    searching: Boolean,
+    clearQuery: () -> Unit,
+    clearFilters: () -> Unit,
+    closeSearch: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = BrandSpacing.Medium),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Medium)
-        ) {
-            Icon(
-                imageVector = Icons.Default.FilterList,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "No coupons match",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "No coupons match the current search or filters. Try adjusting them or clear everything to view all coupons.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            Button(onClick = onClearFilters) {
-                Text("Clear filters")
-            }
+    if (available == 0) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            LifecycleEmptyState(scope)
+            if (searching) TextButton(onClick = closeSearch) { Text(stringResource(R.string.back_to_vault)) }
         }
+        return
+    }
+    if (query.isBlank() && !filtered) return
+    val hasQuery = query.isNotBlank()
+    val title = if (hasQuery) R.string.search_no_results else R.string.filter_no_results
+    val help = when {
+        hasQuery && filtered -> R.string.search_filtered_help
+        hasQuery -> R.string.search_empty_help
+        else -> R.string.filter_empty_help
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(BrandSpacing.CardPadding),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+    ) {
+        Icon(
+            imageVector = if (hasQuery) Icons.Default.Search else Icons.Default.FilterList,
+            contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(stringResource(title), style = BrandTypography.TitleMedium, textAlign = TextAlign.Center)
+        Text(
+            stringResource(help), style = BrandTypography.BodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+        )
+        if (hasQuery) Button(onClick = clearQuery) { Text(stringResource(R.string.ticket_wallet_clear_search)) }
+        if (filtered) TextButton(onClick = clearFilters) { Text(stringResource(R.string.filter_clear)) }
     }
 }

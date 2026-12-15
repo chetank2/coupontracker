@@ -207,6 +207,18 @@
     <string name="ticket_wallet_add_coupon">Add coupon</string>
     <string name="ticket_wallet_search">Search coupons</string>
     <string name="ticket_wallet_search_title">Search</string>
+    <string name="search_active">Search Active</string>
+    <string name="search_history">Search History</string>
+    <string name="search_no_results">No matching coupons</string>
+    <string name="filter_no_results">No coupons match your filters</string>
+    <string name="search_filtered_help">Try another search or clear your filters.</string>
+    <string name="search_empty_help">Try a different store, offer or code.</string>
+    <string name="filter_empty_help">Clear your filters to see all coupons in this tab.</string>
+    <string name="filter_clear">Clear filters</string>
+    <plurals name="search_scope_count">
+        <item quantity="one">%d coupon</item>
+        <item quantity="other">%d coupons</item>
+    </plurals>
     <plurals name="ticket_wallet_search_results">
         <item quantity="one">%d matching coupon</item>
         <item quantity="other">%d matching coupons</item>

@@ -44,12 +44,13 @@ import androidx.compose.ui.res.stringResource
 import com.example.coupontracker.ui.components.ThemeSelector
 import com.example.coupontracker.ui.modelsettings.LicenseGateScreen
 import com.example.coupontracker.ui.modelsettings.ModelImportViewModel
-import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
-import com.example.coupontracker.llm.gemma.GemmaVisionControlState
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Memory
+import com.example.coupontracker.ui.modelsettings.ModelImportUiState
+import com.example.coupontracker.ui.modelsettings.SetupMessage
+import com.example.coupontracker.ui.modelsettings.SetupNotice
+import com.example.coupontracker.ui.modelsettings.VisionStatus
+import com.example.coupontracker.ui.modelsettings.launchSetupAction
+import com.example.coupontracker.ui.modelsettings.notice
+import com.example.coupontracker.ui.modelsettings.status
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Storage
@@ -173,6 +174,11 @@ private fun hasNotificationPermission(context: Context): Boolean =
 @Composable
 fun OfflineReaderSettingsScreen(navController: NavController, viewModel: ModelImportViewModel) {
     SettingsPage(stringResource(R.string.settings_offline_reader), onBack = { navController.popBackStack() }) {
+        Text(
+            "Coupon scanning works on your phone with OCR. Both models are optional.",
+            style = BrandTypography.BodyMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
         SettingsPanel { com.example.coupontracker.ui.modelsettings.CouponModelPicker(viewModel) }
         SettingsPanel { ModelManagementCard(viewModel) }
     }
@@ -462,23 +468,20 @@ internal fun VerifierStatus(text: String, runtimeReady: Boolean) {
 private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
     val context = LocalContext.current
     val uiState by modelImportViewModel.uiState.collectAsState()
-
+    val text by modelImportViewModel.choice.collectAsState()
     val securePrefsManager = remember { SecurePreferencesManager(context) }
     var showLicenseGate by remember { mutableStateOf(false) }
-    val gemmaVisionFilePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let { modelImportViewModel.importGemmaVisionModel(it) }
+    var notice by remember(uiState) { mutableStateOf<SetupNotice?>(null) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) notice = SetupNotice.DISMISSED
+        else modelImportViewModel.importGemmaVisionModel(uri)
     }
-
-    // License Gate Dialog
     if (showLicenseGate) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showLicenseGate = false }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface
-            ) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = {
+            showLicenseGate = false
+            notice = SetupNotice.LICENSE_CLOSED
+        }) {
+            Surface(Modifier.fillMaxWidth(), shape = BrandShapes.CardShape) {
                 LicenseGateScreen(
                     onLicenseAccepted = {
                         showLicenseGate = false
@@ -489,198 +492,92 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
             }
         }
     }
+    VisionModelPanel(
+        vision = uiState,
+        textBusy = text.progress != null,
+        notice = notice,
+        onPage = {
+            notice = launchSetupAction(SetupNotice.BROWSER) {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GEMMA_MODEL_PAGE_URL)))
+            }
+        },
+        onDownload = {
+            if (securePrefsManager.isGemmaVisionLicenseAccepted()) modelImportViewModel.downloadGemmaVisionModel()
+            else showLicenseGate = true
+        },
+        onFiles = {
+            notice = launchSetupAction(SetupNotice.FILES) {
+                files.launch(arrayOf("application/octet-stream", "application/zip", "*/*"))
+            }
+        },
+        onEnabled = modelImportViewModel::setGemmaVisionEnabled,
+        onCheck = modelImportViewModel::runGemmaVisionHealthCheck,
+        onRemove = modelImportViewModel::deleteGemmaVisionModel,
+    )
+}
 
+@Composable
+internal fun VisionModelPanel(
+    vision: ModelImportUiState,
+    textBusy: Boolean,
+    notice: SetupNotice?,
+    onPage: () -> Unit,
+    onDownload: () -> Unit,
+    onFiles: () -> Unit,
+    onEnabled: (Boolean) -> Unit,
+    onCheck: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val status = vision.status()
+    val idle = !textBusy && !vision.isImporting && !vision.gemmaRuntimeCheckRunning
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(BrandSpacing.Medium),
+        Modifier.fillMaxWidth().padding(BrandSpacing.Medium),
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
     ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Gemma Vision verifier",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            uiState.importError?.let { error ->
-                Text(
-                    text = error,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-            }
-
-            if (uiState.isGemmaVisionInstalled) {
-                val runtimeReady = uiState.gemmaRuntimeState == GemmaVisionRuntimeState.READY
-                VerifierStatus(
-                    text = when (uiState.gemmaControlState) {
-                        GemmaVisionControlState.ENABLED -> "Ready — verification enabled"
-                        GemmaVisionControlState.DISABLED -> "Ready — verification off"
-                        GemmaVisionControlState.UNAVAILABLE ->
-                            if (uiState.gemmaRuntimeState == GemmaVisionRuntimeState.RECOVERY_REQUIRED) {
-                                "Installed — recovery required"
-                            } else {
-                                "Installed — runtime unavailable"
-                            }
-                    },
-                    runtimeReady = runtimeReady,
-                )
-                val visionName = uiState.gemmaVisionInfo?.name ?: "Gemma Vision"
-                val visionSizeText = uiState.gemmaVisionSizeMB.takeIf { it > 0 }?.let { " • $it MB" }.orEmpty()
-                Text(
-                    text = "$visionName installed$visionSizeText",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Use Gemma for visual ownership", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = uiState.gemmaControlState == GemmaVisionControlState.ENABLED,
-                        onCheckedChange = modelImportViewModel::setGemmaVisionEnabled,
-                        enabled = runtimeReady && !uiState.gemmaRuntimeCheckRunning
-                    )
-                }
-                Text(
-                    text = uiState.gemmaControlReason.name.lowercase().replace('_', ' '),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = uiState.gemmaRuntimeMessage.ifBlank { "Runtime has not been checked on this device." },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (uiState.gemmaRuntimeState == GemmaVisionRuntimeState.FAILED ||
-                        uiState.gemmaRuntimeState == GemmaVisionRuntimeState.INCOMPATIBLE_RUNTIME ||
-                        uiState.gemmaRuntimeState == GemmaVisionRuntimeState.RECOVERY_REQUIRED
-                    ) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { modelImportViewModel.runGemmaVisionHealthCheck() },
-                        enabled = !uiState.isImporting && !uiState.gemmaRuntimeCheckRunning,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (uiState.gemmaRuntimeCheckRunning) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null)
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Check")
-                    }
-                    OutlinedButton(
-                        onClick = { modelImportViewModel.deleteGemmaVisionModel() },
-                        enabled = !uiState.isImporting && !uiState.gemmaRuntimeCheckRunning,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(imageVector = Icons.Default.Error, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Remove")
-                    }
-                }
+        Text("Gemma Vision", style = BrandTypography.TitleMedium)
+        Text("Optional image verification checks which details belong to each coupon.", style = BrandTypography.BodyMedium)
+        if (vision.isImporting) {
+            val percent = vision.importProgress
+            if (percent in 1..100) {
+                LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.onboarding_model_progress_percent, percent))
             } else {
-                Text(
-                    text = "Used only when OCR confidence is low and the screenshot needs image verification.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedButton(
-                    onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GEMMA_MODEL_PAGE_URL)))
-                    },
-                    enabled = !uiState.isImporting,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(imageVector = Icons.Default.FileDownload, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Open Gemma model page")
-                }
-
-                Text(
-                    text = GEMMA_MODEL_PAGE_URL,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                if (uiState.isImporting) {
-                    LinearProgressIndicator(
-                        progress = uiState.importProgress / 100f,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = uiState.importMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-
-                Button(
-                    onClick = {
-                        if (securePrefsManager.isGemmaVisionLicenseAccepted()) {
-                            modelImportViewModel.downloadGemmaVisionModel()
-                        } else {
-                            showLicenseGate = true
-                        }
-                    },
-                    enabled = !uiState.isImporting,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(imageVector = Icons.Default.CloudDownload, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Download Gemma Vision")
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedButton(
-                    onClick = {
-                        gemmaVisionFilePicker.launch(
-                            arrayOf("application/octet-stream", "application/zip", "*/*")
-                        )
-                    },
-                    enabled = !uiState.isImporting,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(imageVector = Icons.Default.FileUpload, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Import .task or setup zip")
-                }
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("Setting up Gemma Vision…")
             }
+        } else {
+            VerifierStatus(status.title, status.ready)
+            Text(status.help, style = BrandTypography.BodyMedium, color = BrandColors.OnSurfaceVariant)
+            (notice ?: vision.notice())?.let { SetupMessage(it) }
+        }
+        if (vision.isGemmaVisionInstalled) {
+            if (vision.gemmaVisionSizeMB > 0) {
+                Text("${vision.gemmaVisionSizeMB} MB installed", style = BrandTypography.BodySmall)
+            }
+            if (vision.gemmaRuntimeCheckRunning) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Row(
+                Modifier.fillMaxWidth().toggleable(
+                    value = status == VisionStatus.ENABLED,
+                    role = Role.Switch,
+                    enabled = idle && status.ready,
+                    onValueChange = onEnabled,
+                ).heightIn(min = 48.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Use Gemma for image checks", Modifier.weight(1f), style = BrandTypography.BodyMedium)
+                Switch(checked = status == VisionStatus.ENABLED, onCheckedChange = null, enabled = idle && status.ready)
+            }
+            OutlinedButton(onClick = onCheck, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Check") }
+            TextButton(
+                onClick = onRemove, enabled = idle,
+                colors = ButtonDefaults.textButtonColors(contentColor = BrandColors.Error),
+            ) { Text("Remove") }
+        } else {
+            Text("The download is about 3.1 GB. Check the provider’s terms before downloading.", style = BrandTypography.BodySmall)
+            Button(onClick = onDownload, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Download Gemma Vision") }
+            OutlinedButton(onClick = onFiles, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Import .task or setup zip") }
+            TextButton(onClick = onPage, enabled = idle) { Text("Open Gemma model page") }
+        }
     }
 }
 
