@@ -695,7 +695,7 @@ class CandidateLayoutProposalEngineAdmissionTest {
 
     private suspend fun checkContourClassification(prior: List<FusedCandidateRegion>, separate: Boolean) {
         withContour(prior) {
-            for (case in listOf("denied", "spent", "cancel", "timeout", "unknown", "wrong", "negative", "partial", "changed", "positive")) {
+            for (case in listOf("denied", "spent", "cancel", "timeout", "schema", "unknown", "wrong", "negative", "partial", "changed", "positive")) {
                 val vision = mockk<GemmaLayoutAdjudicator>()
                 val lease = mockk<LayoutGemmaOneShot>(relaxed = true)
                 val kind = LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION
@@ -713,6 +713,11 @@ class CandidateLayoutProposalEngineAdmissionTest {
                     val p = firstArg<LayoutAdjudicationRequest>().proposals.single()
                     assertTrue(p.candidateId != prior.single().candidateId)
                     secondArg<suspend () -> Unit>().invoke()
+                    if (case == "schema") {
+                        return@coAnswers LayoutAdjudicationJsonParser().parse(
+                            """{"v":3,"p":[{"id":"secret","r":true,"c":"COMPLETE"}]}""", setOf(p.proposalId)
+                        )
+                    }
                     if (case == "changed") image.eraseColor(android.graphics.Color.BLACK)
                     if (case == "timeout") throw TimeoutException()
                     if (case == "cancel") throw CancellationException("cancelled")
@@ -750,6 +755,15 @@ class CandidateLayoutProposalEngineAdmissionTest {
                     } else {
                         assertEquals(case, prior, result.regions)
                         if (case == "timeout") assertEquals(VisualDiagnosticOutcome.TIMEOUT, result.gemmaDiagnostic.outcome)
+                        if (case == "schema") {
+                            val failure = "VLM_SCHEMA_MISSING_KEYS"
+                            assertEquals(VisualDiagnosticOutcome.FAILED, result.gemmaDiagnostic.outcome)
+                            assertEquals(failure, result.gemmaDiagnostic.failureCode)
+                            assertTrue("vlm_adjudication_failure=$failure" in result.diagnostics)
+                            assertTrue(result.diagnostics.none { "secret" in it })
+                            assertTrue(CandidateSelectionPolicy.decide(result.regions).none { it.selected })
+                            coVerify(exactly = 1) { lease.settle(kind, LayoutGemmaRequestOutcome.FAILED_SAFE, failure) }
+                        }
                     }
                 } finally {
                     result.bitmap.recycle()

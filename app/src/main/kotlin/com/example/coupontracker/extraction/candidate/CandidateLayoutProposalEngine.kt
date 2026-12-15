@@ -67,6 +67,11 @@ internal fun List<FusedCandidateRegion>.toGemmaAdjudicationProposals(
 private const val MAX_GEMMA_ADJUDICATION_PROPOSALS = 12
 private const val OFFER_OCR_MAX_EDGE = 1024
 
+private fun Throwable?.layoutFailureCode(): String = when (this) {
+    is LayoutSchemaException -> "VLM_SCHEMA_${reason.name}"
+    else -> "VLM_INFERENCE_FAILED:${this?.javaClass?.simpleName ?: "Unknown"}"
+}
+
 data class CandidateLayoutResolution(
     val bitmap: Bitmap,
     val globalOcrText: String,
@@ -856,11 +861,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
                     )
                 }
                 gemmaFailure = error
-                val reason = error.message
-                    ?.replace(Regex("[^A-Za-z0-9 _.'-]"), "_")
-                    ?.take(160)
-                    .orEmpty()
-                diagnostics += "vlm_adjudication_failure=${error.javaClass.simpleName}:$reason"
+                diagnostics += "vlm_adjudication_failure=${error.layoutFailureCode()}"
             }.getOrElse { fused }
         } finally {
             if (!reservationSettled && gemmaFailure == null) {
@@ -869,7 +870,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
                 gemmaOneShot.settle(
                     requestKind,
                     LayoutGemmaRequestOutcome.FAILED_SAFE,
-                    "VLM_INFERENCE_FAILED:${gemmaFailure?.javaClass?.simpleName ?: "Unknown"}"
+                    gemmaFailure.layoutFailureCode()
                 )
             }
         }
@@ -897,7 +898,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
             else -> VisualDiagnostic(
                 VisualDiagnosticOutcome.FAILED,
                 System.currentTimeMillis() - gemmaStartedAt,
-                failureCode = "VLM_INFERENCE_FAILED:${gemmaFailure?.javaClass?.simpleName ?: "Unknown"}"
+                failureCode = gemmaFailure.layoutFailureCode()
             )
         }
         val regions = if (recovering && gemmaDiagnostic.outcome == VisualDiagnosticOutcome.SUCCESS_WITH_RESULT) {

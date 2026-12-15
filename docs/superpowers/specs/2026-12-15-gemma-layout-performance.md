@@ -187,3 +187,11 @@ Run host checks and verify both APKs, disabled gates and signer before handing o
 Offer a check only for the current authoritative review session with individually owned committed crops and one unvalidated, disjoint, complete ambiguous card without a crop or fields. Require a readable aligned source, visible highlight and explicit confirmation. Back and cancel do nothing. Recheck the identity and all ownership, state, evidence, counters and lease guards inside the existing rejection transaction. Preserve every saved coupon and the ordinary actions on other uploads. No schema, extraction, worker, cropping, admission or automatic-save changes.
 
 Require Room refusal, replay and edit-preservation tests, queue policy and Compose checks, Java 17 host tests, both debug assemblies and invariants. Tester separately verifies the same sealed five on the disposable build with scripted confirmation limited to the approved area after machine results freeze. No extra inputs or publication. Revert this local change for a regression. Keep existing records and history.
+
+## Revision 14 — Make the single-crop layout contract explicit
+
+**HIGH, local development only.** Base 7c7b171e0a225d788611ab0eabf4cdd164224194. One R13 gallery upload stopped before ownership after native generation completed. Its generic exception left the cause unknown. A user should reach crop review only from an exact, validated classification.
+
+State every mandatory v3 key and type in the single-ID request. Preserve the unchanged ID, uncertain role, visible edge choices, foreground and modal booleans, conditional OCR hint and output restrictions. Preserve the multi-ID request exactly. Distinguish existing schema rejections with bounded reason codes. Keep generated content private, one leased request, safe fallback and every geometry, review and save guard. No change to accepted values, budgets, runtime or automatic saving.
+
+Verify prompt size and meaning, strict parsing and typed refusals through reservation settlement, Java 17 host tests, both debug assemblies and invariants. Tester separately checks the isolated pair on the same five known inputs. No device or publishing by Developer. Revert this local change if it regresses routing. A response length alone cannot identify a failed field.

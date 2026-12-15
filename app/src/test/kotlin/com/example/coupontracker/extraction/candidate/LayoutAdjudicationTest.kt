@@ -95,6 +95,37 @@ class LayoutAdjudicationTest {
     }
 
     @Test
+    fun schemaRefusalsExposeOnlyABoundedReason() {
+        fun refused(raw: String, reason: LayoutSchemaReason) {
+            val error = runCatching { parser.parse(raw, setOf("R1")) }.exceptionOrNull()
+            assertTrue(error is LayoutSchemaException)
+            assertEquals(reason, (error as LayoutSchemaException).reason)
+            assertEquals(reason.name, error.message)
+        }
+        val row = item("R1")
+        val good = response("R1")
+        refused("""{"v":3,"p":[],"unexpected":"secret"}""", LayoutSchemaReason.ROOT_KEYS)
+        refused(good.replace("\"v\":3", "\"v\":2"), LayoutSchemaReason.VERSION)
+        refused("""{"v":3,"p":{}}""", LayoutSchemaReason.ITEMS_TYPE)
+        refused("""{"v":3,"p":[false]}""", LayoutSchemaReason.ITEM_TYPE)
+        for (key in listOf("id", "r", "c", "f", "m")) {
+            val missing = org.json.JSONObject(row).apply { remove(key) }
+            refused("""{"v":3,"p":[$missing]}""", LayoutSchemaReason.MISSING_KEYS)
+        }
+        refused(good.replace("\"q\"", "\"secret\""), LayoutSchemaReason.EXTRA_KEYS)
+        refused(response("secret"), LayoutSchemaReason.UNEXPECTED_ID)
+        refused("""{"v":3,"p":[$row,$row]}""", LayoutSchemaReason.DUPLICATE_ID)
+        refused("""{"v":3,"p":[]}""", LayoutSchemaReason.MISSING_ID)
+        refused(good.replace("true", "\"secret\""), LayoutSchemaReason.ROLE_TYPE)
+        refused(good.replace("COMPLETE", "secret"), LayoutSchemaReason.COMPLETENESS)
+        for (edge in CandidateCompleteness.entries) {
+            val parsed = parser.parse(good.replace("COMPLETE", edge.name), setOf("R1")).proposals.single()
+            assertEquals(edge, parsed.completeness)
+            assertFalse(parsed.foreground || parsed.modal)
+        }
+    }
+
+    @Test
     fun `unknown duplicate and missing IDs fail closed`() {
         assertFails {
             parser.parse("""{"v":1,"p":[${item("R1")}]}""", setOf("R1"))

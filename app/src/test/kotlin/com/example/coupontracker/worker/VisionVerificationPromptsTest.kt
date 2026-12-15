@@ -68,9 +68,15 @@ class VisionVerificationPromptsTest {
         val ids = listOf("R1234")
         for (hints in listOf(emptySet(), ids.toSet())) {
             val prompt = GemmaVisionPrompts.layoutAdjudication(ids, hints)
-            assertTrue(prompt.length < if (hints.isEmpty()) 450 else 500)
+            assertTrue(prompt.length < if (hints.isEmpty()) 520 else 570)
+            assertEquals(1, Regex("R1234").findAll(prompt).count())
             assertEquals(hints.isNotEmpty(), "Local OCR confirmed an offer" in prompt)
-            assertTrue("""{"v":3,"p":[{"id":"R1234","r":ROLE,"c":EDGES,"f":false,"m":false}]}""" in prompt)
+            assertTrue("""{"v":3,"p":[{"id":"R1234","r":ROLE,"c":"EDGES","f":FG,"m":MODAL}]}""" in prompt)
+            for (term in listOf("Replace uppercase placeholders", "Require id,r,c,f,m", "Keep ID unchanged once",
+                "r JSON boolean", "c independent edges, quote", "booleans even if false", "used elsewhere",
+                "menus", "listings", "unrelated dialogs", "artwork/controls alone")) {
+                assertTrue(term, term in prompt)
+            }
             for (term in listOf("crop", "SCREEN", "true", "false", "null if unclear", "COMPLETE",
                 "PARTIAL_TOP", "PARTIAL_BOTTOM", "OCCLUDED", "foreground", "modal", "No coordinates, text or prose")) {
                 assertTrue(term, term in prompt)
