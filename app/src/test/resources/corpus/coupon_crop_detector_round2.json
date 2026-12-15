@@ -1,0 +1,200 @@
+{
+  "schemaVersion": 1,
+  "archivedScreens": [
+    {
+      "id": "paid_offer_detail",
+      "file": "coupon-training/data/reddit_india/raw/swiggy/swiggy_20250504_5odclpx2.jpeg",
+      "sha256": "21d0ebc42b4ef61e6a57c33642f7e1fd10bcc3c2b4fbbb74bbba60f84087f4de",
+      "split": "train",
+      "family": "subscription_checkout",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.046632124352331605,
+            0.08787878787878788,
+            0.9585492227979274,
+            0.9727272727272728
+          ]
+        }
+      ]
+    },
+    {
+      "id": "embedded_offer_detail",
+      "file": "coupontracker-settings-final.png",
+      "sha256": "6ae8b42d6bfa35ed23a0092286e49c38e8ba88a525e9133e51665c1b5b3aad6d",
+      "split": "train",
+      "family": "saved_offer_detail",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0410958904109589,
+            0.3046153846153846,
+            0.958904109589041,
+            0.49538461538461537
+          ]
+        }
+      ]
+    },
+    {
+      "id": "empty_wallet",
+      "file": "coupontracker-card-check-final.png",
+      "sha256": "4bc3003ad863571179d060dfb8838054887f446a4f1d97a493ea956d58120a66",
+      "split": "train",
+      "family": "coupontracker_navigation",
+      "surfaces": []
+    },
+    {
+      "id": "settings_light",
+      "file": "coupontracker-direct-launch.png",
+      "sha256": "767769a6a7a6e7c82e64858ea6d8b2b9ddb1c1efc0e85cf74a7d615a3bea1206",
+      "split": "train",
+      "family": "coupontracker_navigation",
+      "surfaces": []
+    },
+    {
+      "id": "home_dark",
+      "file": "design-audit/01-start.png",
+      "sha256": "f2d9966eb333eb028ad92e69ea8d2d8c4f0259ec59c6f7e7fef1ac15d70df564",
+      "split": "train",
+      "family": "coupontracker_navigation",
+      "surfaces": []
+    },
+    {
+      "id": "settings_dark",
+      "file": "design-audit/05-settings.png",
+      "sha256": "76ca09b0b37000affeafbd5d8355ec81a8dded3e3c45aaf8d3f220dcd33f7b9b",
+      "split": "train",
+      "family": "coupontracker_navigation",
+      "surfaces": []
+    },
+    {
+      "id": "overlay_a",
+      "file": "coupon_20260701_210142_313.jpg",
+      "sha256": "8191483f15e7cf7b602edd250468da6d52f097b1878094611388af31c9c27ede",
+      "split": "fresh_real",
+      "family": "foreground_coupon_overlays",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.2465753424657534,
+            0.38153846153846155,
+            0.7534246575342466,
+            0.6646153846153846
+          ]
+        }
+      ]
+    },
+    {
+      "id": "overlay_b",
+      "file": "coupon_20260702_113428_270.jpg",
+      "sha256": "2352abcff928e5b567c6880d309d1f28d374b42d8d607069c7c6ff3955ff5586",
+      "split": "fresh_real",
+      "family": "foreground_coupon_overlays",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.2465753424657534,
+            0.38153846153846155,
+            0.7534246575342466,
+            0.6646153846153846
+          ]
+        }
+      ]
+    },
+    {
+      "id": "overlay_c",
+      "file": "coupon_20260702_114438_783.jpg",
+      "sha256": "c0e3d4fcdce7ba9b50a92fb9600f287137386494529b01416c5beb4a8151cdb3",
+      "split": "fresh_real",
+      "family": "foreground_coupon_overlays",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.2465753424657534,
+            0.37846153846153846,
+            0.7534246575342466,
+            0.6646153846153846
+          ]
+        }
+      ]
+    },
+    {
+      "id": "overlay_d",
+      "file": "coupon_20260702_131903_074.jpg",
+      "sha256": "28f4628776eaac61b3c9569cccbcc62672461a91577c8e7878cc426dd5058cf2",
+      "split": "fresh_real",
+      "family": "foreground_coupon_overlays",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.2465753424657534,
+            0.38153846153846155,
+            0.7534246575342466,
+            0.6646153846153846
+          ]
+        }
+      ]
+    },
+    {
+      "id": "dark_offer",
+      "file": "coupon-training/data/reddit_india/raw/zomato/zomato_20250504_1n6lrten.png",
+      "sha256": "c4249a7940b8ff9eafa8f83a8900bcb87d504ae8f666e858efb6a03e685016a0",
+      "split": "fresh_real",
+      "family": "dark_redacted_partner_offer",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.02027027027027027,
+            0.2787878787878788,
+            0.9797297297297297,
+            0.9727272727272728
+          ]
+        }
+      ]
+    },
+    {
+      "id": "launcher",
+      "file": "coupontracker-settings-final-2.png",
+      "sha256": "7e46dd15b1dadd1cc5fb0028f9fd6b6649aa7e040e7aadfa33544c9f5dc285b1",
+      "split": "fresh_real",
+      "family": "android_launcher",
+      "surfaces": []
+    },
+    {
+      "id": "video",
+      "file": "coupontracker-settings-redesign.png",
+      "sha256": "5d9a65325f6b06704aa5d64996f7354b407625f413cbbd7b6aac7c2cd98a6ad1",
+      "split": "fresh_real",
+      "family": "short_video",
+      "surfaces": []
+    },
+    {
+      "id": "file_dialog",
+      "file": "design-audit/03-settings.png",
+      "sha256": "801e3d2304f798cd5e50a30c80e40c6bb9ca39d92048ee0b54c864a748c9b0a9",
+      "split": "fresh_real",
+      "family": "android_file_picker",
+      "surfaces": []
+    },
+    {
+      "id": "empty_downloads",
+      "file": "design-audit/04-state-after-back.png",
+      "sha256": "7c878bafbf7cd849e7654f4d4763d585dfd0c0f6b60846317204d49ee2cbf426",
+      "split": "fresh_real",
+      "family": "android_file_picker",
+      "surfaces": []
+    }
+  ],
+  "clippedDerivationSourceIds": [
+    2,
+    9,
+    16
+  ]
+}

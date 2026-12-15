@@ -1,6 +1,8 @@
 package com.example.coupontracker.ui.fragment
 
 import android.Manifest
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.ContentValues
 import android.content.Context
 import android.content.SharedPreferences
@@ -13,6 +15,7 @@ import android.util.Log
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Toast
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.camera.core.*
@@ -25,13 +28,18 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.navigation.fragment.findNavController
+import androidx.navigation.fragment.navArgs
 import com.bumptech.glide.Glide
 import com.example.coupontracker.R
+import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.databinding.FragmentAddBinding
 import com.example.coupontracker.ui.viewmodel.AddCouponViewModel
-import com.example.coupontracker.util.CouponInfo
-import com.example.coupontracker.util.ImageProcessor
+import com.example.coupontracker.extraction.rules.CouponInfo
+import com.example.coupontracker.util.CouponInputManager
+import com.example.coupontracker.util.ExtractionLogBuffer
 import com.example.coupontracker.util.SecurePreferencesManager
+import com.example.coupontracker.data.preferences.SecureWriteResult
+import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.util.ApiType
 import com.example.coupontracker.llm.ModelDownloadManager
 import com.example.coupontracker.llm.DownloadProgress
@@ -48,7 +56,7 @@ import java.text.SimpleDateFormat
 import java.util.*
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
-import com.example.coupontracker.ui.viewmodel.ModelImportViewModel
+import com.example.coupontracker.ui.modelsettings.ModelImportViewModel
 
 @AndroidEntryPoint
 class AddFragment : Fragment() {
@@ -56,21 +64,23 @@ class AddFragment : Fragment() {
     private var _binding: FragmentAddBinding? = null
     private val binding get() = _binding!!
     private val viewModel: AddCouponViewModel by viewModels()
-    private lateinit var cameraExecutor: ExecutorService
+    private var cameraExecutor: ExecutorService? = null
     private var imageUri: Uri? = null
     private var imageCapture: ImageCapture? = null
-    @Inject
-    lateinit var imageProcessor: com.example.coupontracker.util.ImageProcessor
+    @Inject lateinit var imageProcessor: com.example.coupontracker.util.ImageProcessor
+    @Inject lateinit var couponInputManager: CouponInputManager
     private lateinit var sharedPreferences: SharedPreferences
-    private lateinit var securePreferencesManager: SecurePreferencesManager
+    @Inject lateinit var securePreferencesManager: SecurePreferencesManager
     @Inject lateinit var modelDownloadManager: ModelDownloadManager
     private var modelStatusJob: Job? = null
+    private val args: AddFragmentArgs by navArgs()
+    private var isEditMode: Boolean = false
+    private var hasBoundEditCoupon: Boolean = false
 
     companion object {
         private const val TAG = "AddFragment"
         private const val PREFS_NAME = "CouponTrackerPrefs"
-        private const val KEY_USE_MISTRAL_API = "use_mistral_api"
-        private const val KEY_MISTRAL_API_KEY = "mistral_api_key"
+        private const val DEFAULT_REMINDER_INDEX = 2
     }
 
     private val requestPermissionLauncher = registerForActivityResult(
@@ -79,6 +89,7 @@ class AddFragment : Fragment() {
         if (isGranted) {
             startCamera()
         } else {
+            ExtractionLogBuffer.appendWarning(TAG, "Camera permission denied")
             Toast.makeText(requireContext(), "Camera permission is required", Toast.LENGTH_SHORT).show()
         }
     }
@@ -88,6 +99,7 @@ class AddFragment : Fragment() {
     ) { uri ->
         uri?.let {
             imageUri = it
+            ExtractionLogBuffer.appendInfo(TAG, "Gallery image selected: $it")
             viewModel.setImageUri(it)
             displaySelectedImage(it)
             processImageForCouponInfo(it)
@@ -106,37 +118,47 @@ class AddFragment : Fragment() {
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         sharedPreferences = requireContext().getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        securePreferencesManager = SecurePreferencesManager(requireContext())
         // modelDownloadManager = ModelDownloadManager(requireContext()) // This line is removed as it's now injected
-        setupCamera()
+        val couponIdArg = args.couponId
+        isEditMode = couponIdArg > 0
+
+        if (isEditMode) {
+            binding.toolbar.title = getString(R.string.edit_coupon)
+            binding.saveButton.text = getString(R.string.update_coupon)
+            binding.viewFinder.visibility = View.GONE
+            binding.selectedImageView.visibility = View.INVISIBLE
+            viewModel.loadCouponForEdit(couponIdArg)
+        } else {
+            setupCamera()
+        }
         setupClickListeners()
         setupMistralApiSwitch()
         setupLlmOcrControls()
+        setupReminderControls()
         observeViewModel()
 
         // Handle arguments from scanner
-        arguments?.let { args ->
-            val safeArgs = AddFragmentArgs.fromBundle(args)
-            safeArgs.couponInfo?.let { couponInfo ->
-                populateFormWithCouponInfo(couponInfo)
-            }
+        args.couponInfo?.let { couponInfo ->
+            populateFormWithCouponInfo(couponInfo)
+        }
 
-            safeArgs.imageUri?.let { uriString ->
-                if (uriString.isNotEmpty()) {
-                    val uri = Uri.parse(uriString)
-                    imageUri = uri
-                    viewModel.setImageUri(uri)
-                    displaySelectedImage(uri)
-                }
+        args.imageUri?.let { uriString ->
+            if (uriString.isNotEmpty()) {
+                val uri = Uri.parse(uriString)
+                imageUri = uri
+                viewModel.setImageUri(uri)
+                displaySelectedImage(uri)
             }
         }
     }
 
     private fun initializeImageProcessor() {
-        val useMistralApi = sharedPreferences.getBoolean(KEY_USE_MISTRAL_API, false)
+        val useMistralApi = securePreferencesManager.getBoolean(
+            SecurePreferencesManager.KEY_USE_MISTRAL_API,
+            false
+        )
         if (useMistralApi) {
-            val key = sharedPreferences.getString(KEY_MISTRAL_API_KEY, null)
-            Log.d(TAG, "Using Mistral API with key: ${key?.take(5) ?: "null"}...")
+            Log.d(TAG, "Mistral API enabled")
         } else {
             Log.d(TAG, "Mistral API disabled")
         }
@@ -147,23 +169,36 @@ class AddFragment : Fragment() {
 
     private fun setupMistralApiSwitch() {
         // Set initial state
-        val useMistralApi = sharedPreferences.getBoolean(KEY_USE_MISTRAL_API, false)
+        val useMistralApi = securePreferencesManager.getBoolean(
+            SecurePreferencesManager.KEY_USE_MISTRAL_API,
+            false
+        )
         binding.mistralApiSwitch.isChecked = useMistralApi
 
         // Update visibility of API key input
         binding.mistralApiKeyLayout.visibility = if (useMistralApi) View.VISIBLE else View.GONE
 
         // Set initial API key value
-        val apiKey = sharedPreferences.getString(KEY_MISTRAL_API_KEY, "")
+        val apiKey = securePreferencesManager.getString(
+            SecurePreferencesManager.KEY_MISTRAL_API_KEY,
+            ""
+        )
         binding.mistralApiKeyInput.setText(apiKey)
-        Log.d(TAG, "Initial API key loaded: ${apiKey?.take(5) ?: "null"}...")
 
         // Handle switch changes
         binding.mistralApiSwitch.setOnCheckedChangeListener { _, isChecked ->
             binding.mistralApiKeyLayout.visibility = if (isChecked) View.VISIBLE else View.GONE
 
             // Save preference
-            sharedPreferences.edit().putBoolean(KEY_USE_MISTRAL_API, isChecked).apply()
+            val write = securePreferencesManager.saveBoolean(
+                SecurePreferencesManager.KEY_USE_MISTRAL_API,
+                isChecked
+            )
+            if (write != SecureWriteResult.SUCCESS) {
+                binding.mistralApiSwitch.isChecked = false
+                Snackbar.make(binding.root, "Secure settings are unavailable", Snackbar.LENGTH_LONG).show()
+                return@setOnCheckedChangeListener
+            }
             Log.d(TAG, "Mistral API switch set to: $isChecked")
 
             // If turning off, reinitialize without API key
@@ -172,19 +207,21 @@ class AddFragment : Fragment() {
                 // No need to reinstantiate - using injected instance
 
                 // Show a message to the user
-                Snackbar.make(binding.root, "Mistral API disabled. Using default text extraction.", Snackbar.LENGTH_SHORT).show()
+                Snackbar.make(binding.root, "Advanced reader disabled. Using the standard scanner.", Snackbar.LENGTH_SHORT).show()
             } else {
                 // If turning on and we have a saved key, reinitialize with it
-                val savedKey = sharedPreferences.getString(KEY_MISTRAL_API_KEY, null)
+                val savedKey = securePreferencesManager.getString(
+                    SecurePreferencesManager.KEY_MISTRAL_API_KEY
+                )
                 if (!savedKey.isNullOrBlank()) {
-                    Log.d(TAG, "Using Hilt injected ImageProcessor with API key: ${savedKey.take(5)}...")
+                    Log.d(TAG, "Using Hilt injected ImageProcessor with configured API key")
                     // No need to reinstantiate - using injected instance
 
                     // Show a message to the user
-                    Snackbar.make(binding.root, "Mistral API enabled with saved key.", Snackbar.LENGTH_SHORT).show()
+                    Snackbar.make(binding.root, "Advanced reader enabled with saved key.", Snackbar.LENGTH_SHORT).show()
                 } else {
                     // Prompt user to enter an API key
-                    Snackbar.make(binding.root, "Please enter a Mistral API key.", Snackbar.LENGTH_LONG).show()
+                    Snackbar.make(binding.root, "Please enter an access key.", Snackbar.LENGTH_LONG).show()
                 }
             }
         }
@@ -197,10 +234,14 @@ class AddFragment : Fragment() {
                 return@setOnClickListener
             }
 
-            Log.d(TAG, "Saving new API key: ${newApiKey.take(5)}...")
-
-            // Save to SharedPreferences
-            sharedPreferences.edit().putString(KEY_MISTRAL_API_KEY, newApiKey).apply()
+            val write = securePreferencesManager.saveString(
+                SecurePreferencesManager.KEY_MISTRAL_API_KEY,
+                newApiKey
+            )
+            if (write != SecureWriteResult.SUCCESS) {
+                Snackbar.make(binding.root, "Secure settings are unavailable", Snackbar.LENGTH_LONG).show()
+                return@setOnClickListener
+            }
 
             // ImageProcessor will use the new key automatically (Hilt injected)
             // No need to reinstantiate
@@ -226,14 +267,20 @@ class AddFragment : Fragment() {
 
     private fun setupClickListeners() {
         binding.toolbar.setNavigationOnClickListener {
+            ExtractionLogBuffer.appendInfo(TAG, "Navigation back pressed")
             findNavController().navigateUp()
         }
 
-        binding.captureButton.setOnClickListener {
-            captureImage()
+        binding.captureButton.apply {
+            visibility = if (isEditMode) View.GONE else View.VISIBLE
+            setOnClickListener {
+                ExtractionLogBuffer.appendInfo(TAG, "Capture button tapped")
+                captureImage()
+            }
         }
 
         binding.galleryButton.setOnClickListener {
+            ExtractionLogBuffer.appendInfo(TAG, "Gallery button tapped")
             galleryLauncher.launch("image/*")
         }
 
@@ -242,69 +289,97 @@ class AddFragment : Fragment() {
         }
 
         binding.saveButton.setOnClickListener {
+            ExtractionLogBuffer.appendInfo(TAG, "Save button tapped")
             saveCoupon()
+        }
+
+        binding.copyLogButton.setOnClickListener {
+            copyExtractionLog()
         }
 
         binding.mistralInfoButton.setOnClickListener {
             showMistralApiInfo()
         }
 
-        binding.setReminderButton.setOnClickListener {
-            showReminderDatePicker()
-        }
     }
 
-    private fun showReminderDatePicker() {
-        val calendar = Calendar.getInstance()
+    private fun setupReminderControls() {
+        val labels = resources.getStringArray(R.array.reminder_lead_time_labels)
+        val minutes = resources.getIntArray(R.array.reminder_lead_time_minutes)
+        val adapter = ArrayAdapter(requireContext(), android.R.layout.simple_list_item_1, labels)
+        binding.reminderLeadTimeInput.setAdapter(adapter)
 
-        val datePicker = MaterialDatePicker.Builder.datePicker()
-            .setTitleText("Select Reminder Date")
-            .setSelection(MaterialDatePicker.todayInUtcMilliseconds())
-            .build()
+        val initialEnabled = viewModel.isReminderEnabled()
+        val initialMinutes = viewModel.getReminderLeadTimeMinutes()
+        val initialIndex = if (initialMinutes != null) minutes.indexOf(initialMinutes) else -1
 
-        datePicker.addOnPositiveButtonClickListener { selection ->
-            calendar.timeInMillis = selection
-
-            // Show time picker after date is selected
-            showReminderTimePicker(calendar)
+        if (initialIndex >= 0) {
+            binding.reminderLeadTimeInput.setText(labels[initialIndex], false)
+            binding.reminderLeadTimeInput.tag = initialIndex
         }
 
-        datePicker.show(parentFragmentManager, "REMINDER_DATE_PICKER")
+        binding.reminderSwitch.isChecked = initialEnabled
+        binding.reminderLeadTimeLayout.isEnabled = initialEnabled
+        binding.reminderLeadTimeInput.isEnabled = initialEnabled
+
+        binding.reminderLeadTimeInput.setOnItemClickListener { _, _, position, _ ->
+            val minutesValue = minutes.getOrNull(position)
+            binding.reminderLeadTimeInput.tag = position
+            viewModel.setReminderLeadTime(minutesValue)
+            updateReminderSummary(minutesValue)
+        }
+
+        binding.reminderSwitch.setOnCheckedChangeListener { _, isChecked ->
+            binding.reminderLeadTimeLayout.isEnabled = isChecked
+            binding.reminderLeadTimeInput.isEnabled = isChecked
+            viewModel.setReminderEnabled(isChecked)
+            if (!isChecked) {
+                binding.reminderLeadTimeInput.setText("", false)
+                binding.reminderLeadTimeInput.tag = null
+            } else {
+                val index = (binding.reminderLeadTimeInput.tag as? Int)
+                    ?: if (initialIndex >= 0) initialIndex else DEFAULT_REMINDER_INDEX
+                val minutesValue = minutes.getOrNull(index)
+                if (minutesValue != null) {
+                    binding.reminderLeadTimeInput.setText(labels[index], false)
+                    binding.reminderLeadTimeInput.tag = index
+                    viewModel.setReminderLeadTime(minutesValue)
+                }
+            }
+            updateReminderSummary(viewModel.getReminderLeadTimeMinutes())
+        }
+
+        updateReminderSummary(viewModel.getReminderLeadTimeMinutes())
     }
 
-    private fun showReminderTimePicker(calendar: Calendar) {
-        val timePickerDialog = android.app.TimePickerDialog(
-            requireContext(),
-            { _, hour, minute ->
-                calendar.set(Calendar.HOUR_OF_DAY, hour)
-                calendar.set(Calendar.MINUTE, minute)
+    private fun updateReminderSummary(leadTimeMinutes: Int?) {
+        if (!viewModel.isReminderEnabled() || leadTimeMinutes == null) {
+            binding.reminderDateText.text = getString(R.string.reminder_disabled_label)
+            binding.reminderDateText.visibility = View.VISIBLE
+            return
+        }
 
-                // Set the reminder date in the view model
-                viewModel.setReminderDate(calendar.time)
-
-                // Update UI to show selected reminder date/time
-                val dateFormat = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault())
-                binding.reminderDateText.text = "Reminder set for: ${dateFormat.format(calendar.time)}"
-                binding.reminderDateText.visibility = View.VISIBLE
-            },
-            calendar.get(Calendar.HOUR_OF_DAY),
-            calendar.get(Calendar.MINUTE),
-            false
-        )
-
-        timePickerDialog.show()
+        val reminderDate = viewModel.getReminderDate()
+        if (reminderDate != null) {
+            val dateFormat = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault())
+            binding.reminderDateText.text =
+                getString(R.string.reminder_scheduled_label, dateFormat.format(reminderDate))
+        } else {
+            binding.reminderDateText.text = getString(R.string.reminder_pending_label)
+        }
+        binding.reminderDateText.visibility = View.VISIBLE
     }
 
     private fun showMistralApiInfo() {
         MaterialAlertDialogBuilder(requireContext())
-            .setTitle("About Mistral OCR AI")
+            .setTitle("About the advanced reader")
             .setMessage(
-                "Mistral AI provides advanced OCR capabilities that can improve coupon text extraction. " +
+                "The advanced reader can improve coupon scanning when you choose to connect it. " +
                 "To use this feature, you need to:\n\n" +
-                "1. Create an account at mistral.ai\n" +
-                "2. Generate an API key\n" +
-                "3. Enter the API key here\n\n" +
-                "Note: Using the Mistral API may incur charges based on your usage."
+                "1. Create an account with the provider\n" +
+                "2. Generate an access key\n" +
+                "3. Enter the key here\n\n" +
+                "Note: The provider may charge based on usage."
             )
             .setPositiveButton("OK", null)
             .show()
@@ -313,18 +388,14 @@ class AddFragment : Fragment() {
     private fun setupLlmOcrControls() {
         // Initialize secure preferences manager
         securePreferencesManager.initialize()
+        securePreferencesManager.setSelectedApiType(ApiType.MODEL_BASED)
         
         // Set initial state
         updateLlmUiState()
         
-        // Setup switch listener
-        binding.llmOcrSwitch.setOnCheckedChangeListener { _, isChecked ->
-            // Set ApiType based on switch state
-            val apiType = if (isChecked) ApiType.LOCAL_LLM else ApiType.MODEL_BASED
-            securePreferencesManager.setSelectedApiType(apiType)
-            updateLlmControlsVisibility(isChecked)
-            Log.d(TAG, "Local LLM OCR switch set to: $isChecked, ApiType: $apiType")
-        }
+        // Capture uses the model-based offline scanner. Qwen cleanup is controlled
+        // from Settings and the coupon detail Clean action, not this legacy switch.
+        binding.llmOcrSwitch.isEnabled = false
         
         // Setup info button
         binding.llmInfoButton.setOnClickListener {
@@ -333,11 +404,13 @@ class AddFragment : Fragment() {
         
         // Setup download button
         binding.llmDownloadButton.setOnClickListener {
+            ExtractionLogBuffer.appendInfo(TAG, "LLM download initiated")
             startModelDownload()
         }
         
         // Setup delete button
         binding.llmDeleteButton.setOnClickListener {
+            ExtractionLogBuffer.appendInfo(TAG, "LLM delete requested")
             deleteModel()
         }
         
@@ -345,6 +418,7 @@ class AddFragment : Fragment() {
         binding.llmWifiOnlySwitch.setOnCheckedChangeListener { _, isChecked ->
             securePreferencesManager.setLlmDownloadWifiOnly(isChecked)
             Log.d(TAG, "LLM WiFi-only download set to: $isChecked")
+            ExtractionLogBuffer.appendInfo(TAG, "LLM WiFi-only download set to $isChecked")
         }
     }
     
@@ -353,11 +427,11 @@ class AddFragment : Fragment() {
         val cachedStatus = modelDownloadManager.getModelStatus()
 
         // Update switch states
-        binding.llmOcrSwitch.isChecked = llmSettings.useLocalLlm
+        binding.llmOcrSwitch.isChecked = true
         binding.llmWifiOnlySwitch.isChecked = llmSettings.downloadWifiOnly
 
         // Update controls visibility
-        updateLlmControlsVisibility(llmSettings.useLocalLlm)
+        updateLlmControlsVisibility(false)
 
         // Update status and buttons with cached data
         updateLlmStatusDisplay(cachedStatus)
@@ -432,26 +506,26 @@ class AddFragment : Fragment() {
                 )
             }
             modelStatus.isDownloaded && modelStatus.filesPresent -> {
-                binding.llmStatusText.text = "Model ready (${modelStatus.version})"
+                binding.llmStatusText.text = "Offline reader ready (${modelStatus.version})"
                 binding.llmSizeText.text = String.format("%.1f MB", modelStatus.sizeMB)
                 binding.llmDownloadButton.visibility = View.GONE
                 binding.llmDeleteButton.visibility = View.VISIBLE
                 binding.llmStatusText.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.holo_green_dark))
             }
             modelStatus.isDownloaded && !modelStatus.filesPresent -> {
-                binding.llmStatusText.text = "Model corrupted - redownload required"
+                binding.llmStatusText.text = "Offline reader needs setup again"
                 binding.llmSizeText.text = ""
                 binding.llmDownloadButton.visibility = View.VISIBLE
                 binding.llmDeleteButton.visibility = View.VISIBLE
-                binding.llmDownloadButton.text = "Re-download Model"
+                binding.llmDownloadButton.text = "Set up again"
                 binding.llmStatusText.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.holo_red_dark))
             }
             else -> {
-                binding.llmStatusText.text = "Model not downloaded"
-                binding.llmSizeText.text = "~2.4 GB required"
+                binding.llmStatusText.text = "Offline reader not set up"
+                binding.llmSizeText.text = "~940 MB required"
                 binding.llmDownloadButton.visibility = View.VISIBLE
                 binding.llmDeleteButton.visibility = View.GONE
-                binding.llmDownloadButton.text = "Download Model"
+                binding.llmDownloadButton.text = "Set up offline scanning"
                 binding.llmStatusText.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.darker_gray))
             }
         }
@@ -459,10 +533,9 @@ class AddFragment : Fragment() {
     
     private fun showLlmInfo() {
         MaterialAlertDialogBuilder(requireContext())
-            .setTitle("About Local AI OCR")
+            .setTitle("About offline scanning")
             .setMessage(
-                "Local AI OCR uses MiniCPM-Llama3-V2.5, a state-of-the-art vision-language model " +
-                "for enhanced coupon text extraction. This feature:\n\n" +
+                "The offline coupon reader improves scanning for complex coupon screenshots. This feature:\n\n" +
                 "• Works completely offline (no internet required)\n" +
                 "• Provides better accuracy for complex coupons\n" +
                 "• Understands context and layout\n" +
@@ -470,9 +543,9 @@ class AddFragment : Fragment() {
                 "• Protects your privacy (all processing on-device)\n\n" +
                 "Requirements:\n" +
                 "• Android 8.0+ with 4GB+ RAM\n" +
-                "• ~2.4GB storage space\n" +
+                "• ~940 MB storage space\n" +
                 "• WiFi connection for initial download\n\n" +
-                "The model will be downloaded once and used offline for all future coupon scanning."
+                "The reader is downloaded once and used offline for future coupon scanning."
             )
             .setPositiveButton("OK", null)
             .show()
@@ -488,14 +561,16 @@ class AddFragment : Fragment() {
         binding.llmProgressText.visibility = View.VISIBLE
         binding.llmDownloadButton.isEnabled = false
         binding.llmDownloadButton.text = "Downloading..."
+        ExtractionLogBuffer.appendInfo(TAG, "LLM download started")
         
         lifecycleScope.launch {
             try {
-                val result = modelDownloadManager.downloadModel { progress ->
+                val result = modelDownloadManager.downloadQwen25Model { progress ->
                     // Update UI on main thread
                     if (isAdded) {
                         binding.llmDownloadProgress.setProgressCompat(progress.progressPercent, true)
                         binding.llmProgressText.text = progress.statusMessage
+                        ExtractionLogBuffer.appendInfo(TAG, "LLM download progress: ${progress.progressPercent}% - ${progress.statusMessage}")
                     }
                 }
                 
@@ -505,10 +580,11 @@ class AddFragment : Fragment() {
                             binding.llmDownloadProgress.visibility = View.GONE
                             binding.llmProgressText.visibility = View.GONE
                             updateLlmUiState()
+                            ExtractionLogBuffer.appendInfo(TAG, "LLM model download succeeded (${String.format("%.1f", result.modelSizeMB)} MB)")
                             
                             Snackbar.make(
                                 binding.root,
-                                "Model downloaded successfully! (${String.format("%.1f", result.modelSizeMB)} MB)",
+                                "Offline reader downloaded successfully (${String.format("%.1f", result.modelSizeMB)} MB)",
                                 Snackbar.LENGTH_LONG
                             ).show()
                         }
@@ -518,11 +594,12 @@ class AddFragment : Fragment() {
                             binding.llmDownloadProgress.visibility = View.GONE
                             binding.llmProgressText.visibility = View.GONE
                             binding.llmDownloadButton.isEnabled = true
-                            binding.llmDownloadButton.text = "Download Model"
+                            binding.llmDownloadButton.text = "Set up offline scanning"
+                            ExtractionLogBuffer.appendError(TAG, "LLM model download failed: ${result.message}")
                             
                             MaterialAlertDialogBuilder(requireContext())
-                                .setTitle("Download Failed")
-                                .setMessage("Failed to download model: ${result.message}")
+                                .setTitle("Download failed")
+                                .setMessage("Failed to download the offline reader: ${result.message}")
                                 .setPositiveButton("OK", null)
                                 .show()
                         }
@@ -535,7 +612,8 @@ class AddFragment : Fragment() {
                     binding.llmDownloadProgress.visibility = View.GONE
                     binding.llmProgressText.visibility = View.GONE
                     binding.llmDownloadButton.isEnabled = true
-                    binding.llmDownloadButton.text = "Download Model"
+                    binding.llmDownloadButton.text = "Set up offline scanning"
+                    ExtractionLogBuffer.appendError(TAG, "LLM model download error", e)
                     
                     Snackbar.make(
                         binding.root,
@@ -549,27 +627,23 @@ class AddFragment : Fragment() {
     
     private fun deleteModel() {
         MaterialAlertDialogBuilder(requireContext())
-            .setTitle("Delete Model")
+            .setTitle("Delete offline reader")
             .setMessage(
-                "Are you sure you want to delete the Local AI OCR model?\n\n" +
-                "This will free up ~2.4GB of storage space, but you'll need to download " +
-                "it again to use Local AI OCR features."
+                "Are you sure you want to delete the offline coupon reader?\n\n" +
+                "This will free up about 940 MB of storage space, but you'll need to download " +
+                "it again to use offline scanning."
             )
             .setPositiveButton("Delete") { _, _ ->
-                val success = modelDownloadManager.deleteModel()
-                if (success) {
-                    updateLlmUiState()
-                    Snackbar.make(
-                        binding.root,
-                        "Model deleted successfully",
-                        Snackbar.LENGTH_SHORT
-                    ).show()
-                } else {
-                    Snackbar.make(
-                        binding.root,
-                        "Failed to delete model",
-                        Snackbar.LENGTH_SHORT
-                    ).show()
+                viewLifecycleOwner.lifecycleScope.launch {
+                    val success = modelDownloadManager.deleteModel()
+                    if (success) {
+                        updateLlmUiState()
+                        ExtractionLogBuffer.appendInfo(TAG, "LLM model deleted successfully")
+                        Snackbar.make(binding.root, "Offline reader deleted", Snackbar.LENGTH_SHORT).show()
+                    } else {
+                        ExtractionLogBuffer.appendWarning(TAG, "Failed to delete LLM model")
+                        Snackbar.make(binding.root, "Failed to delete offline reader", Snackbar.LENGTH_SHORT).show()
+                    }
                 }
             }
             .setNegativeButton("Cancel", null)
@@ -581,9 +655,12 @@ class AddFragment : Fragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.couponSaved.collect { saved ->
                     if (saved) {
+                        ExtractionLogBuffer.appendInfo(TAG, "Coupon saved successfully: ${viewModel.couponId}")
                         findNavController().navigate(
                             AddFragmentDirections.actionAddToDetail(viewModel.couponId)
                         )
+                        ExtractionLogBuffer.appendInfo(TAG, "Clearing logs after navigation")
+                        ExtractionLogBuffer.clear()
                     }
                 }
             }
@@ -593,8 +670,20 @@ class AddFragment : Fragment() {
             viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
                 viewModel.error.collect { error ->
                     error?.let {
+                        ExtractionLogBuffer.appendError(TAG, "Error from view model: $it")
                         Toast.makeText(requireContext(), it, Toast.LENGTH_SHORT).show()
                         viewModel.clearError()
+                    }
+                }
+            }
+        }
+
+        viewLifecycleOwner.lifecycleScope.launch {
+            viewLifecycleOwner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                viewModel.couponForEdit.collect { coupon ->
+                    if (coupon != null && !hasBoundEditCoupon) {
+                        populateFormWithCoupon(coupon)
+                        hasBoundEditCoupon = true
                     }
                 }
             }
@@ -655,6 +744,7 @@ class AddFragment : Fragment() {
                 override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                     output.savedUri?.let { uri ->
                         imageUri = uri
+                        ExtractionLogBuffer.appendInfo(TAG, "Captured image saved: $uri")
                         viewModel.setImageUri(uri)
                         displaySelectedImage(uri)
                         processImageForCouponInfo(uri)
@@ -662,6 +752,7 @@ class AddFragment : Fragment() {
                 }
 
                 override fun onError(exc: ImageCaptureException) {
+                    ExtractionLogBuffer.appendError(TAG, "Failed to capture image", exc)
                     Toast.makeText(requireContext(), "Failed to capture image", Toast.LENGTH_SHORT).show()
                 }
             }
@@ -682,6 +773,7 @@ class AddFragment : Fragment() {
             .into(binding.selectedImageView)
 
         // Show a message to confirm image selection
+        ExtractionLogBuffer.appendInfo(TAG, "Displaying selected image")
         Toast.makeText(requireContext(), "Image selected successfully", Toast.LENGTH_SHORT).show()
     }
 
@@ -693,34 +785,63 @@ class AddFragment : Fragment() {
 
         viewLifecycleOwner.lifecycleScope.launch {
             try {
+                ExtractionLogBuffer.appendInfo(TAG, "Processing image for coupon info: $uri")
                 Log.d(TAG, "Processing image for coupon info: $uri")
                 // Check if Mistral API is enabled and we have a key
-                val useMistralApi = sharedPreferences.getBoolean(KEY_USE_MISTRAL_API, false)
-                val apiKey = sharedPreferences.getString(KEY_MISTRAL_API_KEY, null)
+                val useMistralApi = securePreferencesManager.getBoolean(
+                    SecurePreferencesManager.KEY_USE_MISTRAL_API,
+                    false
+                )
+                val apiKey = securePreferencesManager.getString(
+                    SecurePreferencesManager.KEY_MISTRAL_API_KEY
+                )
 
                 if (useMistralApi && apiKey.isNullOrBlank()) {
                     Log.w(TAG, "Mistral API is enabled but no API key is set")
-                    binding.errorText.text = "Please set a Mistral API key"
+                    ExtractionLogBuffer.appendWarning(TAG, "Mistral API enabled but key missing")
+                    binding.errorText.text = "Please set an access key"
                     binding.errorText.visibility = View.VISIBLE
-                    Toast.makeText(requireContext(), "Please set a Mistral API key", Toast.LENGTH_SHORT).show()
+                    Toast.makeText(requireContext(), "Please set an access key", Toast.LENGTH_SHORT).show()
                     binding.processingIndicator.visibility = View.GONE
                     return@launch
                 }
 
                 // Ensure ImageProcessor has the latest API key
                 if (useMistralApi && !apiKey.isNullOrBlank()) {
-                    Log.d(TAG, "Using Mistral API with key: ${apiKey.take(5)}...")
+                    Log.d(TAG, "Using Mistral API with configured key")
                 } else {
                     Log.d(TAG, "Using default text extraction (no Mistral API)")
                 }
                 // ImageProcessor is now injected via Hilt, no manual instantiation needed
 
-                val couponInfo = imageProcessor.processImage(uri) // URI-based processing includes metadata extraction
+                val coupon = couponInputManager.processCouponFromImageUriWithPersistence(uri)
+                ExtractionLogBuffer.appendInfo(TAG, "Coupon processing completed: store='${coupon.storeName}', description='${coupon.description}'")
+                val cashbackDetail = DescriptionUtils.extractCashbackLine(coupon.description)
+                val couponInfo = CouponInfo(
+                    storeName = coupon.storeName,
+                    description = coupon.description,
+                    cashbackDetail = cashbackDetail,
+                    redeemCode = coupon.redeemCode,
+                    expiryDate = coupon.expiryDate,
+                    category = coupon.category,
+                    status = coupon.status,
+                    discountType = when {
+                        cashbackDetail?.contains("%") == true -> "PERCENTAGE"
+                        cashbackDetail?.any { it.isDigit() } == true -> "AMOUNT"
+                        else -> null
+                    },
+                    minimumPurchase = coupon.minimumPurchase,
+                    maximumDiscount = coupon.maximumDiscount,
+                    paymentMethod = coupon.paymentMethod,
+                    platformType = coupon.platformType,
+                    usageLimit = coupon.usageLimit
+                )
                 Log.d(TAG, "Extracted coupon info: $couponInfo")
 
                 if (couponInfo.storeName.isBlank() && couponInfo.description.isBlank() &&
-                    couponInfo.cashbackAmount == null && couponInfo.redeemCode.isNullOrBlank()) {
+                    couponInfo.redeemCode.isNullOrBlank()) {
                     Log.w(TAG, "No coupon information was extracted")
+                    ExtractionLogBuffer.appendWarning(TAG, "No coupon information extracted from image")
                     binding.errorText.text = "Could not extract coupon information from image. Try adjusting the image or entering details manually."
                     binding.errorText.visibility = View.VISIBLE
                     Toast.makeText(requireContext(), "Could not extract coupon information from image", Toast.LENGTH_SHORT).show()
@@ -730,6 +851,7 @@ class AddFragment : Fragment() {
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing image", e)
+                ExtractionLogBuffer.appendError(TAG, "Error processing image", e)
                 binding.errorText.text = "Error: ${e.message}"
                 binding.errorText.visibility = View.VISIBLE
                 Toast.makeText(requireContext(), "Failed to extract coupon information: ${e.message}", Toast.LENGTH_SHORT).show()
@@ -747,14 +869,13 @@ class AddFragment : Fragment() {
             couponInfo.expiryDate?.let { date ->
                 expiryDateInput.setText(SimpleDateFormat("MM/dd/yyyy", Locale.US).format(date))
                 viewModel.setExpiryDate(date)
+                updateReminderSummary(viewModel.getReminderLeadTimeMinutes())
             } ?: run {
                 expiryDateInput.setText("")
                 viewModel.setExpiryDate(null)
+                updateReminderSummary(viewModel.getReminderLeadTimeMinutes())
             }
 
-            couponInfo.cashbackAmount?.let { amount ->
-                cashbackAmountInput.setText(amount.toString())
-            }
 
             couponInfo.redeemCode?.let { code ->
                 redeemCodeInput.setText(code)
@@ -795,6 +916,37 @@ class AddFragment : Fragment() {
         }
     }
 
+    private fun populateFormWithCoupon(coupon: Coupon) {
+        val couponInfo = couponInputManager.toCouponInfo(coupon)
+        populateFormWithCouponInfo(couponInfo)
+
+        coupon.expiryDate?.let { date ->
+            val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
+            binding.expiryDateInput.setText(dateFormat.format(date))
+            viewModel.setExpiryDate(date)
+        }
+
+        coupon.reminderDate?.let { reminder ->
+            val dateFormat = SimpleDateFormat("MMM dd, yyyy HH:mm", Locale.getDefault())
+            binding.reminderDateText.text = "Reminder set for: ${dateFormat.format(reminder)}"
+            binding.reminderDateText.visibility = View.VISIBLE
+            viewModel.setReminderDate(reminder)
+        } ?: run {
+            binding.reminderDateText.visibility = View.GONE
+        }
+
+        binding.priorityCheckbox.isChecked = coupon.isPriority
+        viewModel.setPriority(coupon.isPriority)
+
+        coupon.imageUri?.let { storedUri ->
+            runCatching { Uri.parse(storedUri) }.getOrNull()?.let { uri ->
+                imageUri = uri
+                viewModel.setImageUri(uri)
+                displaySelectedImage(uri)
+            }
+        }
+    }
+
     private fun showDatePicker() {
         val datePicker = MaterialDatePicker.Builder.datePicker()
             .setTitleText("Select Expiry Date")
@@ -806,6 +958,7 @@ class AddFragment : Fragment() {
             val dateFormat = SimpleDateFormat("MMM dd, yyyy", Locale.getDefault())
             binding.expiryDateInput.setText(dateFormat.format(date))
             viewModel.setExpiryDate(date)
+            updateReminderSummary(viewModel.getReminderLeadTimeMinutes())
         }
 
         datePicker.show(parentFragmentManager, "DATE_PICKER")
@@ -814,7 +967,6 @@ class AddFragment : Fragment() {
     private fun saveCoupon() {
         val storeName = binding.storeNameInput.text.toString()
         val description = binding.descriptionInput.text.toString()
-        val cashbackAmount = binding.cashbackAmountInput.text.toString().toDoubleOrNull()
         val redeemCode = binding.redeemCodeInput.text.toString()
         val category = binding.categoryInput.text.toString()
         val rating = binding.ratingInput.text.toString()
@@ -828,18 +980,18 @@ class AddFragment : Fragment() {
         val usageLimit = binding.usageLimitInput.text.toString().toIntOrNull()
         val isPriority = binding.priorityCheckbox.isChecked
 
-        if (storeName.isBlank() || description.isBlank() || cashbackAmount == null) {
+        if (storeName.isBlank() || description.isBlank()) {
             Toast.makeText(requireContext(), "Please fill all required fields", Toast.LENGTH_SHORT).show()
             return
         }
 
         // Set priority in view model
         viewModel.setPriority(isPriority)
+        ExtractionLogBuffer.appendInfo(TAG, "Saving coupon: store='$storeName', description length=${description.length}")
 
         viewModel.saveCoupon(
             storeName = storeName,
             description = description,
-            cashbackAmount = cashbackAmount,
             redeemCode = redeemCode.takeIf { it.isNotBlank() },
             category = category.takeIf { it.isNotBlank() },
             rating = rating.takeIf { it.isNotBlank() },
@@ -852,6 +1004,15 @@ class AddFragment : Fragment() {
         )
     }
 
+    private fun copyExtractionLog() {
+        val clipboard = requireContext().getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        val logText = ExtractionLogBuffer.getLogText().ifBlank { "No log data recorded yet." }
+        val clip = ClipData.newPlainText("Coupon diagnostics", logText)
+        clipboard.setPrimaryClip(clip)
+        Toast.makeText(requireContext(), "Diagnostic data copied", Toast.LENGTH_SHORT).show()
+        ExtractionLogBuffer.appendInfo(TAG, "Log data copied to clipboard (${logText.length} chars)")
+    }
+
     private fun allPermissionsGranted() = ContextCompat.checkSelfPermission(
         requireContext(),
         Manifest.permission.CAMERA
@@ -859,8 +1020,9 @@ class AddFragment : Fragment() {
 
     override fun onDestroyView() {
         super.onDestroyView()
-        cameraExecutor.shutdown()
+        cameraExecutor?.shutdown()
         modelStatusJob?.cancel()
+        hasBoundEditCoupon = false
         _binding = null
     }
 }

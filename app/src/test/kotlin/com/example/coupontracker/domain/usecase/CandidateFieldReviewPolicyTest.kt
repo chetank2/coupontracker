@@ -1,0 +1,392 @@
+package com.example.coupontracker.domain.usecase
+
+import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
+import com.example.coupontracker.data.model.Coupon
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class CandidateFieldReviewPolicyTest {
+
+    @Test
+    fun `D002 disputed code lists both crop readings neutrally with no prefill`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("STORE", value = "bbnow"),
+                row("OFFER", status = "REJECTED", reason = "BLANK_OR_UNSUPPORTED"),
+                row(
+                    "OFFER",
+                    value = "you won flat 150 off on orders above 400 on Bigbasket",
+                    status = "REJECTED",
+                    strategy = "PARSER",
+                    reason = "NOT_SUPPORTED_BY_CROP"
+                ),
+                row("EXPIRY", value = "1746714999648"),
+                row(
+                    "CODE",
+                    value = "BBNOWCRED3-GZGEZF7BAHEXFY",
+                    status = "REJECTED",
+                    strategy = "OCR_PRIMARY",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE"
+                ),
+                row(
+                    "CODE",
+                    value = "BBNOWCRED3-GZGE7F7BAHEXFY",
+                    status = "REJECTED",
+                    strategy = "OCR_ALTERNATE",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE"
+                ),
+                row("CODE", status = "REJECTED", reason = "BLANK_OR_UNSUPPORTED"),
+                row("RAW_CROP_OCR", value = "bbnow you won flat 150 off")
+            )
+        )
+
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.store.label)
+        assertEquals("bbnow", review.store.prefill)
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.offer.label)
+        assertNull(review.offer.prefill)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.expiry.label)
+        assertEquals("1746714999648", review.expiry.prefill)
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.code.label)
+        assertNull(review.code.prefill)
+        val disputed = review.codeClass as CandidateCodeReviewClass.Disputed
+        assertEquals(
+            listOf("BBNOWCRED3-GZGE7F7BAHEXFY", "BBNOWCRED3-GZGEZF7BAHEXFY"),
+            disputed.alternatives.map(CandidateCodeAlternative::value)
+        )
+        assertEquals(setOf("OCR_ALTERNATE"), disputed.alternatives[0].readingSources)
+        assertEquals(setOf("OCR_PRIMARY"), disputed.alternatives[1].readingSources)
+        assertFalse(review.expiryNotVisible)
+    }
+
+    @Test
+    fun `one uncertain field leaves the other three strong`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("STORE", value = "CRED"),
+                row("OFFER", value = "Flat 80 off"),
+                row("EXPIRY", value = "1746728999999"),
+                row("CODE", value = "CredSBO", status = "REJECTED", strategy = "OCR_PRIMARY",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE"),
+                row("CODE", value = "CredS80", status = "REJECTED", strategy = "OCR_ALTERNATE",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE")
+            )
+        )
+
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.store.label)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.offer.label)
+        assertEquals("Flat 80 off", review.offer.prefill)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.expiry.label)
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.code.label)
+        assertEquals(
+            listOf("CredS80", "CredSBO"),
+            (review.codeClass as CandidateCodeReviewClass.Disputed).alternatives.map { it.value }
+        )
+    }
+
+    @Test
+    fun `hidden, confirmed no-code and unreadable code stay distinct`() {
+        val base = listOf(row("STORE", value = "Merchant"), row("OFFER", value = "25% off"))
+        val hidden = CandidateFieldReviewPolicy.derive(
+            base + row("CODE", absence = Coupon.CodeState.NOT_VISIBLE, source = "VLM_VISUAL_STATE")
+        )
+        val noCode = CandidateFieldReviewPolicy.derive(
+            base + row("CODE", absence = Coupon.CodeState.NO_CODE_NEEDED)
+        )
+        val unreadable = CandidateFieldReviewPolicy.derive(base)
+        val ocrNotVisible = CandidateFieldReviewPolicy.derive(
+            base + row("CODE", absence = Coupon.CodeState.NOT_VISIBLE, source = "OCR")
+        )
+        val rejectedVlmNotVisible = CandidateFieldReviewPolicy.derive(
+            base + row(
+                "CODE",
+                absence = Coupon.CodeState.NOT_VISIBLE,
+                source = "VLM_VISUAL_STATE",
+                status = "REJECTED"
+            )
+        )
+
+        assertEquals(CandidateCodeReviewClass.HiddenNotVisible, hidden.codeClass)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, hidden.code.label)
+        assertEquals(CandidateCodeReviewClass.ConfirmedNoCode, noCode.codeClass)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, noCode.code.label)
+        assertEquals(CandidateCodeReviewClass.Unreadable, unreadable.codeClass)
+        assertEquals(FieldReviewLabel.COULDNT_READ, unreadable.code.label)
+        assertEquals(CandidateCodeReviewClass.Unreadable, ocrNotVisible.codeClass)
+        assertEquals(CandidateCodeReviewClass.Unreadable, rejectedVlmNotVisible.codeClass)
+        listOf(hidden, noCode, unreadable).forEach { assertNull(it.code.prefill) }
+    }
+
+    @Test
+    fun `readings plus an absence row is disputed and preselects nothing`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("STORE", value = "Merchant"),
+                row("OFFER", value = "25% off"),
+                row("CODE", absence = Coupon.CodeState.NO_CODE_NEEDED),
+                row("CODE", absence = Coupon.CodeState.NOT_VISIBLE, source = "VLM_VISUAL_STATE"),
+                row("CODE", value = "SAVE25", status = "REJECTED", strategy = "OCR_PRIMARY",
+                    reason = "CODE_OCR_AMBIGUOUS_AFTER_ALTERNATE")
+            )
+        )
+
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.code.label)
+        assertNull(review.code.prefill)
+        assertEquals(
+            listOf(CandidateCodeAlternative("SAVE25", setOf("OCR_PRIMARY"))),
+            (review.codeClass as CandidateCodeReviewClass.Disputed).alternatives
+        )
+    }
+
+    @Test
+    fun `typed expiry review reason is check this and no rows is couldn't read`() {
+        listOf(
+            "RELATIVE_EXPIRY_TIMESTAMP_WEAK",
+            "EXPIRY_SIGNALS_CONFLICT",
+            "ABSOLUTE_EXPIRY_PARSE_FAILED",
+            "RELATIVE_HOURS_UNSUPPORTED"
+        ).forEach { reason ->
+            val review = CandidateFieldReviewPolicy.derive(
+                listOf(row("EXPIRY", status = "REJECTED", strategy = "PARSER", reason = reason))
+            )
+            assertEquals(reason, FieldReviewLabel.CHECK_THIS, review.expiry.label)
+            assertEquals(reason, review.expiry.reviewReason)
+            assertNull(review.expiry.prefill)
+        }
+        val conflicted = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("EXPIRY", value = "1", status = "ACCEPTED"),
+                row("EXPIRY", status = "REJECTED", reason = "CONFLICTING_OCR_PROPOSALS")
+            )
+        )
+        assertEquals(FieldReviewLabel.CHECK_THIS, conflicted.expiry.label)
+        assertNull(conflicted.expiry.prefill)
+
+        val unsupportedOnly = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("EXPIRY", status = "REJECTED", reason = "NOT_SUPPORTED_BY_CROP"),
+                row("EXPIRY", status = "REJECTED", reason = "BLANK_OR_UNSUPPORTED")
+            )
+        )
+        assertEquals(FieldReviewLabel.COULDNT_READ, unsupportedOnly.expiry.label)
+
+        val none = CandidateFieldReviewPolicy.derive(emptyList())
+        assertEquals(FieldReviewLabel.COULDNT_READ, none.expiry.label)
+        assertNull(none.expiry.reviewReason)
+    }
+
+    @Test
+    fun `accepted VLM expiry not visible is a strong absence`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row(
+                    "EXPIRY",
+                    absence = Coupon.ExpiryState.NOT_VISIBLE,
+                    source = "VLM_VISUAL_STATE"
+                )
+            )
+        )
+        val ocrAbsence = CandidateFieldReviewPolicy.derive(
+            listOf(row("EXPIRY", absence = Coupon.ExpiryState.NOT_VISIBLE, source = "OCR"))
+        )
+
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.expiry.label)
+        assertNull(review.expiry.prefill)
+        assertTrue(review.expiryNotVisible)
+        assertFalse(ocrAbsence.expiryNotVisible)
+        assertEquals(FieldReviewLabel.COULDNT_READ, ocrAbsence.expiry.label)
+    }
+
+    @Test
+    fun `VLM or truncated page readings are never offered`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("CODE", value = "MODEL123", status = "REJECTED", source = "VLM_SPAN_ROLE",
+                    strategy = "VLM_SPAN_ROLE"),
+                row("CODE", value = "MODEL456", status = "REJECTED", strategy = "VLM_SPAN_ROLE"),
+                row("CODE", value = "PAGE999", status = "REJECTED", strategy = "OCR_ALTERNATE",
+                    reason = "TRUNCATED_PAGE_READ"),
+                row("CODE", value = "PARSE77", status = "REJECTED", strategy = "PARSER")
+            )
+        )
+
+        assertEquals(CandidateCodeReviewClass.Unreadable, review.codeClass)
+        assertEquals(FieldReviewLabel.COULDNT_READ, review.code.label)
+    }
+
+    @Test
+    fun `same reading from both passes is one choice with two sources`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("CODE", value = "Save-50x", status = "REJECTED", strategy = "OCR_PRIMARY"),
+                row("CODE", value = "Save-50x", status = "REJECTED", strategy = "OCR_ALTERNATE"),
+                row("CODE", value = "SAVE-50X", status = "REJECTED", strategy = "OCR_ALTERNATE")
+            )
+        )
+
+        assertEquals(
+            listOf(
+                CandidateCodeAlternative("SAVE-50X", setOf("OCR_ALTERNATE")),
+                CandidateCodeAlternative("Save-50x", setOf("OCR_PRIMARY", "OCR_ALTERNATE"))
+            ),
+            (review.codeClass as CandidateCodeReviewClass.Disputed).alternatives
+        )
+    }
+
+    @Test
+    fun `missing required fields are couldn't read`() {
+        val review = CandidateFieldReviewPolicy.derive(
+            listOf(
+                row("EXPIRY", value = "1746714999648"),
+                row("CODE", value = "ABC123"),
+                row("RAW_CROP_OCR", value = "ABC123")
+            )
+        )
+
+        assertEquals(FieldReviewLabel.COULDNT_READ, review.store.label)
+        assertNull(review.store.prefill)
+        assertEquals(FieldReviewLabel.COULDNT_READ, review.offer.label)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.expiry.label)
+        assertEquals(CandidateCodeReviewClass.Value("ABC123"), review.codeClass)
+        assertEquals(FieldReviewLabel.STRONG_MATCH, review.code.label)
+        assertEquals("ABC123", review.code.prefill)
+    }
+
+    @Test
+    fun pointersNeedUserConfirmationAndNeverReplaceAcceptedValues() {
+        val reading = row("STORE", "Sample", status = "REJECTED", strategy = "GEMMA_OCR_POINTER",
+            reason = "CONFIRM_CROP_READING")
+        val code = reading.copy(fieldType = "CODE")
+        val hints = CandidateFieldReviewPolicy.derive(listOf(reading, code))
+        assertNull(hints.store.prefill)
+        assertEquals(FieldReviewLabel.CHECK_THIS, hints.store.label)
+        assertEquals("Sample", hints.store.suggestion)
+        assertNull(hints.code.prefill)
+        assertEquals(CandidateCodeReviewClass.Unreadable, hints.codeClass)
+        assertEquals("Sample", hints.code.suggestion)
+        val accepted = CandidateFieldReviewPolicy.derive(listOf(reading, row("STORE", "Verified")))
+        assertEquals("Verified", accepted.store.prefill)
+        assertNull(accepted.store.suggestion)
+        assertNull(CandidateFieldReviewPolicy.derive(listOf(reading, reading)).store.suggestion)
+        assertNull(CandidateFieldReviewPolicy.derive(listOf(reading.copy(source = "MODEL"))).store.suggestion)
+    }
+
+    @Test fun textModelRequiresRejectedCropOcrAndConfirmation() {
+        val pointer = row("CODE", "T7", status = "REJECTED", strategy = "MODEL_OCR_POINTER",
+            reason = "CONFIRM_CROP_READING")
+        val suggested = CandidateFieldReviewPolicy.derive(listOf(pointer)).code
+        assertNull(suggested.prefill)
+        assertEquals("T7", suggested.suggestion)
+        for (wrong in listOf(pointer.copy(source = "MODEL"), pointer.copy(reason = null),
+            pointer.copy(status = "OBSERVED"))) {
+            assertNull(CandidateFieldReviewPolicy.derive(listOf(wrong)).code.suggestion)
+        }
+        val accepted = CandidateFieldReviewPolicy.derive(listOf(pointer, row("CODE", "ABC123")))
+        assertEquals("ABC123", accepted.code.prefill)
+        assertNull(accepted.code.suggestion)
+    }
+
+    @Test fun mixedLookalikesRequireConfirmationWithoutInventingAlternatives() {
+        val reader = "candidate_crop_deterministic"
+        listOf("XYO2", "XY0A", "X1AB", "IX23").forEach { code ->
+            val raw = row("RAW_CROP_OCR", code, strategy = reader)
+            val single = row("CODE", code, strategy = reader)
+            val check = CandidateFieldReviewPolicy.derive(listOf(raw, single))
+            assertEquals(FieldReviewLabel.CHECK_THIS, check.code.label)
+            assertNull(check.code.prefill)
+            assertEquals(listOf(code), (check.codeClass as CandidateCodeReviewClass.Disputed).alternatives.map { it.value })
+            val verified = CandidateFieldReviewPolicy.derive(listOf(raw, single, row("CODE", code, strategy = "OCR_ALTERNATE")))
+            assertEquals(code, verified.code.prefill)
+        }
+        listOf("BLUE", "23201", "F23GA").forEach { code ->
+            val rows = listOf(row("RAW_CROP_OCR", code, strategy = reader), row("CODE", code, strategy = reader))
+            assertEquals(code, CandidateFieldReviewPolicy.derive(rows).code.prefill)
+        }
+    }
+
+    @Test fun captionNeedsAdjacentExactOfferAndCurrencyConflictOnlyWithholdsAnUnmarkedAmount() {
+        val raw = row("RAW_CROP_OCR", "Arc\nARC\nSave 700", strategy = "candidate_crop_deterministic")
+        val conflict = row("OFFER", "Save €900", status = "REJECTED", strategy = "PARSER")
+        val rows = listOf(row("STORE", "Arc"), row("OFFER", "Save 700"), conflict)
+        val uncertain = CandidateFieldReviewPolicy.derive(rows + raw)
+        assertEquals("ARC", uncertain.store.prefill)
+        assertEquals(FieldReviewLabel.CHECK_THIS, uncertain.store.label)
+        assertNull(uncertain.offer.prefill)
+        assertNull(uncertain.offer.suggestion)
+        assertEquals(FieldReviewLabel.CHECK_THIS, uncertain.offer.label)
+        assertEquals("Arc", CandidateFieldReviewPolicy.derive(rows + raw.copy(proposedValue = "ARC\nPanel\nSave 700")).store.prefill)
+        assertEquals("Save 700", CandidateFieldReviewPolicy.derive(rows.dropLast(1) + raw).offer.prefill)
+        listOf("Save £700", "Save 70%").forEach { text ->
+            assertEquals(text, CandidateFieldReviewPolicy.derive(listOf(row("OFFER", text), raw, conflict)).offer.prefill)
+        }
+    }
+
+    @Test fun focusedReadingsRequireCurrentCropAndRemainUnselected() {
+        val strategy = "candidate_crop_deterministic"
+        val original = "EXOI23"
+        val raw = row("RAW_CROP_OCR", "Save 7250\n$original", strategy = strategy)
+            .copy(ocrSpanIdsJson = """["offer", "code"]""")
+        val base = listOf(raw, row("OFFER", "Save 7250"), row("CODE", original, strategy = strategy),
+            row("OFFER", "Save ₹7250", status = "REJECTED", strategy = "PARSER"))
+        val code = row("CODE", "EX0123", status = "REJECTED", strategy = "FOCUSED_CODE_OCR",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = """["code"]""")
+        val price = code.copy(fieldType = "OFFER", proposedValue = "Save ₹250",
+            extractionStrategy = "VISUAL_AMOUNT_REREAD", ocrSpanIdsJson = """["offer"]""")
+        fun readings(rows: List<CouponCandidateFieldEvidence>) =
+            (CandidateFieldReviewPolicy.derive(rows).codeClass as CandidateCodeReviewClass.Disputed)
+                .alternatives.map { it.value }
+        val rows = base + code + price
+        assertEquals(listOf(original, "EX0123"), readings(rows))
+        val fields = CandidateFieldReviewPolicy.derive(rows)
+        assertNull(fields.offer.prefill)
+        assertNull(fields.code.prefill)
+        assertEquals("Save ₹250", fields.offer.suggestion)
+        listOf("[]", "{}", "broken", """[""]""", """["code", "stale"]""", """[2]""").forEach { ids ->
+            assertEquals(listOf(original), readings(base + code.copy(ocrSpanIdsJson = ids)))
+            assertNull(CandidateFieldReviewPolicy.derive(base + price.copy(ocrSpanIdsJson = ids)).offer.suggestion)
+        }
+        listOf(code.copy(sessionId = "old"), code.copy(candidateId = "neighbor"),
+            code.copy(source = "MODEL"), code.copy(reason = null), code.copy(proposedValue = "EX012"),
+            code.copy(proposedValue = "EX0124"), code.copy(proposedValue = original)).forEach {
+            assertEquals(listOf(original), readings(base + it))
+        }
+        assertNull(CandidateFieldReviewPolicy.derive(rows + price.copy(proposedValue = "Save ₹7250")).offer.suggestion)
+    }
+
+    private var sequence = 0
+
+    @Test fun visualRereadIsOnlyAnUnconfirmedOffer() {
+        val hint = row("OFFER", "Save ₹200", status = "REJECTED", strategy = "VISUAL_AMOUNT_REREAD",
+            reason = "CONFIRM_CROP_READING")
+        val review = CandidateFieldReviewPolicy.derive(listOf(hint))
+        assertEquals("Save ₹200", review.offer.suggestion)
+        assertNull(review.offer.prefill)
+        assertEquals(FieldReviewLabel.CHECK_THIS, review.offer.label)
+        assertNull(CandidateFieldReviewPolicy.derive(listOf(hint.copy(fieldType = "STORE"))).store.suggestion)
+        assertNull(CandidateFieldReviewPolicy.derive(listOf(hint, row("OFFER", "Locked"))).offer.suggestion)
+    }
+
+    private fun row(
+        field: String,
+        value: String? = null,
+        absence: String? = null,
+        source: String = "OCR",
+        status: String = "ACCEPTED",
+        strategy: String = "OCR_PRIMARY",
+        reason: String? = null
+    ) = CouponCandidateFieldEvidence(
+        evidenceId = "e${sequence++}",
+        sessionId = "session",
+        candidateId = "candidate",
+        fieldType = field,
+        proposedValue = value,
+        absenceState = absence,
+        source = source,
+        confidence = 0.8,
+        extractionStrategy = strategy,
+        status = status,
+        reason = reason
+    )
+}

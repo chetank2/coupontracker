@@ -5,27 +5,17 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material3.Button
-import androidx.compose.material3.Divider
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -35,18 +25,25 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.example.coupontracker.R
 import com.example.coupontracker.data.SortOrder
 import com.example.coupontracker.ui.model.CouponStatusFilter
 import com.example.coupontracker.ui.model.ExpiryRange
 import com.example.coupontracker.ui.model.FilterState
 import com.example.coupontracker.ui.model.hasActiveFilters
+import com.example.coupontracker.ui.theme.BrandElevation
+import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandTypography
 import kotlinx.coroutines.launch
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun FilterSortBottomSheet(
     onDismiss: () -> Unit,
@@ -54,213 +51,169 @@ fun FilterSortBottomSheet(
     currentFilterState: FilterState,
     availableStores: List<String>,
     availableCategories: List<String>,
+    allowedStatusFilters: List<CouponStatusFilter> = CouponStatusFilter.values().toList(),
+    allowFutureExpiryFilters: Boolean = true,
     onApply: (SortOrder, FilterState) -> Unit,
     onReset: () -> Unit
 ) {
-    val sheetState = rememberModalBottomSheetState()
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope = rememberCoroutineScope()
 
-    fun numericToText(value: Double?): String = value?.let { valueToString(it) } ?: ""
-
     var selectedSortOrder by remember { mutableStateOf(currentSortOrder) }
-    var selectedFilterState by remember { mutableStateOf(currentFilterState) }
-    var minValueText by remember { mutableStateOf(numericToText(currentFilterState.minValue)) }
-    var maxValueText by remember { mutableStateOf(numericToText(currentFilterState.maxValue)) }
+    var selectedFilterState by remember {
+        mutableStateOf(
+            if (allowFutureExpiryFilters) currentFilterState
+            else currentFilterState.copy(expiryRange = ExpiryRange.ALL)
+        )
+    }
+    var minValueText by remember { mutableStateOf(currentFilterState.minValue?.let(::valueToString).orEmpty()) }
+    var maxValueText by remember { mutableStateOf(currentFilterState.maxValue?.let(::valueToString).orEmpty()) }
 
-    val canReset = selectedFilterState.hasActiveFilters(includeSearchQuery = false)
+    val canReset = selectedSortOrder != SortOrder.EXPIRY_DATE || currentSortOrder != SortOrder.EXPIRY_DATE ||
+        selectedFilterState.hasActiveFilters() || currentFilterState.hasActiveFilters()
+    val sheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.82f
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surface,
+        tonalElevation = BrandElevation.None,
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 20.dp, vertical = 12.dp)
+            modifier = Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight).imePadding()
+                .padding(horizontal = BrandSpacing.CardPadding),
         ) {
-            FilterSheetHeader(
-                canReset = canReset,
-                onReset = {
-                    selectedSortOrder = SortOrder.EXPIRY_DATE
-                    selectedFilterState = FilterState()
-                    minValueText = ""
-                    maxValueText = ""
-                    onReset()
-                },
-                onClose = {
-                    scope.launch { sheetState.hide() }.invokeOnCompletion {
-                        if (!sheetState.isVisible) onDismiss()
-                    }
-                }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            SortSection(
-                selectedSortOrder = selectedSortOrder,
-                onSortSelected = { selectedSortOrder = it }
-            )
-
-            Divider(modifier = Modifier.padding(vertical = 12.dp))
-
-            if (availableStores.isNotEmpty()) {
-                StoreSection(
-                    availableStores = availableStores,
-                    selectedStores = selectedFilterState.selectedStores,
-                    onToggle = { store ->
-                    selectedFilterState = selectedFilterState.toggleStore(store)
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            if (availableCategories.isNotEmpty()) {
-                CategorySection(
-                    availableCategories = availableCategories,
-                    selectedCategories = selectedFilterState.selectedCategories,
-                    onToggle = { category ->
-                        selectedFilterState = selectedFilterState.toggleCategory(category)
-                    }
-                )
-
-                Spacer(modifier = Modifier.height(12.dp))
-            }
-
-            StatusSection(
-                selectedStatus = selectedFilterState.status,
-                onStatusSelected = { status ->
-                    selectedFilterState = selectedFilterState.copy(status = status)
-                }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            ValueRangeSection(
-                minValueText = minValueText,
-                maxValueText = maxValueText,
-                onMinChange = { input ->
-                    val normalized = input.filter { it.isDigit() || it == '.' }
-                    minValueText = normalized
-                    selectedFilterState = selectedFilterState.copy(
-                        minValue = normalized.toDoubleOrNull()
-                    )
-                },
-                onMaxChange = { input ->
-                    val normalized = input.filter { it.isDigit() || it == '.' }
-                    maxValueText = normalized
-                    selectedFilterState = selectedFilterState.copy(
-                        maxValue = normalized.toDoubleOrNull()
-                    )
-                }
-            )
-
-            Spacer(modifier = Modifier.height(12.dp))
-
-            ExpiryRangeSection(
-                selectedRange = selectedFilterState.expiryRange,
-                onRangeSelected = { range ->
-                    selectedFilterState = selectedFilterState.copy(expiryRange = range)
-                }
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-
-            ApplyRow(
-                onDismiss = {
-                    scope.launch { sheetState.hide() }.invokeOnCompletion {
-                        if (!sheetState.isVisible) onDismiss()
-                    }
-                },
-                onApply = {
-                    scope.launch {
-                        onApply(selectedSortOrder, selectedFilterState.normalizeRange())
-                        sheetState.hide()
-                    }.invokeOnCompletion {
-                        if (!sheetState.isVisible) onDismiss()
-                    }
-                }
-            )
-        }
-    }
-}
-
-@Composable
-private fun FilterSheetHeader(
-    canReset: Boolean,
-    onReset: () -> Unit,
-    onClose: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Column(
-            modifier = Modifier.semantics { heading() }
-        ) {
-            Text(
-                text = "Refine results",
-                style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
-            )
-            Text(
-                text = "Refine filters and sorting",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            if (canReset) {
-                TextButton(onClick = onReset) {
-                    Text("Reset")
-                }
-            }
-            IconButton(
-                onClick = onClose,
-                modifier = Modifier
-                    .padding(start = 4.dp)
-                    .width(40.dp)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Close filters"
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SortSection(
-    selectedSortOrder: SortOrder,
-    onSortSelected: (SortOrder) -> Unit
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        SectionTitle(title = "Sort")
-        Spacer(modifier = Modifier.height(8.dp))
-        SortOrder.values().forEach { sortOrder ->
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                androidx.compose.material3.RadioButton(
-                    selected = sortOrder == selectedSortOrder,
-                    onClick = { onSortSelected(sortOrder) }
-                )
-                Spacer(modifier = Modifier.width(8.dp))
                 Text(
-                    text = when (sortOrder) {
-                        SortOrder.EXPIRY_DATE -> "Expiry date"
-                        SortOrder.NAME -> "Store name"
-                        SortOrder.AMOUNT -> "Cashback amount"
-                        SortOrder.CREATED_DATE -> "Date added"
+                    stringResource(R.string.ticket_wallet_filter_title),
+                    style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                BrandIconButton(
+                    painterResource(R.drawable.ticket_wallet_add_close),
+                    stringResource(R.string.ticket_wallet_filter_close),
+                    onClick = {
+                        scope.launch { sheetState.hide() }.invokeOnCompletion {
+                            if (!sheetState.isVisible) onDismiss()
+                        }
+                    },
+                )
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Medium),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+            ) {
+                FilterChoices(stringResource(R.string.ticket_wallet_filter_sort_by)) {
+                    SortOrder.values().forEach { sortOrder ->
+                        BrandFilterChip(
+                            label = stringResource(when (sortOrder) {
+                                SortOrder.EXPIRY_DATE -> R.string.ticket_wallet_form_expiry
+                                SortOrder.NAME -> R.string.ticket_wallet_filter_sort_store
+                                SortOrder.CREATED_DATE -> R.string.ticket_wallet_filter_sort_added
+                            }),
+                            selected = sortOrder == selectedSortOrder,
+                            onClick = { selectedSortOrder = sortOrder },
+                        )
                     }
+                }
+
+                if (allowFutureExpiryFilters) {
+                    FilterChoices(stringResource(R.string.ticket_wallet_filter_expiry)) {
+                        val primaryRanges = listOf(ExpiryRange.ALL, ExpiryRange.SEVEN_DAYS, ExpiryRange.THIRTY_DAYS)
+                        (primaryRanges + ExpiryRange.entries.filterNot { it in primaryRanges }).forEach { range ->
+                            BrandFilterChip(
+                                label = range.displayName,
+                                selected = range == selectedFilterState.expiryRange,
+                                onClick = { selectedFilterState = selectedFilterState.copy(expiryRange = range) },
+                            )
+                        }
+                    }
+                }
+
+                if (availableStores.isNotEmpty()) {
+                    FilterChoices(stringResource(R.string.ticket_wallet_form_store)) {
+                        BrandFilterChip(
+                            label = stringResource(R.string.ticket_wallet_filter_all_stores),
+                            selected = selectedFilterState.selectedStores.isEmpty(),
+                            onClick = { selectedFilterState = selectedFilterState.copy(selectedStores = emptySet()) },
+                        )
+                        availableStores.forEach { store ->
+                            BrandFilterChip(
+                                label = store,
+                                selected = store in selectedFilterState.selectedStores,
+                                onClick = { selectedFilterState = selectedFilterState.toggleStore(store) },
+                            )
+                        }
+                    }
+                }
+
+                if (availableCategories.isNotEmpty()) {
+                    FilterChoices(stringResource(R.string.category)) {
+                        BrandFilterChip(
+                            label = stringResource(R.string.ticket_wallet_filter_all_categories),
+                            selected = selectedFilterState.selectedCategories.isEmpty(),
+                            onClick = { selectedFilterState = selectedFilterState.copy(selectedCategories = emptySet()) },
+                        )
+                        availableCategories.forEach { category ->
+                            BrandFilterChip(
+                                label = category,
+                                selected = category in selectedFilterState.selectedCategories,
+                                onClick = { selectedFilterState = selectedFilterState.toggleCategory(category) },
+                            )
+                        }
+                    }
+                }
+
+                if (allowedStatusFilters.size > 1) {
+                    FilterChoices(stringResource(R.string.ticket_wallet_filter_status)) {
+                        allowedStatusFilters.forEach { status ->
+                            BrandFilterChip(
+                                label = status.displayName,
+                                selected = status == selectedFilterState.status,
+                                onClick = { selectedFilterState = selectedFilterState.copy(status = status) },
+                            )
+                        }
+                    }
+                }
+
+                ValueRangeSection(
+                    minValueText = minValueText,
+                    maxValueText = maxValueText,
+                    onMinChange = { input ->
+                        val normalized = input.filter { it.isDigit() || it == '.' }
+                        minValueText = normalized
+                        selectedFilterState = selectedFilterState.copy(minValue = normalized.toDoubleOrNull())
+                    },
+                    onMaxChange = { input ->
+                        val normalized = input.filter { it.isDigit() || it == '.' }
+                        maxValueText = normalized
+                        selectedFilterState = selectedFilterState.copy(maxValue = normalized.toDoubleOrNull())
+                    },
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(vertical = BrandSpacing.ExtraSmall),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            ) {
+                BrandButton(
+                    text = stringResource(R.string.ticket_wallet_filter_reset),
+                    onClick = onReset,
+                    tier = BrandButtonTier.Secondary,
+                    enabled = canReset,
+                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                )
+                BrandButton(
+                    text = stringResource(R.string.ticket_wallet_filter_apply),
+                    onClick = { onApply(selectedSortOrder, selectedFilterState.normalizeRange()) },
+                    modifier = Modifier.weight(1.65f).heightIn(min = 48.dp),
                 )
             }
         }
@@ -269,127 +222,14 @@ private fun SortSection(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun StoreSection(
-    availableStores: List<String>,
-    selectedStores: Set<String>,
-    onToggle: (String) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle(title = "Stores")
-            Spacer(modifier = Modifier.height(8.dp))
+private fun FilterChoices(title: String, content: @Composable () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
+        Text(title, style = BrandTypography.TitleSmall, modifier = Modifier.semantics { heading() })
         FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            availableStores.forEach { store ->
-                val selected = selectedStores.contains(store)
-                FilterChip(
-                    selected = selected,
-                    onClick = { onToggle(store) },
-                    label = { Text(store) },
-                    leadingIcon = if (selected) {
-                        { Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                    } else null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    )
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun CategorySection(
-    availableCategories: List<String>,
-    selectedCategories: Set<String>,
-    onToggle: (String) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle(title = "Categories")
-        Spacer(modifier = Modifier.height(8.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            availableCategories.forEach { category ->
-                val selected = selectedCategories.contains(category)
-                FilterChip(
-                    selected = selected,
-                    onClick = { onToggle(category) },
-                    label = { Text(category) },
-                    leadingIcon = if (selected) {
-                        { Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                    } else null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    )
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun StatusSection(
-    selectedStatus: CouponStatusFilter,
-    onStatusSelected: (CouponStatusFilter) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle(title = "Status")
-        Spacer(modifier = Modifier.height(8.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            CouponStatusFilter.values().forEach { status ->
-                val selected = status == selectedStatus
-                FilterChip(
-                    selected = selected,
-                    onClick = { onStatusSelected(status) },
-                    label = { Text(status.displayName) },
-                    leadingIcon = if (selected) {
-                        { Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                    } else null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    )
-                )
-            }
-        }
-    }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun ExpiryRangeSection(
-    selectedRange: ExpiryRange,
-    onRangeSelected: (ExpiryRange) -> Unit
-) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle(title = "Expiry window")
-        Spacer(modifier = Modifier.height(8.dp))
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            ExpiryRange.values().forEach { range ->
-                val selected = range == selectedRange
-                FilterChip(
-                    selected = selected,
-                    onClick = { onRangeSelected(range) },
-                    label = { Text(range.displayName) },
-                    leadingIcon = if (selected) {
-                        { Icon(Icons.Default.Check, contentDescription = null, tint = MaterialTheme.colorScheme.primary) }
-                    } else null,
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
-                    )
-                )
-            }
-        }
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny),
+        ) { content() }
     }
 }
 
@@ -398,64 +238,32 @@ private fun ValueRangeSection(
     minValueText: String,
     maxValueText: String,
     onMinChange: (String) -> Unit,
-    onMaxChange: (String) -> Unit
+    onMaxChange: (String) -> Unit,
 ) {
-    Column(modifier = Modifier.fillMaxWidth()) {
-        SectionTitle(title = "Cashback range")
-        Spacer(modifier = Modifier.height(8.dp))
+    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+        Text(
+            stringResource(R.string.ticket_wallet_filter_range),
+            style = BrandTypography.TitleSmall,
+            modifier = Modifier.semantics { heading() },
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
         ) {
             OutlinedTextField(
                 value = minValueText,
                 onValueChange = onMinChange,
-                label = { Text("Min") },
-                modifier = Modifier.weight(1f)
+                label = { Text(stringResource(R.string.ticket_wallet_filter_min)) },
+                modifier = Modifier.weight(1f),
             )
             OutlinedTextField(
                 value = maxValueText,
                 onValueChange = onMaxChange,
-                label = { Text("Max") },
-                modifier = Modifier.weight(1f)
+                label = { Text(stringResource(R.string.ticket_wallet_filter_max)) },
+                modifier = Modifier.weight(1f),
             )
         }
     }
-}
-
-@Composable
-private fun ApplyRow(
-    onDismiss: () -> Unit,
-    onApply: () -> Unit
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        OutlinedButton(
-            onClick = onDismiss,
-            modifier = Modifier.weight(1f)
-        ) {
-            Text("Cancel")
-        }
-        Button(
-            onClick = onApply,
-            modifier = Modifier.weight(1f)
-        ) {
-            Icon(Icons.Default.Check, contentDescription = null)
-            Spacer(modifier = Modifier.width(6.dp))
-            Text("Apply")
-        }
-    }
-}
-
-@Composable
-private fun SectionTitle(title: String) {
-    Text(
-        text = title,
-        style = MaterialTheme.typography.titleMedium,
-        fontWeight = FontWeight.SemiBold
-    )
 }
 
 private fun FilterState.toggleStore(store: String): FilterState {

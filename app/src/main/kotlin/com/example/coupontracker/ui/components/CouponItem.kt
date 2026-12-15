@@ -16,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
@@ -24,16 +26,24 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.model.CouponFieldKey
+import com.example.coupontracker.data.model.FieldTrust
+import com.example.coupontracker.data.model.FieldTrustSnapshot
+import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
@@ -46,6 +56,20 @@ fun CouponItem(
     onClick: () -> Unit
 ) {
     val clipboardManager = LocalClipboardManager.current
+    val descriptionExpanded = remember { mutableStateOf(false) }
+    val codeTrust = remember(coupon.fieldTrustJson) {
+        FieldTrustSnapshot.trustFor(coupon.fieldTrustJson, CouponFieldKey.REDEEM_CODE)
+    }
+    val codeIsActionable = !coupon.redeemCode.isNullOrBlank() &&
+        codeTrust != FieldTrust.OCR_GUESS &&
+        coupon.cleanupStatus != Coupon.CleanupStatus.FAILED
+    val displayDescription = remember(coupon.description, coupon.storeName, coupon.redeemCode) {
+        DescriptionUtils.formatDisplayDescription(
+            description = coupon.description,
+            storeName = coupon.storeName,
+            redeemCode = coupon.redeemCode
+        )
+    }
 
     val status = DateFormatter.getExpiryStatus(coupon.expiryDate)
     val statusColor = when (status) {
@@ -121,13 +145,32 @@ fun CouponItem(
             Spacer(modifier = Modifier.height(BrandSpacing.Small))
 
             // Description
-            Text(
-                text = coupon.description,
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    text = displayDescription,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = if (descriptionExpanded.value) Int.MAX_VALUE else 2,
+                    overflow = if (descriptionExpanded.value) TextOverflow.Clip else TextOverflow.Ellipsis,
+                    modifier = Modifier
+                        .weight(1f)
+                        .clickable { descriptionExpanded.value = !descriptionExpanded.value }
+                )
+
+                IconButton(
+                    onClick = { descriptionExpanded.value = !descriptionExpanded.value },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = if (descriptionExpanded.value) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                        contentDescription = if (descriptionExpanded.value) "Collapse description" else "Expand description",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
 
             Spacer(modifier = Modifier.height(BrandSpacing.Medium))
 
@@ -138,7 +181,14 @@ fun CouponItem(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Code with copy button
-                coupon.redeemCode?.let { code ->
+                val codeDisplay = coupon.redeemCode
+                    ?: when (coupon.codeState) {
+                        Coupon.CodeState.NO_CODE_NEEDED -> stringResource(R.string.coupon_no_code_needed)
+                        Coupon.CodeState.NOT_VISIBLE -> stringResource(R.string.coupon_field_not_visible)
+                        else -> null
+                }
+                codeDisplay?.let { code ->
+                    val actionableCode = coupon.redeemCode?.takeIf { codeIsActionable }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -155,23 +205,25 @@ fun CouponItem(
                             style = MaterialTheme.typography.labelMedium
                         )
 
-                        IconButton(
-                            onClick = { clipboardManager.setText(AnnotatedString(code)) },
-                            modifier = Modifier.size(24.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.ContentCopy,
-                                contentDescription = "Copy code",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
+                        if (actionableCode != null) {
+                            IconButton(
+                                onClick = { clipboardManager.setText(AnnotatedString(actionableCode)) },
+                                modifier = Modifier.size(24.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.ContentCopy,
+                                    contentDescription = "Copy code",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
                 }
 
                 // Amount if > 0 (use typed display)
                 val cashbackDisplayText = coupon.getCashbackDisplayText()
-                if (cashbackDisplayText.isNotBlank() && coupon.getCashbackNumericValue() > 0) {
+                if (cashbackDisplayText.isNotBlank()) {
                     Surface(
                         shape = BrandShapes.MediumCornerShape,
                         color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
@@ -186,7 +238,12 @@ fun CouponItem(
                 }
 
                 Text(
-                    text = DateFormatter.formatShort(coupon.expiryDate),
+                    text = coupon.expiryDate?.let(DateFormatter::formatShort)
+                        ?: if (coupon.expiryState == Coupon.ExpiryState.NOT_VISIBLE) {
+                            stringResource(R.string.coupon_field_not_visible)
+                        } else {
+                            DateFormatter.formatShort(coupon.expiryDate)
+                        },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )

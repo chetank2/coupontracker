@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import android.content.Intent
 import android.net.Uri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,7 +27,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -38,9 +38,10 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.viewmodel.UnifiedUploadViewModel
-import com.example.coupontracker.util.CouponInfo
+import com.example.coupontracker.extraction.rules.CouponInfo
 
 /**
  * Screen for unified upload functionality (single image, multiple images, PDFs)
@@ -65,9 +66,19 @@ fun UnifiedUploadScreen(
     
     // Multiple image picker launcher
     val multipleImagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetMultipleContents()
+        contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
         if (uris.isNotEmpty()) {
+            uris.forEach { uri ->
+                try {
+                    context.contentResolver.takePersistableUriPermission(
+                        uri,
+                        Intent.FLAG_GRANT_READ_URI_PERMISSION
+                    )
+                } catch (e: SecurityException) {
+                    // Ignore if permission cannot be persisted (e.g., legacy providers)
+                }
+            }
             viewModel.addMultipleImages(uris)
         }
     }
@@ -93,19 +104,38 @@ fun UnifiedUploadScreen(
             )
         }
     }
-    
+
+    LaunchedEffect(uiState.selectedSingleImageUri) {
+        uiState.selectedSingleImageUri?.let { uri ->
+            navController.navigate(
+                Screen.CouponForm.createRoute(
+                    imageUri = uri.toString(),
+                    sourceType = com.example.coupontracker.domain.processing.SourceType.GALLERY
+                )
+            )
+            viewModel.resetState()
+        }
+    }
+
+    LaunchedEffect(uiState.processingSessionId) {
+        uiState.processingSessionId?.let { sessionId ->
+            navController.navigate(Screen.CandidateSession.createRoute(sessionId))
+            viewModel.resetState()
+        }
+    }
+
     // Handle navigation to batch scanner
     LaunchedEffect(uiState.navigateToBatchScanner) {
         if (uiState.navigateToBatchScanner) {
-            navController.navigate(Screen.BatchScanner.route)
+            navController.navigate(Screen.BatchScanner.createRoute(uiState.intakeBatchId))
             viewModel.resetState()
         }
     }
     
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Upload Coupon") },
+            BrandTopBar(
+                title = "Upload coupon",
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -162,7 +192,7 @@ fun UnifiedUploadScreen(
             
             // Multiple images upload button
             Button(
-                onClick = { multipleImagePickerLauncher.launch("image/*") },
+                onClick = { multipleImagePickerLauncher.launch(arrayOf("image/*")) },
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.PhotoLibrary, contentDescription = null)

@@ -2,18 +2,30 @@ package com.example.coupontracker.ui.screen
 
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Alignment
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
+import androidx.compose.ui.res.stringResource
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import com.example.coupontracker.R
+import com.example.coupontracker.ui.components.BrandButton
+import com.example.coupontracker.ui.components.BrandButtonTier
+import com.example.coupontracker.ui.components.BrandTextField
+import com.example.coupontracker.ui.components.CouponTaskFormSaveBar
+import com.example.coupontracker.ui.components.CouponTaskFormTopBar
 import com.example.coupontracker.ui.components.UnifiedCouponForm
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.ManualEntryViewModel
 import java.text.SimpleDateFormat
 import java.util.Locale
@@ -21,7 +33,6 @@ import java.util.Locale
 /**
  * Screen for manual entry of coupon details
  */
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManualEntryScreen(
     navController: NavController,
@@ -34,21 +45,15 @@ fun ManualEntryScreen(
     // Form fields
     var storeName by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("") }
     var code by remember { mutableStateOf(initialCode ?: "") }
     var expiryDateString by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("") }
-
-    // Date picker state
-    var showDatePicker by remember { mutableStateOf(false) }
-    val datePickerState = rememberDatePickerState()
 
     // Initialize with URL data if available
     LaunchedEffect(uiState.urlData) {
         uiState.urlData?.let { data ->
             storeName = data.storeName
             description = data.description
-            amount = data.amount?.toString() ?: ""
             code = data.code ?: ""
         }
     }
@@ -61,105 +66,90 @@ fun ManualEntryScreen(
         }
     }
 
+    val saveCoupon: () -> Unit = {
+        val expiryDate = try {
+            if (expiryDateString.isNotBlank()) {
+                val format = SimpleDateFormat("MM/dd/yyyy", Locale.getDefault())
+                format.parse(expiryDateString)
+            } else {
+                null
+            }
+        } catch (e: Exception) {
+            null
+        }
+
+        viewModel.saveCoupon(
+            storeName = storeName,
+            description = description,
+            code = code,
+            expiryDate = expiryDate,
+            category = category.takeIf { it.isNotBlank() }
+        )
+    }
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Manual Entry") },
-                navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
-                        Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
+            CouponTaskFormTopBar(stringResource(R.string.ticket_wallet_manual)) { navController.popBackStack() }
+        },
+        bottomBar = {
+            CouponTaskFormSaveBar(
+                text = stringResource(R.string.ticket_wallet_save_coupon),
+                isSaving = uiState.isSaving,
+                enabled = storeName.isNotBlank() && !uiState.isSaving,
+                onSave = saveCoupon,
+            )
+        },
+    ) { paddingValues ->
+        UnifiedCouponForm(
+            storeName = storeName,
+            onStoreNameChange = { storeName = it },
+            description = description,
+            onDescriptionChange = { description = it },
+            code = code,
+            onCodeChange = { code = it },
+            expiryDateString = expiryDateString,
+            onExpiryDateStringChange = { expiryDateString = it },
+            category = category,
+            onCategoryChange = { category = it },
+            imageUri = null,
+            onSave = saveCoupon,
+            isSaving = uiState.isSaving,
+            error = uiState.error,
+            modifier = Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(paddingValues)
+                .padding(horizontal = BrandSpacing.CardPadding)
+                .padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Small),
+            stackedFields = true,
+            introText = stringResource(R.string.ticket_wallet_form_manual_intro),
+            extraContentBeforeActions = {
+                if (uiState.isProcessingUrl) {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                        Text(
+                            text = "Processing URL...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(top = BrandSpacing.ExtraSmall),
+                        )
                     }
                 }
-            )
-        }
-    ) { paddingValues ->
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(paddingValues)
-        ) {
-            // Main content with UnifiedCouponForm
-            UnifiedCouponForm(
-                storeName = storeName,
-                onStoreNameChange = { storeName = it },
-                description = description,
-                onDescriptionChange = { description = it },
-                amount = amount,
-                onAmountChange = { amount = it },
-                code = code,
-                onCodeChange = { code = it },
-                expiryDateString = expiryDateString,
-                onExpiryDateStringChange = { expiryDateString = it },
-                category = category,
-                onCategoryChange = { category = it },
-                imageUri = null, // No image for manual entry
-                onSave = {
-                    val amountValue = amount.toDoubleOrNull() ?: 0.0
-                    val expiryDate = try {
-                        if (expiryDateString.isNotBlank()) {
-                            val format = SimpleDateFormat("MM/dd/yyyy", Locale.getDefault())
-                            format.parse(expiryDateString)
-                        } else {
-                            null
-                        }
-                    } catch (e: Exception) {
-                        null
-                    }
-
-                    viewModel.saveCoupon(
-                        storeName = storeName,
-                        description = description,
-                        amount = amountValue,
-                        code = code,
-                        expiryDate = expiryDate,
-                        category = category
-                    )
-                },
-                isSaving = uiState.isSaving,
-                error = uiState.error,
-                modifier = Modifier
-                    .padding(16.dp)
-            )
-
-            // URL processing field at the bottom
-            if (!uiState.isProcessingUrl) {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    OutlinedTextField(
+            },
+            optionsContent = {
+                if (!uiState.isProcessingUrl) {
+                    BrandTextField(
                         value = uiState.url ?: "",
                         onValueChange = { viewModel.setUrl(it) },
-                        label = { Text("Enter URL (Optional)") },
+                        label = "URL (optional)",
                         modifier = Modifier.fillMaxWidth(),
-                        leadingIcon = {
-                            Icon(Icons.Default.Link, contentDescription = null)
-                        },
-                        trailingIcon = {
-                            if (!uiState.url.isNullOrBlank()) {
-                                IconButton(onClick = { viewModel.processUrl() }) {
-                                    Icon(Icons.Default.Search, contentDescription = "Process URL")
-                                }
-                            }
-                        }
+                        placeholder = "https://example.com/coupon",
+                    )
+                    BrandButton(
+                        text = "Read URL",
+                        onClick = { viewModel.processUrl() },
+                        enabled = !uiState.url.isNullOrBlank(),
+                        modifier = Modifier.fillMaxWidth(),
+                        tier = BrandButtonTier.Secondary,
                     )
                 }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .fillMaxWidth()
-                        .padding(16.dp)
-                ) {
-                    LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
-                    Text(
-                        text = "Processing URL...",
-                        style = MaterialTheme.typography.bodySmall
-                    )
-                }
-            }
-        }
+            },
+        )
     }
 }

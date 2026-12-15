@@ -1,11 +1,14 @@
 package com.example.coupontracker.di
 
 import android.content.Context
+import com.example.coupontracker.analytics.TelemetryClient
+import com.example.coupontracker.feedback.ValidatorFeedbackRecorder
 import com.example.coupontracker.llm.LlmRuntimeManager
 import com.example.coupontracker.llm.LlmTelemetryService
 import com.example.coupontracker.llm.ModelDownloadManager
-import com.example.coupontracker.util.LocalLlmOcrService
 import com.example.coupontracker.util.ImageProcessor
+import com.example.coupontracker.util.LocalLlmOcrService
+import com.example.coupontracker.util.ExtractionTelemetryService
 import com.example.coupontracker.util.SecurePreferencesManager
 import dagger.Module
 import dagger.Provides
@@ -34,9 +37,19 @@ object LlmModule {
     @Singleton
     fun provideModelDownloadManager(
         @ApplicationContext context: Context,
-        securePreferencesManager: SecurePreferencesManager
+        securePreferencesManager: SecurePreferencesManager,
+        modelAssetManager: com.example.coupontracker.llm.ModelAssetManager,
+        gemmaVisionRuntime: com.example.coupontracker.llm.gemma.GemmaVisionRuntime
     ): ModelDownloadManager {
-        return ModelDownloadManager(context, securePreferencesManager)
+        return ModelDownloadManager(context, securePreferencesManager, modelAssetManager, gemmaVisionRuntime)
+    }
+
+    @Provides
+    @Singleton
+    fun provideModelAssetManager(
+        @ApplicationContext context: Context
+    ): com.example.coupontracker.llm.ModelAssetManager {
+        return com.example.coupontracker.llm.ModelAssetManager(context)
     }
 
     @Provides
@@ -53,9 +66,23 @@ object LlmModule {
     fun provideLocalLlmOcrService(
         @ApplicationContext context: Context,
         ocrEngine: com.example.coupontracker.ocr.OcrEngine,
-        llmRuntimeManager: LlmRuntimeManager
+        llmRuntimeManager: LlmRuntimeManager,
+        validatorFeedbackRecorder: ValidatorFeedbackRecorder,
+        telemetryClient: TelemetryClient,
+        modelSelector: com.example.coupontracker.extraction.model.ModelSelector,
+        vlmRetryRunner: com.example.coupontracker.extraction.retry.VlmRetryRunner,
+        schemaVersionFlag: com.example.coupontracker.extraction.SchemaVersionFlag
     ): LocalLlmOcrService {
-        return LocalLlmOcrService(context, ocrEngine, llmRuntimeManager)
+        return LocalLlmOcrService(
+            context = context,
+            ocrEngine = ocrEngine,
+            injectedLlmRuntimeManager = llmRuntimeManager,
+            validatorFeedbackRecorder = validatorFeedbackRecorder,
+            injectedTelemetryClient = telemetryClient,
+            injectedModelSelector = modelSelector,
+            injectedVlmRetryRunner = vlmRetryRunner,
+            injectedSchemaVersionFlag = schemaVersionFlag
+        )
     }
 
     @Provides
@@ -63,10 +90,10 @@ object LlmModule {
     fun provideImageProcessor(
         @ApplicationContext context: Context,
         ocrEngine: com.example.coupontracker.ocr.OcrEngine,
-        localLlmOcrService: LocalLlmOcrService,
+        telemetryService: ExtractionTelemetryService,
         progressiveExtractionService: com.example.coupontracker.extraction.ProgressiveExtractionService
     ): ImageProcessor {
-        return ImageProcessor(context, ocrEngine, localLlmOcrService, progressiveExtractionService)
+        return ImageProcessor(context, ocrEngine, telemetryService, progressiveExtractionService)
     }
 
     @Provides
@@ -74,9 +101,7 @@ object LlmModule {
     fun provideSecurePreferencesManager(
         @ApplicationContext context: Context
     ): SecurePreferencesManager {
-        return SecurePreferencesManager(context).apply {
-            initialize()
-        }
+        return SecurePreferencesManager(context)
     }
     
     @Provides

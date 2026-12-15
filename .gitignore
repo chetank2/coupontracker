@@ -1,5 +1,6 @@
 *.iml
 .gradle
+/.gradle-home/
 /local.properties
 /.idea/caches
 /.idea/libraries
@@ -17,10 +18,14 @@ local.properties
 /coupontracker
 /app/.idea/
 
+# Local signing material
+keystore.properties
+*.jks
+
 # Virtual Environment
 *_env/
 venv/
-/.venv/
+.venv/
 env/
 ENV/
 india_coupon_env/
@@ -35,6 +40,10 @@ __pycache__/
 dist/
 build/
 *.egg-info/
+
+# Allow buildSrc build logic sources
+!buildSrc/src/main/kotlin/com/example/build/
+!buildSrc/src/main/kotlin/com/example/build/**
 
 # Logs
 *.log
@@ -63,10 +72,21 @@ models/
 # Local backup files
 *.bak
 
+# Local audit artifacts
+/.claude/
+/.gradle-sandbox/
+/coupontracker-*.png
+/coupon_*.jpg
+/coupon_database*
+/test.md
+/test-1.md
+
 # Large files
 *.dylib
 *.so
 *.dll
+benchmark/goldenset/images/_local/
+build/extraction-eval/
 
 # Machine-specific IDE state and generated reports and caches
 /.idea/appInsightsSettings.xml
@@ -76,3 +96,4 @@ models/
 /coupon-training/data/reddit_india/training/val/labels.cache
 /multi_coupon_training/stage1_coupon_detection/labels/train.cache
 /multi_coupon_training/stage1_coupon_detection/labels/val.cache
+/branch_analysis_detailed.json

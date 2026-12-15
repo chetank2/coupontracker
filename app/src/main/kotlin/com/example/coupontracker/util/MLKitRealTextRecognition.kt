@@ -40,8 +40,13 @@ class MLKitRealTextRecognition(
                     MediaStore.Images.Media.getBitmap(context.contentResolver, imageUri)
                 }
                 
-                // Process with Tesseract
-                val text = ocrEngine.recognize(bitmap)
+                val boxedOcr = ocrEngine.recognizeBoxed(bitmap)
+                val spans = boxedOcr.spans
+                val text = if (spans.isNotEmpty()) {
+                    OcrChromeFilter.filterAndFlatten(bitmap, spans)
+                } else {
+                    boxedOcr.text
+                }
                 
                 // Clean up
                 bitmap.recycle()
@@ -63,6 +68,12 @@ class MLKitRealTextRecognition(
      * Process image from bitmap using Tesseract OCR
      */
     suspend fun processImageFromBitmap(bitmap: Bitmap): String {
-        return ocrEngine.recognize(bitmap)
+        val boxedOcr = ocrEngine.recognizeBoxed(bitmap)
+        val spans = boxedOcr.spans
+        return if (spans.isNotEmpty()) {
+            OcrChromeFilter.filterAndFlatten(bitmap, spans)
+        } else {
+            boxedOcr.text
+        }
     }
 }

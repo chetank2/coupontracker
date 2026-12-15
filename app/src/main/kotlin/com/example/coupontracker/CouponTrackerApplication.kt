@@ -1,51 +1,56 @@
 package com.example.coupontracker
 
 import android.app.Application
-import android.util.Log
+import android.app.ActivityManager
+import android.os.Build
+import android.os.Process
 import androidx.hilt.work.HiltWorkerFactory
 import androidx.work.Configuration
-import androidx.work.WorkManager
-import com.example.coupontracker.worker.ReminderWorker
+import com.example.coupontracker.runtime.AppStartupCoordinator
+import com.example.coupontracker.runtime.AppProcessPolicy
 import dagger.hilt.android.HiltAndroidApp
 import javax.inject.Inject
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
+import javax.inject.Provider
 
 @HiltAndroidApp
 class CouponTrackerApplication : Application(), Configuration.Provider {
     @Inject
-    lateinit var workerFactory: HiltWorkerFactory
+    lateinit var workerFactoryProvider: Provider<HiltWorkerFactory>
+
+    @Inject
+    lateinit var startupCoordinatorProvider: Provider<AppStartupCoordinator>
+
+    private val startupScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     override val workManagerConfiguration: Configuration
         get() = Configuration.Builder()
-            .setWorkerFactory(workerFactory)
+            .setWorkerFactory(workerFactoryProvider.get())
             .build()
 
     override fun onCreate() {
-        try {
-            super.onCreate()
-
-            // V2: Initialize extraction strategy config (loads persisted strategy)
-            // Defer to background thread for performance
-            androidx.core.os.HandlerCompat.createAsync(android.os.Looper.getMainLooper()).post {
-                com.example.coupontracker.util.ExtractionConfig.init(this)
-            }
-
-            // Initialize WorkManager and schedule daily reminder checks
-            // This is lightweight and won't block startup
-            initializeWorkers()
-
-            Log.d("CouponTracker", "Application onCreate completed successfully")
-        } catch (e: Exception) {
-            Log.e("CouponTracker", "Error in Application onCreate", e)
-        }
+        super.onCreate()
+        if (AppProcessPolicy.isGemmaProcess(currentProcessName())) return
+        val startupCoordinator = startupCoordinatorProvider.get()
+        runBlocking { startupCoordinator.startFoundational() }
+        startupScope.launch { startupCoordinator.startOptional() }
     }
 
-    private fun initializeWorkers() {
-        try {
-            // Schedule daily reminder checks
-            ReminderWorker.scheduleDaily(WorkManager.getInstance(this))
-            Log.d("CouponTracker", "Scheduled reminder worker")
-        } catch (e: Exception) {
-            Log.e("CouponTracker", "Error scheduling reminder worker", e)
-        }
+    private fun currentProcessName(): String? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+        getProcessName()
+    } else {
+        val pid = Process.myPid()
+        (getSystemService(ACTIVITY_SERVICE) as? ActivityManager)
+            ?.runningAppProcesses
+            ?.firstOrNull { it.pid == pid }
+            ?.processName
+    }
+
+    companion object {
+        const val REMINDER_CHANNEL_ID = "coupon_reminders"
     }
 }

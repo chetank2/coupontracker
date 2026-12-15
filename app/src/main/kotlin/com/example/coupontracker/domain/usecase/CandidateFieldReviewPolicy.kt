@@ -1,0 +1,245 @@
+package com.example.coupontracker.domain.usecase
+
+import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
+import com.example.coupontracker.data.model.Coupon
+
+/** User-facing confidence of one reviewed field, derived on read from persisted crop evidence. */
+enum class FieldReviewLabel { STRONG_MATCH, CHECK_THIS, COULDNT_READ }
+
+enum class ReviewField { STORE, OFFER, EXPIRY, CODE }
+
+/** One persisted crop-OCR code reading. [value] is the exact persisted string, never normalized. */
+data class CandidateCodeAlternative(
+    val value: String,
+    val readingSources: Set<String>
+)
+
+sealed interface CandidateCodeReviewClass {
+    data class Value(val code: String) : CandidateCodeReviewClass
+    data class Disputed(val alternatives: List<CandidateCodeAlternative>) : CandidateCodeReviewClass
+    data object HiddenNotVisible : CandidateCodeReviewClass
+    data object ConfirmedNoCode : CandidateCodeReviewClass
+    data object Unreadable : CandidateCodeReviewClass
+}
+
+data class CandidateFieldReview(
+    val field: ReviewField,
+    val label: FieldReviewLabel,
+    /** STORE/OFFER/CODE text; EXPIRY epoch-ms string. */
+    val prefill: String?,
+    /** First typed REJECTED reason for the field; diagnostics only. */
+    val reviewReason: String?,
+    val suggestion: String? = null
+)
+
+data class CandidateReviewFields(
+    val store: CandidateFieldReview,
+    val offer: CandidateFieldReview,
+    val expiry: CandidateFieldReview,
+    val code: CandidateFieldReview,
+    val codeClass: CandidateCodeReviewClass,
+    /** Accepted VLM EXPIRY NOT_VISIBLE. */
+    val expiryNotVisible: Boolean
+)
+
+/** The single unconflicted ACCEPTED crop-OCR value for [field], or null. */
+fun List<CouponCandidateFieldEvidence>.unconflictedOcrValue(field: String): String? {
+    if (any {
+            it.fieldType == field && it.status == "REJECTED" &&
+                it.reason == "CONFLICTING_OCR_PROPOSALS"
+        }
+    ) return null
+    return filter {
+        it.fieldType == field && it.source == "OCR" && it.status == "ACCEPTED" &&
+            !it.proposedValue.isNullOrBlank()
+    }.mapNotNull(CouponCandidateFieldEvidence::proposedValue)
+        .distinct()
+        .singleOrNull()
+}
+
+/** NOT_VISIBLE only from accepted VLM visual state; NO_CODE_NEEDED from VLM or OCR. */
+fun List<CouponCandidateFieldEvidence>.acceptedAbsence(
+    field: String,
+    state: String
+): Boolean = any {
+    it.fieldType == field && it.absenceState == state && it.status == "ACCEPTED" &&
+        (it.source == "VLM_VISUAL_STATE" ||
+            field == "CODE" && state == Coupon.CodeState.NO_CODE_NEEDED && it.source == "OCR")
+}
+
+/**
+ * Pure per-field review projection of one candidate's persisted evidence. It never promotes an
+ * OCR reading to ACCEPTED and never reads model text into code alternatives.
+ */
+object CandidateFieldReviewPolicy {
+    private val CODE_READING_STRATEGIES = setOf("OCR_PRIMARY", "OCR_ALTERNATE")
+    private val NON_REVIEW_REASONS = setOf("NOT_SUPPORTED_BY_CROP", "BLANK_OR_UNSUPPORTED")
+
+    fun derive(candidateEvidence: List<CouponCandidateFieldEvidence>): CandidateReviewFields {
+        val rows = candidateEvidence.filter { it.status == "ACCEPTED" || it.status == "REJECTED" }
+        val expiryNotVisible = rows.acceptedAbsence("EXPIRY", Coupon.ExpiryState.NOT_VISIBLE)
+        val expiryReview = rows.textField(ReviewField.EXPIRY, "EXPIRY").let { review ->
+            if (review.prefill == null && expiryNotVisible) {
+                review.copy(label = FieldReviewLabel.STRONG_MATCH)
+            } else {
+                review
+            }
+        }
+        val raw = rows.singleOrNull {
+            it.fieldType == "RAW_CROP_OCR" && it.source == "OCR" && it.status == "ACCEPTED" &&
+                it.extractionStrategy == "candidate_crop_deterministic" && !it.proposedValue.isNullOrBlank()
+        }?.proposedValue
+        val offer = rows.textField(ReviewField.OFFER, "OFFER")
+        val store = rows.textField(ReviewField.STORE, "STORE")
+        val codeClass = rows.codeClass(raw)
+        val codeSuggestion = rows.pointer("CODE").takeIf { codeClass == CandidateCodeReviewClass.Unreadable }
+        val codeLabel = when (codeClass) {
+            is CandidateCodeReviewClass.Value,
+            CandidateCodeReviewClass.ConfirmedNoCode,
+            CandidateCodeReviewClass.HiddenNotVisible -> FieldReviewLabel.STRONG_MATCH
+            is CandidateCodeReviewClass.Disputed -> FieldReviewLabel.CHECK_THIS
+            CandidateCodeReviewClass.Unreadable ->
+                if (codeSuggestion != null) FieldReviewLabel.CHECK_THIS else FieldReviewLabel.COULDNT_READ
+        }
+        return CandidateReviewFields(
+            store = store.checkedCaption(raw, offer.prefill),
+            offer = if (raw != null && rows.currencyConflict(offer.prefill)) {
+                offer.copy(label = FieldReviewLabel.CHECK_THIS, prefill = null,
+                    suggestion = rows.focused("OFFER", "VISUAL_AMOUNT_REREAD").singleOrNull())
+            } else offer,
+            expiry = expiryReview,
+            code = CandidateFieldReview(
+                field = ReviewField.CODE,
+                label = codeLabel,
+                prefill = (codeClass as? CandidateCodeReviewClass.Value)?.code,
+                reviewReason = rows.firstRejectedReason("CODE"),
+                suggestion = codeSuggestion
+            ),
+            codeClass = codeClass,
+            expiryNotVisible = expiryNotVisible
+        )
+    }
+
+    private fun List<CouponCandidateFieldEvidence>.textField(
+        field: ReviewField,
+        fieldType: String
+    ): CandidateFieldReview {
+        val prefill = unconflictedOcrValue(fieldType)
+        val rejected = filter { it.fieldType == fieldType && it.status == "REJECTED" }
+        val needsCheck = rejected.any { row ->
+            row.source == "OCR" && !row.proposedValue.isNullOrBlank() ||
+                row.reason == "CONFLICTING_OCR_PROPOSALS" ||
+                row.reason != null && row.reason !in NON_REVIEW_REASONS
+        }
+        val label = when {
+            prefill != null -> FieldReviewLabel.STRONG_MATCH
+            needsCheck -> FieldReviewLabel.CHECK_THIS
+            else -> FieldReviewLabel.COULDNT_READ
+        }
+        return CandidateFieldReview(field, label, prefill, firstRejectedReason(fieldType),
+            pointer(fieldType).takeIf { label == FieldReviewLabel.CHECK_THIS })
+    }
+
+    private fun List<CouponCandidateFieldEvidence>.pointer(field: String): String? =
+        singleOrNull {
+            it.fieldType == field && it.source == "OCR" && it.status == "REJECTED" &&
+                (it.extractionStrategy in setOf("GEMMA_OCR_POINTER", "MODEL_OCR_POINTER") ||
+                    (field == "OFFER" && it.extractionStrategy == "VISUAL_AMOUNT_REREAD")) &&
+                it.reason == "CONFIRM_CROP_READING" &&
+                !it.proposedValue.isNullOrBlank()
+        }?.proposedValue
+
+    private fun List<CouponCandidateFieldEvidence>.firstRejectedReason(fieldType: String): String? =
+        firstOrNull { it.fieldType == fieldType && it.status == "REJECTED" && it.reason != null }?.reason
+
+    private fun CandidateFieldReview.checkedCaption(raw: String?, offer: String?): CandidateFieldReview {
+        if (raw == null || offer == null || prefill == null) return this
+        val caption = raw.lineSequence().map(String::trim).zipWithNext()
+            .singleOrNull { (line, next) -> next == offer && line.equals(prefill, ignoreCase = true) }
+            ?.first ?: return this
+        return if (caption == prefill) this else copy(label = FieldReviewLabel.CHECK_THIS, prefill = caption)
+    }
+
+    private fun List<CouponCandidateFieldEvidence>.currencyConflict(offer: String?): Boolean {
+        if (offer == null || offer.any { it.category == CharCategory.CURRENCY_SYMBOL } ||
+            !offer.split(' ').any { token -> token.isNotEmpty() && token.all(Char::isDigit) }
+        ) return false
+        return any { row ->
+            row.fieldType == "OFFER" && row.source == "OCR" && row.status == "REJECTED" &&
+                row.extractionStrategy == "PARSER" &&
+                row.proposedValue?.any { it.category == CharCategory.CURRENCY_SYMBOL } == true
+        }
+    }
+
+    internal fun hasLookalikes(value: String) =
+        value.any(Char::isLetter) && value.any(Char::isDigit) && value.any { it in "O0I1" }
+
+    internal fun lookalikeAlternative(original: String, reading: String) =
+        original != reading && original.length == reading.length && original.indices.all { i ->
+            val a = original[i]
+            val b = reading[i]
+            a == b || (a in "O0" && b in "O0") || (a in "I1" && b in "I1")
+        }
+
+    private fun List<CouponCandidateFieldEvidence>.focused(field: String, strategy: String): List<String> {
+        val raw = singleOrNull { it.fieldType == "RAW_CROP_OCR" && it.status == "ACCEPTED" } ?: return emptyList()
+        if (raw.source != "OCR" || raw.proposedValue.isNullOrBlank()) return emptyList()
+        val owned = raw.spanIds()
+        return filter {
+            it.sessionId == raw.sessionId && it.candidateId == raw.candidateId && it.source == "OCR" &&
+                it.fieldType == field && it.status == "REJECTED" && it.extractionStrategy == strategy &&
+                it.reason == "CONFIRM_CROP_READING" && it.spanIds().let { ids -> ids.isNotEmpty() && owned.containsAll(ids) }
+        }.mapNotNull { it.proposedValue?.takeIf(String::isNotBlank) }.distinct()
+    }
+
+    private fun CouponCandidateFieldEvidence.spanIds(): Set<String> = try {
+        val input = org.json.JSONTokener(ocrSpanIdsJson)
+        val ids = input.nextValue() as? org.json.JSONArray
+        if (ids == null || input.nextClean() != 0.toChar()) emptySet() else
+            (0 until ids.length()).mapNotNull { ids.get(it) as? String }
+                .toSet().takeIf { it.size == ids.length() && it.none(String::isBlank) }.orEmpty()
+    } catch (_: org.json.JSONException) {
+        emptySet()
+    }
+
+    private fun List<CouponCandidateFieldEvidence>.codeClass(raw: String?): CandidateCodeReviewClass {
+        unconflictedOcrValue("CODE")?.let { value ->
+            val sources = filter {
+                it.fieldType == "CODE" && it.source == "OCR" && it.status == "ACCEPTED" && it.proposedValue == value
+            }.map { it.extractionStrategy }.toSet()
+            if (raw != null && sources.singleOrNull() == "candidate_crop_deterministic" &&
+                hasLookalikes(value)
+            ) {
+                val alternatives = focused("CODE", "FOCUSED_CODE_OCR").filter {
+                    lookalikeAlternative(value, it)
+                }.map { CandidateCodeAlternative(it, setOf("FOCUSED_CODE_OCR")) }
+                return CandidateCodeReviewClass.Disputed(listOf(CandidateCodeAlternative(value, sources)) + alternatives)
+            }
+            return CandidateCodeReviewClass.Value(value)
+        }
+        val readings = filter {
+            it.fieldType == "CODE" && it.source == "OCR" && it.status == "REJECTED" &&
+                it.extractionStrategy in CODE_READING_STRATEGIES &&
+                !it.proposedValue.isNullOrBlank() && it.reason != "TRUNCATED_PAGE_READ"
+        }
+        if (readings.isNotEmpty()) {
+            val alternatives = readings
+                .groupBy { requireNotNull(it.proposedValue) }
+                .map { (value, rows) ->
+                    CandidateCodeAlternative(
+                        value = value,
+                        readingSources = rows.mapTo(linkedSetOf()) { it.extractionStrategy }
+                    )
+                }
+                .sortedBy(CandidateCodeAlternative::value)
+            return CandidateCodeReviewClass.Disputed(alternatives)
+        }
+        return when {
+            acceptedAbsence("CODE", Coupon.CodeState.NO_CODE_NEEDED) ->
+                CandidateCodeReviewClass.ConfirmedNoCode
+            acceptedAbsence("CODE", Coupon.CodeState.NOT_VISIBLE) ->
+                CandidateCodeReviewClass.HiddenNotVisible
+            else -> CandidateCodeReviewClass.Unreadable
+        }
+    }
+}

@@ -3,6 +3,8 @@ package com.example.coupontracker.util
 import android.graphics.Bitmap
 import android.graphics.Rect
 import android.util.Log
+import com.example.coupontracker.data.util.CurrencyUtils
+import com.example.coupontracker.data.util.DescriptionUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.util.regex.Pattern
@@ -46,7 +48,7 @@ class RegionBasedExtractor(
             val redeemCode = extractRedeemCode(fullText, bitmap)
             val description = extractDescription(fullText, bitmap)
             val expiryDate = extractExpiryDate(fullText, bitmap)
-            val cashbackAmount = extractCashbackAmount(fullText, bitmap)
+            val cashbackDetail = extractCashbackDetail(fullText, bitmap)
 
             // Get additional info using standard extractor
             val category = textExtractor.extractCategory(fullText)
@@ -54,10 +56,10 @@ class RegionBasedExtractor(
             val status = textExtractor.extractStatus(fullText)
 
             val result = CouponInfo(
-                storeName = storeName ?: textExtractor.extractStoreName(fullText) ?: "Unknown Store",
+                storeName = storeName ?: textExtractor.extractStoreName(fullText) ?: com.example.coupontracker.data.model.Coupon.Defaults.UNKNOWN_STORE,
                 description = description ?: textExtractor.extractDescription(fullText) ?: "",
                 expiryDate = expiryDate ?: textExtractor.extractExpiryDate(fullText),
-                cashbackAmount = cashbackAmount ?: textExtractor.extractCashbackAmount(fullText),
+                cashbackDetail = cashbackDetail ?: textExtractor.extractCashbackDetail(fullText),
                 redeemCode = redeemCode ?: textExtractor.extractRedeemCode(fullText),
                 category = category,
                 rating = rating,
@@ -156,10 +158,8 @@ class RegionBasedExtractor(
             // 2. Look for formatted code blocks (typically in CODE_REGION)
             // These are usually all caps+numbers and stand alone
             val codeBlockPatterns = listOf(
-                // Mivi-specific pattern (like "CredS80")
-                Pattern.compile("\\b(Cred[A-Z][0-9]{1,2})\\b", Pattern.CASE_INSENSITIVE),
-                // Generic coupon code pattern (uppercase letters + numbers, at least 5 chars)
-                Pattern.compile("\\b([A-Z0-9]{5,20})\\b")
+                Pattern.compile("\\b([A-Z0-9]{5,20})\\b"),
+                Pattern.compile("\\b([A-Za-z0-9]{5,20})\\b")
             )
 
             // Focus on the bottom area of text (CODE_REGION)
@@ -193,34 +193,6 @@ class RegionBasedExtractor(
                 }
             }
 
-            // 3. Special case for Mivi coupon (example in prompt)
-            if (fullText.contains("Mivi", ignoreCase = true) ||
-                fullText.contains("wireless earbuds", ignoreCase = true)) {
-
-                val miviPattern = Pattern.compile("\\b(Cred[A-Za-z][0-9]{1,3})\\b", Pattern.CASE_INSENSITIVE)
-                val miviMatcher = miviPattern.matcher(fullText)
-
-                if (miviMatcher.find()) {
-                    val miviCode = miviMatcher.group(1)
-                    if (miviCode != null) {
-                        Log.d(TAG, "Found Mivi coupon code: $miviCode")
-                        return miviCode.uppercase()
-                    }
-                }
-
-                // Extra pattern for just "Cred" followed by anything
-                val credPattern = Pattern.compile("\\b(Cred\\w{1,5})\\b", Pattern.CASE_INSENSITIVE)
-                val credMatcher = credPattern.matcher(fullText)
-
-                if (credMatcher.find()) {
-                    val credCode = credMatcher.group(1)
-                    if (credCode != null) {
-                        Log.d(TAG, "Found Cred-prefixed code: $credCode")
-                        return credCode.uppercase()
-                    }
-                }
-            }
-
             return null
         } catch (e: Exception) {
             Log.e(TAG, "Error extracting redeem code", e)
@@ -233,49 +205,6 @@ class RegionBasedExtractor(
      */
     private fun extractDescription(fullText: String, bitmap: Bitmap): String? {
         try {
-            // Description patterns specific to coupon types
-            val miviPattern = Pattern.compile(
-                "(?i)(\\d+%\\s+off\\s+on\\s+mivi\\s+wireless\\s+earbuds)",
-                Pattern.CASE_INSENSITIVE
-            )
-
-            // Check for Mivi-specific descriptions
-            if (fullText.contains("Mivi", ignoreCase = true)) {
-                val miviMatcher = miviPattern.matcher(fullText)
-                if (miviMatcher.find()) {
-                    val description = miviMatcher.group(1)
-                    if (!description.isNullOrBlank()) {
-                        Log.d(TAG, "Found Mivi specific description: $description")
-                        return description
-                    }
-                }
-
-                // Alternative pattern for "won X% off on"
-                val wonPattern = Pattern.compile(
-                    "(?i)(you\\s+won\\s+\\d+%\\s+off\\s+on.*?)(?:\\.|\\n|$)",
-                    Pattern.CASE_INSENSITIVE
-                )
-                val wonMatcher = wonPattern.matcher(fullText)
-                if (wonMatcher.find()) {
-                    val description = wonMatcher.group(1)
-                    if (!description.isNullOrBlank()) {
-                        Log.d(TAG, "Found 'you won' description: $description")
-                        return description
-                    }
-                }
-
-                // Check for percentage off pattern
-                val percentPattern = Pattern.compile("(\\d+%\\s+off\\s+on.*?)(?:\\.|\\n|$)")
-                val percentMatcher = percentPattern.matcher(fullText)
-                if (percentMatcher.find()) {
-                    val description = percentMatcher.group(1)
-                    if (!description.isNullOrBlank()) {
-                        Log.d(TAG, "Found percentage off description: $description")
-                        return description
-                    }
-                }
-            }
-
             // General description patterns (look in DESCRIPTION_REGION)
             val descriptionPatterns = listOf(
                 Pattern.compile("(?i)(you\\s+won.*?)(?:\\.|\\n|$)"),
@@ -347,11 +276,12 @@ class RegionBasedExtractor(
     }
 
     /**
-     * Extract cashback/discount amount with improved accuracy
+     * Extract cashback/discount detail with improved accuracy.
+     * Returns a human-readable string that can be appended to description.
      */
-    private fun extractCashbackAmount(fullText: String, bitmap: Bitmap): Double? {
+    private fun extractCashbackDetail(fullText: String, bitmap: Bitmap): String? {
         try {
-            // Pattern for percentage discounts (like in the Mivi example: 80%)
+            // Pattern for percentage discounts.
             val percentagePatterns = listOf(
                 Pattern.compile("(\\d+)%\\s+off", Pattern.CASE_INSENSITIVE),
                 Pattern.compile("you\\s+won\\s+(\\d+)%", Pattern.CASE_INSENSITIVE)
@@ -363,41 +293,43 @@ class RegionBasedExtractor(
                 if (matcher.find()) {
                     val percentage = matcher.group(1)?.toDoubleOrNull()
                     if (percentage != null) {
-                        Log.d(TAG, "Found percentage discount: $percentage%")
-                        return percentage
+                        val formatted = DescriptionUtils.formatCashbackDetail(percentage, "percent")
+                        if (formatted != null) {
+                            Log.d(TAG, "Found percentage discount detail: $formatted")
+                            return formatted
+                        }
                     }
                 }
             }
 
             // Then try fixed amount patterns
             val amountPatterns = listOf(
-                Pattern.compile("(?:Rs\\.?|₹)\\s*(\\d+)\\s+off", Pattern.CASE_INSENSITIVE),
-                Pattern.compile("(?:flat|get|upto)\\s+(?:Rs\\.?|₹)\\s*(\\d+)", Pattern.CASE_INSENSITIVE),
-                Pattern.compile("(?:cashback|save)\\s+(?:of|up to)?\\s+(?:Rs\\.?|₹)\\s*(\\d+)", Pattern.CASE_INSENSITIVE)
+                Pattern.compile("(?:₹|\\$|€|£|Rs\\.?|INR|USD|EUR|GBP)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)\\s+off", Pattern.CASE_INSENSITIVE),
+                Pattern.compile("(?:flat|get|upto)\\s+(?:₹|\\$|€|£|Rs\\.?|INR|USD|EUR|GBP)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)", Pattern.CASE_INSENSITIVE),
+                Pattern.compile("(?:cashback|save)\\s+(?:of|up to)?\\s+(?:₹|\\$|€|£|Rs\\.?|INR|USD|EUR|GBP)\\s*([0-9,]+(?:\\.[0-9]{1,2})?)", Pattern.CASE_INSENSITIVE)
             )
 
             for (pattern in amountPatterns) {
                 val matcher = pattern.matcher(fullText)
                 if (matcher.find()) {
-                    val amount = matcher.group(1)?.toDoubleOrNull()
-                    if (amount != null) {
-                        Log.d(TAG, "Found fixed amount discount: ₹$amount")
-                        return amount
+                    val amount = matcher.group(1)?.replace(",", "")?.toDoubleOrNull()
+                    if (amount != null && amount > 0) {
+                        val raw = matcher.group(0)
+                        val currency = CurrencyUtils.detectSymbol(raw)
+                        val formatted = DescriptionUtils.formatCashbackDetail(amount, "amount", currency)
+                            ?: run {
+                                val symbol = CurrencyUtils.resolveSymbol(currency)
+                                "Cashback: ${symbol}${amount.toInt()} off"
+                            }
+                        Log.d(TAG, "Found fixed amount discount detail: $formatted")
+                        return formatted
                     }
                 }
             }
 
-            // Special case for Mivi example in the prompt
-            if (fullText.contains("Mivi", ignoreCase = true) &&
-                fullText.contains("80", ignoreCase = true) &&
-                fullText.contains("%", ignoreCase = true)) {
-                Log.d(TAG, "Using special case for Mivi: 80.0")
-                return 80.0
-            }
-
             return null
         } catch (e: Exception) {
-            Log.e(TAG, "Error extracting cashback amount", e)
+            Log.e(TAG, "Error extracting cashback detail", e)
             return null
         }
     }
@@ -411,76 +343,40 @@ class RegionBasedExtractor(
         data["storeName"] = couponInfo.storeName
         data["description"] = couponInfo.description
         data["expiryDate"] = couponInfo.expiryDate
-        data["cashbackAmount"] = couponInfo.cashbackAmount
+        data["cashbackDetail"] = couponInfo.cashbackDetail
         data["redeemCode"] = couponInfo.redeemCode
         data["category"] = couponInfo.category
         data["rating"] = couponInfo.rating
         data["status"] = couponInfo.status
 
-        // RULE 1: If store name is "Unknown Store" but text contains a known store, use that
-        if (data["storeName"] == "Unknown Store") {
-            // Look for known stores in text
-            val knownStores = listOf("Myntra", "ABHIBUS", "NEWMEE", "IXIGO", "BOAT", "XYXX", "Mivi")
-            for (store in knownStores) {
-                if (fullText.contains(store, ignoreCase = true)) {
-                    data["storeName"] = store
-                    Log.d(TAG, "Updated unknown store to: $store")
-                    break
-                }
+        // RULE 1: If store name is unknown, retry generic store extraction on the full OCR text.
+        if (data["storeName"] == com.example.coupontracker.data.model.Coupon.Defaults.UNKNOWN_STORE) {
+            textExtractor.extractStoreName(fullText)?.let { store ->
+                data["storeName"] = store
+                Log.d(TAG, "Updated unknown store from generic extractor: $store")
             }
         }
 
-        // RULE 2: Special case for Mivi coupon from prompt
-        if (fullText.contains("Mivi", ignoreCase = true) &&
-            fullText.contains("wireless earbuds", ignoreCase = true)) {
-
-            // Force store name
-            data["storeName"] = "Mivi"
-
-            // Look for "CredS80" code specifically
-            val miviCodePattern = Pattern.compile("\\b(Cred\\w{1,3}\\d{1,2})\\b", Pattern.CASE_INSENSITIVE)
-            val miviCodeMatcher = miviCodePattern.matcher(fullText)
-            if (miviCodeMatcher.find()) {
-                data["redeemCode"] = miviCodeMatcher.group(1)!!.uppercase()
-            }
-
-            // Set description
-            if (data["description"] == "") {
-                data["description"] = "You won 80% off on Mivi wireless earbuds"
-            }
-
-            // Set amount
-            if (data["cashbackAmount"] == null) {
-                data["cashbackAmount"] = 80.0
-            }
-        }
-
-        // RULE 3: If we have a cashback amount but no description, create a synthetic one
-        if (data["description"] == "" && data["cashbackAmount"] != null && data["storeName"] != "Unknown Store") {
-            val amount = data["cashbackAmount"]
-            val store = data["storeName"]
-            if (amount is Double && amount > 0) {
-                if (amount % 1 == 0.0 && amount > 10) {
-                    // Likely a percentage if it's a whole number above 10
-                    data["description"] = "${amount.toInt()}% off at $store"
-                } else {
-                    // Likely a fixed amount
-                    data["description"] = "₹${amount.toInt()} off at $store"
-                }
+        // RULE 2: If we have a cashback detail but no description, create a synthetic one
+        if (data["description"] == "" && data["cashbackDetail"] != null && data["storeName"] != com.example.coupontracker.data.model.Coupon.Defaults.UNKNOWN_STORE) {
+            val detail = data["cashbackDetail"] as? String
+            val store = data["storeName"] as? String ?: "the store"
+            if (!detail.isNullOrBlank()) {
+                data["description"] = DescriptionUtils.appendDetails("Offer from $store", detail)
                 Log.d(TAG, "Created synthetic description: ${data["description"]}")
             }
         }
 
         // Create new CouponInfo with validated/enriched data
         return CouponInfo(
-            storeName = data["storeName"] as String,
-            description = data["description"] as String,
+            storeName = data["storeName"] as? String ?: com.example.coupontracker.data.model.Coupon.Defaults.UNKNOWN_STORE,
+            description = data["description"] as? String ?: "",
             expiryDate = data["expiryDate"] as java.util.Date?,
-            cashbackAmount = data["cashbackAmount"] as Double?,
-            redeemCode = data["redeemCode"] as String?,
-            category = data["category"] as String?,
-            rating = data["rating"] as String?,
-            status = data["status"] as String?
+            cashbackDetail = data["cashbackDetail"] as? String,
+            redeemCode = data["redeemCode"] as? String,
+            category = data["category"] as? String,
+            rating = data["rating"] as? String,
+            status = data["status"] as? String
         )
     }
 

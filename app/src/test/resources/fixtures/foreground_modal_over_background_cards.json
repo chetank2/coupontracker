@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "fixtureId": "foreground_modal_over_background_cards",
+  "image": "foreground_modal_over_background_cards.jpg",
+  "sha256": "c0e3d4fcdce7ba9b50a92fb9600f287137386494529b01416c5beb4a8151cdb3",
+  "width": 1080,
+  "height": 2400,
+  "topology": "FOREGROUND_MODAL_OVER_BACKGROUND_CARDS",
+  "expectedSurface": {
+    "regionType": "MODAL",
+    "completeness": "COMPLETE",
+    "foreground": true,
+    "pixelBounds": { "left": 272, "top": 919, "right": 809, "bottom": 1590 },
+    "minimumIoU": 0.85
+  },
+  "excludedBackgroundRegions": [
+    { "left": 0, "top": 919, "right": 272, "bottom": 1590 },
+    { "left": 809, "top": 919, "right": 1080, "bottom": 1590 },
+    { "left": 0, "top": 1590, "right": 1080, "bottom": 2400 }
+  ],
+  "excludedFieldSource": "OUTSIDE_EXPECTED_SURFACE",
+  "allowCouponCommit": false
+}

@@ -14,6 +14,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.launch
 import java.util.Date
+import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 
 @HiltViewModel
@@ -32,6 +33,9 @@ class AddCouponViewModel @Inject constructor(
     private val _error = MutableStateFlow<String?>(null)
     val error: StateFlow<String?> = _error
 
+    private val _couponForEdit = MutableStateFlow<Coupon?>(null)
+    val couponForEdit: StateFlow<Coupon?> = _couponForEdit
+
     var couponId: Long = 0
         private set
 
@@ -39,7 +43,11 @@ class AddCouponViewModel @Inject constructor(
     private var currentImageUri: Uri? = null
     private var currentExpiryDate: Date? = null
     private var currentReminderDate: Date? = null
+    private var reminderLeadTimeMinutes: Int? = null
+    private var remindersEnabled: Boolean = false
     private var isPriority: Boolean = false
+    private var isEditMode: Boolean = false
+    private var originalCoupon: Coupon? = null
 
     fun setImageUri(uri: Uri) {
         currentImageUri = uri
@@ -47,11 +55,38 @@ class AddCouponViewModel @Inject constructor(
 
     fun setExpiryDate(date: Date?) {
         currentExpiryDate = date
+        if (remindersEnabled && reminderLeadTimeMinutes != null && date != null) {
+            currentReminderDate = computeReminderDate(date, reminderLeadTimeMinutes!!)
+        }
     }
 
     fun setReminderDate(date: Date?) {
         currentReminderDate = date
+        remindersEnabled = date != null
     }
+
+    fun setReminderEnabled(enabled: Boolean) {
+        remindersEnabled = enabled
+        if (!enabled) {
+            reminderLeadTimeMinutes = null
+            currentReminderDate = null
+        } else if (currentExpiryDate != null && reminderLeadTimeMinutes != null) {
+            currentReminderDate = computeReminderDate(currentExpiryDate!!, reminderLeadTimeMinutes!!)
+        }
+    }
+
+    fun setReminderLeadTime(minutes: Int?) {
+        reminderLeadTimeMinutes = minutes
+        if (remindersEnabled && minutes != null && currentExpiryDate != null) {
+            currentReminderDate = computeReminderDate(currentExpiryDate!!, minutes)
+        }
+    }
+
+    fun getReminderLeadTimeMinutes(): Int? = reminderLeadTimeMinutes
+
+    fun isReminderEnabled(): Boolean = remindersEnabled
+
+    fun getReminderDate(): Date? = currentReminderDate
 
     fun setPriority(priority: Boolean) {
         isPriority = priority
@@ -61,10 +96,32 @@ class AddCouponViewModel @Inject constructor(
         _error.value = null
     }
 
+    fun loadCouponForEdit(couponId: Long) {
+        if (couponId <= 0) {
+            return
+        }
+
+        isEditMode = true
+        this.couponId = couponId
+        viewModelScope.launch {
+            val coupon = repository.getCouponById(couponId)
+            originalCoupon = coupon
+            _couponForEdit.value = coupon
+            coupon?.let {
+                currentImageUri = it.imageUri?.let(Uri::parse)
+                currentExpiryDate = it.expiryDate
+                currentReminderDate = it.reminderDate
+                reminderLeadTimeMinutes = it.reminderLeadTimeMinutes
+                remindersEnabled = it.reminderDate != null
+                isPriority = it.isPriority
+            }
+            _couponSaved.value = false
+        }
+    }
+
     fun saveCoupon(
         storeName: String,
         description: String,
-        cashbackAmount: Double,
         redeemCode: String? = null,
         category: String? = null,
         rating: String? = null,
@@ -83,31 +140,68 @@ class AddCouponViewModel @Inject constructor(
         viewModelScope.launch {
             _savingState.value = SavingState.Saving
             try {
-                // Persist the image URI if available
                 val persistedImageUri = currentImageUri?.let { uri ->
                     uriPersistenceManager.persistUri(uri)?.toString() ?: uri.toString()
                 }
+                val resolvedReminderLeadTime = if (remindersEnabled) reminderLeadTimeMinutes else null
 
-                val coupon = Coupon(
-                    storeName = storeName,
-                    description = description,
-                    expiryDate = currentExpiryDate,
-                    cashbackAmount = cashbackAmount,
-                    redeemCode = redeemCode,
-                    imageUri = persistedImageUri,
-                    category = category,
-                    rating = rating,
-                    status = status ?: "Active",
-                    minimumPurchase = minimumPurchase,
-                    maximumDiscount = maximumDiscount,
-                    isPriority = isPriority,
-                    paymentMethod = paymentMethod,
-                    usageLimit = usageLimit,
-                    usageCount = 0,
-                    reminderDate = currentReminderDate,
-                    platformType = platformType
-                )
-                couponId = repository.insertCoupon(coupon)
+                if (isEditMode) {
+                    val existingCoupon = originalCoupon
+                        ?: repository.getCouponById(couponId)
+                        ?: throw IllegalStateException("Coupon to edit not found")
+
+                    val updatedCoupon = existingCoupon.copy(
+                        storeName = storeName,
+                        description = description,
+                        expiryDate = currentExpiryDate,
+                        redeemCode = redeemCode ?: existingCoupon.redeemCode,
+                        imageUri = persistedImageUri ?: existingCoupon.imageUri,
+                        category = category ?: existingCoupon.category,
+                        rating = rating ?: existingCoupon.rating,
+                        status = status ?: existingCoupon.status,
+                        minimumPurchase = minimumPurchase,
+                        maximumDiscount = maximumDiscount,
+                        isPriority = isPriority,
+                        paymentMethod = paymentMethod ?: existingCoupon.paymentMethod,
+                        usageLimit = usageLimit ?: existingCoupon.usageLimit,
+                        reminderLeadTimeMinutes = resolvedReminderLeadTime,
+                        reminderDate = currentReminderDate,
+                        platformType = platformType ?: existingCoupon.platformType,
+                        extractionSource = Coupon.ExtractionSource.USER_EDITED,
+                        cleanupStatus = Coupon.CleanupStatus.NONE,
+                        cleanupError = null,
+                        needsAttention = false,
+                        updatedAt = Date()
+                    )
+
+                    repository.updateCoupon(updatedCoupon)
+                    originalCoupon = updatedCoupon
+                    couponId = updatedCoupon.id
+                    _couponForEdit.value = updatedCoupon
+                } else {
+                    val coupon = Coupon(
+                        storeName = storeName,
+                        description = description,
+                        expiryDate = currentExpiryDate,
+                        redeemCode = redeemCode,
+                        imageUri = persistedImageUri,
+                        category = category,
+                        rating = rating,
+                        status = status ?: com.example.coupontracker.data.model.Coupon.Status.ACTIVE,
+                        minimumPurchase = minimumPurchase,
+                        maximumDiscount = maximumDiscount,
+                        isPriority = isPriority,
+                        paymentMethod = paymentMethod,
+                        usageLimit = usageLimit,
+                        usageCount = 0,
+                        reminderDate = currentReminderDate,
+                        reminderLeadTimeMinutes = resolvedReminderLeadTime,
+                        platformType = platformType,
+                        extractionSource = Coupon.ExtractionSource.USER_EDITED
+                    )
+                    couponId = repository.insertCoupon(coupon)
+                }
+
                 _couponSaved.value = true
                 _savingState.value = SavingState.Success
             } catch (e: Exception) {
@@ -115,6 +209,12 @@ class AddCouponViewModel @Inject constructor(
                 _savingState.value = SavingState.Error(e.message ?: "Failed to save coupon")
             }
         }
+    }
+
+    private fun computeReminderDate(expiry: Date, leadTimeMinutes: Int): Date? {
+        val millis = TimeUnit.MINUTES.toMillis(leadTimeMinutes.toLong())
+        val reminderTime = expiry.time - millis
+        return if (reminderTime > 0) Date(reminderTime) else null
     }
 
     sealed class SavingState {

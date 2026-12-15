@@ -1,254 +1,343 @@
 package com.example.coupontracker.ui.theme
 
+import android.os.Build
+import androidx.compose.animation.core.CubicBezierEasing
+import androidx.compose.animation.core.Spring
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.ExperimentalTextApi
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontVariation
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.coupontracker.R
 
-/**
- * CouponTracker Brand Style Guide
- *
- * This file defines the brand identity elements for the CouponTracker app,
- * including colors, typography, shapes, and spacing.
- */
-
-/**
- * Brand Colors
- */
+/** Shared Ticket Wallet palette and compatibility aliases. */
 object BrandColors {
-    // Primary palette
-    val Primary = Color(0xFF0F1115)
-    val PrimaryVariant = Color(0xFF1A1C21)
-    val OnPrimary = Color(0xFFE0E0E0)
+    @Immutable
+    data class Palette(
+        val Background: Color,
+        val Surface: Color,
+        val SurfaceVariant: Color,
+        val SurfaceElevated: Color,
+        val OnBackground: Color,
+        val OnSurface: Color,
+        val OnSurfaceVariant: Color,
+        val Muted: Color,
+        val Stroke: Color,
+        val Divider: Color,
+        val Highlight: Color,
+        val Accent: Color,
+        val AccentVariant: Color,
+        val OnAccent: Color,
+        val AccentContainer: Color,
+        val Success: Color,
+        val Warning: Color,
+        val Error: Color,
+        val OnError: Color,
+        val ErrorContainer: Color,
+        val OnErrorContainer: Color,
+        val Info: Color,
+    ) {
+        // Legacy aliases for any consumer that still references "Primary".
+        val Primary: Color get() = Accent
+        val PrimaryVariant: Color get() = AccentVariant
+        val OnPrimary: Color get() = OnAccent
+        val PrimaryButton: Color get() = Accent
+        val SecondaryButton: Color get() = SurfaceVariant
+        val OnSecondaryButton: Color get() = OnSurface
+        val TertiaryButton: Color get() = Color.Transparent
+        val OnTertiaryButton: Color get() = Accent
+    }
 
-    // Accent palette
-    val Accent = Color(0xFF2979FF)
-    val AccentVariant = Color(0xFF1E5ED0)
-    val OnAccent = Color(0xFFFFFFFF)
+    val Dark = Palette(
+        Background = Color(0xFF141414),
+        Surface = Color(0xFF1F1F1F),
+        SurfaceVariant = Color(0xFF292929),
+        SurfaceElevated = Color(0xFF242424),
+        OnBackground = Color(0xFFF7F7F7),
+        OnSurface = Color(0xFFF7F7F7),
+        OnSurfaceVariant = Color(0xFFB8B8B8),
+        Muted = Color(0xFFA4A4A4),
+        Stroke = Color(0xFFA4A4A4),
+        Divider = Color(0xFF383838),
+        Highlight = Color(0xFF343434),
+        Accent = Color(0xFFFFFFFF),
+        AccentVariant = Color(0xFFD4D4D4),
+        OnAccent = Color(0xFF141414),
+        AccentContainer = Color(0xFF292929),
+        Success = Color(0xFF00D69E),
+        Warning = Color(0xFFF2C84B),
+        Error = Color(0xFFFF7890),
+        OnError = Color(0xFF141414),
+        ErrorContainer = Color(0xFF5C2630),
+        OnErrorContainer = Color(0xFFFFCAD3),
+        Info = Color(0xFF7BB9F2),
+    )
 
-    // Backgrounds & surfaces
-    val Background = Color(0xFF0A0B0E)
-    val Surface = Color(0xFF121418)
-    val SurfaceVariant = Color(0xFF1C1F24)
-    val SurfaceElevated = Color(0xFF22262D)
-    val OnBackground = Color(0xFFE0E0E0)
-    val OnSurface = Color(0xFFDBE1F5)
-    val OnSurfaceVariant = Color(0xFFBDBDBD)
-    val Muted = Color(0xFF9AA0AD)
+    val Light = Palette(
+        Background = Color(0xFFF6F6F6),
+        Surface = Color(0xFFFFFFFF),
+        SurfaceVariant = Color(0xFFF0F0F0),
+        SurfaceElevated = Color(0xFFFFFFFF),
+        OnBackground = Color(0xFF171717),
+        OnSurface = Color(0xFF171717),
+        OnSurfaceVariant = Color(0xFF555555),
+        Muted = Color(0xFF656565),
+        Stroke = Color(0xFF6A6A6A),
+        Divider = Color(0xFFDCDCDC),
+        Highlight = Color(0xFFE7E7E7),
+        Accent = Color(0xFF171717),
+        AccentVariant = Color(0xFF414141),
+        OnAccent = Color(0xFFFFFFFF),
+        AccentContainer = Color(0xFFE9E9E9),
+        Success = Color(0xFF006B46),
+        Warning = Color(0xFF775200),
+        Error = Color(0xFFB4233C),
+        OnError = Color(0xFFFFFFFF),
+        ErrorContainer = Color(0xFFFCE5E8),
+        OnErrorContainer = Color(0xFF76172A),
+        Info = Color(0xFF225EA8),
+    )
 
-    // Status colors
-    val Success = Color(0xFF4CAF50)
-    val Warning = Color(0xFFFF9800)
-    val Error = Color(0xFFF44336)
-    val Info = Color(0xFF00BCD4)
+    /** Neutral highlight for the existing featured-card border and halo. */
+    val SunsetGradient: Brush = Brush.linearGradient(
+        0.0f to Color(0xFF737373),
+        0.5f to Color(0xFF828282),
+        1.0f to Color(0xFF737373),
+    )
 
-    // CTA variations
-    val PrimaryButton = Accent
-    val SecondaryButton = Color(0xFF2F323A)
-    val OnSecondaryButton = OnSurface
-    val TertiaryButton = Color.Transparent
-    val OnTertiaryButton = Accent
+    private val current: Palette @Composable get() = LocalBrandPalette.current
 
-    // Overlays & borders
-    val Divider = Color(0xFF2C3038)
-    val Stroke = Color(0xFF2A2E36)
-    val Highlight = Color(0xFF1C263D)
+    val Background: Color @Composable get() = current.Background
+    val Surface: Color @Composable get() = current.Surface
+    val SurfaceVariant: Color @Composable get() = current.SurfaceVariant
+    val SurfaceElevated: Color @Composable get() = current.SurfaceElevated
+    val OnBackground: Color @Composable get() = current.OnBackground
+    val OnSurface: Color @Composable get() = current.OnSurface
+    val OnSurfaceVariant: Color @Composable get() = current.OnSurfaceVariant
+    val Muted: Color @Composable get() = current.Muted
+    val Stroke: Color @Composable get() = current.Stroke
+    val Divider: Color @Composable get() = current.Divider
+    val Highlight: Color @Composable get() = current.Highlight
+    val Accent: Color @Composable get() = current.Accent
+    val AccentVariant: Color @Composable get() = current.AccentVariant
+    val OnAccent: Color @Composable get() = current.OnAccent
+    val AccentContainer: Color @Composable get() = current.AccentContainer
+    val Success: Color @Composable get() = current.Success
+    val Warning: Color @Composable get() = current.Warning
+    val Error: Color @Composable get() = current.Error
+    val Info: Color @Composable get() = current.Info
+    val Primary: Color @Composable get() = current.Primary
+    val PrimaryVariant: Color @Composable get() = current.PrimaryVariant
+    val OnPrimary: Color @Composable get() = current.OnPrimary
+    val PrimaryButton: Color @Composable get() = current.PrimaryButton
+    val SecondaryButton: Color @Composable get() = current.SecondaryButton
+    val OnSecondaryButton: Color @Composable get() = current.OnSecondaryButton
+    val TertiaryButton: Color @Composable get() = current.TertiaryButton
+    val OnTertiaryButton: Color @Composable get() = current.OnTertiaryButton
 }
 
-/**
- * Brand Typography
- */
+internal val LocalBrandPalette = staticCompositionLocalOf { BrandColors.Dark }
+
+@OptIn(ExperimentalTextApi::class)
+private fun variableFont(resourceId: Int, weight: FontWeight) = Font(
+    resourceId,
+    weight = weight,
+    variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
+)
+
+val DisplayFamily: FontFamily = FontFamily(
+    variableFont(R.font.playfair_display_variable, FontWeight.Normal),
+)
+
+val BodyFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+    FontFamily(
+        variableFont(R.font.dm_sans_variable, FontWeight.Normal),
+        variableFont(R.font.dm_sans_variable, FontWeight.Medium),
+        variableFont(R.font.dm_sans_variable, FontWeight.SemiBold),
+        variableFont(R.font.dm_sans_variable, FontWeight.Bold),
+    )
+} else {
+    // Earlier Android ignores variation settings. Let Compose synthesize bold from the regular face.
+    FontFamily(Font(R.font.dm_sans_variable))
+}
+
+/** Apply tabular figures to any numeric body / title / label style. */
+fun TextStyle.tabularNumerals(): TextStyle = copy(fontFeatureSettings = "tnum")
+
 object BrandTypography {
-    // Display styles
+    val DisplayHero = TextStyle(
+        fontFamily = DisplayFamily,
+        fontWeight = FontWeight.Normal,
+        fontSize = 72.sp,
+        lineHeight = 76.sp,
+        letterSpacing = (-2.0).sp,
+    )
     val DisplayLarge = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 57.sp,
-        lineHeight = 64.sp,
-        letterSpacing = (-0.25).sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
+        fontSize = 56.sp, lineHeight = 60.sp, letterSpacing = (-1.5).sp,
     )
-
     val DisplayMedium = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 45.sp,
-        lineHeight = 52.sp,
-        letterSpacing = 0.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
+        fontSize = 44.sp, lineHeight = 48.sp, letterSpacing = (-1.0).sp,
     )
-
     val DisplaySmall = TextStyle(
-        fontWeight = FontWeight.Bold,
-        fontSize = 36.sp,
-        lineHeight = 44.sp,
-        letterSpacing = 0.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
+        fontSize = 36.sp, lineHeight = 40.sp, letterSpacing = (-0.75).sp,
     )
-
-    // Headline styles
     val HeadlineLarge = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 32.sp,
-        lineHeight = 40.sp,
-        letterSpacing = 0.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
+        fontSize = 32.sp, lineHeight = 36.sp, letterSpacing = (-0.5).sp,
     )
-
     val HeadlineMedium = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 28.sp,
-        lineHeight = 36.sp,
-        letterSpacing = 0.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
+        fontSize = 26.sp, lineHeight = 32.sp, letterSpacing = (-0.25).sp,
     )
-
     val HeadlineSmall = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 24.sp,
-        lineHeight = 32.sp,
-        letterSpacing = 0.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
+        fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = 0.sp,
     )
-
-    // Title styles
     val TitleLarge = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 22.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.SemiBold,
+        fontSize = 22.sp, lineHeight = 28.sp, letterSpacing = (-0.1).sp,
     )
-
     val TitleMedium = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 18.sp,
-        lineHeight = 28.sp,
-        letterSpacing = 0.1.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.SemiBold,
+        fontSize = 17.sp, lineHeight = 24.sp, letterSpacing = 0.sp,
     )
-
     val TitleSmall = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.05.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.SemiBold,
+        fontSize = 15.sp, lineHeight = 20.sp, letterSpacing = 0.1.sp,
     )
-
-    // Body styles
     val BodyLarge = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 16.sp,
-        lineHeight = 24.sp,
-        letterSpacing = 0.15.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
+        fontSize = 16.sp, lineHeight = 24.sp, letterSpacing = 0.15.sp,
     )
-
     val BodyMedium = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 14.sp,
-        lineHeight = 20.sp,
-        letterSpacing = 0.1.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
+        fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.15.sp,
     )
-
     val BodySmall = TextStyle(
-        fontWeight = FontWeight.Normal,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.1.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Normal,
+        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.2.sp,
     )
-
-    // Label styles
     val LabelLarge = TextStyle(
-        fontWeight = FontWeight.SemiBold,
-        fontSize = 16.sp,
-        lineHeight = 22.sp,
-        letterSpacing = 0.05.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.SemiBold,
+        fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.4.sp,
     )
-
     val LabelMedium = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 13.sp,
-        lineHeight = 18.sp,
-        letterSpacing = 0.1.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Medium,
+        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.4.sp,
     )
-
     val LabelSmall = TextStyle(
-        fontWeight = FontWeight.Medium,
-        fontSize = 12.sp,
-        lineHeight = 16.sp,
-        letterSpacing = 0.1.sp
+        fontFamily = BodyFamily, fontWeight = FontWeight.Medium,
+        fontSize = 10.sp, lineHeight = 14.sp, letterSpacing = 1.6.sp,
     )
 }
 
-/**
- * Brand Shapes
- */
 object BrandShapes {
-    // Corner shapes
-    val SmallCornerShape = RoundedCornerShape(4.dp)
-    val MediumCornerShape = RoundedCornerShape(8.dp)
-    val LargeCornerShape = RoundedCornerShape(12.dp)
-    val ExtraLargeCornerShape = RoundedCornerShape(16.dp)
+    val Sharp        = RoundedCornerShape(0.dp)
+    val ExtraSmall   = RoundedCornerShape(4.dp)
+    val Small        = RoundedCornerShape(8.dp)
+    val Medium       = RoundedCornerShape(12.dp)
+    val Large        = RoundedCornerShape(16.dp)
+    val XLarge       = RoundedCornerShape(20.dp)
+    val CouponCard   = RoundedCornerShape(14.dp)
+    val Pill         = RoundedCornerShape(percent = 50)
 
-    // Button shapes
-    val ButtonShape = RoundedCornerShape(8.dp)
-    val PillShape = RoundedCornerShape(50)
-
-    // Card shapes
-    val CardShape = RoundedCornerShape(12.dp)
-    val CardShapeSmall = RoundedCornerShape(8.dp)
-
-    // Input shapes
-    val InputShape = RoundedCornerShape(8.dp)
-
-    // Dialog shapes
-    val DialogShape = RoundedCornerShape(16.dp)
+    // Backwards compatibility for existing consumers
+    val SmallCornerShape      = Small
+    val MediumCornerShape     = Medium
+    val LargeCornerShape      = Large
+    val ExtraLargeCornerShape = XLarge
+    val ButtonShape           = Medium
+    val PillShape             = Pill
+    val CardShape             = Large
+    val CardShapeSmall        = Medium
+    val InputShape            = Medium
+    val DialogShape           = Large
 }
 
-/**
- * Brand Spacing
- */
 object BrandSpacing {
-    // Base spacing units
-    val Micro = 2.dp
-    val Tiny = 4.dp
+    val Micro      = 2.dp
+    val Tiny       = 4.dp
     val ExtraSmall = 8.dp
-    val Small = 12.dp
-    val Medium = 16.dp
-    val Large = 24.dp
+    val Small      = 12.dp
+    val Medium     = 16.dp
+    val Large      = 24.dp
     val ExtraLarge = 32.dp
-    val Huge = 48.dp
-    val Giant = 64.dp
+    val Huge       = 48.dp
+    val Giant      = 64.dp
 
-    // Specific spacing
-    val ContentPadding = Medium
-    val CardPadding = Medium
-    val ButtonPadding = Small
-    val ListItemSpacing = ExtraSmall
-    val SectionSpacing = Large
+    val Hairline           = 1.dp
+    val Hairline2          = 1.5.dp
+    val ContentEdge        = 24.dp
+    val WalletCardOverlap  = (-16).dp
+    val WalletCardSpacing  = 24.dp
+    val HeroSpacing        = 48.dp
 
-    // Grid
-    val GridSpacing = ExtraSmall
+    val ContentPadding   = Large
+    val CardPadding      = 20.dp
+    val ButtonPadding    = Small
+    val ListItemSpacing  = ExtraSmall
+    val SectionSpacing   = ExtraLarge
+    val GridSpacing      = ExtraSmall
 }
 
-/**
- * Brand Elevation
- */
 object BrandElevation {
-    val None = 0.dp
-    val Tiny = 1.dp
-    val Small = 2.dp
-    val Medium = 4.dp
-    val Large = 8.dp
-    val ExtraLarge = 16.dp
+    val None       = 0.dp
+    val Subtle     = 1.dp
+    val Lifted     = 2.dp
+    val Hero       = 4.dp
 
-    // Component-specific elevations
-    val CardElevation = Small
-    val FloatingActionButtonElevation = Medium
-    val ModalElevation = Large
-    val AppBarElevation = Small
+    // Component-specific
+    val CardElevation             = None
+    val FabElevation              = Hero
+    val FloatingActionButtonElevation = FabElevation
+    val BottomSheetElevation      = Subtle
+    val DialogElevation           = Lifted
+    val ModalElevation            = DialogElevation
+    val AppBarElevation           = None
+
+    // Backwards compatibility
+    val Tiny       = Subtle
+    val Small      = Lifted
+    val Medium     = Hero
+    val Large      = 8.dp
+    val ExtraLarge = 16.dp
 }
 
-/**
- * Brand Animation Durations
- */
 object BrandAnimationDuration {
-    const val VeryFast = 100
-    const val Fast = 200
-    const val Medium = 300
-    const val Slow = 400
-    const val VerySlow = 500
+    const val VeryFast = 80
+    const val Fast     = 180
+    const val Medium   = 280
+    const val Slow     = 420
+    const val VerySlow = 600
+}
+
+object BrandEasing {
+    val Standard   = CubicBezierEasing(0.2f, 0.0f, 0.0f, 1.0f)
+    val Emphasized = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1.0f)
+    val Decelerate = CubicBezierEasing(0.0f, 0.0f, 0.2f, 1.0f)
+}
+
+object BrandSpring {
+    val Press = spring<Float>(
+        dampingRatio = 0.65f,
+        stiffness = Spring.StiffnessMediumLow,
+    )
+    val Reveal = spring<IntOffset>(
+        dampingRatio = 0.78f,
+        stiffness = Spring.StiffnessLow,
+    )
 }

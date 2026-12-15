@@ -2,6 +2,7 @@ package com.example.coupontracker.extraction
 
 import android.util.Log
 import com.example.coupontracker.data.model.FieldType
+import com.example.coupontracker.util.StoreCandidateValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
@@ -19,16 +20,43 @@ class StructuredFieldExtractor {
         
         private val COMMON_WORDS = setOf(
             "THE", "AND", "FOR", "YOU", "GET", "WITH", "FROM", "EXPIRES", "CODE",
-            "COUPON", "OFFER", "VALID", "UPTO", "FLAT", "OFF", "CASHBACK", "THIS",
+            "COUPON", "OFFER", "VALID", "UPTO", "FLAT", "OFF", "CASHBACK", "COPY", "THIS",
             "THAT", "YOUR", "USE", "APPLY", "SAVE", "DISCOUNT", "VIA", "PAY", "ONLY",
-            "WON", "WIN", "NEXT", "ORDER", "PURCHASE", "BUY", "DETAILS", "NOW", "NEW"
+            "WON", "WIN", "NEXT", "ORDER", "PURCHASE", "BUY", "DETAILS", "NOW", "NEW",
+            "MINIMUM", "VALUE", "MIN", "VALIDITY"
         )
-        
+
+        private val LAYOUT_TOKENS = setOf("minimum", "order", "value", "validity", "details")
+
         // Payment methods - NOT store names
         private val PAYMENT_METHODS = setOf(
-            "CRED", "UPI", "CARD", "WALLET", "PAYTM", "GPAY", "PHONEPE", "BHIM",
-            "CASH", "COD", "NET", "BANKING", "DEBIT", "CREDIT"
+            "UPI", "CARD", "WALLET", "CASH", "COD", "NET", "BANKING", "DEBIT", "CREDIT"
         )
+
+        private val WATERMARK_WORDS = setOf(
+            "SHARE", "DETAILS", "TERMS", "NOW", "TODAY"
+        )
+        private val EXPLICIT_NO_CODE_PHRASES = listOf(
+            Regex("\\bno\\s+(?:coupon\\s+|promo\\s+|voucher\\s+)?code\\s+(?:needed|required)\\b", RegexOption.IGNORE_CASE),
+            Regex("\\b(?:coupon\\s+|promo\\s+|voucher\\s+)?code\\s+(?:not\\s+required|is\\s+not\\s+required)\\b", RegexOption.IGNORE_CASE),
+            Regex("\\bwithout\\s+(?:a\\s+)?(?:coupon\\s+|promo\\s+|voucher\\s+)?code\\b", RegexOption.IGNORE_CASE),
+            Regex("\\bauto[-\\s]?applied\\b", RegexOption.IGNORE_CASE),
+            Regex("\\bautomatically\\s+applied\\b", RegexOption.IGNORE_CASE)
+        )
+        private val STANDALONE_NO_CODE_LINES = setOf(
+            "no code",
+            "no coupon code",
+            "no promo code",
+            "no voucher code"
+        )
+
+        private inline fun safeLogDebug(tag: String, message: () -> String) {
+            try {
+                Log.d(tag, message())
+            } catch (_: Throwable) {
+                // Ignore logging failures in unit tests where android.util.Log is a stub.
+            }
+        }
     }
     
     /**
@@ -65,7 +93,7 @@ class StructuredFieldExtractor {
             reason = "Structured pattern matching"
         ))
         
-        Log.d(TAG, "Structured extraction found ${results.values.sumOf { it.size }} candidates across ${results.size} field types")
+        safeLogDebug(TAG) { "Structured extraction found ${results.values.sumOf { it.size }} candidates across ${results.size} field types" }
         
         results
     }
@@ -80,14 +108,23 @@ class StructuredFieldExtractor {
         val candidates = mutableListOf<FieldCandidate>()
         
         // Strategy 1: Explicit context patterns ("from X", "at Y") - but NOT payment methods
-        val explicitPattern = Regex("""(?:from|at|on)\s+([A-Z][A-Za-z0-9&.'\-]{1,20})""", RegexOption.IGNORE_CASE)
+        val explicitPattern = Regex("""\b(from|at|on)\s+([A-Z][A-Za-z0-9&.'\-]{1,30})""", RegexOption.IGNORE_CASE)
         explicitPattern.findAll(context.ocrText).forEach { match ->
-            val storeName = match.groupValues[1]
+            val preposition = match.groupValues[1].lowercase(Locale.ROOT)
+            val storeName = match.groupValues[2]
             // Skip payment methods like "via CRED", "via UPI"
-            if (storeName.length >= 3 && storeName.uppercase() !in PAYMENT_METHODS) {
+            if (storeName.length >= 3 &&
+                storeName.uppercase() !in PAYMENT_METHODS &&
+                StoreCandidateValidator.isAcceptable(storeName, context.ocrText)
+            ) {
+                val confidence = when {
+                    storeName.contains('.') -> 0.55f
+                    preposition == "on" -> 0.45f
+                    else -> 0.8f
+                }
                 candidates.add(FieldCandidate(
                     value = storeName,
-                    confidence = 0.8f,
+                    confidence = confidence,
                     source = "explicit_pattern",
                     context = match.value
                 ))
@@ -96,9 +133,17 @@ class StructuredFieldExtractor {
         
         // Strategy 2: ALL CAPS words (likely brand names) - prioritize early text + validate
         val allCapsPattern = Regex("""\b([A-Z]{2,})\b""")
-        allCapsPattern.findAll(context.ocrText).forEachIndexed { index, match ->
+        allCapsPattern.findAll(context.ocrText).forEach { match ->
             val word = match.value
-            if (word !in COMMON_WORDS && word.uppercase() !in PAYMENT_METHODS && word.length in 3..15 && isValidBrandName(word)) {
+            if (
+                word !in COMMON_WORDS &&
+                word.uppercase() !in PAYMENT_METHODS &&
+                !isLikelyWatermark(word) &&
+                !isWalletHeaderLine(context.ocrText, match.range) &&
+                word.length in 3..15 &&
+                isValidBrandName(word) &&
+                StoreCandidateValidator.isAcceptable(word, context.ocrText)
+            ) {
                 // Higher confidence for words in first 30% of text
                 val position = match.range.first.toFloat() / context.ocrText.length
                 val confidence = if (position < 0.3f) 0.70f else 0.5f  // Increased from 0.65
@@ -113,19 +158,27 @@ class StructuredFieldExtractor {
         }
         
         // Strategy 3: Title Case brands with SMART position-based confidence
-        val titleCasePattern = Regex("""\b([A-Z][a-z]{2,}(?:\s+[A-Z][a-z]{2,}){0,2})\b""")
+        val titleCasePattern = Regex("""\b([A-Z][a-z]{2,}(?:[ \t]+[A-Z][a-z]{2,}){0,2})\b""")
         
         titleCasePattern.findAll(context.ocrText).forEach { match ->
             val storeName = match.value
             val words = storeName.split("\\s+".toRegex())
             val wordCount = words.size
-            
+
             // Skip if all words are common
             val isAllCommon = words.all { it.uppercase() in COMMON_WORDS }
             if (isAllCommon) return@forEach
+
+            if (words.any { LAYOUT_TOKENS.contains(it.lowercase(Locale.ROOT)) }) return@forEach
             
             // Validate brand name quality (reject OCR garbage like "Pastm Patm")
-            if (!isValidBrandName(storeName)) return@forEach
+            if (!isValidBrandName(storeName) ||
+                isLikelyWatermark(storeName) ||
+                !StoreCandidateValidator.isAcceptable(storeName, context.ocrText)
+            ) {
+                return@forEach
+            }
+            if (isWalletHeaderLine(context.ocrText, match.range)) return@forEach
             
             // Calculate position-based confidence
             val position = match.range.first.toFloat() / context.ocrText.length
@@ -138,9 +191,9 @@ class StructuredFieldExtractor {
             // 3. Multi-word later = MEDIUM (could be description)
             // 4. Single word later = LOW
             val confidence = when {
-                wordCount == 1 && isInFirstFewLines -> 0.90f  // "Myntra", "Swiggy" at top
-                wordCount >= 2 && isInFirstFewLines -> 0.85f  // "Zepto Cafe" at top
-                wordCount >= 2 && position < 0.5f -> 0.70f    // "Big Fashion" in middle
+                wordCount == 1 && isInFirstFewLines -> 0.90f  // Single-word logo/header at top
+                wordCount >= 2 && isInFirstFewLines -> 0.85f  // Multi-word logo/header at top
+                wordCount >= 2 && position < 0.5f -> 0.70f    // Multi-word merchant in middle
                 wordCount == 1 && position < 0.3f -> 0.65f    // Single word early
                 else -> 0.50f                                  // Low confidence
             }
@@ -161,7 +214,10 @@ class StructuredFieldExtractor {
         val wordFrequency = mutableMapOf<String, Int>()
         Regex("""\b([A-Z][A-Za-z]{2,})\b""").findAll(context.ocrText).forEach { match ->
             val word = match.value
-            if (word !in COMMON_WORDS) {
+            if (word !in COMMON_WORDS &&
+                !isWalletHeaderLine(context.ocrText, match.range) &&
+                StoreCandidateValidator.isAcceptable(word, context.ocrText)
+            ) {
                 wordFrequency[word] = wordFrequency.getOrDefault(word, 0) + 1
             }
         }
@@ -255,7 +311,6 @@ class StructuredFieldExtractor {
             // Valid percentages are 1-100 AND not part of UI chrome
             if (percentage in 1..100 && !uiNoisePattern.containsMatchIn(matchContext)) {
                 // Extra validation: check if percentage appears in first 3 lines (likely UI chrome)
-                val lines = context.ocrText.lines()
                 val matchLine = context.ocrText.substring(0, match.range.first).count { it == '\n' }
                 
                 // Reduce confidence if in first 3 lines and isolated (likely status bar)
@@ -341,7 +396,9 @@ class StructuredFieldExtractor {
             val dateFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
             val calculatedDate = dateFormat.format(calendar.time)
             
-            android.util.Log.d(TAG, "📅 Expiry: OCR='${match.value}' → Base=${dateFormat.format(baseDate.time)} + $count $unit = $calculatedDate (capture timestamp: ${context.captureTimestamp != null})")
+            safeLogDebug(TAG) {
+                "📅 Expiry: OCR='${match.value}' → Base=${dateFormat.format(baseDate.time)} + $count $unit = $calculatedDate (capture timestamp: ${context.captureTimestamp != null})"
+            }
             
             candidates.add(FieldCandidate(
                 value = calculatedDate,
@@ -354,34 +411,43 @@ class StructuredFieldExtractor {
         // Pattern 2: Absolute dates (DD/MM/YYYY, DD-MM-YYYY, etc.)
         val absolutePatterns = listOf(
             Regex("""(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})"""),
-            Regex("""(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)[a-z]*\s+\d{2,4})""", RegexOption.IGNORE_CASE)
+            Regex(
+                """(\d{1,2}\s+(?:Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Sept|Oct|Nov|Dec)[a-z]*\s*,?\s*\d{2,4})""",
+                RegexOption.IGNORE_CASE
+            )
         )
         
         for (pattern in absolutePatterns) {
             pattern.findAll(context.ocrText).forEach { match ->
-                candidates.add(FieldCandidate(
-                    value = match.value,
-                    confidence = 0.8f,
-                    source = "absolute_date",
-                    context = getWordContext(context.ocrText, match.range)
-                ))
+                val normalized = normalizeAbsoluteDate(match.value)
+                if (normalized != null) {
+                    candidates.add(FieldCandidate(
+                        value = normalized,
+                        confidence = 0.8f,
+                        source = "absolute_date",
+                        context = getWordContext(context.ocrText, match.range)
+                    ))
+                }
             }
         }
-        
+
         // Pattern 3: "Valid until/till DD/MM/YYYY"
         val validUntilPattern = Regex(
             """(?:valid|expires?)\s+(?:until|till|by)\s+(\d{1,2}[/-]\d{1,2}[/-]\d{2,4})""",
             RegexOption.IGNORE_CASE
         )
         validUntilPattern.findAll(context.ocrText).forEach { match ->
-            candidates.add(FieldCandidate(
-                value = match.groupValues[1],
-                confidence = 0.85f,
-                source = "valid_until",
-                context = match.value
-            ))
+            val normalized = normalizeAbsoluteDate(match.groupValues[1])
+            if (normalized != null) {
+                candidates.add(FieldCandidate(
+                    value = normalized,
+                    confidence = 0.85f,
+                    source = "valid_until",
+                    context = match.value
+                ))
+            }
         }
-        
+
         return candidates.filter { it.confidence >= minConfidence }
             .sortedByDescending { it.confidence }
     }
@@ -426,26 +492,38 @@ class StructuredFieldExtractor {
             }
         }
         
-        // Pattern 3: Check for "no code" indicators
-        val noCodePatterns = listOf(
-            "no code needed", "no code required", "cashback", "automatic",
-            "auto-applied", "auto applied", "automatically applied"
-        )
-        val hasNoCodeIndicator = noCodePatterns.any {
-            context.ocrText.contains(it, ignoreCase = true)
-        }
-        
-        if (hasNoCodeIndicator && candidates.isEmpty()) {
+        // Pattern 3: Check for explicit no-code UI/OCR evidence only.
+        if (hasExplicitNoCodeEvidence(context) && candidates.isEmpty()) {
             candidates.add(FieldCandidate(
                 value = "NO_CODE_NEEDED",
                 confidence = 0.8f,
                 source = "no_code_indicator",
-                context = "Cashback/auto-applied offer"
+                context = "Explicit no-code offer text"
             ))
         }
         
         return candidates.filter { it.confidence >= minConfidence }
             .sortedByDescending { it.confidence }
+    }
+
+    private fun hasExplicitNoCodeEvidence(context: ExtractionContext): Boolean {
+        val evidenceText = buildList {
+            add(context.ocrText)
+            addAll(context.metadata.values)
+        }.joinToString("\n").trim()
+
+        if (evidenceText.isBlank()) return false
+
+        if (EXPLICIT_NO_CODE_PHRASES.any { it.containsMatchIn(evidenceText) }) return true
+
+        return evidenceText.lineSequence()
+            .map { line ->
+                line.lowercase(Locale.ROOT)
+                    .replace(Regex("[^a-z0-9]+"), " ")
+                    .replace(Regex("\\s+"), " ")
+                    .trim()
+            }
+            .any { it in STANDALONE_NO_CODE_LINES }
     }
     
     /**
@@ -475,30 +553,47 @@ class StructuredFieldExtractor {
      */
     private fun isValidBrandName(name: String): Boolean {
         val cleanName = name.trim()
-        
+        val lower = cleanName.lowercase(Locale.ROOT)
+
+        if (LAYOUT_TOKENS.any { lower.contains(it) }) return false
+
         // Too short or too long
         if (cleanName.length < 3 || cleanName.length > 25) return false
-        
-        // Must have at least one vowel (brands need to be pronounceable)
-        val hasVowel = cleanName.any { it.lowercaseChar() in "aeiou" }
+
+        // Disallow names that look like overlays/watermarks.
+        if (isLikelyWatermark(cleanName)) return false
+
+        // Should include at least one alphabetic character
+        if (!cleanName.any { it.isLetter() }) return false
+
+        // Must have at least one vowel-like character.
+        val hasVowel = cleanName.any { it.lowercaseChar() in "aeiouy" }
         if (!hasVowel) return false
-        
+
         // Reject if it has too many consonants in a row (like "Pastm")
         val maxConsecutiveConsonants = cleanName.windowed(4, 1, partialWindows = false)
-            .count { window -> window.all { char -> char.isLetter() && char.lowercaseChar() !in "aeiou" } }
+            .count { window -> window.all { char -> char.isLetter() && char.lowercaseChar() !in "aeiouy" } }
         if (maxConsecutiveConsonants > 0) return false
-        
+
         // Reject if contains too many special characters
         val specialCharCount = cleanName.count { !it.isLetterOrDigit() && it != ' ' }
         if (specialCharCount > 2) return false
-        
-        // Reject OCR-like garbage: repeated character patterns like "aa", "mm", "tt"
-        val hasRepeatedChars = cleanName.lowercase().zipWithNext().any { (a, b) -> a == b && a.isLetter() }
-        if (hasRepeatedChars && cleanName.length < 6) return false  // Allow in longer names like "Mississippi"
-        
+
+        // Reject numeric-heavy tokens (like "428")
+        val digitCount = cleanName.count { it.isDigit() }
+        val letterCount = cleanName.count { it.isLetter() }
+        if (digitCount > 0 && letterCount < 2) return false
+
+        // Reject OCR-like garbage: repeated character patterns.
+        // Only reject if the name is very short (< 4) or if it has excessive repetition
+        if (cleanName.length < 4) {
+            val hasRepeatedChars = cleanName.lowercase().zipWithNext().any { (a, b) -> a == b && a.isLetter() }
+            if (hasRepeatedChars) return false
+        }
+
         return true
     }
-    
+
     /**
      * Get surrounding context for a word
      */
@@ -507,5 +602,55 @@ class StructuredFieldExtractor {
         val end = (range.last + 20).coerceAtMost(text.length)
         return text.substring(start, end).trim()
     }
-}
 
+    private fun isLikelyWatermark(name: String): Boolean {
+        val upper = name.uppercase(Locale.US)
+        if (upper in WATERMARK_WORDS) return true
+
+        return false
+    }
+
+    private fun isWalletHeaderLine(text: String, range: IntRange): Boolean {
+        val lineStart = text.lastIndexOf('\n', range.first).let { if (it == -1) 0 else it + 1 }
+        val lineEnd = text.indexOf('\n', range.last).let { if (it == -1) text.length else it }
+        val line = text.substring(lineStart, lineEnd).lowercase(Locale.US)
+        return listOf("reward", "wallet", "active", "available").any { line.contains(it) }
+    }
+
+    private fun normalizeAbsoluteDate(raw: String): String? {
+        val cleaned = raw.trim().replace("\n", " ").replace(",", " ").replace(Regex("\\s+"), " ").trimEnd('.', ',', ';')
+        val patterns = listOf(
+            "dd/MM/yyyy",
+            "MM/dd/yyyy",
+            "yyyy-MM-dd",
+            "dd-MM-yyyy",
+            "d MMM yyyy",
+            "dd MMM yyyy",
+            "d MMMM yyyy",
+            "dd MMMM yyyy",
+            "MMM dd yyyy",
+            "MMM dd yyyy"
+        )
+
+        val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US).apply {
+            timeZone = TimeZone.getTimeZone("UTC")
+        }
+
+        for (pattern in patterns) {
+            try {
+                val parser = SimpleDateFormat(pattern, Locale.US).apply {
+                    isLenient = false
+                    timeZone = TimeZone.getTimeZone("UTC")  // Use same timezone as formatter
+                }
+                val date = parser.parse(cleaned)
+                if (date != null) {
+                    return isoFormat.format(date)
+                }
+            } catch (_: Exception) {
+                // Try next pattern
+            }
+        }
+
+        return null
+    }
+}

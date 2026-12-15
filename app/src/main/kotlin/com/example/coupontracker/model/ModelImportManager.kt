@@ -3,11 +3,14 @@ package com.example.coupontracker.model
 import android.content.Context
 import android.net.Uri
 import android.util.Log
+import com.example.coupontracker.data.preferences.SecureWriteResult
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
 import com.example.coupontracker.util.SecurePreferencesManager
 import com.google.gson.Gson
 import com.google.gson.annotations.SerializedName
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withContext
 import java.io.*
 import java.nio.file.Files
@@ -42,12 +45,18 @@ sealed class ImportResult {
 @Singleton
 class ModelImportManager @Inject constructor(
     @ApplicationContext private val context: Context,
-    private val securePreferences: SecurePreferencesManager
+    private val securePreferences: SecurePreferencesManager,
+    private val gemmaVisionRuntime: GemmaVisionRuntime
 ) {
     companion object {
         private const val TAG = "ModelImportManager"
         private const val VERIFIED_MARKER = ".verified"
         private const val STAGING_SUFFIX = ".staging"
+
+        internal fun gemmaImportStagingDirectory(
+            filesDir: File,
+            operationId: String = java.util.UUID.randomUUID().toString()
+        ): File = File(filesDir, "gemma$STAGING_SUFFIX-$operationId")
     }
     
     private val gson = Gson()
@@ -61,7 +70,7 @@ class ModelImportManager @Inject constructor(
     suspend fun importModel(
         uri: Uri,
         onProgress: (ImportResult.Progress) -> Unit
-    ): ImportResult = withContext(Dispatchers.IO) {
+    ): ImportResult = ModelMutationGuard.locked { withContext(Dispatchers.IO) {
         try {
             Log.d(TAG, "Starting model import from: $uri")
             onProgress(ImportResult.Progress(5, "Checking storage space..."))
@@ -69,15 +78,16 @@ class ModelImportManager @Inject constructor(
             val modelRoot = ModelPaths.root(context)
             val modelDir = ModelPaths.modelDir(context)
             val stagingDir = File(modelRoot, "${ModelPaths.DEFAULT_MODEL_ID}$STAGING_SUFFIX")
-            
-            // Check available space (need ~7.5 GB for GGUF, 2.5 GB for legacy)
-            // Use larger requirement to support both formats
-            val requiredSpace = 7_500_000_000L
+
+            val modelId = ModelPaths.DEFAULT_MODEL_ID
+            val expectedModelSize = ModelPaths.getExpectedSize(modelId)
+            val safetyMargin = if (ModelPaths.isGgufModel(modelId)) 350_000_000L else 600_000_000L
+            val requiredSpace = expectedModelSize + safetyMargin
             val availableSpace = modelRoot.usableSpace
             if (availableSpace < requiredSpace) {
                 return@withContext ImportResult.Failed(
-                    "Insufficient storage: need ${requiredSpace / 1_000_000_000} GB, " +
-                    "have ${availableSpace / 1_000_000_000} GB"
+                    "Insufficient storage: need ${formatStorage(requiredSpace)}, " +
+                    "have ${formatStorage(availableSpace)}"
                 )
             }
             
@@ -113,7 +123,6 @@ class ModelImportManager @Inject constructor(
             onProgress(ImportResult.Progress(75, "Verifying required files..."))
             
             // Detect format and get appropriate required files
-            val modelId = ModelPaths.DEFAULT_MODEL_ID
             val requiredFiles = ModelPaths.getRequiredFiles(modelId)
             val isGguf = ModelPaths.isGgufModel(modelId)
             
@@ -121,6 +130,10 @@ class ModelImportManager @Inject constructor(
             
             // Verify all required files exist and meet size thresholds
             for (requiredPath in requiredFiles) {
+                if (requiredPath == VERIFIED_MARKER) {
+                    continue
+                }
+
                 val file = File(stagingDir, requiredPath)
                 
                 if (!file.exists()) {
@@ -195,32 +208,29 @@ class ModelImportManager @Inject constructor(
             
             onProgress(ImportResult.Progress(95, "Finalizing installation..."))
             
-            // Atomic install: delete old, rename staging to final
-            if (modelDir.exists()) {
-                modelDir.deleteRecursively()
-            }
-            
-            if (!stagingDir.renameTo(modelDir)) {
-                cleanupStaging(stagingDir)
-                return@withContext ImportResult.Failed("Failed to finalize model installation")
-            }
-            
             // Write verified marker
-            val verifiedFile = File(modelDir, VERIFIED_MARKER)
+            val verifiedFile = File(stagingDir, VERIFIED_MARKER)
             verifiedFile.writeText("${System.currentTimeMillis()}\n${manifest?.version ?: "unknown"}")
             
             // Calculate total size
-            val totalSizeMB = (calculateDirectorySize(modelDir) / 1_000_000).toInt()
+            val totalSizeMB = (calculateDirectorySize(stagingDir) / 1_000_000).toInt()
             
-            // Update SecurePreferences for compatibility with existing code
-            securePreferences.setLlmModelDownloaded(true)
-            securePreferences.setLlmModelVersion(manifest?.version ?: "2.5.0-q4")
-            securePreferences.setLlmModelSizeMB(totalSizeMB.toFloat())
-            
-            if (manifest != null) {
-                // Store first weight file checksum as representative
-                val weightChecksum = manifest.files.find { it.path.contains("model.bin") }?.sha256 ?: ""
-                securePreferences.setLlmModelChecksum(weightChecksum)
+            val weightChecksum = manifest?.files
+                ?.find { it.path.contains("model.bin") }
+                ?.sha256
+                .orEmpty()
+            val installed = ModelDirectoryTransactions.install(stagingDir, modelDir) {
+                securePreferences.setLlmModelMetadata(
+                    downloaded = true,
+                    version = manifest?.version ?: "2.5.0-q4",
+                    sizeMB = totalSizeMB.toFloat(),
+                    checksum = weightChecksum
+                )
+            }
+            if (!installed) {
+                return@withContext ImportResult.Failed(
+                    "Model installation could not be committed securely. The previous installation was preserved."
+                )
             }
             
             onProgress(ImportResult.Progress(100, "Import complete"))
@@ -236,6 +246,92 @@ class ModelImportManager @Inject constructor(
         } catch (e: Exception) {
             Log.e(TAG, "Model import failed", e)
             ImportResult.Failed("Import failed: ${e.message}", e)
+        }
+    } }
+
+    suspend fun importGemmaVisionModel(
+        uri: Uri,
+        onProgress: (ImportResult.Progress) -> Unit
+    ): ImportResult = withContext(Dispatchers.IO) {
+        val gemmaDir = ModelPaths.gemmaDir(context)
+        val stagingDir = gemmaImportStagingDirectory(context.filesDir)
+        try {
+            onProgress(ImportResult.Progress(5, "Preparing Gemma Vision import..."))
+            if (stagingDir.exists()) stagingDir.deleteRecursively()
+            stagingDir.mkdirs()
+
+            val normalizedDir = File(stagingDir, "normalized").apply { mkdirs() }
+            if (isZipUri(uri)) {
+                onProgress(ImportResult.Progress(15, "Extracting Gemma Vision files..."))
+                extractZipSecurely(uri, stagingDir, onProgress)
+
+                val required = findExtractedGemmaFile(stagingDir, ModelPaths.GEMMA_VISION_MODEL_FILE)
+                    ?: findExtractedGemmaFile(stagingDir, ModelPaths.GEMMA_VISION_REMOTE_MODEL_FILE)
+                    ?: return@withContext ImportResult.Failed(
+                        "Missing Gemma Vision task file. Import ${ModelPaths.GEMMA_VISION_MODEL_FILE} or ${ModelPaths.GEMMA_VISION_REMOTE_MODEL_FILE}."
+                    )
+                required.copyTo(File(normalizedDir, ModelPaths.GEMMA_VISION_MODEL_FILE), overwrite = true)
+
+                findExtractedGemmaFile(stagingDir, ModelPaths.GEMMA_VISION_ENCODER_FILE)
+                    ?.copyTo(File(normalizedDir, ModelPaths.GEMMA_VISION_ENCODER_FILE), overwrite = true)
+                findExtractedGemmaFile(stagingDir, ModelPaths.GEMMA_VISION_ADAPTER_FILE)
+                    ?.copyTo(File(normalizedDir, ModelPaths.GEMMA_VISION_ADAPTER_FILE), overwrite = true)
+            } else {
+                onProgress(ImportResult.Progress(15, "Copying Gemma Vision task file..."))
+                context.contentResolver.openInputStream(uri)?.use { input ->
+                    File(normalizedDir, ModelPaths.GEMMA_VISION_MODEL_FILE).outputStream().use { output ->
+                        input.copyTo(output)
+                    }
+                } ?: return@withContext ImportResult.Failed("Could not read selected Gemma Vision file")
+            }
+
+            val modelFile = File(normalizedDir, ModelPaths.GEMMA_VISION_MODEL_FILE)
+            if (modelFile.length() < ModelPaths.GEMMA_VISION_MIN_SIZE_BYTES) {
+                return@withContext ImportResult.Failed(
+                    "${ModelPaths.GEMMA_VISION_MODEL_FILE} is incomplete (${modelFile.length()} bytes). Import the full Gemma Vision .task file."
+                )
+            }
+
+            val manifest = ModelManifest(
+                name = ModelCatalog.GEMMA_VISION_READER_NAME,
+                version = ModelPaths.MODEL_ID_GEMMA_VISION,
+                platform = "android-mediapipe",
+                quantization = "task",
+                requiresRuntimeVersion = "mediapipe-tasks-genai-0.10.27",
+                files = normalizedDir.listFiles().orEmpty()
+                    .filter { it.isFile && !it.name.startsWith(".") }
+                    .map { file ->
+                        FileEntry(
+                            path = file.name,
+                            size = file.length(),
+                            sha256 = "",
+                            required = file.name == ModelPaths.GEMMA_VISION_MODEL_FILE
+                        )
+                    }
+            )
+            val sizeMB = (calculateDirectorySize(normalizedDir) / 1_000_000).toInt()
+            val installed = ModelMutationGuard.locked {
+                onProgress(ImportResult.Progress(90, "Checking Gemma Vision model compatibility..."))
+                gemmaVisionRuntime.validateStagedModel(modelFile)
+                File(normalizedDir, ".vision_verified").writeText("${System.currentTimeMillis()}")
+                ModelDirectoryTransactions.install(normalizedDir, gemmaDir) {
+                    SecureWriteResult.SUCCESS
+                }
+            }
+            if (!installed) {
+                return@withContext ImportResult.Failed(
+                    "Gemma Vision installation could not be committed; the previous model was preserved."
+                )
+            }
+            onProgress(ImportResult.Progress(100, "Gemma Vision import complete"))
+            ImportResult.Success(manifest, sizeMB)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            Log.e(TAG, "Gemma Vision import failed", e)
+            ImportResult.Failed("Gemma Vision import failed: ${e.message}", e)
+        } finally {
+            cleanupStaging(stagingDir)
         }
     }
     
@@ -352,15 +448,41 @@ class ModelImportManager @Inject constructor(
             Log.w(TAG, "Failed to cleanup staging directory", e)
         }
     }
+
+    private fun findExtractedGemmaFile(root: File, filename: String): File? {
+        return root.walkTopDown()
+            .filter { it.isFile && it.name == filename }
+            .maxByOrNull { it.length() }
+    }
+
+    private fun isZipUri(uri: Uri): Boolean {
+        return runCatching {
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                val header = ByteArray(2)
+                input.read(header) == 2 && header[0] == 'P'.code.toByte() && header[1] == 'K'.code.toByte()
+            } == true
+        }.getOrDefault(false)
+    }
     
     private fun createDefaultManifest(): ModelManifest {
+        val modelId = ModelPaths.DEFAULT_MODEL_ID
+        val modelDir = ModelPaths.modelDir(context, modelId)
+        val files = ModelPaths.getRequiredFiles(modelId).map { path ->
+            val file = File(modelDir, path)
+            FileEntry(
+                path = path,
+                size = file.takeIf { it.exists() && it.isFile }?.length() ?: 0L,
+                sha256 = "",
+                required = true
+            )
+        }
         return ModelManifest(
-            name = "minicpm_llama3_v25_q4",
-            version = "2.5.0",
+            name = ModelPaths.getModelName(modelId),
+            version = securePreferences.getLlmModelVersion()?.takeIf { it.isNotBlank() } ?: modelId,
             platform = "android",
-            quantization = "q4f16_1",
+            quantization = "Q4_K_M",
             requiresRuntimeVersion = "1.0.0",
-            files = emptyList()
+            files = files
         )
     }
     
@@ -372,7 +494,7 @@ class ModelImportManager @Inject constructor(
         val modelDir = ModelPaths.modelDir(context)
         val verifiedFile = File(modelDir, VERIFIED_MARKER)
         
-        if (!verifiedFile.exists()) {
+        if (!verifiedFile.exists() || verifiedFile.length() == 0L) {
             return false
         }
         
@@ -383,7 +505,10 @@ class ModelImportManager @Inject constructor(
         // Verify all required files still exist
         return requiredFiles.all { path ->
             val file = File(modelDir, path)
-            file.exists() && file.length() > 0
+            file.exists() && when (path) {
+                VERIFIED_MARKER -> file.length() > 0L
+                else -> file.length() >= ModelPaths.getMinFileSize(modelId, path)
+            }
         }
     }
     
@@ -407,29 +532,68 @@ class ModelImportManager @Inject constructor(
             null
         }
     }
+
+    fun getInstalledModelSizeMB(): Int {
+        if (!isModelInstalled()) return 0
+        return (calculateDirectorySize(ModelPaths.modelDir(context)) / 1_000_000).toInt()
+    }
+
+    fun isGemmaVisionInstalled(): Boolean = ModelPaths.isGemmaVisionInstalled(context)
+
+    fun getGemmaVisionSizeMB(): Int {
+        if (!isGemmaVisionInstalled()) return 0
+        return (calculateDirectorySize(ModelPaths.gemmaDir(context)) / 1_000_000).toInt()
+    }
+
+    fun getGemmaVisionManifest(): ModelManifest? {
+        if (!isGemmaVisionInstalled()) return null
+        val dir = ModelPaths.gemmaDir(context)
+        return ModelManifest(
+            name = ModelCatalog.GEMMA_VISION_READER_NAME,
+            version = ModelPaths.MODEL_ID_GEMMA_VISION,
+            platform = "android-mediapipe",
+            quantization = "task",
+            requiresRuntimeVersion = "mediapipe-tasks-genai-0.10.27",
+            files = dir.listFiles().orEmpty()
+                .filter { it.isFile && !it.name.startsWith(".") }
+                .map { file ->
+                    FileEntry(
+                        path = file.name,
+                        size = file.length(),
+                        sha256 = "",
+                        required = file.name == ModelPaths.GEMMA_VISION_MODEL_FILE
+                    )
+                }
+        )
+    }
+
+    suspend fun deleteGemmaVisionModel(): Boolean = withContext(Dispatchers.IO) {
+        ModelMutationGuard.locked { try {
+            val dir = ModelPaths.gemmaDir(context)
+            ModelDirectoryTransactions.delete(dir) { SecureWriteResult.SUCCESS }
+        } catch (e: Exception) {
+            Log.e(TAG, "Error deleting Gemma Vision model", e)
+            false
+        } }
+    }
     
     /**
      * Delete installed model
      */
-    fun deleteModel(): Boolean {
-        return try {
+    suspend fun deleteModel(): Boolean = withContext(Dispatchers.IO) {
+        ModelMutationGuard.locked { try {
             val modelDir = ModelPaths.modelDir(context)
-            if (modelDir.exists()) {
-                modelDir.deleteRecursively()
+            val deleted = ModelDirectoryTransactions.delete(modelDir) {
+                securePreferences.clearLlmModelMetadata()
             }
-            
-            // Clear preferences
-            securePreferences.setLlmModelDownloaded(false)
-            securePreferences.setLlmModelVersion("")
-            securePreferences.setLlmModelSizeMB(0f)
-            securePreferences.setLlmModelChecksum("")
+            if (!deleted) return@locked false
             
             Log.d(TAG, "Model deleted successfully")
             true
         } catch (e: Exception) {
             Log.e(TAG, "Error deleting model", e)
             false
-        }
+        } }
     }
     
     /**
@@ -454,5 +618,15 @@ class ModelImportManager @Inject constructor(
             false
         }
     }
-}
 
+    private fun formatStorage(bytes: Long): String {
+        if (bytes <= 0) return "0 B"
+        val gb = bytes / 1_000_000_000.0
+        return if (gb >= 1) {
+            String.format("%.1f GB", gb)
+        } else {
+            val mb = bytes / 1_000_000.0
+            String.format("%.0f MB", mb)
+        }
+    }
+}

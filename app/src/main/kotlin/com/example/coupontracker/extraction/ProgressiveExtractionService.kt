@@ -4,31 +4,38 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
 import android.util.Log
-import com.example.coupontracker.data.model.CashbackInfo
-import com.example.coupontracker.data.model.CashbackType
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.model.FieldType
 import com.example.coupontracker.universal.PatternLearningEngine
+import com.example.coupontracker.data.util.DescriptionUtils
+import com.example.coupontracker.util.CouponFixContext
+import com.example.coupontracker.util.CouponPostProcessor
+import com.example.coupontracker.util.DateParser
 import com.example.coupontracker.util.ImageMetadataExtractor
-import com.example.coupontracker.util.IndianCurrencyParser
+import com.example.coupontracker.util.IndianDateParser
+import com.example.coupontracker.util.GenericFieldHeuristics
+import com.example.coupontracker.extraction.validation.CouponFieldBundleValidator
+import com.example.coupontracker.extraction.validation.FieldValueBundle
+import com.example.coupontracker.extraction.validation.SpatialFieldConsistencyValidator
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.*
+import java.util.concurrent.atomic.AtomicBoolean
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Progressive Extraction Service - Multi-pass extraction pipeline.
- * MiniCPM-FIRST STRATEGY: Uses vision AI as primary method, patterns as fallback.
- * 
- * NEW ORDER (October 2, 2025):
- * 1. MiniCPM Vision AI (PRIMARY - if available and high confidence, stop here)
- * 2. Structured Pattern Matching (fallback/supplement)
- * 3. Semantic Analysis (refinement)
- * 4. Learned Patterns (database)
- * 5. Heuristic Extraction (last resort)
- * 6. Conservative Defaults (minimal info)
+ * Progressive Extraction Service - Multi-pass OCR/pattern extraction pipeline.
+ *
+ * Capture must stay fast and deterministic:
+ * 1. Structured Pattern Matching
+ * 2. Semantic Analysis
+ * 3. Learned Patterns
+ * 4. Heuristic Extraction
+ * 5. Conservative Defaults
  * 
  * CRITICAL: Learning ALWAYS runs after extraction, regardless of which pass succeeded.
  * NEVER returns "Error processing coupon" - always returns meaningful data.
@@ -43,12 +50,23 @@ class ProgressiveExtractionService @Inject constructor(
     private val llmService: com.example.coupontracker.util.LocalLlmOcrService? = null,
     private val extractionLearningIntegration: com.example.coupontracker.learning.ExtractionLearningIntegration? = null
 ) {
+    // V2: Validation components for multi-coupon extraction
+    private val confidenceScorer = ConfidenceScorer()
+    private val extractionValidator = ExtractionValidator(confidenceScorer)
+    private val spatialValidator = SpatialFieldConsistencyValidator()
+    private val bundleValidator = CouponFieldBundleValidator(spatialValidator)
+    private val llmPassEnabled = AtomicBoolean(false)
+    
     companion object {
         private const val TAG = "ProgressiveExtractionService"
 
-        // Define critical fields that should be extracted
+        private val PRIMARY_FIELD_TYPES = setOf(
+            FieldType.STORE_NAME,
+            FieldType.DESCRIPTION,
+            FieldType.COUPON_CODE,
+            FieldType.EXPIRY_DATE
+        )
         private val CRITICAL_FIELDS = setOf(FieldType.STORE_NAME, FieldType.DESCRIPTION)
-        private val IMPORTANT_FIELDS = setOf(FieldType.AMOUNT, FieldType.COUPON_CODE)
         private val STORE_FALLBACK_STOPWORDS = setOf(
             "NOW",
             "SAVE",
@@ -77,11 +95,12 @@ class ProgressiveExtractionService @Inject constructor(
             "CONDITIONS",
             "JUST"
         )
+
     }
     
     /**
      * Extract coupon using progressive refinement pipeline
-     * NEW: MiniCPM-FIRST STRATEGY
+     * OCR-first strategy. Qwen cleanup is intentionally not run here.
      */
     suspend fun extractCoupon(
         androidContext: Context,
@@ -89,22 +108,28 @@ class ProgressiveExtractionService @Inject constructor(
         ocrText: String,
         ocrBlocks: List<TextBlock> = emptyList(),
         imageUri: String,
-        captureTimestamp: Date? = null  // FIXED: Accept timestamp as parameter
+        captureTimestamp: Date? = null
     ): ProgressiveExtractionResult = withContext(Dispatchers.Default) {
         
-        Log.d(TAG, "🚀 Starting MiniCPM-FIRST extraction pipeline")
+        Log.d(TAG, "🚀 Starting OCR-first extraction pipeline")
         Log.d(TAG, "OCR text length: ${ocrText.length} characters")
         
-        // FIXED: Use provided timestamp if available, otherwise try to extract from URI
-        val effectiveCaptureTimestamp = captureTimestamp ?: try {
-            ImageMetadataExtractor.extractCaptureTimestamp(androidContext, Uri.parse(imageUri))
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to extract capture timestamp: ${e.message}")
-            null
-        }
+        // Capture time is intake evidence. Preserve the supplied value across every pass;
+        // only perform metadata lookup when a real source URI was explicitly provided.
+        val providedCaptureTimestamp = captureTimestamp?.let { Date(it.time) }
+        val effectiveCaptureTimestamp = providedCaptureTimestamp ?: imageUri
+            .takeIf { it.isNotBlank() }
+            ?.let { sourceUri ->
+                try {
+                    ImageMetadataExtractor.extractCaptureTimestamp(androidContext, Uri.parse(sourceUri))
+                } catch (e: Exception) {
+                    Log.w(TAG, "Failed to extract capture timestamp: ${e.message}")
+                    null
+                }
+            }
         
         if (effectiveCaptureTimestamp != null) {
-            Log.d(TAG, "📸 Screenshot timestamp: $effectiveCaptureTimestamp (${if (captureTimestamp != null) "provided" else "extracted"})")
+            Log.d(TAG, "📸 Screenshot timestamp: $effectiveCaptureTimestamp (${if (providedCaptureTimestamp != null) "provided" else "extracted"})")
         } else {
             Log.w(TAG, "⚠️ No screenshot timestamp found, relative dates will use current time")
         }
@@ -126,51 +151,15 @@ class ProgressiveExtractionService @Inject constructor(
         
         val extractedFields = mutableMapOf<FieldType, FieldCandidate>()
         
-        // ====== PASS 1: MiniCPM Vision AI (PRIMARY METHOD) ======
-        Log.d(TAG, "▶ Pass 1: MiniCPM Vision AI (PRIMARY extraction method)")
         var miniCpmConfidence = 0f
-        var passesUsed = 1
+        var passesUsed = 0
         
-        if (llmService != null) {
-            try {
-                Log.d(TAG, "✅ MiniCPM LLM available - using vision AI")
-                val llmInfo = llmService.processCouponImage(image, effectiveCaptureTimestamp)
-                
-                if (llmInfo != null) {
-                    // Convert ALL fields from MiniCPM (not just missing ones)
-                    val llmResults = convertCouponInfoToFieldCandidates(llmInfo, FieldType.values().toSet())
-                    mergeResults(extractedFields, llmResults, replaceIfBetter = true)
-                    
-                    miniCpmConfidence = calculateOverallConfidence(extractedFields)
-                    Log.d(TAG, "  MiniCPM extracted ${extractedFields.size} fields (confidence: $miniCpmConfidence)")
-                    logPassResults(1, extractedFields)
-                    
-                    // HIGH CONFIDENCE? We're done! 🎯
-                    if (miniCpmConfidence >= 0.85f && CRITICAL_FIELDS.all { it in extractedFields }) {
-                        Log.d(TAG, "✅ HIGH confidence from MiniCPM (${miniCpmConfidence}) - stopping here!")
-                        return@withContext finishExtraction(context, extractedFields, image, imageUri, passesUsed, "MiniCPM Vision AI")
-                    }
-                    
-                    // Medium confidence - continue to supplement with patterns
-                    Log.d(TAG, "  Medium confidence from MiniCPM - supplementing with pattern-based extraction")
-                } else {
-                    Log.w(TAG, "⚠️  MiniCPM returned null - falling back to patterns")
-                }
-                
-            } catch (e: Exception) {
-                Log.e(TAG, "❌ MiniCPM error: ${e.message} - falling back to patterns", e)
-            }
-        } else {
-            Log.w(TAG, "⚠️  MiniCPM LLM NOT available - using pattern-based extraction")
-        }
-        
-        // ====== PASS 2: Structured Pattern Matching (Fallback/Supplement) ======
-        Log.d(TAG, "▶ Pass 2: Structured pattern extraction (supplement)")
+        // ====== PASS 1: Structured Pattern Matching ======
+        Log.d(TAG, "▶ Pass 1: Structured pattern extraction")
         passesUsed++
         val structuredResults = structuredExtractor.detectFieldsStructured(context, minConfidence = 0.4f)
-        // Only merge if it improves confidence (don't replace good MiniCPM results)
         mergeResults(extractedFields, structuredResults, replaceIfBetter = false)
-        logPassResults(2, extractedFields)
+        logPassResults(1, extractedFields)
         
         // ====== PASS 3: Semantic Analysis (Refinement) ======
         val stillMissing = CRITICAL_FIELDS - extractedFields.keys
@@ -249,7 +238,7 @@ class ProgressiveExtractionService @Inject constructor(
         
         // Determine primary method used
         val primaryMethod = if (miniCpmConfidence > 0.4f) {
-            "MiniCPM Vision AI + Patterns"
+            "Qwen2.5 Text LLM + Patterns"
         } else {
             "Pattern-based"
         }
@@ -272,7 +261,7 @@ class ProgressiveExtractionService @Inject constructor(
                     value = couponInfo.storeName,
                     confidence = 0.75f,
                     source = "minicpm_llm",
-                    context = "Extracted by MiniCPM LLM"
+                    context = "Extracted by Qwen LLM"
                 )
             )
         }
@@ -283,7 +272,7 @@ class ProgressiveExtractionService @Inject constructor(
                     value = couponInfo.description,
                     confidence = 0.75f,
                     source = "minicpm_llm",
-                    context = "Extracted by MiniCPM LLM"
+                    context = "Extracted by Qwen LLM"
                 )
             )
         }
@@ -294,7 +283,7 @@ class ProgressiveExtractionService @Inject constructor(
                     value = couponInfo.redeemCode,
                     confidence = 0.75f,
                     source = "minicpm_llm",
-                    context = "Extracted by MiniCPM LLM"
+                    context = "Extracted by Qwen LLM"
                 )
             )
         }
@@ -306,9 +295,23 @@ class ProgressiveExtractionService @Inject constructor(
                     value = dateFormat.format(couponInfo.expiryDate),
                     confidence = 0.75f,
                     source = "minicpm_llm",
-                    context = "Extracted by MiniCPM LLM"
+                    context = "Extracted by Qwen LLM"
                 )
             )
+        }
+
+        if (FieldType.AMOUNT in missingFields) {
+            val detail = couponInfo.cashbackDetail?.takeIf { it.isNotBlank() }
+            if (detail != null) {
+                results.getOrPut(FieldType.AMOUNT) { mutableListOf() }.add(
+                    FieldCandidate(
+                        value = detail,
+                        confidence = 0.65f,
+                        source = "minicpm_llm",
+                        context = "LLM amount metadata"
+                    )
+                )
+            }
         }
         
         return results
@@ -324,16 +327,97 @@ class ProgressiveExtractionService @Inject constructor(
     ) {
         for ((fieldType, candidates) in source) {
             if (candidates.isEmpty()) continue
-            
+
             val bestCandidate = candidates.maxByOrNull { it.confidence } ?: continue
-            
-            if (fieldType !in target) {
+            if (isPlaceholderCandidate(fieldType, bestCandidate)) {
+                Log.d(TAG, "Skipping placeholder candidate for $fieldType from ${bestCandidate.source}: '${bestCandidate.value}'")
+                continue
+            }
+
+            val current = target[fieldType]
+            if (current == null) {
                 target[fieldType] = bestCandidate
-            } else if (replaceIfBetter && bestCandidate.confidence > target[fieldType]!!.confidence) {
+                continue
+            }
+
+            if (shouldReplaceCandidate(fieldType, current, bestCandidate, replaceIfBetter)) {
+                Log.d(
+                    TAG,
+                    "Replacing $fieldType '${current.value}' (${current.confidence}) with '${bestCandidate.value}' from ${bestCandidate.source} (${bestCandidate.confidence})"
+                )
                 target[fieldType] = bestCandidate
-                Log.d(TAG, "Replaced $fieldType with better candidate (${bestCandidate.confidence} > ${target[fieldType]!!.confidence})")
             }
         }
+    }
+
+    private fun shouldReplaceCandidate(
+        fieldType: FieldType,
+        current: FieldCandidate,
+        replacement: FieldCandidate,
+        replaceIfBetter: Boolean
+    ): Boolean {
+        val currentPlaceholder = isPlaceholderCandidate(fieldType, current)
+        val replacementPlaceholder = isPlaceholderCandidate(fieldType, replacement)
+
+        if (currentPlaceholder && !replacementPlaceholder) {
+            return true
+        }
+        if (!currentPlaceholder && replacementPlaceholder) {
+            return false
+        }
+        if (currentPlaceholder && replacementPlaceholder) {
+            return replacement.confidence > current.confidence
+        }
+
+        if (replaceIfBetter) {
+            return replacement.confidence > current.confidence + 0.05f
+        }
+
+        val currentValue = current.value.trim()
+        val replacementValue = replacement.value.trim()
+
+        if (
+            fieldType == FieldType.STORE_NAME &&
+            !isValidStoreName(currentValue) &&
+            isValidStoreName(replacementValue)
+        ) {
+            return true
+        }
+
+        if (
+            fieldType == FieldType.DESCRIPTION &&
+            !GenericFieldHeuristics.isMeaningfulDescription(currentValue) &&
+            GenericFieldHeuristics.isMeaningfulDescription(replacementValue)
+        ) {
+            return true
+        }
+
+        if (
+            fieldType == FieldType.COUPON_CODE &&
+            (GenericFieldHeuristics.isGenericOrMissingCode(currentValue) || currentValue.length < 4) &&
+            !GenericFieldHeuristics.isGenericOrMissingCode(replacementValue)
+        ) {
+            return true
+        }
+
+        if (
+            fieldType == FieldType.EXPIRY_DATE &&
+            currentValue.length < 6 &&
+            replacementValue.length >= 6 &&
+            !MissingFieldPolicy.isPlaceholderValue(replacementValue)
+        ) {
+            return true
+        }
+
+        if (replacement.confidence > current.confidence + 0.15f) {
+            return true
+        }
+
+        return replacementValue.length > currentValue.length + 6
+    }
+
+    private fun isPlaceholderCandidate(fieldType: FieldType, candidate: FieldCandidate?): Boolean {
+        return MissingFieldPolicy.isPlaceholderCandidate(fieldType, candidate, ::isValidStoreName)
     }
     
     /**
@@ -355,16 +439,28 @@ class ProgressiveExtractionService @Inject constructor(
         image: Bitmap,
         imageUri: String
     ): ProgressiveExtractionResult {
-        
         val coupon = buildCouponFromFields(extractedFields, imageUri, context)
-        val overallConfidence = extractedFields.values.map { it.confidence }.average().toFloat()
+        val primaryFields = filterPrimaryFields(extractedFields)
+        val overallConfidence = if (primaryFields.isEmpty()) {
+            0f
+        } else {
+            primaryFields.values.map { it.confidence }.average().toFloat()
+        }
         
-        Log.d(TAG, "Built coupon: store='${coupon.storeName}', desc='${coupon.description.take(50)}...', amount=${coupon.cashbackAmount}")
+        Log.d(TAG, "Built coupon: store='${coupon.storeName}', desc='${coupon.description.take(50)}...'")
         
-        return ProgressiveExtractionResult(
+        val refined = CouponPostProcessor.refine(
             coupon = coupon,
+            context = CouponFixContext(
+                ocrText = context.ocrText,
+                captureTimestamp = context.captureTimestamp
+            )
+        )
+
+        return ProgressiveExtractionResult(
+            coupon = refined,
             confidence = overallConfidence,
-            extractedFields = extractedFields,
+            extractedFields = primaryFields,
             success = true,
             extractionAttempts = context.attempts,
             passesUsed = context.attempts.size
@@ -383,41 +479,43 @@ class ProgressiveExtractionService @Inject constructor(
         // Store Name
         val storeName = resolveStoreName(context, extractedFields)
         
-        // Description: ALWAYS use OCR text as fallback (never "Error processing coupon")
-        val description = extractedFields[FieldType.DESCRIPTION]?.value 
-            ?: context.ocrText.take(200).trim().ifBlank { "Coupon offer" }
+        // Description: keep generic placeholders out of trusted-looking saved text.
+        val descriptionCandidate = extractedFields[FieldType.DESCRIPTION]?.value
+            ?.takeIf { GenericFieldHeuristics.isMeaningfulDescription(it) }
+            ?: context.ocrText.take(200).trim()
+                .takeIf { GenericFieldHeuristics.isMeaningfulDescription(it) }
+            ?: MissingFieldPolicy.reviewDescription()
+        val description = buildSupplementalDescription(extractedFields, descriptionCandidate)
         
         // Redeem Code
         val redeemCode = extractedFields[FieldType.COUPON_CODE]?.value
-            ?.takeIf { it != "NO_CODE_NEEDED" }
+            ?.takeIf { it != MissingFieldPolicy.explicitNoCodeValue() }
         
         // Expiry Date
-        val expiryDate = extractedFields[FieldType.EXPIRY_DATE]?.value?.let { parseDate(it) }
+        val expiryDate = extractedFields[FieldType.EXPIRY_DATE]
+            ?.value
+            ?.let { resolveExpiryDate(it, context.captureTimestamp, context.ocrText) }
         
-        // Amount and Cashback Info
-        val cashbackAmount = 0.0
-        val cashbackInfo = CashbackInfo(CashbackType.AMOUNT, 0.0)
-        
-        val confidenceBreakdown = buildConfidenceBreakdown(extractedFields)
+        val confidenceBreakdown = buildConfidenceBreakdown(filterPrimaryFields(extractedFields)).toMutableMap()
+        val syntheticStoreName = storeName == MissingFieldPolicy.unknownStoreName()
+        if (syntheticStoreName) {
+            confidenceBreakdown[FieldType.STORE_NAME.name.lowercase(Locale.ROOT)] = 0f
+        }
+        if (!GenericFieldHeuristics.isMeaningfulDescription(description)) {
+            confidenceBreakdown[FieldType.DESCRIPTION.name.lowercase(Locale.ROOT)] = 0f
+        }
 
         return Coupon(
-            id = 0,
             storeName = storeName,
             description = description,
             expiryDate = expiryDate,
-            cashbackAmount = cashbackAmount,
             redeemCode = redeemCode,
             imageUri = imageUri,
-            cashbackType = cashbackInfo.type.name.lowercase(),
-            cashbackValueNum = cashbackInfo.valueNum,
-            cashbackCurrency = cashbackInfo.currency,
-            offerText = null,
-            category = null,
-            rating = null,
             status = "ACTIVE",
             extractionConfidenceBreakdown = confidenceBreakdown,
-            createdAt = Date(),
-            updatedAt = Date()
+            needsAttention = syntheticStoreName || !GenericFieldHeuristics.isMeaningfulDescription(description),
+            storeNameSource = if (syntheticStoreName) "missing" else extractedFields[FieldType.STORE_NAME]?.source,
+            storeNameEvidence = extractedFields[FieldType.STORE_NAME]?.value?.takeIf { !syntheticStoreName }?.let(::listOf).orEmpty()
         )
     }
 
@@ -439,7 +537,7 @@ class ProgressiveExtractionService @Inject constructor(
             return fallback.trim()
         }
 
-        return primary.trim().ifBlank { "Unknown Store" }
+        return primary.trim().ifBlank { MissingFieldPolicy.unknownStoreName() }
     }
 
     private fun isValidStoreName(value: String?): Boolean {
@@ -462,37 +560,107 @@ class ProgressiveExtractionService @Inject constructor(
         }
     }
     
+    private fun filterPrimaryFields(
+        extractedFields: Map<FieldType, FieldCandidate>
+    ): Map<FieldType, FieldCandidate> = extractedFields.filterKeys { it in PRIMARY_FIELD_TYPES }
+
+    private fun buildSupplementalDescription(
+        extractedFields: Map<FieldType, FieldCandidate>,
+        baseDescription: String
+    ): String {
+        val segments = linkedSetOf<String>()
+        if (baseDescription.isNotBlank()) {
+            segments += baseDescription.trim()
+        }
+
+        extractedFields.forEach { (type, candidate) ->
+            if (type !in PRIMARY_FIELD_TYPES) {
+                val value = candidate.value.trim()
+                if (value.isNotEmpty() && segments.none { it.equals(value, ignoreCase = true) }) {
+                    val labeledValue = when (type) {
+                        FieldType.MIN_PURCHASE -> "Minimum purchase: $value"
+                        FieldType.AMOUNT -> DescriptionUtils.formatCashbackDetail(value) ?: value
+                        FieldType.OTHER -> value
+                        else -> "${type.name.replace('_', ' ').lowercase(Locale.ROOT).replaceFirstChar { it.uppercase() }}: $value"
+                    }
+                    segments += labeledValue
+                }
+            }
+        }
+
+        if (segments.isEmpty()) {
+            return MissingFieldPolicy.reviewDescription()
+        }
+
+        return segments.joinToString(separator = "\n")
+    }
+    
     /**
      * Parse date string to Date object
      */
-    private fun parseDate(dateString: String): Date? {
+    internal fun parseDate(dateString: String): Date? {
+        val sanitized = dateString.trim()
+            .replace(Regex("(?i)(\\d{1,2})(st|nd|rd|th)"), "\\1")
+            .replace(",", "")
+            .replace(Regex("\\s+"), " ")
+
         // Try ISO format first (from relative date conversion)
         val isoFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         try {
-            return isoFormat.parse(dateString)
-        } catch (e: Exception) {
+            return isoFormat.parse(sanitized)
+        } catch (ignored: Exception) {
             // Not ISO format
         }
-        
-        // Try common Indian date formats
+
+        // Try common Indian date formats with both single and double digit days
         val formats = listOf(
             "dd/MM/yyyy",
+            "d/M/yyyy",
             "dd-MM-yyyy",
+            "d-M-yyyy",
             "dd MMM yyyy",
-            "dd MMMM yyyy"
+            "d MMM yyyy",
+            "dd MMMM yyyy",
+            "d MMMM yyyy"
         )
-        
+
         for (formatStr in formats) {
             try {
                 val format = SimpleDateFormat(formatStr, Locale.US)
-                return format.parse(dateString)
-            } catch (e: Exception) {
+                return format.parse(sanitized)
+            } catch (ignored: Exception) {
                 // Try next format
             }
         }
-        
+
+        // Fallback to the shared Indian date parser for harder cases
+        val fallback = IndianDateParser.parseExpiryIST(dateString).date
+        if (fallback != null) {
+            val zone = ZoneId.systemDefault()
+            return Date.from(fallback.atStartOfDay(zone).toInstant())
+        }
+
         Log.w(TAG, "Could not parse date: $dateString")
         return null
+    }
+
+    private fun resolveExpiryDate(
+        rawValue: String,
+        captureTimestamp: Date?,
+        fallbackText: String
+    ): Date? {
+        val zone = ZoneId.systemDefault()
+        val baseDate = captureTimestamp?.toInstant()?.atZone(zone)?.toLocalDate() ?: LocalDate.now()
+
+        val direct = IndianDateParser.extractExpiryFromText(rawValue, baseDate).date
+        if (direct != null) {
+            return Date.from(direct.atStartOfDay(zone).toInstant())
+        }
+
+        DateParser.parseDate(rawValue, captureTimestamp)?.let { return it }
+
+        val fallback = IndianDateParser.extractExpiryFromText(fallbackText, baseDate).date
+        return fallback?.let { Date.from(it.atStartOfDay(zone).toInstant()) }
     }
     
     /**
@@ -513,28 +681,29 @@ class ProgressiveExtractionService @Inject constructor(
      * Calculate overall confidence from extracted fields (weighted average)
      */
     private fun calculateOverallConfidence(fields: Map<FieldType, FieldCandidate>): Float {
-        if (fields.isEmpty()) return 0f
+        val primaryFields = filterPrimaryFields(fields)
+        if (primaryFields.isEmpty()) return 0f
         
         // Weighted confidence: critical fields count more
         val weights = mapOf(
             FieldType.STORE_NAME to 2.0f,      // Critical
             FieldType.DESCRIPTION to 2.0f,     // Critical
             FieldType.COUPON_CODE to 1.5f,     // Important
-            FieldType.AMOUNT to 1.5f,          // Important
             FieldType.EXPIRY_DATE to 1.0f      // Nice to have
         )
         
-        val weightedSum = fields.entries.sumOf { (type, candidate) ->
+        val weightedSum = primaryFields.entries.sumOf { (type, candidate) ->
             (candidate.confidence * (weights[type] ?: 1.0f)).toDouble()
         }
         
-        val totalWeight = fields.keys.sumOf { (weights[it] ?: 1.0f).toDouble() }
+        val totalWeight = primaryFields.keys.sumOf { (weights[it] ?: 1.0f).toDouble() }
         
         return (weightedSum / totalWeight).toFloat()
     }
     
     /**
-     * Finish extraction: build result + ALWAYS trigger learning
+     * Finish extraction: build result + validate + ALWAYS trigger learning
+     * V2: Enhanced with confidence scoring and validation
      * This ensures learning runs regardless of which pass succeeded
      */
     private suspend fun finishExtraction(
@@ -565,7 +734,60 @@ class ProgressiveExtractionService @Inject constructor(
             └─────────────────────────────────────────────────────────
         """.trimIndent())
         
-        val result = buildFinalResult(context, extractedFields, image, imageUri)
+        var result = buildFinalResult(context, extractedFields, image, imageUri)
+        val bundleValidation = bundleValidator.validate(
+            bundle = FieldValueBundle(
+                storeName = result.coupon.storeName,
+                description = result.coupon.description,
+                redeemCode = result.coupon.redeemCode,
+                expiryDateText = result.coupon.expiryDate?.let { SimpleDateFormat("yyyy-MM-dd", Locale.US).format(it) }
+            ),
+            fields = filterPrimaryFields(extractedFields),
+            rawOcrText = context.ocrText,
+            ocrBlocks = context.ocrBlocks,
+            imageHeight = image.height
+        )
+        if (bundleValidation.needsAttention) {
+            Log.w(TAG, "Final bundle validation requires checks: ${bundleValidation.reason}")
+            result = result.copy(
+                coupon = result.coupon.copy(needsAttention = true),
+                confidence = result.confidence.coerceAtMost(if (bundleValidation.trusted) 0.6f else 0.35f),
+                success = result.success && bundleValidation.trusted,
+                error = bundleValidation.reason
+            )
+        }
+        
+        // V2: Validate extracted coupon with confidence scoring
+        try {
+            val validationResult = extractionValidator.validate(result.coupon)
+            
+            Log.d(TAG, """
+                ┌─────────────────────────────────────────────────────────
+                │ VALIDATION RESULT
+                ├─────────────────────────────────────────────────────────
+                │ Quality: ${validationResult.extractionQuality}
+                │ Confidence: ${validationResult.validationResult.overallConfidence}
+                │ Action: ${validationResult.validationResult.suggestedAction}
+                │ 
+                │ Recommendations:
+                ${validationResult.actionableRecommendations.joinToString("\n") { "│   - $it" }}
+                └─────────────────────────────────────────────────────────
+            """.trimIndent())
+            
+            // Log warnings if validation suggests issues
+            if (validationResult.validationResult.warnings.isNotEmpty()) {
+                Log.w(TAG, "Validation warnings: ${validationResult.validationResult.warnings.joinToString("; ")}")
+            }
+            
+            // If extraction quality is too poor, log recommendation but still return result
+            // (Let caller decide whether to use it or retry)
+            if (validationResult.extractionQuality == ExtractionValidator.ExtractionQuality.FAILED) {
+                Log.e(TAG, "Extraction quality FAILED - consider retrying with different strategy")
+            }
+            
+        } catch (e: Exception) {
+            Log.w(TAG, "Error during validation (non-critical): ${e.message}", e)
+        }
         
         // CRITICAL: ALWAYS trigger learning (no matter which pass succeeded)
         extractionLearningIntegration?.let { learning ->
@@ -592,4 +814,3 @@ data class ProgressiveExtractionResult(
     val passesUsed: Int,
     val error: String? = null
 )
-

@@ -1,0 +1,425 @@
+package com.example.coupontracker.extraction.candidate
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Rect
+import androidx.test.core.app.ApplicationProvider
+import com.example.coupontracker.domain.processing.CandidateCompleteness
+import com.example.coupontracker.domain.processing.CandidateRegionType
+import com.example.coupontracker.domain.processing.CandidateStatus
+import com.example.coupontracker.llm.gemma.GemmaVisionBlockReason
+import com.example.coupontracker.llm.gemma.GemmaVisionGateDecision
+import com.example.coupontracker.ocr.BoxedOcrResult
+import com.example.coupontracker.ocr.OcrEngine
+import com.example.coupontracker.ocr.OcrTextSpan
+import io.mockk.mockkObject
+import io.mockk.unmockkObject
+import io.mockk.coEvery
+import io.mockk.coVerify
+import io.mockk.every
+import io.mockk.mockk
+import io.mockk.mockkConstructor
+import io.mockk.unmockkConstructor
+import java.io.File
+import java.util.concurrent.TimeoutException
+import kotlinx.coroutines.test.runTest
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+
+@RunWith(RobolectricTestRunner::class)
+class CandidateLayoutProposalEngineAdmissionTest {
+    private lateinit var context: Context
+    private lateinit var source: File
+
+    @Before
+    fun setUp() {
+        context = ApplicationProvider.getApplicationContext()
+        source = File(context.cacheDir, "layout-admission.png")
+        Bitmap.createBitmap(320, 640, Bitmap.Config.ARGB_8888).also { bitmap ->
+            source.outputStream().use { bitmap.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            bitmap.recycle()
+        }
+    }
+
+    @After
+    fun tearDown() {
+        source.delete()
+    }
+
+    @Test
+    fun `not tested layout session continues after exactly one successful preflight`() = runTest {
+        val adjudicator = mockk<GemmaLayoutAdjudicator>()
+        coEvery { adjudicator.prepareLayoutSessionInference() } returns
+            GemmaVisionGateDecision(requested = true, allowed = true)
+
+        val result = engine(adjudicator).resolve("session", source.toURI().toString())
+
+        assertTrue(result.gemmaRequested)
+        assertFalse(result.gemmaAttempted)
+        assertEquals(VisualDiagnosticOutcome.POLICY_SKIPPED, result.gemmaDiagnostic.outcome)
+        coVerify(exactly = 1) { adjudicator.prepareLayoutSessionInference() }
+    }
+
+    @Test
+    fun `typed preflight denial returns safe layout fallback without inference`() = runTest {
+        val adjudicator = mockk<GemmaLayoutAdjudicator>()
+        coEvery { adjudicator.prepareLayoutSessionInference() } returns GemmaVisionGateDecision(
+            requested = true,
+            allowed = false,
+            blockReason = GemmaVisionBlockReason.RUNTIME_NOT_READY
+        )
+
+        val result = engine(adjudicator).resolve("session", source.toURI().toString())
+
+        assertTrue(result.gemmaRequested)
+        assertFalse(result.gemmaAttempted)
+        assertEquals(VisualDiagnosticOutcome.UNAVAILABLE, result.gemmaDiagnostic.outcome)
+        assertEquals("GEMMA_GATE_RUNTIME_NOT_READY", result.gemmaDiagnostic.failureCode)
+        assertTrue(result.regions.all { it.regionType == com.example.coupontracker.domain.processing.CandidateRegionType.FULL_IMAGE_SENTINEL })
+        coVerify(exactly = 1) { adjudicator.prepareLayoutSessionInference() }
+        coVerify(exactly = 0) { adjudicator.adjudicateAfterGate(any(), any()) }
+        coVerify(exactly = 0) { adjudicator.generateRoughSeedsAfterGate(any(), any()) }
+    }
+
+    @Test
+    fun `measured crops reach layout verification and survive timeout as unowned review`() = runTest {
+        val complete = FusedCandidateRegion(
+            candidateId = "measured",
+            bounds = PixelBounds(30, 180, 280, 470),
+            regionType = CandidateRegionType.CARD,
+            completeness = CandidateCompleteness.COMPLETE,
+            sources = setOf(RegionProposalSource.VISUAL_SURFACE),
+            boundaryOrigins = setOf(RegionProposalSource.VISUAL_SURFACE),
+            ocrSpanIds = emptySet(),
+            foregroundRank = 0,
+            boundaryConfidence = 0.9,
+            boundaryValidated = false,
+            ownershipAmbiguous = true,
+            surfaceComposition = CouponSurfaceComposition.OUTER_SURFACE
+        )
+        val clipped = complete.copy(
+            candidateId = "clipped",
+            bounds = PixelBounds(30, 490, 280, 639),
+            regionType = CandidateRegionType.PARTIAL_CARD,
+            completeness = CandidateCompleteness.PARTIAL_BOTTOM
+        )
+        val unrelated = complete.copy(
+            candidateId = "unrelated",
+            bounds = PixelBounds(30, 30, 280, 150),
+            regionType = CandidateRegionType.NON_COUPON
+        )
+        val regions = listOf(complete, clipped, unrelated)
+        val adjudicator = mockk<GemmaLayoutAdjudicator>()
+        coEvery { adjudicator.prepareLayoutSessionInference() } returns
+            GemmaVisionGateDecision(requested = true, allowed = true)
+        coEvery { adjudicator.adjudicateAfterGate(any(), any()) } coAnswers {
+            val request = firstArg<LayoutAdjudicationRequest>()
+            assertEquals(listOf(complete.candidateId), request.proposals.map { it.candidateId })
+            assertEquals(512, request.verificationImage.width)
+            secondArg<suspend () -> Unit>().invoke()
+            throw TimeoutException("injected Gemma deadline")
+        }
+        val reservation = mockk<LayoutGemmaOneShot>(relaxed = true)
+        coEvery { reservation.reserve(LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION) } returns true
+        mockkConstructor(CandidateSceneGraphFuser::class)
+        try {
+            every { anyConstructed<CandidateSceneGraphFuser>().fuse(any()) } returns regions
+            val result = engine(adjudicator).resolve("session", source.toURI().toString(), gemmaOneShot = reservation)
+
+            assertEquals(VisualDiagnosticOutcome.TIMEOUT, result.gemmaDiagnostic.outcome)
+            assertTrue(result.gemmaInferenceStarted)
+            assertTrue("vlm_crop_verification_inputs=1" in result.diagnostics)
+            assertEquals(regions, result.regions)
+            assertEquals(
+                listOf(CandidateStatus.REVIEW_REQUIRED, CandidateStatus.PARTIAL_ONLY, CandidateStatus.REJECTED),
+                CandidateSelectionPolicy.decide(result.regions).map { it.status }
+            )
+            assertTrue(CandidateSelectionPolicy.decide(result.regions).none { it.selected })
+            coVerify(exactly = 1) {
+                reservation.settle(LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION, LayoutGemmaRequestOutcome.FAILED_SAFE, any())
+            }
+            result.bitmap.recycle()
+        } finally {
+            unmockkConstructor(CandidateSceneGraphFuser::class)
+        }
+    }
+
+    private val complete = FusedCandidateRegion(
+        "secondary", PixelBounds(30, 180, 280, 470), CandidateRegionType.CARD, CandidateCompleteness.COMPLETE,
+        setOf(RegionProposalSource.VISUAL_SURFACE), setOf(RegionProposalSource.VISUAL_SURFACE),
+        emptySet(), 0, 1.0, true, false, surfaceComposition = CouponSurfaceComposition.OUTER_SURFACE
+    )
+    private val unowned = complete.copy(
+        candidateId = "primary", completeness = CandidateCompleteness.OCCLUDED,
+        boundaryValidated = false, ownershipAmbiguous = true, ownershipRejectionReason = "MEASURE_ONLY"
+    )
+
+    private suspend fun withHybrid(
+        rows: List<FusedCandidateRegion> = listOf(unowned),
+        surfaces: List<PixelBounds> = listOf(complete.bounds),
+        block: suspend () -> Unit
+    ) {
+        mockkObject(HybridCandidateAdapter.Companion)
+        try {
+            coEvery { HybridCandidateAdapter.measure(any(), any(), any(), any()) } coAnswers {
+                val bitmap = secondArg<Bitmap>()
+                bitmap.eraseColor(android.graphics.Color.BLACK)
+                for (b in surfaces) {
+                    bitmap.setPixels(IntArray(b.width * b.height) { -1 }, 0, b.width, b.left, b.top, b.width, b.height)
+                }
+                CandidateLayoutResolution(
+                    bitmap, "", emptyList(), "primary", BoxedOcrResult("", emptyList(), "primary").attempt,
+                    rows, false, gemmaDiagnostic = VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED),
+                    diagnostics = emptyList()
+                )
+            }
+            block()
+        } finally {
+            unmockkObject(HybridCandidateAdapter.Companion)
+        }
+    }
+
+    @Test fun mixedLayoutsAndDefaultOffNeverRequestVision() = runTest {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        for (rows in listOf(listOf(unowned), listOf(unowned, complete))) {
+            withHybrid(rows) {
+                val result = engine(vision).resolve("s", source.toURI().toString(),
+                    hybridReview = true, allowUnownedRecovery = rows.size == 2)
+                assertEquals(rows, result.regions)
+                assertFalse(result.gemmaRequested)
+                result.bitmap.recycle()
+            }
+        }
+        coVerify(exactly = 0) { vision.prepareLayoutSessionInference() }
+    }
+
+    @Test fun deniedOrConsumedReservationKeepsUnownedMeasurements() = runTest {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        withHybrid {
+            for (allowed in listOf(false, true)) {
+                coEvery { vision.prepareLayoutSessionInference() } returns GemmaVisionGateDecision(
+                    true, allowed, if (allowed) null else GemmaVisionBlockReason.USER_DISABLED
+                )
+                val result = engine(vision).resolve("s", source.toURI().toString(),
+                    hybridReview = true, allowUnownedRecovery = true)
+                assertEquals(listOf(unowned), result.regions)
+                assertEquals("primary", result.ocrEngineIdentity)
+                assertTrue(result.gemmaRequested)
+                assertFalse(result.gemmaInferenceStarted)
+                result.bitmap.recycle()
+            }
+        }
+        coVerify(exactly = 0) { vision.generateRoughSeedsAfterGate(any(), any()) }
+    }
+
+    @Test fun emptyAndMalformedSeedRepliesPreserveTheOriginalRegions() = runTest {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        coEvery { vision.prepareLayoutSessionInference() } returns GemmaVisionGateDecision(true, true)
+        every { vision.createLayoutInferenceArtifact(any()) } answers {
+            LayoutInferenceArtifact.create(firstArg(), 512)
+        }
+        mockkConstructor(CandidateSceneGraphFuser::class)
+        try {
+            every { anyConstructed<CandidateSceneGraphFuser>().fuse(any()) } returns emptyList()
+            withHybrid {
+                for (malformed in listOf(false, true)) {
+                    val permit = mockk<LayoutGemmaOneShot>(relaxed = true)
+                    coEvery { permit.reserve(LayoutGemmaRequestKind.ROUGH_SEED_RECOVERY) } returns true
+                    coEvery { vision.generateRoughSeedsAfterGate(any(), any()) } coAnswers {
+                        secondArg<suspend () -> Unit>().invoke()
+                        if (malformed) throw org.json.JSONException("invalid")
+                        LayoutGemmaResponse.RoughSeeds(RoughLayoutSeedGeneration(emptyList()))
+                    }
+                    val result = engine(vision).resolve("s", source.toURI().toString(),
+                        hybridReview = true, gemmaOneShot = permit, allowUnownedRecovery = true)
+                    assertEquals(listOf(unowned), result.regions)
+                    assertTrue(result.gemmaInferenceStarted)
+                    assertEquals(if (malformed) VisualDiagnosticOutcome.MALFORMED
+                        else VisualDiagnosticOutcome.SUCCESS_EMPTY, result.gemmaDiagnostic.outcome)
+                    coVerify(exactly = 1) { permit.reserve(any()) }
+                    coVerify(exactly = 1) { permit.settle(any(), any(), any()) }
+                    result.bitmap.recycle()
+                }
+            }
+        } finally {
+            unmockkConstructor(CandidateSceneGraphFuser::class)
+        }
+    }
+
+    @Test fun secondaryOwnershipRequiresPositiveCompleteClassificationAndLocalOffer() = runTest {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        coEvery { vision.prepareLayoutSessionInference() } returns GemmaVisionGateDecision(true, true)
+        val spans = listOf(
+            OcrTextSpan("50% off", Rect(50, 210, 140, 240), 1f),
+            OcrTextSpan("Redeem Now", Rect(50, 300, 180, 330), 1f)
+        )
+        mockkConstructor(CandidateSceneGraphFuser::class)
+        try {
+            every { anyConstructed<CandidateSceneGraphFuser>().fuse(any()) } returns listOf(complete)
+            withHybrid {
+                for ((role, state, local) in listOf(
+                    Triple(VisualRole.COUPON, CandidateCompleteness.COMPLETE, true),
+                    Triple(VisualRole.UNKNOWN, CandidateCompleteness.COMPLETE, true),
+                    Triple(VisualRole.COUPON, CandidateCompleteness.PARTIAL_TOP, true),
+                    Triple(VisualRole.COUPON, CandidateCompleteness.COMPLETE, false)
+                )) {
+                    val permit = mockk<LayoutGemmaOneShot>(relaxed = true)
+                    coEvery { permit.reserve(LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION) } returns true
+                    coEvery { vision.adjudicateAfterGate(any(), any()) } coAnswers {
+                        val id = firstArg<LayoutAdjudicationRequest>().proposals.single().proposalId
+                        secondArg<suspend () -> Unit>().invoke()
+                        LayoutAdjudication(listOf(ProposalAdjudication(id, role, state, true, false, null)))
+                    }
+                    val result = engine(vision, if (local) spans else emptyList()).resolve(
+                        "s", source.toURI().toString(), hybridReview = true,
+                        gemmaOneShot = permit, allowUnownedRecovery = true
+                    )
+                    coVerify(exactly = 1) { permit.reserve(any()) }
+                    assertTrue(result.gemmaInferenceStarted)
+                    val accepted = local && state == CandidateCompleteness.COMPLETE && role == VisualRole.COUPON
+                    assertEquals(if (accepted) "secondary" else "primary", result.regions.single().candidateId)
+                    assertEquals(accepted, CandidateSelectionPolicy.decide(result.regions).single().selected)
+                    result.bitmap.recycle()
+                }
+            }
+        } finally {
+            unmockkConstructor(CandidateSceneGraphFuser::class)
+        }
+    }
+
+    private val cells = listOf(170, 333).flatMap { top ->
+        listOf(12, 170).map { left -> PixelBounds(left, top, left + 138, top + 140) }
+    }
+    private val primaryGrid = cells.mapIndexed { index, cell ->
+        unowned.copy(candidateId = "prior-$index", bounds = cell.copy(bottom = cell.bottom - 3),
+            surfaceComposition = CouponSurfaceComposition.UNRESOLVED)
+    }
+    private val offers = cells.map { b ->
+        OcrTextSpan("50% off", Rect(b.left + 20, b.top + 30, b.right - 20, b.top + 52), 1f)
+    }
+
+    @Test fun measuredReviewGridNeedsProofOnEveryCellBeforeSkippingVision() = runTest {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        coEvery { vision.prepareLayoutSessionInference() } returns
+            GemmaVisionGateDecision(true, false, GemmaVisionBlockReason.USER_DISABLED)
+        val local = listOf("50% off", "XYZ2468", "Redeem Now").mapIndexed { i, text ->
+            OcrTextSpan(text, Rect(10, 10 + i * 35, 110, 30 + i * 35), 1f)
+        }
+        withHybrid(primaryGrid, cells) {
+            for ((optIn, weakLast) in listOf(true to false, false to false, true to true)) {
+                var reads = 0
+                val ocr = mockk<OcrEngine>()
+                coEvery { ocr.recognizeBoxed(any()) } coAnswers {
+                    val spans = when {
+                        reads++ == 0 -> offers
+                        weakLast && reads == cells.size + 1 -> local.dropLast(1)
+                        else -> local
+                    }
+                    BoxedOcrResult("", spans, "test")
+                }
+                val engine = CandidateLayoutProposalEngine(context, ocr, vision, MeasuredCropVerificationRenderer())
+                val result = engine.resolve("s", source.toURI().toString(), hybridReview = true,
+                    allowUnownedRecovery = true, allowReviewGrid = optIn)
+                assertEquals(if (optIn) 5 else 1, reads)
+                assertEquals(optIn && !weakLast, result.corroboratedReviewGrid)
+                if (result.corroboratedReviewGrid) {
+                    assertFalse(result.gemmaRequested)
+                    val measured = ClosedSurfaceComponentProposer.propose(
+                        ProposalContext("s", 0, result.bitmap, offers, emptyList(), null,
+                            contentViewport = PixelContentViewportPolicy.derive(result.bitmap))
+                    )
+                    assertEquals(cells.size, measured.size)
+                    assertEquals(measured.map { it.bounds }.toSet(), result.regions.map { it.bounds }.toSet())
+                    assertTrue(result.regions.all { it.compositeGridSupported && it.boundaryValidated })
+                } else {
+                    assertTrue(result.gemmaRequested)
+                    assertEquals(primaryGrid, result.regions)
+                }
+                result.bitmap.recycle()
+            }
+        }
+        coVerify(exactly = 2) { vision.prepareLayoutSessionInference() }
+    }
+
+    @Test fun independentClosedGridNeedsOnePositiveVisionDecisionPerSelectedTile() = runTest {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        coEvery { vision.prepareLayoutSessionInference() } returns GemmaVisionGateDecision(true, true)
+        withHybrid(primaryGrid, cells) {
+            for (role in listOf(VisualRole.COUPON, VisualRole.UNKNOWN)) {
+                val permit = mockk<LayoutGemmaOneShot>(relaxed = true)
+                coEvery { permit.reserve(LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION) } returns true
+                coEvery { vision.adjudicateAfterGate(any(), any()) } coAnswers {
+                    val proposals = firstArg<LayoutAdjudicationRequest>().proposals
+                    assertEquals(4, proposals.size)
+                    assertTrue(proposals.none { proposal -> primaryGrid.any { it.candidateId == proposal.candidateId } })
+                    secondArg<suspend () -> Unit>().invoke()
+                    LayoutAdjudication(proposals.map {
+                        ProposalAdjudication(it.proposalId, role, CandidateCompleteness.COMPLETE, true, false, null)
+                    })
+                }
+                val result = engine(vision, offers).resolve("s", source.toURI().toString(),
+                    hybridReview = true, gemmaOneShot = permit, allowUnownedRecovery = true)
+                assertTrue(result.diagnostics.toString(), "recovery_grid_cells=4" in result.diagnostics)
+                assertEquals(if (role == VisualRole.COUPON) 4 else 0,
+                    CandidateSelectionPolicy.decide(result.regions).count { it.selected })
+                if (role == VisualRole.UNKNOWN) assertEquals(primaryGrid, result.regions)
+                coVerify(exactly = 1) { permit.reserve(any()) }
+                coVerify(exactly = 1) { permit.settle(any(), any(), any()) }
+                result.bitmap.recycle()
+            }
+        }
+    }
+
+    @Test fun incompleteAmbiguousOrUnrelatedGridsCannotTakeTheIndependentRoute() = runTest {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        coEvery { vision.prepareLayoutSessionInference() } returns
+            GemmaVisionGateDecision(true, false, GemmaVisionBlockReason.USER_DISABLED)
+        val first = primaryGrid.first()
+        val invalid = listOf(
+            first.copy(regionType = CandidateRegionType.MODAL),
+            first.copy(ownershipRejectionReason = "REJECTED"),
+            first.copy(completeness = CandidateCompleteness.PARTIAL_BOTTOM),
+            first.copy(surfaceComposition = CouponSurfaceComposition.NESTED_PANEL),
+            first.copy(surfaceComposition = CouponSurfaceComposition.MIXED),
+            first.copy(bounds = cells.last()),
+            first.copy(bounds = first.bounds.copy(right = cells[1].left + 1)),
+            first.copy(bounds = first.bounds.copy(bottom = first.bounds.bottom - 70))
+        )
+        val cases = invalid.map { (listOf(it) + primaryGrid.drop(1)) to offers } + listOf(
+            primaryGrid to offers.drop(1),
+            primaryGrid.drop(1) to offers,
+            primaryGrid to (offers.drop(1) + OcrTextSpan("Welcome", offers.first().boundingBox, 1f))
+        )
+        for ((rows, spans) in cases) {
+            withHybrid(rows, cells) {
+                val result = engine(vision, spans).resolve("s", source.toURI().toString(),
+                    hybridReview = true, allowUnownedRecovery = true, allowReviewGrid = true)
+                assertTrue(result.diagnostics.none { it.startsWith("recovery_grid_cells=") })
+                assertEquals(rows, result.regions)
+                result.bitmap.recycle()
+            }
+        }
+        coVerify(exactly = 0) { vision.adjudicateAfterGate(any(), any()) }
+    }
+
+    private fun engine(adjudicator: GemmaLayoutAdjudicator, spans: List<OcrTextSpan> = emptyList()): CandidateLayoutProposalEngine {
+        val ocr = mockk<OcrEngine>()
+        coEvery { ocr.recognizeBoxed(any()) } returns BoxedOcrResult(
+            text = "",
+            spans = spans,
+            engineIdentity = "test"
+        )
+        return CandidateLayoutProposalEngine(
+            context,
+            ocr,
+            adjudicator,
+            MeasuredCropVerificationRenderer()
+        )
+    }
+}

@@ -17,11 +17,7 @@ class CouponFieldExtractor {
             // Look for logos/brand names typically at the start of coupons
             Pattern.compile("\\A([A-Z][a-z]+)\\b"),
             // Common explicit "from [merchant]" format
-            Pattern.compile("(?i)(?:from|at|by|shop)\\s+([A-Z][A-Za-z0-9\\s&.'-]{2,25})\\b"),
-            // Common merchant names - high confidence
-            Pattern.compile("(?i)\\b(myntra|amazon|flipkart|swiggy|zomato|uber|ola|makemytrip|paytm|phonepe|google|microsoft|apple|netflix|spotify)\\b"),
-            // Payment apps that issue coupons
-            Pattern.compile("(?i)\\b(gpay|googlepay|amazonpay|paytm|phonepe|mobikwik|freecharge)\\b")
+            Pattern.compile("(?i)(?:from|at|by|shop|redeem\\s+on|valid\\s+on)\\s+([A-Z][A-Za-z0-9\\s&.'-]{2,25})\\b")
         )
         
         // Coupon code patterns
@@ -130,29 +126,16 @@ class CouponFieldExtractor {
      * Extract merchant name
      */
     private fun extractMerchantName(text: String): ExtractedField? {
-        // First try high-confidence merchant patterns (popular brands)
-        val highConfidenceMatch = MERCHANT_PATTERNS[2].matcher(text).let {
-            if (it.find() && it.groupCount() >= 1) {
-                val match = it.group(1) ?: return@let null
-                ExtractedField(capitalizeWords(match), ConfidenceLevel.HIGH)
-            } else null
-        }
-        
-        if (highConfidenceMatch != null) {
-            return highConfidenceMatch
-        }
-        
-        // Try other patterns
         for ((index, pattern) in MERCHANT_PATTERNS.withIndex()) {
-            if (index == 2) continue // Skip the high confidence pattern we already tried
-            
             val matcher = pattern.matcher(text)
             if (matcher.find() && matcher.groupCount() >= 1) {
                 val match = matcher.group(1) ?: continue
+                if (!isPlausibleMerchant(match)) {
+                    continue
+                }
                 val confidence = when (index) {
                     0 -> ConfidenceLevel.MEDIUM // First pattern (capitalized word at start)
                     1 -> ConfidenceLevel.HIGH   // Explicit "from [merchant]" format
-                    3 -> ConfidenceLevel.HIGH   // Payment apps
                     else -> ConfidenceLevel.MEDIUM
                 }
                 return ExtractedField(capitalizeWords(match), confidence)
@@ -162,11 +145,24 @@ class CouponFieldExtractor {
         // If all else fails, try to use the first line of text if it's reasonably short
         val firstLine = text.lines().firstOrNull()?.trim() ?: ""
         if (firstLine.length in 2..25 && !firstLine.contains("code", ignoreCase = true) && 
-            !firstLine.contains("coupon", ignoreCase = true)) {
+            !firstLine.contains("coupon", ignoreCase = true) &&
+            isPlausibleMerchant(firstLine)) {
             return ExtractedField(capitalizeWords(firstLine), ConfidenceLevel.LOW)
         }
         
         return null
+    }
+
+    private fun isPlausibleMerchant(value: String): Boolean {
+        val normalized = value.trim().lowercase()
+        if (normalized.isBlank()) return false
+        val genericOfferWords = setOf(
+            "flat", "get", "save", "offer", "coupon", "discount", "cashback",
+            "deal", "deals", "free", "valid", "expires", "redeem", "apply",
+            "use", "claim", "shop", "buy", "order"
+        )
+        val tokens = normalized.split(Regex("\\s+")).filter { it.isNotBlank() }
+        return tokens.isNotEmpty() && tokens.none { it.trim(':', '-', '*') in genericOfferWords }
     }
     
     /**
@@ -378,13 +374,8 @@ class CouponFieldExtractor {
             }
         }
         
-        // Set default merchant name if missing
-        if (!results.containsKey("merchantName")) {
-            results["merchantName"] = ExtractedField(
-                "Unknown Store",
-                ConfidenceLevel.SYNTHETIC
-            )
-        }
+        // Do not synthesize UNKNOWN_STORE as an extracted merchant. Downstream models
+        // can still display the fallback, but it must remain missing/low-confidence.
     }
     
     /**
@@ -415,4 +406,4 @@ enum class ConfidenceLevel {
     MEDIUM,     // Reasonable evidence this is correct
     LOW,        // Weak evidence, may be incorrect
     SYNTHETIC   // Artificially generated, not directly extracted
-} 
+}

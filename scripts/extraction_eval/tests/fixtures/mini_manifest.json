@@ -1,0 +1,28 @@
+{
+  "schemaVersion": 1,
+  "samples": [
+    {
+      "id": "sample_a",
+      "image": "images/sample_a.png",
+      "imageSha256": "aaaa",
+      "expected": {"storeName": "Acme", "redeemCode": "ABC123", "expiryDate": "2025-12-31", "needsAttention": false}
+    },
+    {
+      "id": "sample_b",
+      "image": "images/sample_b.png",
+      "imageSha256": "bbbb",
+      "expected": {"storeName": "Beta", "redeemCode": "XYZ789", "expiryDate": null, "needsAttention": true}
+    },
+    {
+      "id": "pending_a",
+      "image": "images/pending_a.png",
+      "imageSha256": "ffff"
+    },
+    {
+      "id": "sample_ocr",
+      "image": "images/sample_ocr.png",
+      "imageSha256": "cccc",
+      "expected": {"storeName": "Kapiva", "redeemCode": "KAPIVA20", "expiryDate": "2025-06-30", "needsAttention": false}
+    }
+  ]
+}

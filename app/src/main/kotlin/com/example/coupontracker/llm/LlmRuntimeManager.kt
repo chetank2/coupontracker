@@ -3,16 +3,21 @@ package com.example.coupontracker.llm
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
+import androidx.annotation.VisibleForTesting
+import com.example.coupontracker.BuildConfig
 import kotlinx.coroutines.*
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import org.json.JSONObject
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.LazyThreadSafetyMode
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 /**
- * Singleton manager for MiniCPM-Llama3-V2.5 LLM runtime
+ * Singleton manager for the on-device Qwen2.5 LLM runtime (with legacy MiniCPM hooks preserved).
  * Handles model loading, inference, and resource management
  */
 class LlmRuntimeManager private constructor(private val context: Context) {
@@ -35,11 +40,76 @@ class LlmRuntimeManager private constructor(private val context: Context) {
         
         // Performance constants
         private const val MAX_MEMORY_MB = 3072
-        private const val MAX_TOKENS = 512
+        private const val MAX_TOKENS = 160
+        private const val MIN_TOKEN_BUDGET = 96
+        private const val TOKEN_PROMPT_DIVISOR = 2
         private const val INFERENCE_TIMEOUT_MS = 30000L
         
         // Auto-unload after 5 minutes of inactivity
         private const val AUTO_UNLOAD_DELAY_MS = 5 * 60 * 1000L
+    }
+
+    private fun enforceStopSequences(raw: String): String {
+        val trimmedStart = raw.trimStart()
+        val jsonEnd = findJsonObjectEnd(trimmedStart)
+        val candidate = if (jsonEnd != -1) {
+            trimmedStart.substring(0, jsonEnd + 1)
+        } else {
+            trimmedStart
+        }
+        return candidate.trimEnd()
+    }
+
+    @VisibleForTesting
+    internal fun estimateMaxTokens(ocrLength: Int, promptLength: Int): Int {
+        val promptTokenEstimate = ceil(promptLength / 4.2).roundToInt().coerceAtLeast(120)
+        val baseBudget = (promptTokenEstimate / TOKEN_PROMPT_DIVISOR).coerceAtLeast(MIN_TOKEN_BUDGET)
+        val ocrBonus = ((ocrLength / 180.0).roundToInt() * 8).coerceAtLeast(0)
+        val requestedBudget = baseBudget + ocrBonus
+        val clampedBudget = requestedBudget.coerceIn(MIN_TOKEN_BUDGET, MAX_TOKENS)
+        if (clampedBudget >= MAX_TOKENS - 4) {
+            Log.w(TAG, "Token budget hit ceiling (requested=$requestedBudget, applied=$clampedBudget, max=$MAX_TOKENS)")
+        }
+        return clampedBudget
+    }
+
+    private fun findJsonObjectEnd(text: String): Int {
+        var depth = 0
+        var started = false
+        var inString = false
+        var escape = false
+
+        for (index in text.indices) {
+            val ch = text[index]
+            if (inString) {
+                if (escape) {
+                    escape = false
+                    continue
+                }
+                if (ch == '\\') {
+                    escape = true
+                } else if (ch == '"') {
+                    inString = false
+                }
+                continue
+            }
+
+            when (ch) {
+                '"' -> inString = true
+                '{' -> {
+                    started = true
+                    depth++
+                }
+                '}' -> if (started) {
+                    depth--
+                    if (depth == 0) {
+                        return index
+                    }
+                }
+            }
+        }
+
+        return -1
     }
     
     // Native interface and model state
@@ -48,6 +118,7 @@ class LlmRuntimeManager private constructor(private val context: Context) {
     }
     private var modelHandle: Long? = null
     private val referenceCount = AtomicInteger(0)
+    private val pendingTimeoutReset = AtomicBoolean(false)
     private val lifecycleMutex = Mutex()
     private val inferenceMutex = Mutex()  // CRITICAL: Serialize inference to prevent concurrent access
     private val ioScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
@@ -86,28 +157,55 @@ class LlmRuntimeManager private constructor(private val context: Context) {
         // Check Qwen2.5 first (it's the new default)
         val qwen25File = File(qwen25Dir, com.example.coupontracker.model.ModelPaths.QWEN25_MODEL_FILE)
         val qwen25Verified = File(qwen25Dir, ".verified")
-        
-        if (qwen25File.exists() && qwen25Verified.exists()) {
-            Log.d(TAG, "✅ Detected Qwen2.5-1.5B model")
-            return com.example.coupontracker.model.ModelPaths.MODEL_ID_QWEN25
+
+        if (qwen25File.exists() &&
+            qwen25File.length() >= com.example.coupontracker.model.ModelPaths.getMinFileSize(
+                com.example.coupontracker.model.ModelPaths.MODEL_ID_QWEN25,
+                com.example.coupontracker.model.ModelPaths.QWEN25_MODEL_FILE
+            )
+        ) {
+            if (!qwen25Verified.exists() || qwen25Verified.length() == 0L) {
+                Log.w(TAG, "Qwen2.5 model file exists but install marker is missing or empty")
+            } else {
+                Log.d(TAG, "✅ Detected Qwen2.5-1.5B model")
+                return com.example.coupontracker.model.ModelPaths.MODEL_ID_QWEN25
+            }
         }
         
         // Check Qwen2 (legacy fallback)
         val qwen2File = File(qwen2Dir, com.example.coupontracker.model.ModelPaths.QWEN2_MODEL_FILE)
         val qwen2Verified = File(qwen2Dir, ".verified")
         
-        if (qwen2File.exists() && qwen2Verified.exists()) {
-            Log.d(TAG, "✅ Detected Qwen2-1.5B model (legacy)")
-            return com.example.coupontracker.model.ModelPaths.MODEL_ID_QWEN2
+        if (qwen2File.exists() &&
+            qwen2File.length() >= com.example.coupontracker.model.ModelPaths.getMinFileSize(
+                com.example.coupontracker.model.ModelPaths.MODEL_ID_QWEN2,
+                com.example.coupontracker.model.ModelPaths.QWEN2_MODEL_FILE
+            )
+        ) {
+            if (!qwen2Verified.exists() || qwen2Verified.length() == 0L) {
+                Log.w(TAG, "Qwen2 model file exists but install marker is missing or empty")
+            } else {
+                Log.d(TAG, "✅ Detected Qwen2-1.5B model (legacy)")
+                return com.example.coupontracker.model.ModelPaths.MODEL_ID_QWEN2
+            }
         }
         
         // Check MiniCPM
         val minicpmFile = File(minicpmDir, com.example.coupontracker.model.ModelPaths.MINICPM_MODEL_FILE)
         val minicpmVerified = File(minicpmDir, ".verified")
         
-        if (minicpmFile.exists() && minicpmVerified.exists()) {
-            Log.d(TAG, "✅ Detected MiniCPM-Llama3-V2.5 model")
-            return com.example.coupontracker.model.ModelPaths.MODEL_ID_MINICPM
+        if (minicpmFile.exists() &&
+            minicpmFile.length() >= com.example.coupontracker.model.ModelPaths.getMinFileSize(
+                com.example.coupontracker.model.ModelPaths.MODEL_ID_MINICPM,
+                com.example.coupontracker.model.ModelPaths.MINICPM_MODEL_FILE
+            )
+        ) {
+            if (!minicpmVerified.exists() || minicpmVerified.length() == 0L) {
+                Log.w(TAG, "MiniCPM model file exists but install marker is missing or empty")
+            } else {
+                Log.d(TAG, "✅ Detected MiniCPM-Llama3-V2.5 model")
+                return com.example.coupontracker.model.ModelPaths.MODEL_ID_MINICPM
+            }
         }
         
         // No model found, return default
@@ -134,17 +232,34 @@ class LlmRuntimeManager private constructor(private val context: Context) {
         val missingFiles = mutableListOf<String>()
         for (requiredFile in requiredFiles) {
             val file = File(modelDir, requiredFile)
-            if (!file.exists() || file.length() == 0L) {
+            val minSize = com.example.coupontracker.model.ModelPaths.getMinFileSize(detectedModelId, requiredFile)
+
+            if (!file.exists()) {
+                missingFiles.add(requiredFile)
+                continue
+            }
+
+            if (requiredFile == ".verified") {
+                if (file.length() <= 0L) {
+                    missingFiles.add(requiredFile)
+                }
+                continue
+            }
+
+            if (file.length() < minSize) {
                 missingFiles.add(requiredFile)
             }
         }
-        
+
         if (missingFiles.isNotEmpty()) {
-            Log.d(TAG, "Missing or empty model files: ${missingFiles.joinToString(", ")}")
+            val reason = "Missing or empty model files: ${missingFiles.joinToString(", ")}"
+            Log.d(TAG, reason)
+            StartupMetricsLogger.logModelFilesValidated(success = false, message = reason)
             return false
         }
-        
+
         Log.d(TAG, "✅ All required model files are present and valid ($modelName)")
+        StartupMetricsLogger.logModelFilesValidated(success = true, message = modelName)
         return true
     }
     
@@ -197,7 +312,13 @@ class LlmRuntimeManager private constructor(private val context: Context) {
      * Release model with reference counting and delayed unload
      */
     suspend fun releaseModel(): Unit = lifecycleMutex.withLock {
-        if (referenceCount.decrementAndGet() == 0) {
+        if (referenceCount.get() <= 0) {
+            Log.w(TAG, "releaseModel called with non-positive reference count; skipping")
+            return@withLock
+        }
+
+        val remaining = referenceCount.decrementAndGet()
+        if (remaining == 0) {
             // No more references - schedule auto-unload
             autoUnloadJob = ioScope.launch {
                 delay(AUTO_UNLOAD_DELAY_MS)
@@ -214,8 +335,8 @@ class LlmRuntimeManager private constructor(private val context: Context) {
     }
     
     /**
-     * Load model or throw exception (internal method)
-     * Supports both Qwen2 and MiniCPM models
+     * Load model or throw exception (internal method).
+     * Qwen2.5 text inference is the primary target; MiniCPM hooks remain only for legacy multimodal builds.
      */
     private suspend fun loadModelOrThrow(): Long {
         // Check if model files exist
@@ -223,6 +344,11 @@ class LlmRuntimeManager private constructor(private val context: Context) {
             throw IllegalStateException("Model files not found. Please download the model first.")
         }
         
+        val grammarSyncResult = GrammarAssetSynchronizer.sync(context, modelDir)
+        if (grammarSyncResult.hash == null) {
+            Log.w(TAG, "Failed to synchronize grammar asset prior to load: ${grammarSyncResult.message}")
+        }
+
         val modelName = com.example.coupontracker.model.ModelPaths.getModelName(detectedModelId)
         val modelFile = com.example.coupontracker.model.ModelPaths.getModelFile(context, detectedModelId)
         
@@ -244,26 +370,66 @@ class LlmRuntimeManager private constructor(private val context: Context) {
         Log.d(TAG, "✅ GGUF verification passed")
         Log.d(TAG, "  Version: ${metadata.version}")
         Log.d(TAG, "  Tensors: ${metadata.tensorCount}")
+
+        if (BuildConfig.LLM_BACKEND == "MLC" && com.example.coupontracker.model.ModelPaths.isGgufModel(detectedModelId)) {
+            throw IllegalStateException(
+                "$modelName is a GGUF model and requires a llama.cpp app build. " +
+                    "Rebuild without -DUSE_MLC_RUNTIME=ON."
+            )
+        }
         
-        // Check if model has vision support
+        // Check if model has optional multimodal support
         val hasVision = com.example.coupontracker.model.ModelPaths.hasVisionSupport(detectedModelId)
         if (hasVision) {
-            Log.d(TAG, "✅ Model has vision support (MiniCPM)")
+            Log.d(TAG, "ℹ️  Legacy multimodal hooks detected (MiniCPM compatibility)")
+            val textOnlySentinel = File(modelDir, ".text_only")
+            if (textOnlySentinel.exists() && !textOnlySentinel.delete()) {
+                Log.w(TAG, "Failed to remove stale text-only sentinel at ${textOnlySentinel.absolutePath}")
+            }
         } else {
-            Log.d(TAG, "ℹ️  Text-only model (Qwen2) - optimized for speed")
+            Log.d(TAG, "ℹ️  Text-only model (Qwen2.5) - optimized for speed")
+            val textOnlySentinel = File(modelDir, ".text_only")
+            if (!textOnlySentinel.exists()) {
+                runCatching {
+                    textOnlySentinel.writeText("vision-disabled\n")
+                }.onFailure { error ->
+                    Log.w(TAG, "Failed to write text-only sentinel", error)
+                }
+            }
         }
         
+        if (!configPath.exists() || configPath.length() == 0L) {
+            Log.e(TAG, "mlc-chat-config.json missing or empty at ${configPath.absolutePath}")
+            throw IllegalStateException("Missing mlc-chat-config.json for $modelName")
+        }
+
+        if (!tokenizerPath.exists() || tokenizerPath.length() == 0L) {
+            Log.e(TAG, "tokenizer.json missing or empty at ${tokenizerPath.absolutePath}")
+            throw IllegalStateException("Missing tokenizer.json for $modelName")
+        }
+
         // Load native library
         if (!MlcLlmNative.loadLibrary(context)) {
-            throw IllegalStateException("Failed to load MLC-LLM native library")
+            StartupMetricsLogger.logNativeLlmLoaded(
+                success = false,
+                message = "mlc_llm_android.so unavailable"
+            )
+            throw IllegalStateException("Failed to load native LLM library")
         }
-        
+
+        StartupMetricsLogger.logNativeLlmLoaded(success = true, message = "mlc_llm_android.so")
+
         Log.d(TAG, "Initializing $modelName model...")
         
         // Initialize model through native interface
+        val nativeModelPath = if (BuildConfig.LLM_BACKEND == "MLC") {
+            modelDir.absolutePath
+        } else {
+            modelFile.absolutePath
+        }
         val handle = nativeInterface.initializeModel(
-            modelFile.absolutePath,  // GGUF file path
-            modelDir.absolutePath    // Model directory (for mmproj if vision model)
+            nativeModelPath,
+            configPath.absolutePath
         )
         
         if (handle == 0L) {
@@ -283,7 +449,7 @@ class LlmRuntimeManager private constructor(private val context: Context) {
             topP = 0.85f  // Slightly lower for less randomness (was 0.9)
         )
         
-        Log.d(TAG, "MiniCPM model loaded successfully (handle: $handle)")
+        Log.d(TAG, "$modelName model loaded successfully (handle: $handle)")
         return handle
     }
     
@@ -309,7 +475,7 @@ class LlmRuntimeManager private constructor(private val context: Context) {
             try {
                 val currentHandle = modelHandle ?: throw IllegalStateException("Model handle is null after acquire")
                 
-                Log.d(TAG, "Running MiniCPM inference...")
+                Log.d(TAG, "Running legacy MiniCPM vision inference (deprecated)...")
                 
                 // Preprocess image for model requirements
                 val processedImage = preprocessImageForMiniCPM(bitmap)
@@ -332,7 +498,7 @@ class LlmRuntimeManager private constructor(private val context: Context) {
                     }
                 }
                 
-                Log.d(TAG, "Inference completed, response length: ${response?.length ?: 0}")
+                Log.d(TAG, "Inference completed, response length: ${response.length}")
                 return@withContext response
                 
             } finally {
@@ -347,14 +513,14 @@ class LlmRuntimeManager private constructor(private val context: Context) {
     }
     
     /**
-     * Run TEXT-ONLY inference with OCR text
-     * This is MUCH faster than vision inference (5-10s vs 15-30 min)
-     * and still uses MiniCPM's intelligence to understand the text
+     * Run TEXT-ONLY inference with OCR text.
+     * The Qwen2.5 model is optimized for this path; legacy vision flows remain disabled by default.
      */
     suspend fun runTextInference(
         ocrText: String,
         prompt: String,
-        keepLoaded: Boolean = false
+        keepLoaded: Boolean = false,
+        maxTokensOverride: Int? = null
     ): String? = withContext(Dispatchers.IO) {
         try {
             var releaseAfter = false
@@ -366,14 +532,33 @@ class LlmRuntimeManager private constructor(private val context: Context) {
             try {
                 val currentHandle = modelHandle ?: throw IllegalStateException("Model handle is null after acquire")
                 
-                Log.d(TAG, "Running MiniCPM TEXT-ONLY inference...")
+                Log.d(TAG, "Running Qwen2.5 text inference...")
                 Log.d(TAG, "OCR text length: ${ocrText.length} chars")
                 
                 val inferenceStart = System.currentTimeMillis()
                 
                 // CRITICAL: Lock to prevent concurrent inference (llama.cpp is not thread-safe)
-                val response = inferenceMutex.withLock {
+                val rawResponse = inferenceMutex.withLock {
                     Log.d(TAG, "🔒 Acquired inference lock (text-only)")
+                    val estimatedBudget = estimateMaxTokens(ocrText.length, prompt.length)
+                    val dynamicMaxTokens = when (maxTokensOverride) {
+                        null -> estimatedBudget
+                        else -> maxTokensOverride.coerceIn(MIN_TOKEN_BUDGET, MAX_TOKENS)
+                    }
+                    nativeInterface.setInferenceParams(
+                        currentHandle,
+                        temperature = 0.1f,
+                        maxTokens = dynamicMaxTokens,
+                        topP = 0.85f
+                    )
+                    if (maxTokensOverride != null) {
+                        Log.d(TAG, "Configuring inference params: maxTokens=$dynamicMaxTokens (override)")
+                        if (dynamicMaxTokens < estimatedBudget) {
+                            Log.w(TAG, "Override token budget $dynamicMaxTokens below estimate $estimatedBudget; using override as requested")
+                        }
+                    } else {
+                        Log.d(TAG, "Configuring inference params: maxTokens=$dynamicMaxTokens (estimated $estimatedBudget)")
+                    }
                     // Run text inference through native interface
                     nativeInterface.runTextInference(
                         currentHandle,
@@ -384,15 +569,20 @@ class LlmRuntimeManager private constructor(private val context: Context) {
                     }
                 }
                 
+                val sanitized = enforceStopSequences(rawResponse)
+
                 val inferenceTime = System.currentTimeMillis() - inferenceStart
-                Log.d(TAG, "Text inference completed in ${inferenceTime}ms, response length: ${response?.length ?: 0}")
+                if (sanitized.length != rawResponse.length) {
+                    Log.d(TAG, "Applied stop enforcement: trimmed response from ${rawResponse.length} to ${sanitized.length} chars")
+                }
+                Log.d(TAG, "Text inference completed in ${inferenceTime}ms, response length: ${sanitized.length}")
                 
                 // Performance warning if inference is unexpectedly slow
                 if (inferenceTime > 30_000) {
                     Log.w(TAG, "⚠️  Slow inference detected: ${inferenceTime}ms (expected ~10-20s after warmup)")
                     Log.w(TAG, "⚠️  Check KV cache clearing and model state reset")
                 }
-                return@withContext response
+                return@withContext sanitized
                 
             } finally {
                 if (releaseAfter) {
@@ -403,10 +593,51 @@ class LlmRuntimeManager private constructor(private val context: Context) {
             
         } catch (e: Exception) {
             Log.e(TAG, "Text inference failed", e)
-            return@withContext null
+            throw IllegalStateException("Text inference failed: ${e.message}", e)
         }
     }
-    
+
+    fun cancelOngoingInference() {
+        val handle = modelHandle ?: return
+        runCatching {
+            nativeInterface.cancelInference(handle)
+        }.onFailure { error ->
+            Log.w(TAG, "Failed to cancel inference", error)
+        }
+    }
+
+    fun resetAfterTimeout() {
+        if (!pendingTimeoutReset.compareAndSet(false, true)) {
+            Log.d(TAG, "Timeout reset already pending; skipping duplicate request")
+            return
+        }
+
+        ioScope.launch {
+            try {
+                // Wait for any in-flight inference to finish before touching native buffers
+                inferenceMutex.withLock {
+                    lifecycleMutex.withLock {
+                        autoUnloadJob?.cancel()
+                        autoUnloadJob = null
+                        val handle = modelHandle
+                        unloadModelInternal(handle)
+                        modelHandle = null
+                        referenceCount.set(0)
+                        if (handle != null && handle != 0L) {
+                            Log.d(TAG, "Model state reset after timeout (handle: $handle)")
+                        } else {
+                            Log.d(TAG, "Model state reset after timeout (no active handle)")
+                        }
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to reset model state after timeout", e)
+            } finally {
+                pendingTimeoutReset.set(false)
+            }
+        }
+    }
+
     /**
      * Internal method to unload model (called under mutex)
      */
@@ -490,53 +721,6 @@ class LlmRuntimeManager private constructor(private val context: Context) {
     }
     
     /**
-     * Create MLC Engine instance - DEPRECATED
-     * This is replaced by native MLC-LLM integration
-     */
-    @Deprecated("Use native interface instead")
-    private fun createMLCEngine(): MLCEngine? {
-        return try {
-            // Check if real MLC-LLM native library is available
-            if (!MlcLlmNative.isAvailable()) {
-                Log.w(TAG, "⚠️ MLC-LLM native library not available - using stub implementation")
-                Log.w(TAG, "LLM_FIRST strategy will return mock data until real libraries are integrated")
-                Log.w(TAG, "See MLC_LLM_INTEGRATION_GUIDE.md for integration instructions")
-                
-                return MLCEngineStub(
-                    modelPath = modelDir.absolutePath,
-                    configPath = configPath.absolutePath,
-                    tokenizerPath = tokenizerPath.absolutePath,
-                    maxMemoryMB = MAX_MEMORY_MB
-                )
-            }
-            
-            // Real MLC-LLM is available - create native engine
-            Log.i(TAG, "✅ MLC-LLM native library available - creating real engine")
-            
-            // In real implementation, this would initialize MLC-LLM with:
-            // - Model path
-            // - Device configuration (Vulkan/NNAPI/CPU)
-            // - Memory limits
-            // - Quantization settings
-            
-            // TODO: Implement MLCEngineReal that wraps MlcLlmNative
-            // For now, fall back to stub even when native is available
-            // This will be fixed when real model binaries are integrated
-            Log.w(TAG, "⚠️ MLCEngineReal not yet implemented - using stub temporarily")
-            
-            MLCEngineStub(
-                modelPath = modelDir.absolutePath,
-                configPath = configPath.absolutePath,
-                tokenizerPath = tokenizerPath.absolutePath,
-                maxMemoryMB = MAX_MEMORY_MB
-            )
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to create MLC engine", e)
-            null
-        }
-    }
-    
-    /**
      * Get memory usage statistics
      */
     fun getMemoryStats(): MemoryStats {
@@ -584,8 +768,8 @@ data class ProcessedImage(
 )
 
 /**
- * MLC Engine interface (placeholder)
- * In real implementation, this would be provided by MLC-LLM JNI bindings
+ * Native engine interface (placeholder)
+ * In real implementation, this is backed by the llama.cpp JNI bindings.
  */
 interface MLCEngine {
     fun generate(
@@ -595,46 +779,6 @@ interface MLCEngine {
         temperature: Float,
         timeoutMs: Long
     ): String?
-    
-    fun release()
-}
 
-/**
- * Stub implementation for development
- * This will be replaced with actual MLC-LLM integration
- */
-private class MLCEngineStub(
-    private val modelPath: String,
-    private val configPath: String,
-    private val tokenizerPath: String,
-    private val maxMemoryMB: Int
-) : MLCEngine {
-    
-    override fun generate(
-        prompt: String,
-        image: ProcessedImage,
-        maxTokens: Int,
-        temperature: Float,
-        timeoutMs: Long
-    ): String? {
-        // Stub implementation - returns mock JSON response
-        // In real implementation, this would call MLC-LLM native inference
-        Log.d("MLCEngineStub", "Mock inference for image ${image.width}x${image.height}")
-        
-        return """
-        {
-            "storeName": "Mock Store",
-            "description": "Mock coupon offer - 50% off",
-            "amount": "₹500",
-            "code": "MOCK50",
-            "expiryDate": "31/12/2024",
-            "cashbackAmount": "₹100",
-            "minOrderAmount": "₹1000"
-        }
-        """.trimIndent()
-    }
-    
-    override fun release() {
-        Log.d("MLCEngineStub", "Released mock MLC engine")
-    }
+    fun release()
 }

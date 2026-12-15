@@ -1,0 +1,56 @@
+{
+  "pending": [
+    {
+      "id": "be10x_foreground_modal_no_code",
+      "image": "regression/be10x_foreground_modal_no_code.png",
+      "expected": {
+        "storeName": "BE 10X",
+        "description": "Free AI Webinar",
+        "codeState": "NO_CODE_NEEDED",
+        "redeemCode": null,
+        "expiryState": "NOT_VISIBLE"
+      }
+    },
+    {
+      "id": "uni_goldx_no_code_modal",
+      "image": "regression/uni_goldx_no_code_modal.png",
+      "expected": {
+        "storeName": "UNI GOLDX CARD",
+        "description": "Zero Forex Card",
+        "codeState": "NO_CODE_NEEDED",
+        "redeemCode": null,
+        "expiryState": "NOT_VISIBLE"
+      }
+    },
+    {
+      "id": "ixigo_exact_code_modal",
+      "image": "regression/ixigo_exact_code_modal.png",
+      "expected": {
+        "storeName": "IXIGO",
+        "description": "Up to 30% Off",
+        "codeState": "PRESENT",
+        "redeemCode": "SWGG224CYNU9SPA",
+        "expiryState": "UNKNOWN"
+      }
+    },
+    {
+      "id": "airtel_ikea_mixed_expiry_guard",
+      "image": "regression/airtel_ikea_mixed_expiry_guard.png",
+      "expected": {
+        "expiryRule": "expiry_must_be_inside_same_owned_surface",
+        "codeRule": "exact_code_requires_owned_crop_ocr"
+      }
+    },
+    {
+      "id": "lenskart_home_eye_no_code_modal",
+      "image": "regression/lenskart_home_eye_no_code_modal.png",
+      "expected": {
+        "storeName": "LENSKART",
+        "description": "Free Home Eye",
+        "codeState": "NO_CODE_NEEDED",
+        "redeemCode": null,
+        "expiryState": "NOT_VISIBLE"
+      }
+    }
+  ]
+}

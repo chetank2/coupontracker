@@ -28,7 +28,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -41,8 +40,11 @@ import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.Image
+import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.ExtractionFeedbackDialog
+import com.example.coupontracker.ui.components.RepairNeededDialog
 import com.example.coupontracker.ui.components.CorrectedCoupon
+import com.example.coupontracker.data.util.DescriptionUtils
 import androidx.compose.material.icons.filled.LocationOn
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.QrCode
@@ -60,7 +62,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -76,7 +77,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
@@ -100,12 +102,15 @@ import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.ContentScale
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
+import com.example.coupontracker.ui.components.BrandTopBar
 import kotlinx.coroutines.launch
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalPermissionsApi::class)
 @Composable
 fun ScannerScreen(
     navController: NavController,
+    sharedInputId: String? = null,
+    previewSavedStateHandle: androidx.lifecycle.SavedStateHandle,
     viewModel: ScannerViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
@@ -113,16 +118,23 @@ fun ScannerScreen(
 
     val uiState by viewModel.uiState.collectAsState()
 
+    LaunchedEffect(uiState) {
+        val accepted = uiState as? ScannerUiState.ProcessingAccepted
+        if (accepted != null) {
+            navController.navigate(Screen.CandidateSession.createRoute(accepted.sessionId))
+            viewModel.resetState()
+        }
+    }
     var showCamera by remember { mutableStateOf(false) }
     var capturedImageUri by remember { mutableStateOf<Uri?>(null) }
     var showFeedbackDialog by remember { mutableStateOf(false) }
     var extractedCoupon by remember { mutableStateOf<com.example.coupontracker.data.model.Coupon?>(null) }
+    var showRepairDialog by remember { mutableStateOf(false) }
 
     // Form fields
     var code by remember { mutableStateOf("") }
     var storeName by remember { mutableStateOf("") }
     var description by remember { mutableStateOf("") }
-    var amount by remember { mutableStateOf("") }
     var expiryDateString by remember { mutableStateOf("") }
 
     // Camera permission state
@@ -138,20 +150,10 @@ fun ScannerScreen(
         }
     }
 
-    // Check for shared image on screen load
-    LaunchedEffect(Unit) {
-        val sharedPrefs = context.getSharedPreferences("coupon_tracker_prefs", Context.MODE_PRIVATE)
-        val sharedImageUri = sharedPrefs.getString("shared_image_uri", null)
-        
-        if (sharedImageUri != null) {
-            // Clear the shared URI to prevent reuse
-            sharedPrefs.edit().remove("shared_image_uri").apply()
-            
-            // Load the shared image
-            val uri = Uri.parse(sharedImageUri)
-            capturedImageUri = uri
-            viewModel.scanImage(uri, persistImmediately = false)
-        }
+    // The request ID changes for every warm share, so an already-composed scanner
+    // processes the new image. consume() clears the durable request exactly once.
+    LaunchedEffect(sharedInputId) {
+        sharedInputId?.let(viewModel::consumeSharedIntake)
     }
 
     // Handle scan result - show feedback dialog if universal extraction was used
@@ -159,35 +161,34 @@ fun ScannerScreen(
         val currentState = uiState
         if (currentState is ScannerUiState.Success) {
             extractedCoupon = currentState.coupon
-            
+
+            if (currentState.coupon.needsAttention) {
+                showRepairDialog = true
+            }
+
             // Show feedback dialog if we can collect feedback (universal extraction was used)
             if (viewModel.canCollectFeedback()) {
                 showFeedbackDialog = true
             } else {
                 // Navigate directly to form if no feedback needed
                 capturedImageUri?.let { uri ->
-                    navController.navigate(
-                        Screen.CouponForm.createRoute(
-                            imageUri = uri.toString(),
-                            isBatchMode = false
-                        )
+                    navController.navigateToCouponForm(
+                        imageUri = uri,
+                        coupon = currentState.coupon,
+                        previewSavedStateHandle = previewSavedStateHandle
                     )
+                    viewModel.resetState()
                 }
             }
-        }
-    }
-
-    // Reset state when leaving the screen
-    DisposableEffect(Unit) {
-        onDispose {
-            viewModel.resetState()
+        } else {
+            showRepairDialog = false
         }
     }
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Scan Coupon") },
+            BrandTopBar(
+                title = "Scan coupon",
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -201,6 +202,7 @@ fun ScannerScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
+            val state = uiState
             when {
                 showCamera -> {
                     CameraView(
@@ -243,17 +245,28 @@ fun ScannerScreen(
                     }
                 }
 
-                uiState is ScannerUiState.Scanning -> {
+                state is ScannerUiState.Scanning -> {
                     Box(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center
                     ) {
+                        val progress = state.progress
+                        val message = progress?.message ?: stringResource(id = R.string.scanner_progress_default)
+                        val percent = progress?.percent
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
-                            CircularProgressIndicator()
+                            if (percent != null) {
+                                CircularProgressIndicator(progress = percent.coerceIn(0, 100) / 100f)
+                            } else {
+                                CircularProgressIndicator()
+                            }
                             Spacer(modifier = Modifier.height(16.dp))
-                            Text("Processing image...")
+                            Text(
+                                text = message,
+                                style = MaterialTheme.typography.bodyMedium,
+                                textAlign = TextAlign.Center
+                            )
                         }
                     }
                 }
@@ -384,19 +397,6 @@ fun ScannerScreen(
                                 Spacer(modifier = Modifier.height(8.dp))
 
                                 OutlinedTextField(
-                                    value = amount,
-                                    onValueChange = { amount = it },
-                                    label = { Text("Amount") },
-                                    modifier = Modifier.fillMaxWidth(),
-                                    leadingIcon = {
-                                        Icon(Icons.Default.Edit, contentDescription = null)
-                                    },
-                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number)
-                                )
-
-                                Spacer(modifier = Modifier.height(8.dp))
-
-                                OutlinedTextField(
                                     value = expiryDateString,
                                     onValueChange = { expiryDateString = it },
                                     label = { Text("Expiry Date (MM/DD/YYYY)") },
@@ -410,7 +410,6 @@ fun ScannerScreen(
 
                                 Button(
                                     onClick = {
-                                        val parsedAmount = amount.toDoubleOrNull() ?: 0.0
                                         val parsedDate = try {
                                             expiryDateString.takeIf { it.isNotBlank() }?.let {
                                                 SimpleDateFormat("MM/dd/yyyy", Locale.getDefault()).parse(it)
@@ -420,11 +419,9 @@ fun ScannerScreen(
                                         }
 
                                         val coupon = Coupon(
-                                            id = 0, // Auto-generated by Room
                                             storeName = storeName,
                                             description = description,
                                             expiryDate = parsedDate,
-                                            cashbackAmount = parsedAmount,
                                             redeemCode = code,
                                             imageUri = capturedImageUri?.toString(),
                                             category = "Other",
@@ -445,7 +442,7 @@ fun ScannerScreen(
                                 }
 
                                 // Show success message
-                                if (uiState is ScannerUiState.Saved) {
+                                if (state is ScannerUiState.Saved) {
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Text(
                                         text = "Coupon saved successfully!",
@@ -461,8 +458,8 @@ fun ScannerScreen(
                                 }
 
                                 // Show already saved message
-                                if (uiState is ScannerUiState.AlreadySaved) {
-                                    val alreadySavedState = uiState as ScannerUiState.AlreadySaved
+                                if (state is ScannerUiState.AlreadySaved) {
+                                    val alreadySavedState = state as ScannerUiState.AlreadySaved
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Text(
                                         text = "Coupon already saved: ${alreadySavedState.existingCoupon.redeemCode ?: alreadySavedState.existingCoupon.storeName}",
@@ -478,10 +475,10 @@ fun ScannerScreen(
                                 }
 
                                 // Show error message
-                                if (uiState is ScannerUiState.Error) {
+                                if (state is ScannerUiState.Error) {
                                     Spacer(modifier = Modifier.height(16.dp))
                                     Text(
-                                        text = (uiState as ScannerUiState.Error).message,
+                                        text = state.message,
                                         color = MaterialTheme.colorScheme.error,
                                         style = MaterialTheme.typography.bodyMedium
                                     )
@@ -503,31 +500,34 @@ fun ScannerScreen(
                     
                     // Navigate to form after feedback
                     capturedImageUri?.let { uri ->
-                        navController.navigate(
-                            Screen.CouponForm.createRoute(
-                                imageUri = uri.toString(),
-                                isBatchMode = false
-                            )
+                        navController.navigateToCouponForm(
+                            imageUri = uri,
+                            coupon = viewModel.getPendingPreviewCoupon() ?: extractedCoupon!!,
+                            previewSavedStateHandle = previewSavedStateHandle
                         )
+                        viewModel.resetState()
                     }
                 },
                 onSubmitCorrection = { correction ->
+                    correction.cashbackDetail?.let { detail ->
+                        description = DescriptionUtils.appendDetails(description, detail)
+                    }
                     viewModel.submitExtractionCorrection(
                         correctedStoreName = correction.storeName,
                         correctedCode = correction.redeemCode,
-                        correctedAmount = correction.cashbackAmount,
+                        correctedDetail = correction.cashbackDetail,
                         correctedExpiry = correction.expiryDate
                     )
                     showFeedbackDialog = false
                     
                     // Navigate to form after feedback
                     capturedImageUri?.let { uri ->
-                        navController.navigate(
-                            Screen.CouponForm.createRoute(
-                                imageUri = uri.toString(),
-                                isBatchMode = false
-                            )
+                        navController.navigateToCouponForm(
+                            imageUri = uri,
+                            coupon = viewModel.getPendingPreviewCoupon() ?: extractedCoupon!!,
+                            previewSavedStateHandle = previewSavedStateHandle
                         )
+                        viewModel.resetState()
                     }
                 },
                 onDismiss = {
@@ -535,17 +535,43 @@ fun ScannerScreen(
                     
                     // Navigate to form without feedback
                     capturedImageUri?.let { uri ->
-                        navController.navigate(
-                            Screen.CouponForm.createRoute(
-                                imageUri = uri.toString(),
-                                isBatchMode = false
-                            )
+                        navController.navigateToCouponForm(
+                            imageUri = uri,
+                            coupon = viewModel.getPendingPreviewCoupon() ?: extractedCoupon!!,
+                            previewSavedStateHandle = previewSavedStateHandle
                         )
+                        viewModel.resetState()
                     }
                 }
             )
         }
+
+        if (showRepairDialog && extractedCoupon?.needsAttention == true) {
+            RepairNeededDialog(
+                coupon = extractedCoupon!!,
+                onDismiss = { showRepairDialog = false },
+                onAcknowledge = { showRepairDialog = false }
+            )
+        }
     }
+}
+
+private fun NavController.navigateToCouponForm(
+    imageUri: Uri,
+    coupon: Coupon,
+    previewSavedStateHandle: androidx.lifecycle.SavedStateHandle
+) {
+    previewSavedStateHandle.set(
+        Screen.CouponForm.PREVIEW_COUPON_KEY,
+        coupon
+    )
+    navigate(
+        Screen.CouponForm.createRoute(
+            imageUri = imageUri.toString(),
+            isBatchMode = false,
+            sourceType = com.example.coupontracker.domain.processing.SourceType.SCANNER
+        )
+    )
 }
 
 @Composable
@@ -630,7 +656,6 @@ fun CameraView(
                             override fun onImageSaved(output: ImageCapture.OutputFileResults) {
                                 val savedUri = Uri.fromFile(photoFile)
                                 onImageCaptured(savedUri)
-                                viewModel.scanImage(savedUri, persistImmediately = false)
                             }
 
                             override fun onError(exception: ImageCaptureException) {

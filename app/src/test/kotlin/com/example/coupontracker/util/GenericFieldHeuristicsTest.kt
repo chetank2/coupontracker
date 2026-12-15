@@ -1,122 +1,101 @@
 package com.example.coupontracker.util
 
-import org.junit.Assert.*
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GenericFieldHeuristicsTest {
-    
+
     @Test
-    fun `should detect null and blank values as generic`() {
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing(null))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing(""))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("   "))
+    fun `meaningful description passes when keywords present`() {
+        assertTrue(GenericFieldHeuristics.isMeaningfulDescription("Flat 20% off on electronics"))
     }
-    
+
     @Test
-    fun `should detect single generic words`() {
-        // UI labels
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("voucher"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("Vouchers"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("COUPON"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("offers"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("Deal"))
-        
-        // Generic descriptions
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("description"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("INFO"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("content"))
-        
-        // Generic store names
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("store"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("SHOP"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("merchant"))
-        
-        // Placeholders
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("unknown"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("DEFAULT"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("placeholder"))
+    fun `meaningful description passes when contains numbers`() {
+        assertTrue(GenericFieldHeuristics.isMeaningfulDescription("5% off"))
     }
-    
+
     @Test
-    fun `should detect generic phrases`() {
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("voucher offers"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("COUPON DEALS"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("store info"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("default placeholder"))
+    fun `weak description without detail fails`() {
+        assertFalse(GenericFieldHeuristics.isMeaningfulDescription("Leaf bass wireless"))
     }
-    
+
     @Test
-    fun `should detect very short meaningless text`() {
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("1"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("22"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("a"))
-        assertTrue(GenericFieldHeuristics.isGenericOrMissing("ab"))
+    fun `truncated description fails`() {
+        assertFalse(GenericFieldHeuristics.isMeaningfulDescription("Flat 50% off..."))
     }
-    
+
     @Test
-    fun `should NOT detect legitimate store names as generic`() {
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("Amazon"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("Flipkart"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("McDonald's"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("Zomato"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("Big Bazaar"))
+    fun `generic placeholder description fails`() {
+        assertFalse(GenericFieldHeuristics.isMeaningfulDescription("Coupon offer"))
     }
-    
+
     @Test
-    fun `should NOT detect legitimate descriptions as generic`() {
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("Get 20% off on electronics"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("Free delivery on orders above ₹500"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("Buy 2 get 1 free"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("Flat ₹100 cashback"))
+    fun `fetch failure phrase description fails`() {
+        assertFalse(GenericFieldHeuristics.isMeaningfulDescription("Description not fetched fully"))
     }
-    
+
     @Test
-    fun `should NOT detect legitimate coupon codes as generic`() {
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("SAVE20"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("ELECTRONICS50"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("FIRST100"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("WELCOME25"))
-        assertFalse(GenericFieldHeuristics.isGenericOrMissing("ABC123"))
+    fun `standalone percent is not meaningful cashback`() {
+        assertFalse(GenericFieldHeuristics.hasMeaningfulCashback("82%"))
     }
-    
+
     @Test
-    fun `should detect duplicate fields correctly`() {
-        assertTrue(GenericFieldHeuristics.areDuplicateFields("AMAZON", "amazon"))
-        assertTrue(GenericFieldHeuristics.areDuplicateFields("  SAVE20  ", "save20"))
-        assertTrue(GenericFieldHeuristics.areDuplicateFields("Flipkart", "FLIPKART"))
+    fun `percent with offer context is meaningful cashback`() {
+        assertTrue(GenericFieldHeuristics.hasMeaningfulCashback("82% off"))
     }
-    
+
     @Test
-    fun `should NOT detect different fields as duplicates`() {
-        assertFalse(GenericFieldHeuristics.areDuplicateFields("Amazon", "SAVE20"))
-        assertFalse(GenericFieldHeuristics.areDuplicateFields("Flipkart", "ELECTRONICS50"))
-        assertFalse(GenericFieldHeuristics.areDuplicateFields("Zomato", "FOOD25"))
+    fun `currency amount is meaningful cashback`() {
+        assertTrue(GenericFieldHeuristics.hasMeaningfulCashback("₹100"))
     }
-    
+
     @Test
-    fun `should handle null values in duplicate detection`() {
-        assertFalse(GenericFieldHeuristics.areDuplicateFields(null, "SAVE20"))
-        assertFalse(GenericFieldHeuristics.areDuplicateFields("Amazon", null))
-        assertFalse(GenericFieldHeuristics.areDuplicateFields(null, null))
-        assertFalse(GenericFieldHeuristics.areDuplicateFields("", "SAVE20"))
-        assertFalse(GenericFieldHeuristics.areDuplicateFields("Amazon", ""))
+    fun `numbered purchase intent is meaningful description`() {
+        assertTrue(GenericFieldHeuristics.isMeaningfulDescription("Buy any 4 products at merchant website"))
     }
-    
+
     @Test
-    fun `should detect zero or meaningless numeric values`() {
-        assertTrue(GenericFieldHeuristics.isZeroOrMeaningless(null))
-        assertTrue(GenericFieldHeuristics.isZeroOrMeaningless(0.0))
-        assertTrue(GenericFieldHeuristics.isZeroOrMeaningless(-5.0))
-        assertTrue(GenericFieldHeuristics.isZeroOrMeaningless(Double.NaN))
-        assertTrue(GenericFieldHeuristics.isZeroOrMeaningless(Double.POSITIVE_INFINITY))
-        assertTrue(GenericFieldHeuristics.isZeroOrMeaningless(Double.NEGATIVE_INFINITY))
+    fun `expiry badge fragments are not meaningful fields`() {
+        assertTrue(GenericFieldHeuristics.isGenericOrMissing("HOURS"))
+        assertTrue(GenericFieldHeuristics.isGenericOrMissing("IN 04 HOURS"))
+        assertFalse(GenericFieldHeuristics.isMeaningfulDescription("IN 04 X O IN O4"))
     }
-    
+
     @Test
-    fun `should NOT detect valid numeric values as meaningless`() {
-        assertFalse(GenericFieldHeuristics.isZeroOrMeaningless(10.0))
-        assertFalse(GenericFieldHeuristics.isZeroOrMeaningless(25.5))
-        assertFalse(GenericFieldHeuristics.isZeroOrMeaningless(100.0))
-        assertFalse(GenericFieldHeuristics.isZeroOrMeaningless(0.01))
+    fun `wallet status labels are generic fields`() {
+        assertTrue(GenericFieldHeuristics.isGenericOrMissing("ACTIVE"))
+        assertTrue(GenericFieldHeuristics.isGenericOrMissing("claimed"))
+        assertTrue(GenericFieldHeuristics.isGenericOrMissing("unredeemed"))
+        assertTrue(GenericFieldHeuristics.isGenericOrMissing("About"))
+    }
+
+    @Test
+    fun `date fragments are not meaningful descriptions`() {
+        assertFalse(GenericFieldHeuristics.isMeaningfulDescription("5TH"))
+        assertFalse(GenericFieldHeuristics.isMeaningfulDescription("05 May, 2025"))
+        assertFalse(GenericFieldHeuristics.isMeaningfulDescription("Ends 5th May"))
+    }
+
+    @Test
+    fun `savings descriptions require concrete value`() {
+        assertFalse(GenericFieldHeuristics.isMeaningfulDescription("you won off"))
+        assertFalse(GenericFieldHeuristics.isMeaningfulDescription("you won off Onion Shampoo ZEN"))
+        assertTrue(GenericFieldHeuristics.isMeaningfulDescription("you won 80% off on Skullcandy"))
+        assertTrue(GenericFieldHeuristics.isMeaningfulDescription("you've won neck fan at ₹1100"))
+    }
+
+    @Test
+    fun `reward chrome is not a valid coupon code or store`() {
+        assertTrue(GenericFieldHeuristics.isGenericOrMissing("SCRATCH"))
+        assertTrue(GenericFieldHeuristics.isGenericOrMissingCode("SCRATCH"))
+        assertTrue(GenericFieldHeuristics.isGenericOrMissingCode("NO_CODE_NEEDED"))
+    }
+
+    @Test
+    fun `short no-code benefit descriptions can be meaningful`() {
+        assertTrue(GenericFieldHeuristics.isMeaningfulDescription("Monthly Interest"))
+        assertTrue(GenericFieldHeuristics.isMeaningfulDescription("Gold Membership"))
     }
 }

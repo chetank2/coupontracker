@@ -1,0 +1,7 @@
+{
+  "schema_version": "fresh-coupon-public-manifest-v1",
+  "campaign_id": null,
+  "group": "detector_layout",
+  "exposure_requirement": "FULLY_UNSEEN",
+  "entries": []
+}

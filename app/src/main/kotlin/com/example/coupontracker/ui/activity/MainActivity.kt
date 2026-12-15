@@ -1,7 +1,6 @@
 package com.example.coupontracker.ui.activity
 
 import android.content.Intent
-import android.net.Uri
 import android.os.Bundle
 import android.util.Log
 import androidx.activity.ComponentActivity
@@ -9,41 +8,44 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
 import androidx.navigation.NavController
 import androidx.navigation.compose.rememberNavController
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.withStarted
 import com.example.coupontracker.ui.navigation.AppNavigation
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import com.example.coupontracker.util.ThemeManager
 import com.example.coupontracker.util.ThemeMode
-import com.example.coupontracker.util.CouponUriMigrationManager
 import dagger.hilt.android.AndroidEntryPoint
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import javax.inject.Inject
+import com.example.coupontracker.extraction.capture.CouponExternalIntentOwner
+import com.example.coupontracker.extraction.capture.ExternalCouponIntent
 
 @AndroidEntryPoint
 class MainActivity : ComponentActivity() {
 
     private val TAG = "MainActivity"
 
-    // Reference to the NavController for navigation from non-composable functions
-    private var navControllerRef: NavController? = null
+    private val navigationReady = CompletableDeferred<NavController>()
 
     @Inject
     lateinit var themeManager: ThemeManager
 
     @Inject
-    lateinit var uriMigrationManager: CouponUriMigrationManager
+    lateinit var externalIntentOwner: CouponExternalIntentOwner
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        setTheme(androidx.appcompat.R.style.Theme_AppCompat_NoActionBar)
         super.onCreate(savedInstanceState)
         Log.d(TAG, "MainActivity onCreate started")
-
         setContent {
             // Collect the current theme mode
             val themeMode by themeManager.themeMode.collectAsState(initial = ThemeMode.SYSTEM)
@@ -55,114 +57,64 @@ class MainActivity : ComponentActivity() {
                 ) {
                     val navController = rememberNavController()
 
-                    // Store the NavController for use in handleSharedContent
-                    navControllerRef = navController
-
                     AppNavigation(navController = navController)
+                    LaunchedEffect(navController) {
+                        navController.currentBackStackEntryFlow.first()
+                        navigationReady.complete(navController)
+                    }
                 }
             }
         }
 
-        // Handle shared content if this activity was started from a share intent
+        // The durable intake/coordinator boundary owns replay idempotency by source hash.
+        // Always deliver the current launch Intent so a restored foreground share cannot
+        // be mistaken for navigation-state restoration and silently skipped.
         handleSharedContent(intent)
-
-        // Defer URI migration until after first frame is rendered (performance optimization)
-        window.decorView.post {
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    uriMigrationManager.performMigrationIfNeeded()
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error during URI migration", e)
-                }
-            }
-        }
 
         Log.d(TAG, "MainActivity onCreate completed successfully")
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         handleSharedContent(intent)
     }
 
     private fun handleSharedContent(intent: Intent) {
-        when (intent.action) {
-            Intent.ACTION_SEND -> {
-                if (intent.type?.startsWith("image/") == true) {
-                    handleSharedImage(intent)
-                } else if (intent.type == "text/plain") {
-                    handleSharedText(intent)
+        val submission = externalIntentOwner.submit(intent)
+        lifecycleScope.launch {
+            when (val accepted = submission.await()) {
+                is ExternalCouponIntent.CouponDeepLink -> navigateWhenReady(
+                    Screen.CouponDetail.createRoute(accepted.couponId), singleTop = true
+                )
+                is ExternalCouponIntent.SharedText -> navigateWhenReady(
+                    Screen.ManualEntryWithCode.createRoute(accepted.text)
+                )
+                is ExternalCouponIntent.MediaBatch -> {
+                    val route = accepted.processingSessionId?.let {
+                        Screen.CandidateSession.createRoute(it)
+                    } ?: if (accepted.itemCount == 1) {
+                        Screen.Scanner.createRoute(accepted.batchId)
+                    } else {
+                        Screen.BatchScanner.createRoute(accepted.batchId)
+                    }
+                    navigateWhenReady(route, singleTop = true)
                 }
-            }
-            Intent.ACTION_SEND_MULTIPLE -> {
-                if (intent.type?.startsWith("image/") == true) {
-                    handleMultipleSharedImages(intent)
-                }
+                is ExternalCouponIntent.Failed ->
+                    Log.e(TAG, "External coupon delivery failed code=${accepted.code}")
+                ExternalCouponIntent.None -> Unit
             }
         }
     }
 
-    private fun handleSharedImage(intent: Intent) {
-        try {
-            val imageUri = intent.getParcelableExtra<Uri>(Intent.EXTRA_STREAM)
-            if (imageUri != null) {
-                Log.d(TAG, "Received shared image: $imageUri")
-
-                // Store the URI in a temporary location for the scanner to access
-                val sharedPrefs = getSharedPreferences("coupon_tracker_prefs", MODE_PRIVATE)
-                sharedPrefs.edit().putString("shared_image_uri", imageUri.toString()).apply()
-
-                // Navigate to the scanner screen
-                navControllerRef?.navigate(Screen.Scanner.route)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error handling shared image", e)
+    private suspend fun navigateWhenReady(route: String, singleTop: Boolean = false) {
+        val controller = navigationReady.await()
+        lifecycle.withStarted {
+            controller.navigate(route) { launchSingleTop = singleTop }
         }
     }
 
-    private fun handleMultipleSharedImages(intent: Intent) {
-        try {
-            val imageUris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-            if (!imageUris.isNullOrEmpty()) {
-                Log.d(TAG, "Received multiple shared images: ${imageUris.size}")
-
-                // Store the URIs as a JSON string for the batch scanner to access
-                val gson = com.google.gson.Gson()
-                val uriStrings = imageUris.map { it.toString() }
-                val uriJson = gson.toJson(uriStrings)
-
-                val sharedPrefs = getSharedPreferences("coupon_tracker_prefs", MODE_PRIVATE)
-            sharedPrefs.edit().putString("shared_image_uris", uriJson).apply()
-
-                // Navigate to the batch scanner screen
-                navControllerRef?.navigate(Screen.BatchScanner.route)
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error handling multiple shared images", e)
-        }
-    }
-
-    private fun handleSharedText(intent: Intent) {
-        try {
-            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)
-            if (!sharedText.isNullOrEmpty()) {
-                Log.d(TAG, "Received shared text: $sharedText")
-
-                // Check if it's a URL
-                if (sharedText.startsWith("http://") || sharedText.startsWith("https://")) {
-                    // Store the URL for the scanner to access
-                    val sharedPrefs = getSharedPreferences("coupon_tracker_prefs", MODE_PRIVATE)
-                    sharedPrefs.edit().putString("shared_url", sharedText).apply()
-
-                    // Navigate to the manual entry screen
-                    navControllerRef?.navigate(Screen.ManualEntry.route)
-                } else {
-                    // It's probably a coupon code, navigate to manual entry with the code
-                    navControllerRef?.navigate(Screen.ManualEntryWithCode.createRoute(sharedText))
-                }
-            }
-        } catch (e: Exception) {
-            Log.e(TAG, "Error handling shared text", e)
-        }
+    companion object {
+        const val EXTRA_COUPON_ID = "couponId"
     }
 }

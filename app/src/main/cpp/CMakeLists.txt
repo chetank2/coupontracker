@@ -1,82 +1,127 @@
-# CMakeLists.txt for Real llama.cpp Integration
 cmake_minimum_required(VERSION 3.18.1)
 
 project("mlc_llm_android")
 
-# Set C++ standard
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 
-# Enable optimization for release builds
-set(CMAKE_CXX_FLAGS_RELEASE "${CMAKE_CXX_FLAGS_RELEASE} -O3 -DNDEBUG")
-set(CMAKE_CXX_FLAGS_DEBUG "${CMAKE_CXX_FLAGS_DEBUG} -O0 -g")
+option(USE_MLC_RUNTIME "Build JNI bridge against the MLC runtime" OFF)
+option(USE_LLAMACPP_RUNTIME "Build JNI bridge against llama.cpp runtime" OFF)
 
-# Find required Android libraries
+if(USE_MLC_RUNTIME AND USE_LLAMACPP_RUNTIME)
+    message(FATAL_ERROR "Select only one backend: USE_MLC_RUNTIME or USE_LLAMACPP_RUNTIME")
+endif()
+
+if(NOT USE_MLC_RUNTIME AND NOT USE_LLAMACPP_RUNTIME)
+    message(STATUS "No backend explicitly selected; building MLC/dynamic bridge fallback")
+    message(STATUS "Pass -DUSE_LLAMACPP_RUNTIME=ON to require the llama.cpp bridge")
+    set(USE_MLC_RUNTIME ON)
+endif()
+
 find_library(log-lib log)
 find_library(android-lib android)
 find_library(jnigraphics-lib jnigraphics)
+find_library(dl-lib dl)
 
-# Include directories
+set(MLC_ROOT "${CMAKE_CURRENT_SOURCE_DIR}/../libs/mlc_llm")
+
 include_directories(
     ${CMAKE_CURRENT_SOURCE_DIR}
     ${CMAKE_CURRENT_SOURCE_DIR}/llama
-    ${CMAKE_CURRENT_SOURCE_DIR}/llama_cpp  # ⭐ NEW: For tools/mtmd/clip.h access
+    ${MLC_ROOT}/include
+    ${MLC_ROOT}/3rdparty/dlpack/include
+    ${MLC_ROOT}/3rdparty/tvm/include
 )
 
-message(STATUS "🚀 Building REAL llama.cpp JNI bridge")
-message(STATUS "   ABI: ${ANDROID_ABI}")
-message(STATUS "   Build type: ${CMAKE_BUILD_TYPE}")
-
-# Define path to prebuilt libraries
-set(LLAMA_LIB_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")
-set(llama-lib "${LLAMA_LIB_DIR}/libllama.so")
-set(mtmd-lib "${LLAMA_LIB_DIR}/libmtmd.so")  # ⭐ NEW: MTMD multimodal library
-
-message(STATUS "   Looking for libraries in: ${LLAMA_LIB_DIR}")
-
-# Check if libllama.so exists
-if(EXISTS "${llama-lib}")
-    message(STATUS "   ✅ Found libllama.so: ${llama-lib}")
+if(USE_MLC_RUNTIME)
+    set(LLM_BACKEND_NAME "MLC runtime")
+    set(JNI_SOURCE_FILE mlc_llm_jni.cpp)
 else()
-    message(FATAL_ERROR "   ❌ libllama.so not found at ${llama-lib}")
+    set(LLM_BACKEND_NAME "llama.cpp runtime")
+    set(JNI_SOURCE_FILE mlc_llm_jni_real.cpp)
 endif()
 
-# ⭐ Check if libmtmd.so exists
-if(EXISTS "${mtmd-lib}")
-    message(STATUS "   ✅ Found libmtmd.so: ${mtmd-lib}")
-else()
-    message(FATAL_ERROR "   ❌ libmtmd.so not found at ${mtmd-lib}")
-endif()
+message(STATUS "==============================")
+message(STATUS "Building JNI bridge")
+message(STATUS "  ABI: ${ANDROID_ABI}")
+message(STATUS "  Backend: ${LLM_BACKEND_NAME}")
+message(STATUS "  Source: ${JNI_SOURCE_FILE}")
+message(STATUS "==============================")
 
-# Import libllama as prebuilt library
-add_library(llama SHARED IMPORTED)
-set_target_properties(llama PROPERTIES
-    IMPORTED_LOCATION "${llama-lib}"
-)
-
-# ⭐ Import libmtmd as prebuilt library
-add_library(mtmd SHARED IMPORTED)
-set_target_properties(mtmd PROPERTIES
-    IMPORTED_LOCATION "${mtmd-lib}"
-)
-
-# Create shared library with REAL implementation
 add_library(
     mlc_llm_android
     SHARED
-    mlc_llm_jni_real.cpp
+    ${JNI_SOURCE_FILE}
 )
 
-# Link libraries
-target_link_libraries(mlc_llm_android
-    llama
-    mtmd        # ⭐ NEW: Link MTMD for vision support
-    ${log-lib}
-    ${android-lib}
-    ${jnigraphics-lib}
-)
+if(USE_LLAMACPP_RUNTIME)
+    set(JNI_LIBS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/../jniLibs/${ANDROID_ABI}")
 
-# Compiler flags
+    set(llama_lib "${JNI_LIBS_DIR}/libllama.so")
+    set(ggml_base_lib "${JNI_LIBS_DIR}/libggml-base.so")
+    set(ggml_cpu_lib "${JNI_LIBS_DIR}/libggml-cpu.so")
+    set(mtmd_lib "${JNI_LIBS_DIR}/libmtmd.so")
+    set(omp_lib "${JNI_LIBS_DIR}/libomp.so")
+    set(llama_android_lib "${JNI_LIBS_DIR}/libllama-android.so")
+
+    if(NOT EXISTS "${llama_lib}")
+        message(FATAL_ERROR "Required llama.cpp dependency not found: ${llama_lib}")
+    endif()
+    if(NOT EXISTS "${ggml_base_lib}")
+        message(FATAL_ERROR "Required llama.cpp dependency not found: ${ggml_base_lib}")
+    endif()
+    if(NOT EXISTS "${ggml_cpu_lib}")
+        message(FATAL_ERROR "Required llama.cpp dependency not found: ${ggml_cpu_lib}")
+    endif()
+    if(NOT EXISTS "${mtmd_lib}")
+        message(WARNING "libmtmd.so not found for ${ANDROID_ABI}; vision projector support will be unavailable")
+        set(mtmd_lib "")
+    endif()
+    if(NOT EXISTS "${omp_lib}")
+        set(omp_lib "")
+    endif()
+    if(NOT EXISTS "${llama_android_lib}")
+        set(llama_android_lib "")
+    endif()
+
+    target_link_libraries(
+        mlc_llm_android
+        ${log-lib}
+        ${android-lib}
+        ${jnigraphics-lib}
+        ${dl-lib}
+        ${llama_lib}
+        ${ggml_base_lib}
+        ${ggml_cpu_lib}
+    )
+
+    if(mtmd_lib AND NOT mtmd_lib STREQUAL "")
+        target_link_libraries(mlc_llm_android ${mtmd_lib})
+    endif()
+    if(omp_lib AND NOT omp_lib STREQUAL "")
+        target_link_libraries(mlc_llm_android ${omp_lib})
+    endif()
+    if(llama_android_lib AND NOT llama_android_lib STREQUAL "")
+        target_link_libraries(mlc_llm_android ${llama_android_lib})
+    endif()
+
+    target_compile_definitions(mlc_llm_android PRIVATE
+        LLAMA_RUNTIME_ENABLED=1
+    )
+else()
+    target_link_libraries(
+        mlc_llm_android
+        ${log-lib}
+        ${android-lib}
+        ${jnigraphics-lib}
+        ${dl-lib}
+    )
+
+    target_compile_definitions(mlc_llm_android PRIVATE
+        MLC_RUNTIME_ENABLED=1
+    )
+endif()
+
 target_compile_options(
     mlc_llm_android
     PRIVATE
@@ -85,23 +130,3 @@ target_compile_options(
     -Werror=return-type
     -fvisibility=hidden
 )
-
-# Define that we're using real llama.cpp
-target_compile_definitions(mlc_llm_android PRIVATE 
-    LLAMA_CPP_REAL_INFERENCE
-    REAL_JNI
-)
-
-# Strip symbols in release builds
-if(CMAKE_BUILD_TYPE STREQUAL "Release")
-    add_custom_command(
-        TARGET mlc_llm_android
-        POST_BUILD
-        COMMAND ${CMAKE_STRIP} --strip-unneeded $<TARGET_FILE:mlc_llm_android>
-        COMMENT "Stripping debug symbols from release build"
-    )
-endif()
-
-message(STATUS "==============================================")
-message(STATUS "✅ Configuration complete - REAL inference enabled")
-message(STATUS "==============================================")

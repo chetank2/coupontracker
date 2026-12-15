@@ -3,7 +3,6 @@ package com.example.coupontracker.util
 import android.content.Context
 import android.os.Build
 import android.util.Log
-import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -16,7 +15,7 @@ import javax.inject.Singleton
  */
 @Singleton
 class ExtractionTelemetryService @Inject constructor(
-    @ApplicationContext private val context: Context
+    private val context: Context
 ) {
     
     companion object {
@@ -112,6 +111,38 @@ class ExtractionTelemetryService @Inject constructor(
         }
     }
     
+    fun trackStrategySelection(
+        requestedStrategy: String,
+        activeStrategy: String,
+        allowed: Boolean,
+        reason: String?,
+        advancedEnabled: Boolean
+    ) {
+        telemetryScope.launch {
+            try {
+                val event = JSONObject().apply {
+                    put("event", "strategy_selection")
+                    put("requested", requestedStrategy)
+                    put("active", activeStrategy)
+                    put("allowed", allowed)
+                    put("advanced_enabled", advancedEnabled)
+                    reason?.let { put("reason", it) }
+                    put("device_info", getDeviceInfo())
+                    put("timestamp", System.currentTimeMillis())
+                }
+
+                Log.d(
+                    TAG,
+                    "Strategy selection: requested=$requestedStrategy active=$activeStrategy allowed=$allowed reason=${reason ?: "none"}"
+                )
+
+                // analyticsService.track(event)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error tracking strategy selection", e)
+            }
+        }
+    }
+
     /**
      * Track native library state at boot
      */
@@ -132,6 +163,62 @@ class ExtractionTelemetryService @Inject constructor(
                 
             } catch (e: Exception) {
                 Log.e(TAG, "Error tracking native state", e)
+            }
+        }
+    }
+
+    /**
+     * Track an OCR fallback decision. `triggered=true` means Tesseract ran;
+     * `false` means MLKit alone was sufficient.
+     */
+    fun recordOcrFallback(reason: String, triggered: Boolean) {
+        telemetryScope.launch {
+            try {
+                val event = JSONObject().apply {
+                    put("event", "ocr_fallback")
+                    put("reason", reason)
+                    put("triggered", triggered)
+                }
+                Log.d(TAG, "OCR fallback: reason=$reason triggered=$triggered")
+                // Event emission to the real sink would happen here if wired.
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to record OCR fallback", e)
+            }
+        }
+    }
+
+    /**
+     * Track an OCR fallback engine failure.
+     */
+    fun recordOcrFallbackFailure(reason: String, exceptionName: String) {
+        telemetryScope.launch {
+            try {
+                Log.w(TAG, "OCR fallback failed: reason=$reason ex=$exceptionName")
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to record OCR fallback failure", e)
+            }
+        }
+    }
+
+    fun trackMultiCouponDetectorState(
+        state: MultiCouponDetectorState,
+        reason: String? = null
+    ) {
+        telemetryScope.launch {
+            try {
+                val event = JSONObject().apply {
+                    put("event", "multi_coupon_detector_state")
+                    put("state", state.name)
+                    reason?.let { put("reason", it) }
+                    put("device_info", getDeviceInfo())
+                    put("timestamp", System.currentTimeMillis())
+                }
+
+                Log.i(TAG, "Multi-coupon detector state=$state reason=${reason ?: "none"}")
+
+                // analyticsService.track(event)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error tracking multi-coupon detector state", e)
             }
         }
     }
@@ -166,4 +253,10 @@ enum class NativeState {
     REAL,      // Native library loaded and functional
     MOCK,      // Using mock implementation (library not available)
     MISSING    // Library completely missing
+}
+
+enum class MultiCouponDetectorState {
+    ENABLED,
+    DISABLED,
+    STUB
 }

@@ -6,6 +6,8 @@ import com.example.coupontracker.data.model.FieldType
 import com.example.coupontracker.ocr.OcrEngine
 import com.example.coupontracker.util.IndianDateParser
 import com.example.coupontracker.util.IndianCurrencyParser
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.*
 import javax.inject.Inject
 import javax.inject.Singleton
@@ -120,7 +122,8 @@ class UniversalFieldDetector @Inject constructor(
         val candidates = mutableListOf<ExtractionCandidate>()
         
         // Use enhanced Indian date parser
-        val parseResult = IndianDateParser.extractExpiryFromText(text)
+        val baseDate = context.baseLocalDate()
+        val parseResult = IndianDateParser.extractExpiryFromText(text, baseDate)
         if (parseResult.date != null) {
             candidates.add(
                 ExtractionCandidate(
@@ -135,7 +138,7 @@ class UniversalFieldDetector @Inject constructor(
         // Look for dates in specific regions
         layout.expiryRegion?.let { region ->
             val regionText = extractTextFromRegion(image, region)
-            val regionParseResult = IndianDateParser.extractExpiryFromText(regionText)
+            val regionParseResult = IndianDateParser.extractExpiryFromText(regionText, baseDate)
             if (regionParseResult.date != null && regionParseResult.confidence > parseResult.confidence) {
                 candidates.add(
                     ExtractionCandidate(
@@ -159,6 +162,14 @@ class UniversalFieldDetector @Inject constructor(
             .sortedByDescending { it.confidence }
     }
 
+    private fun ExtractionContext.baseLocalDate(): LocalDate {
+        return captureTimestamp
+            ?.toInstant()
+            ?.atZone(ZoneId.of("Asia/Kolkata"))
+            ?.toLocalDate()
+            ?: LocalDate.now()
+    }
+
     /**
      * Detect cashback amounts using universal currency parsing
      */
@@ -170,6 +181,7 @@ class UniversalFieldDetector @Inject constructor(
     ): List<ExtractionCandidate> {
         
         val candidates = mutableListOf<ExtractionCandidate>()
+        val normalizedText = normalizeCurrencyGlyphs(text)
         
         // Extract all potential amounts from text
         val amountPatterns = listOf(
@@ -182,12 +194,12 @@ class UniversalFieldDetector @Inject constructor(
         )
         
         for (pattern in amountPatterns) {
-            pattern.findAll(text).forEach { match ->
+            pattern.findAll(normalizedText).forEach { match ->
                 val amountText = match.value
                 val parsedAmount = IndianCurrencyParser.parseAmount(amountText)
                 
                 if (parsedAmount != null && parsedAmount > 0) {
-                    val confidence = calculateAmountConfidence(match, text)
+                    val confidence = calculateAmountConfidence(match, normalizedText)
                     candidates.add(
                         ExtractionCandidate(
                             text = amountText,
@@ -378,18 +390,48 @@ class UniversalFieldDetector @Inject constructor(
         var confidence = 0.5f
         
         // Boost confidence based on context
-        val beforeText = fullText.substring(0, match.range.first).takeLast(20).lowercase()
-        val afterText = fullText.substring(match.range.last + 1).take(20).lowercase()
+        val beforeText = fullText.substring(0, match.range.first).takeLast(40).lowercase()
+        val afterText = fullText.substring(match.range.last + 1).take(40).lowercase()
+        val windowText = "$beforeText ${match.value.lowercase()} $afterText"
         
         if (beforeText.contains("get") || beforeText.contains("save") || beforeText.contains("flat")) {
             confidence += 0.2f
+        }
+
+        if (match.value.contains("₹") || match.value.contains("rs", ignoreCase = true)) {
+            confidence += 0.15f
         }
         
         if (afterText.contains("off") || afterText.contains("cashback") || afterText.contains("discount")) {
             confidence += 0.2f
         }
+
+        if (afterText.contains(" on ") || afterText.contains(" at ")) {
+            confidence += 0.1f
+        }
+
+        if (windowText.contains("extra") || windowText.contains("additional") || windowText.contains("upto") || windowText.contains("up to")) {
+            confidence -= 0.15f
+        }
+
+        if (windowText.contains("bank") ||
+            windowText.contains("card") ||
+            windowText.contains("hdfc") ||
+            windowText.contains("axis") ||
+            windowText.contains("icici") ||
+            windowText.contains("sbi") ||
+            windowText.contains("payment")
+        ) {
+            confidence -= 0.2f
+        }
         
-        return confidence.coerceAtMost(1.0f)
+        return confidence.coerceIn(0f, 1.0f)
+    }
+
+    private fun normalizeCurrencyGlyphs(text: String): String {
+        return text.replace(Regex("""(?i)(?<![A-Z0-9])z\s*(?=\d{2,}(?:[,\d]*)(?:\b|\s))""")) {
+            "₹"
+        }
     }
     
     private fun calculateStoreNameConfidence(storeName: String, fullText: String): Float {
@@ -492,5 +534,18 @@ enum class ExtractionSource {
 data class ExtractionContext(
     val brandHint: String? = null,
     val categoryHint: String? = null,
-    val previousSuccesses: List<String> = emptyList()
+    val previousSuccesses: List<String> = emptyList(),
+    val cleanedOcrText: String? = null,
+    val originalOcrText: String? = null,
+    val ocrBlocks: List<com.example.coupontracker.extraction.TextBlock> = emptyList(),
+    /** Durable source URI, when one exists. Never synthesize this from a Bitmap identity. */
+    val sourceImageUri: String? = null,
+    val captureTimestamp: Date? = null,
+    val sessionId: String? = null,
+    val candidateId: String? = null,
+    val ownershipProof: com.example.coupontracker.extraction.ownership.OwnershipProof? = null,
+    val cropBounds: com.example.coupontracker.extraction.candidate.PixelBounds? = null,
+    val sourceWidth: Int? = null,
+    val sourceHeight: Int? = null,
+    val authoritativeCandidateMode: Boolean = false
 )

@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "fixtures": [
+    {
+      "id": "single_youtube_card",
+      "path": "coupon-training/data_collection/raw_images/other/other_20250503_j7vwu58i.png",
+      "sha256": "62e58c00c340c5749091c4f04eb8c321869e88ebb5cd23770b6c11b6bb2e7d75",
+      "topology": "SINGLE_CARD",
+      "minimumCandidateCount": 1,
+      "requireCrop": true,
+      "requireCandidateEvidence": true,
+      "expectedOutcome": "REVIEW_REQUIRED",
+      "allowCouponCommit": false,
+      "expectedSurfaces": [
+        {
+          "regionType": "CARD",
+          "completeness": "COMPLETE",
+          "bounds": { "left": 0.06, "top": 0.05, "right": 0.94, "bottom": 0.66 },
+          "minimumIoU": 0.30
+        }
+      ]
+    },
+    {
+      "id": "multi_amazon_grid",
+      "path": "coupon-training/web_ui/static/uploads/9280a622-e2e1-42f6-a298-74861c5b5337.jpeg",
+      "sha256": "6ae606f9832e32d681f3bb19e06dbfdb9d995286f6e611174f0bb67931d53356",
+      "topology": "MULTI_CARD_GRID",
+      "minimumCandidateCount": 6,
+      "requireCrop": true,
+      "requireCandidateEvidence": true,
+      "expectedOutcome": "REVIEW_REQUIRED",
+      "allowCouponCommit": false,
+      "expectedSurfaces": [
+        { "regionType": "CARD", "completeness": "COMPLETE", "bounds": { "left": 0.06, "top": 0.10, "right": 0.48, "bottom": 0.36 }, "minimumIoU": 0.25 },
+        { "regionType": "CARD", "completeness": "COMPLETE", "bounds": { "left": 0.51, "top": 0.10, "right": 0.93, "bottom": 0.36 }, "minimumIoU": 0.25 },
+        { "regionType": "CARD", "completeness": "COMPLETE", "bounds": { "left": 0.06, "top": 0.37, "right": 0.48, "bottom": 0.64 }, "minimumIoU": 0.25 },
+        { "regionType": "CARD", "completeness": "COMPLETE", "bounds": { "left": 0.51, "top": 0.37, "right": 0.93, "bottom": 0.64 }, "minimumIoU": 0.25 },
+        { "regionType": "CARD", "completeness": "COMPLETE", "bounds": { "left": 0.06, "top": 0.65, "right": 0.48, "bottom": 0.91 }, "minimumIoU": 0.25 },
+        { "regionType": "CARD", "completeness": "COMPLETE", "bounds": { "left": 0.51, "top": 0.65, "right": 0.93, "bottom": 0.91 }, "minimumIoU": 0.25 }
+      ]
+    },
+    {
+      "id": "multi_dark_reward_grid",
+      "path": "coupon-training/web_ui/static/uploads/dd29f192-47a0-4c2a-91ff-3ebfe388a0db.jpeg",
+      "sha256": "f6ef69381616d65a41c0d8bcc54ce0d88f95d10bbc36fab7da34093e36370c1e",
+      "topology": "MULTI_CARD_GRID",
+      "minimumCandidateCount": 4,
+      "requireCrop": true,
+      "requireCandidateEvidence": true,
+      "expectedOutcome": "REVIEW_REQUIRED",
+      "allowCouponCommit": false,
+      "expectedSurfaces": [
+        { "regionType": "CARD", "completeness": "COMPLETE", "bounds": { "left": 0.04, "top": 0.23, "right": 0.48, "bottom": 0.49 }, "minimumIoU": 0.25 },
+        { "regionType": "CARD", "completeness": "COMPLETE", "bounds": { "left": 0.52, "top": 0.23, "right": 0.96, "bottom": 0.49 }, "minimumIoU": 0.25 },
+        { "regionType": "CARD", "completeness": "COMPLETE", "bounds": { "left": 0.04, "top": 0.51, "right": 0.48, "bottom": 0.76 }, "minimumIoU": 0.25 },
+        { "regionType": "CARD", "completeness": "COMPLETE", "bounds": { "left": 0.52, "top": 0.51, "right": 0.96, "bottom": 0.76 }, "minimumIoU": 0.25 }
+      ]
+    }
+  ]
+}

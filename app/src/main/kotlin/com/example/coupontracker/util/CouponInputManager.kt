@@ -2,40 +2,45 @@ package com.example.coupontracker.util
 
 import android.content.ContentResolver
 import android.content.Context
-import android.content.Intent
 import android.database.ContentObserver
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
-import android.graphics.pdf.PdfRenderer
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
-import android.os.ParcelFileDescriptor
 import android.provider.MediaStore
 import android.util.Log
-import android.webkit.MimeTypeMap
-import androidx.core.content.FileProvider
 import com.example.coupontracker.data.model.Coupon
-import com.google.mlkit.vision.barcode.BarcodeScanner
-import com.google.mlkit.vision.barcode.BarcodeScannerOptions
-import com.google.mlkit.vision.barcode.BarcodeScanning
-import com.google.mlkit.vision.barcode.common.Barcode
-import com.google.mlkit.vision.common.InputImage
+import com.example.coupontracker.data.local.CouponProcessingSession
+import com.example.coupontracker.data.local.CouponProcessingSessionDao
+import com.example.coupontracker.domain.processing.CandidatePipelineMode
+import com.example.coupontracker.domain.processing.CandidatePipelineModeProvider
+import com.example.coupontracker.domain.processing.CouponProcessingCoordinator
+import com.example.coupontracker.domain.processing.CouponProcessingResult
+import com.example.coupontracker.domain.processing.CouponProcessingSnapshot
+import com.example.coupontracker.domain.processing.SourceType
+import com.example.coupontracker.domain.policy.CouponProductVisibilityPolicy
+import com.example.coupontracker.data.util.DescriptionUtils
+import com.example.coupontracker.extraction.capture.CouponBarcodeProcessor
+import com.example.coupontracker.extraction.capture.CouponBitmapPreflightProcessor
+import com.example.coupontracker.extraction.capture.CouponBitmapPreflightResult
+import com.example.coupontracker.extraction.capture.CouponUriInputProcessor
+import com.example.coupontracker.extraction.capture.CouponUrlProcessor
+import com.example.coupontracker.extraction.capture.OcrFirstCouponExtractor
+import com.example.coupontracker.extraction.capture.NoTrustedCouponExtractionException
+import com.example.coupontracker.extraction.MultiCouponExtractionService
+import com.example.coupontracker.extraction.MultiCouponExtractionService.CouponWithConfidence
+import com.example.coupontracker.domain.usecase.PreSaveVisualOwnershipUseCase
+import com.example.coupontracker.ml.ScreenshotClassifier
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.flow.Flow
 import java.io.File
-import java.io.FileOutputStream
-import java.io.IOException
-import java.io.InputStream
-import java.net.HttpURLConnection
-import java.net.URL
-import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import kotlin.math.abs
-import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 internal const val EXPIRY_FALLBACK_TOLERANCE_MS = 5_000L
@@ -65,36 +70,151 @@ private fun areWithinTolerance(first: Date, second: Date): Boolean {
     return abs(first.time - second.time) <= EXPIRY_FALLBACK_TOLERANCE_MS
 }
 
+private fun formatCurrency(amount: Double): String {
+    val rounded = if (amount % 1.0 == 0.0) {
+        amount.toLong().toString()
+    } else {
+        String.format(Locale.US, "%.2f", amount)
+    }
+    return "₹$rounded"
+}
+
+private fun buildDescriptionFromInfo(info: CouponInfo): String {
+    val segments = linkedSetOf<String>()
+
+    if (info.description.isNotBlank()) {
+        segments += info.description.trim()
+    }
+
+    info.cashbackDetail?.takeIf { it.isNotBlank() }?.let { detail ->
+        val formatted = DescriptionUtils.formatCashbackDetail(detail) ?: detail.trim()
+        segments += formatted
+    }
+
+    info.minimumPurchase?.takeIf { it > 0 }?.let {
+        segments += "Minimum purchase: ${formatCurrency(it)}"
+    }
+
+    info.maximumDiscount?.takeIf { it > 0 }?.let {
+        segments += "Maximum discount: ${formatCurrency(it)}"
+    }
+
+    info.category?.takeIf { it.isNotBlank() }?.let {
+        segments += "Category: ${it.trim()}"
+    }
+
+    info.paymentMethod?.takeIf { it.isNotBlank() }?.let {
+        segments += "Payment method: ${it.trim()}"
+    }
+
+    info.platformType?.takeIf { it.isNotBlank() }?.let {
+        segments += "Platform: ${it.trim()}"
+    }
+
+    info.usageLimit?.takeIf { it > 0 }?.let {
+        segments += "Usage limit: $it"
+    }
+
+    info.rating?.takeIf { it.isNotBlank() }?.let {
+        segments += "Rating: ${it.trim()}"
+    }
+
+    info.status?.takeIf { it.isNotBlank() && !it.equals(com.example.coupontracker.data.model.Coupon.Status.ACTIVE, ignoreCase = true) }?.let {
+        segments += "Status: ${it.trim()}"
+    }
+
+    if (segments.isEmpty()) {
+        return "No description"
+    }
+
+    return segments.joinToString(separator = "\n")
+}
+
+sealed interface CouponImageIntakeResult {
+    data class LegacyCoupon(val coupon: Coupon) : CouponImageIntakeResult
+    data object NoCoupon : CouponImageIntakeResult
+    data class CandidateSession(
+        val processing: CouponProcessingResult
+    ) : CouponImageIntakeResult
+}
+
+internal enum class CandidateIntakeRoute {
+    LEGACY_ONLY,
+    LEGACY_THEN_SHADOW,
+    CANDIDATE_ONLY
+}
+
+internal fun candidateIntakeRoute(
+    configuredMode: CandidatePipelineMode,
+    effectiveMode: CandidatePipelineMode
+): CandidateIntakeRoute = when {
+    configuredMode == CandidatePipelineMode.OFF || effectiveMode == CandidatePipelineMode.OFF ->
+        CandidateIntakeRoute.LEGACY_ONLY
+    effectiveMode.isAuthoritative -> CandidateIntakeRoute.CANDIDATE_ONLY
+    else -> CandidateIntakeRoute.LEGACY_THEN_SHADOW
+}
+
+internal fun CandidateIntakeRoute.allowsForegroundModelAssistance(): Boolean =
+    this != CandidateIntakeRoute.LEGACY_THEN_SHADOW
+
 /**
  * Manager class for handling various coupon input methods
  */
 class CouponInputManager(
     private val context: Context,
-    private val imageProcessor: ImageProcessor
+    private val imageProcessor: ImageProcessor,
+    private val multiCouponExtractionService: MultiCouponExtractionService?,
+    private val ocrFirstCouponExtractor: OcrFirstCouponExtractor,
+    private val preSaveVisualOwnershipUseCase: PreSaveVisualOwnershipUseCase,
+    private val processingSessionDao: CouponProcessingSessionDao,
+    private val couponProcessingCoordinator: CouponProcessingCoordinator,
+    private val candidatePipelineModeProvider: CandidatePipelineModeProvider,
+    private val mediaIntakeOrchestrator: com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator
 ) {
 
     companion object {
         private const val TAG = "CouponInputManager"
-        private const val TEMP_FILE_PREFIX = "coupon_"
-        private const val TEMP_FILE_SUFFIX_IMAGE = ".jpg"
-        private const val TEMP_FILE_SUFFIX_PDF = ".pdf"
         private const val SCREENSHOTS_FOLDER = "Screenshots"
+        private const val MULTI_COUPON_THRESHOLD = 2 // Minimum coupons to trigger multi-extraction
+        private const val MULTI_COUPON_SESSION_LIMIT = 10
+        private const val LEGACY_PIPELINE_VERSION = "legacy-v1"
+        private const val STATUS_RUNNING = "RUNNING"
+        private const val STATUS_EXTRACTED = "EXTRACTED"
+        private const val STATUS_FAILED = "FAILED"
     }
     private val contentResolver: ContentResolver = context.contentResolver
-    private val uriPersistenceManager = UriPersistenceManager(context)
-    private var screenshotObserver: ContentObserver? = null
+    private val uriInputProcessor by lazy {
+        CouponUriInputProcessor(context) { bitmap, captureTimestamp, allowModelAssistance ->
+            processCouponFromBitmap(bitmap, captureTimestamp, allowModelAssistance)
+        }
+    }
+    private val urlProcessor by lazy { CouponUrlProcessor(context) }
 
-    // Barcode scanner options
-    private val barcodeOptions = BarcodeScannerOptions.Builder()
-        .setBarcodeFormats(
-            Barcode.FORMAT_QR_CODE,
-            Barcode.FORMAT_AZTEC,
-            Barcode.FORMAT_DATA_MATRIX,
-            Barcode.FORMAT_PDF417
+    data class PendingMultiCouponResult(
+        val sessionId: String,
+        val screenshotType: ScreenshotClassifier.ScreenshotType,
+        val totalDetected: Int,
+        val totalExtracted: Int,
+        val totalFiltered: Int,
+        val coupons: List<CouponWithConfidence>,
+        val sourceImageUri: String?,
+        val captureTimestamp: Date?
+    )
+
+    private val multiCouponSessions = LinkedHashMap<String, PendingMultiCouponResult>()
+    private val sessionIdBySourceUri = ConcurrentHashMap<String, String>()
+    
+    private val bitmapPreflightProcessor by lazy {
+        CouponBitmapPreflightProcessor(
+            context = context,
+            multiCouponExtractionService = multiCouponExtractionService,
+            ocrFirstCouponExtractor = ocrFirstCouponExtractor,
+            preSaveVisualOwnershipUseCase = preSaveVisualOwnershipUseCase
         )
-        .build()
-
-    private val barcodeScanner: BarcodeScanner = BarcodeScanning.getClient(barcodeOptions)
+    }
+    private val barcodeProcessor by lazy { CouponBarcodeProcessor() }
+    
+    private var screenshotObserver: ContentObserver? = null
 
     /**
      * Process an image URI and extract coupon information
@@ -102,30 +222,18 @@ class CouponInputManager(
      * @return The extracted coupon information
      */
     suspend fun processCouponFromImageUri(imageUri: Uri): Coupon {
-        return withContext(Dispatchers.IO) {
-            try {
-                Log.d(TAG, "Processing coupon from image URI: $imageUri")
-
-                // Check if this is a PDF
-                if (isPdfFile(imageUri)) {
-                    return@withContext processPdfUri(imageUri)
-                }
-
-                // Extract capture timestamp before processing
-                val captureTimestamp = ImageMetadataExtractor.extractCaptureTimestamp(context, imageUri)
-                if (captureTimestamp != null) {
-                    Log.d(TAG, "Extracted capture timestamp: $captureTimestamp")
-                } else {
-                    Log.w(TAG, "No capture timestamp found, using fallback")
-                }
-                
-                // Process as a regular image with capture timestamp
-                val bitmap = loadBitmapFromUri(imageUri)
-                return@withContext processCouponFromBitmap(bitmap, captureTimestamp)
-            } catch (e: Exception) {
-                Log.e(TAG, "Error processing coupon from image URI", e)
-                throw e
-            }
+        return when (
+            val result = processImageIntake(
+                imageUri = imageUri,
+                sourceType = SourceType.IMAGE_URI,
+                persistLegacyImage = false
+            )
+        ) {
+            is CouponImageIntakeResult.LegacyCoupon -> result.coupon
+            is CouponImageIntakeResult.CandidateSession -> error(
+                "Candidate session ${result.processing.sessionId} owns this authoritative intake"
+            )
+            CouponImageIntakeResult.NoCoupon -> error("No trusted coupon was extracted")
         }
     }
 
@@ -135,29 +243,167 @@ class CouponInputManager(
      * @return The extracted coupon information with persisted image URI
      */
     suspend fun processCouponFromImageUriWithPersistence(imageUri: Uri): Coupon {
-        return withContext(Dispatchers.IO) {
-            try {
-                Log.d(TAG, "Processing and persisting coupon from image URI: $imageUri")
+        return when (
+            val result = processImageIntake(
+                imageUri = imageUri,
+                sourceType = SourceType.IMAGE_URI,
+                persistLegacyImage = true
+            )
+        ) {
+            is CouponImageIntakeResult.LegacyCoupon -> result.coupon
+            is CouponImageIntakeResult.CandidateSession -> error(
+                "Candidate session ${result.processing.sessionId} owns this authoritative intake"
+            )
+            CouponImageIntakeResult.NoCoupon -> error("No trusted coupon was extracted")
+        }
+    }
 
-                // First persist the URI to app storage
-                val persistedUri = uriPersistenceManager.persistUri(imageUri)
-                if (persistedUri == null) {
-                    Log.w(TAG, "Failed to persist URI, using original: $imageUri")
-                }
+    suspend fun processImageIntake(
+        imageUri: Uri,
+        sourceType: SourceType,
+        persistLegacyImage: Boolean = true
+    ): CouponImageIntakeResult {
+        val mode = candidatePipelineModeProvider.current()
+        val route = candidateIntakeRoute(
+            configuredMode = mode,
+            effectiveMode = candidatePipelineModeProvider.effectiveCurrent()
+        )
+        if (route == CandidateIntakeRoute.CANDIDATE_ONLY) {
+            val submission = mediaIntakeOrchestrator.prepare(
+                listOf(com.example.coupontracker.data.processing.CouponMediaInput(imageUri, sourceType))
+            )
+            val candidateSession = mediaIntakeOrchestrator.processClaimed(submission.batchId).single()
+            return CouponImageIntakeResult.CandidateSession(
+                candidateSession
+            )
+        }
 
-                // Process the coupon (use original URI for processing)
-                val coupon = processCouponFromImageUri(imageUri)
-
-                // Return coupon with persisted URI
-                return@withContext coupon.copy(
-                    imageUri = (persistedUri ?: imageUri).toString()
+        return try {
+            val legacyCoupon = try {
+                processLegacyImage(
+                    imageUri = imageUri,
+                    persistImage = persistLegacyImage,
+                    sourceType = sourceType,
+                    mode = mode,
+                    allowModelAssistance = route.allowsForegroundModelAssistance()
                 )
-            } catch (e: Exception) {
-                Log.e(TAG, "Error processing coupon from image URI with persistence", e)
-                throw e
+            } catch (blocked: NoTrustedCouponExtractionException) {
+                Log.i(TAG, "Intake completed without a coupon: ${blocked.message}")
+                return CouponImageIntakeResult.NoCoupon
+            }
+            if (CouponProductVisibilityPolicy.isUserCoupon(legacyCoupon)) {
+                CouponImageIntakeResult.LegacyCoupon(legacyCoupon)
+            } else {
+                CouponImageIntakeResult.NoCoupon
+            }
+        } finally {
+            // Shadow diagnostics must never enter the single-device Gemma queue ahead of
+            // the user-facing legacy writer. Starting shadow after the foreground result
+            // preserves comparison coverage without making capture wait behind itself.
+            if (route == CandidateIntakeRoute.LEGACY_THEN_SHADOW) {
+                val submission = mediaIntakeOrchestrator.prepare(
+                    listOf(com.example.coupontracker.data.processing.CouponMediaInput(imageUri, sourceType))
+                )
+                mediaIntakeOrchestrator.processClaimed(submission.batchId)
             }
         }
     }
+
+    private suspend fun processLegacyImage(
+        imageUri: Uri,
+        persistImage: Boolean,
+        sourceType: SourceType,
+        mode: CandidatePipelineMode,
+        allowModelAssistance: Boolean
+    ): Coupon {
+        val now = System.currentTimeMillis()
+        val session = CouponProcessingSession(
+            sessionId = UUID.randomUUID().toString(),
+            sourceUri = imageUri.toString(),
+            sourceType = sourceType.name,
+            status = STATUS_RUNNING,
+            pipelineVersion = LEGACY_PIPELINE_VERSION,
+            configuredMode = mode.name,
+            effectiveMode = mode.name,
+            rolloutMode = mode.name,
+            lastCompletedStage = "LEGACY_EXTRACTION",
+            totalItems = 1,
+            metadataJson = "{\"intake\":\"coupon_input_manager\"}",
+            createdAt = now,
+            updatedAt = now
+        )
+        val sessionRecorded = runCatching { processingSessionDao.insert(session) }
+            .onFailure { error ->
+                Log.w(TAG, "Processing-session recording failed; continuing intake", error)
+            }
+            .isSuccess
+        Log.i(
+            TAG,
+            "COUPON_INTAKE_ROUTE sessionId=${session.sessionId} sourceType=${sourceType.name} " +
+                "configuredMode=${mode.name} effectiveMode=${mode.name} " +
+                "pipelineVersion=$LEGACY_PIPELINE_VERSION route=LEGACY"
+        )
+        return try {
+            val coupon = if (persistImage) {
+                uriInputProcessor.processImageUriWithPersistence(imageUri, allowModelAssistance)
+            } else {
+                uriInputProcessor.processImageUri(imageUri, allowModelAssistance)
+            }
+            val completedAt = System.currentTimeMillis()
+            if (sessionRecorded) {
+                runCatching {
+                    processingSessionDao.update(
+                        session.copy(
+                            status = STATUS_EXTRACTED,
+                            processedItems = 1,
+                            persistedCouponCount = 0,
+                            metadataJson = "{\"intake\":\"coupon_input_manager\",\"couponPersisted\":false}",
+                            updatedAt = completedAt,
+                            completedAt = completedAt
+                        )
+                    )
+                }.onFailure { error ->
+                    Log.w(TAG, "Processing-session completion recording failed", error)
+                }
+            }
+            coupon
+        } catch (error: Throwable) {
+            val completedAt = System.currentTimeMillis()
+            if (sessionRecorded) {
+                runCatching {
+                    processingSessionDao.update(
+                        session.copy(status = STATUS_FAILED, failureReason = error.message?.take(500), updatedAt = completedAt, completedAt = completedAt)
+                    )
+                }.onFailure { sessionError ->
+                    Log.w(TAG, "Processing-session failure recording failed", sessionError)
+                }
+            }
+            throw error
+        }
+    }
+
+    /**
+     * Shared candidate-first adapter for scanner, gallery, Smart Capture,
+     * share, batch, and rendered PDF-page inputs. OFF does no candidate work;
+     * SHADOW and authoritative modes return a durable session immediately.
+     */
+    suspend fun startCandidateProcessing(
+        sourceUri: Uri,
+        sourceType: SourceType
+    ): CouponProcessingResult? {
+        val mode = candidatePipelineModeProvider.current()
+        if (mode == CandidatePipelineMode.OFF) return null
+        val submission = mediaIntakeOrchestrator.prepare(
+            listOf(com.example.coupontracker.data.processing.CouponMediaInput(sourceUri, sourceType))
+        )
+        return mediaIntakeOrchestrator.processClaimed(submission.batchId).single()
+    }
+
+    fun isCandidatePipelineAuthoritative(): Boolean =
+        candidatePipelineModeProvider.effectiveCurrent().isAuthoritative
+
+    fun observeCandidateProcessing(sessionId: String): Flow<CouponProcessingSnapshot> =
+        couponProcessingCoordinator.observe(sessionId)
 
     /**
      * Process a bitmap and extract coupon information
@@ -165,93 +411,46 @@ class CouponInputManager(
      * @param captureTimestamp The timestamp when the image was captured (for relative date calculations)
      * @return The extracted coupon information
      */
-    suspend fun processCouponFromBitmap(bitmap: Bitmap, captureTimestamp: Date? = null): Coupon {
+    suspend fun processCouponFromBitmap(
+        bitmap: Bitmap,
+        captureTimestamp: Date? = null,
+        allowModelAssistance: Boolean = true
+    ): Coupon {
         return withContext(Dispatchers.IO) {
             try {
                 Log.d(TAG, "Processing coupon from bitmap")
+                ExtractionLogBuffer.appendInfo(TAG, "Processing coupon from bitmap")
 
-                // Try to scan for barcodes first
-                val barcodeResult = scanForBarcodes(bitmap)
-                if (barcodeResult != null) {
-                    Log.d(TAG, "Barcode detected: ${barcodeResult.rawValue}")
-
-                    // If it's a URL, try to process it
-                    if (barcodeResult.valueType == Barcode.TYPE_URL) {
-                        val url = barcodeResult.url?.url
-                        if (url != null) {
-                            try {
-                                return@withContext processCouponFromUrl(url)
-                            } catch (e: Exception) {
-                                Log.e(TAG, "Failed to process URL from barcode, continuing with image processing", e)
-                            }
-                        }
-                    }
-
-                    // If it's a text value, it might be a coupon code
-                    if (barcodeResult.valueType == Barcode.TYPE_TEXT) {
-                        val code = barcodeResult.rawValue
-                        if (!code.isNullOrBlank()) {
-                            // Create a basic coupon with just the code
-                            return@withContext Coupon(
-                                id = 0,
-                                storeName = "Unknown Store",
-                                description = "Scanned from QR code",
-                                cashbackAmount = 0.0,
-                                expiryDate = null,
-                                redeemCode = code,
-                                imageUri = null,
-                                status = "Active",
-                                createdAt = Date(),
-                                updatedAt = Date()
-                            )
-                        }
-                    }
+                when (
+                    val preflight = bitmapPreflightProcessor.process(
+                        bitmap = bitmap,
+                        imageUri = null,
+                        captureTimestamp = captureTimestamp,
+                        allowModelAssistance = allowModelAssistance
+                    )
+                ) {
+                    CouponBitmapPreflightResult.Continue -> Unit
+                    is CouponBitmapPreflightResult.CouponReady -> return@withContext preflight.coupon
+                    is CouponBitmapPreflightResult.Blocked -> throw NoTrustedCouponExtractionException(preflight.reason)
                 }
 
-                // Process with OCR using capture timestamp
-                val couponInfo = imageProcessor.processImage(bitmap, captureTimestamp)
-                val normalizedExpiry = normalizeExpiryDate(couponInfo.expiryDate, captureTimestamp)
-                if (couponInfo.expiryDate != null && normalizedExpiry == null) {
-                    Log.d(TAG, "Discarding fallback expiry date; treating as unknown")
+                barcodeProcessor.process(bitmap, ::processCouponFromUrl)?.let { barcodeCoupon ->
+                    return@withContext barcodeCoupon
                 }
 
-                // Convert CouponInfo to Coupon
-                val normalizedDiscountType = when (couponInfo.discountType?.uppercase(Locale.ROOT)) {
-                    "PERCENTAGE" -> "percent"
-                    "AMOUNT" -> "amount"
-                    "TEXT" -> "text"
-                    else -> null
-                }
-                val cashbackValueNum = couponInfo.cashbackAmount
-                val category = couponInfo.category?.takeIf { it.isNotBlank() }
-                val status = couponInfo.status?.takeIf { it.isNotBlank() }
-                val paymentMethod = couponInfo.paymentMethod?.takeIf { it.isNotBlank() }
-                val platformType = couponInfo.platformType?.takeIf { it.isNotBlank() }
-                val rating = couponInfo.rating?.takeIf { it.isNotBlank() }
-
-                return@withContext Coupon(
-                    id = 0,
-                    storeName = couponInfo.storeName.ifBlank { "Unknown Store" },
-                    description = couponInfo.description.ifBlank { "No description" },
-                    expiryDate = normalizedExpiry,
-                    cashbackAmount = cashbackValueNum ?: 0.0,
-                    redeemCode = couponInfo.redeemCode,
-                    imageUri = null, // We'll set this later in the ViewModel
-                    category = category,
-                    status = status ?: "Active",
-                    cashbackType = normalizedDiscountType,
-                    cashbackValueNum = cashbackValueNum,
-                    minimumPurchase = couponInfo.minimumPurchase,
-                    maximumDiscount = couponInfo.maximumDiscount,
-                    paymentMethod = paymentMethod,
-                    usageLimit = couponInfo.usageLimit,
-                    platformType = platformType,
-                    rating = rating,
-                    createdAt = Date(),
-                    updatedAt = Date()
+                val extraction = ocrFirstCouponExtractor.extract(
+                    bitmap = bitmap,
+                    imageUri = null,
+                    captureTimestamp = captureTimestamp
                 )
+                ExtractionLogBuffer.appendInfo(
+                    TAG,
+                    "OCR-first extractor returned coupon: store='${extraction.coupon.storeName}', confidence=${extraction.confidence}"
+                )
+                return@withContext extraction.coupon
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing coupon from bitmap", e)
+                ExtractionLogBuffer.appendError(TAG, "Error processing coupon from bitmap", e)
                 throw e
             }
         }
@@ -263,48 +462,29 @@ class CouponInputManager(
      * @return The extracted coupon information
      */
     suspend fun processPdfUri(pdfUri: Uri): Coupon {
-        return withContext(Dispatchers.IO) {
-            try {
-                Log.d(TAG, "Processing coupon from PDF: $pdfUri")
+        return uriInputProcessor.processPdfUri(pdfUri)
+    }
 
-                val parcelFileDescriptor = contentResolver.openFileDescriptor(pdfUri, "r")
-                    ?: throw IOException("Cannot open PDF file")
+    suspend fun startPdfCandidateProcessingAll(
+        pdfUri: Uri
+    ): List<CouponProcessingResult> {
+        val mode = candidatePipelineModeProvider.current()
+        if (mode == CandidatePipelineMode.OFF) return emptyList()
+        val submission = mediaIntakeOrchestrator.prepare(
+            listOf(com.example.coupontracker.data.processing.CouponMediaInput(pdfUri, SourceType.PDF_PAGE))
+        )
+        return mediaIntakeOrchestrator.processClaimed(submission.batchId)
+    }
 
-                val pdfRenderer = PdfRenderer(parcelFileDescriptor)
-
-                // Process the first page
-                if (pdfRenderer.pageCount > 0) {
-                    val page = pdfRenderer.openPage(0)
-
-                    // Create bitmap of appropriate size
-                    val bitmap = Bitmap.createBitmap(
-                        page.width, page.height, Bitmap.Config.ARGB_8888
-                    )
-
-                    // Render the page to the bitmap
-                    page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-
-                    // Close the page
-                    page.close()
-
-                    // Process the bitmap
-                    val coupon = processCouponFromBitmap(bitmap, null) // PDF doesn't have capture timestamp
-
-                    // Close the renderer
-                    pdfRenderer.close()
-                    parcelFileDescriptor.close()
-
-                    return@withContext coupon
-                } else {
-                    pdfRenderer.close()
-                    parcelFileDescriptor.close()
-                    throw IOException("PDF has no pages")
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error processing coupon from PDF", e)
-                throw e
+    suspend fun startCandidateBatch(
+        inputs: List<Pair<Uri, SourceType>>
+    ): List<CouponProcessingResult> {
+        val submission = mediaIntakeOrchestrator.prepare(
+            inputs.map { (uri, source) ->
+                com.example.coupontracker.data.processing.CouponMediaInput(uri, source)
             }
-        }
+        )
+        return mediaIntakeOrchestrator.processClaimed(submission.batchId)
     }
 
     /**
@@ -313,76 +493,11 @@ class CouponInputManager(
      * @return The extracted coupon information
      */
     suspend fun processCouponFromUrl(urlString: String): Coupon {
-        return withContext(Dispatchers.IO) {
-            try {
-                Log.d(TAG, "Processing coupon from URL: $urlString")
-
-                // Download the content from the URL
-                val url = URL(urlString)
-                val connection = url.openConnection() as HttpURLConnection
-                connection.connectTimeout = 10000
-                connection.readTimeout = 15000
-                connection.connect()
-
-                val contentType = connection.contentType ?: ""
-
-                when {
-                    contentType.startsWith("image/") -> {
-                        // Process as image
-                        val inputStream = connection.inputStream
-                        val bitmap = BitmapFactory.decodeStream(inputStream)
-                        inputStream.close()
-                        connection.disconnect()
-
-                        return@withContext processCouponFromBitmap(bitmap, null) // URL-based image doesn't have capture timestamp
-                    }
-                    contentType.startsWith("application/pdf") -> {
-                        // Download PDF to temporary file
-                        val inputStream = connection.inputStream
-                        val tempFile = createTempFile(TEMP_FILE_SUFFIX_PDF)
-
-                        FileOutputStream(tempFile).use { output ->
-                            inputStream.copyTo(output)
-                        }
-
-                        inputStream.close()
-                        connection.disconnect()
-
-                        // Process the PDF
-                        val pdfUri = FileProvider.getUriForFile(
-                            context,
-                            "${context.packageName}.fileprovider",
-                            tempFile
-                        )
-
-                        return@withContext processPdfUri(pdfUri)
-                    }
-                    else -> {
-                        // Try to extract coupon code from URL
-                        val code = extractCouponCodeFromUrl(urlString)
-                        if (code != null) {
-                            return@withContext Coupon(
-                                id = 0,
-                                storeName = extractDomainFromUrl(urlString),
-                                description = "Coupon from URL",
-                                cashbackAmount = 0.0,
-                                expiryDate = null,
-                                redeemCode = code,
-                                imageUri = null,
-                                status = "Active",
-                                createdAt = Date(),
-                                updatedAt = Date()
-                            )
-                        }
-
-                        throw IOException("Unsupported content type: $contentType")
-                    }
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error processing coupon from URL", e)
-                throw e
-            }
-        }
+        return urlProcessor.process(
+            urlString = urlString,
+            processBitmap = { bitmap -> processCouponFromBitmap(bitmap, null) },
+            processPdfUri = { uri -> processPdfUri(uri) }
+        )
     }
 
     /**
@@ -402,67 +517,16 @@ class CouponInputManager(
 
                 // Otherwise, treat as a coupon code
                 return@withContext Coupon(
-                    id = 0,
-                    storeName = "Unknown Store",
+                    storeName = com.example.coupontracker.data.model.Coupon.Defaults.UNKNOWN_STORE,
                     description = "Manual entry",
-                    cashbackAmount = 0.0,
-                    expiryDate = null,
                     redeemCode = text,
                     imageUri = null,
-                    status = "Active",
-                    createdAt = Date(),
-                    updatedAt = Date()
+                    status = com.example.coupontracker.data.model.Coupon.Status.ACTIVE
                 )
             } catch (e: Exception) {
                 Log.e(TAG, "Error processing coupon from text", e)
                 throw e
             }
-        }
-    }
-
-    /**
-     * Process multiple images in batch mode
-     * @param imageUris List of image URIs to process
-     * @return List of extracted coupon information
-     */
-    suspend fun processCouponsInBatch(imageUris: List<Uri>): List<Coupon> {
-        return withContext(Dispatchers.IO) {
-            val results = mutableListOf<Coupon>()
-
-            for (uri in imageUris) {
-                try {
-                    val coupon = processCouponFromImageUri(uri)
-                    results.add(coupon)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error processing image in batch: $uri", e)
-                    // Continue with next image
-                }
-            }
-
-            return@withContext results
-        }
-    }
-
-    /**
-     * Process multiple images in batch mode with URI persistence
-     * @param imageUris List of image URIs to process
-     * @return List of extracted coupon information with persisted image URIs
-     */
-    suspend fun processCouponsInBatchWithPersistence(imageUris: List<Uri>): List<Coupon> {
-        return withContext(Dispatchers.IO) {
-            val results = mutableListOf<Coupon>()
-
-            for (uri in imageUris) {
-                try {
-                    val coupon = processCouponFromImageUriWithPersistence(uri)
-                    results.add(coupon)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error processing image in batch with persistence: $uri", e)
-                    // Continue with next image
-                }
-            }
-
-            return@withContext results
         }
     }
 
@@ -530,211 +594,32 @@ class CouponInputManager(
     }
 
     /**
-     * Handle an intent that might contain a coupon
-     * @param intent The intent to handle
-     * @return The URI of the coupon image/PDF, or null if not found
+     * Convert a stored [Coupon] into a [CouponInfo] snapshot for form prefilling.
      */
-    fun handleIntent(intent: Intent): Uri? {
-        return when (intent.action) {
-            Intent.ACTION_SEND -> {
-                when {
-                    intent.type?.startsWith("image/") == true -> {
-                        intent.getParcelableExtra(Intent.EXTRA_STREAM)
-                    }
-                    intent.type == "application/pdf" -> {
-                        intent.getParcelableExtra(Intent.EXTRA_STREAM)
-                    }
-                    intent.type == "text/plain" -> {
-                        val text = intent.getStringExtra(Intent.EXTRA_TEXT)
-                        if (!text.isNullOrBlank()) {
-                            // If it's a URL, try to download it
-                            if (text.startsWith("http://") || text.startsWith("https://")) {
-                                null // Process URL directly in the ViewModel
-                            } else {
-                                null // Process text directly in the ViewModel
-                            }
-                        } else {
-                            null
-                        }
-                    }
-                    else -> null
-                }
-            }
-            Intent.ACTION_SEND_MULTIPLE -> {
-                if (intent.type?.startsWith("image/") == true) {
-                    val uris = intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM)
-                    uris?.firstOrNull()
-                } else {
-                    null
-                }
-            }
+    fun toCouponInfo(coupon: Coupon): CouponInfo {
+        val cashbackDetail = DescriptionUtils.extractCashbackLine(coupon.description)
+        val discountType = when {
+            cashbackDetail?.contains("%") == true -> "PERCENTAGE"
+            cashbackDetail?.any { it.isDigit() } == true -> "AMOUNT"
             else -> null
         }
-    }
 
-    /**
-     * Get the text from an intent
-     * @param intent The intent to extract text from
-     * @return The text or null if not found
-     */
-    fun getTextFromIntent(intent: Intent): String? {
-        return if (intent.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-            intent.getStringExtra(Intent.EXTRA_TEXT)
-        } else {
-            null
-        }
-    }
-
-    /**
-     * Get multiple image URIs from an intent
-     * @param intent The intent to extract URIs from
-     * @return List of URIs or empty list if not found
-     */
-    fun getMultipleImagesFromIntent(intent: Intent): List<Uri> {
-        return if (intent.action == Intent.ACTION_SEND_MULTIPLE &&
-                  intent.type?.startsWith("image/") == true) {
-            intent.getParcelableArrayListExtra<Uri>(Intent.EXTRA_STREAM) ?: emptyList()
-        } else {
-            emptyList()
-        }
-    }
-
-    /**
-     * Scan a bitmap for barcodes
-     * @param bitmap The bitmap to scan
-     * @return The first barcode found, or null if none
-     */
-    private suspend fun scanForBarcodes(bitmap: Bitmap): Barcode? {
-        return suspendCancellableCoroutine { continuation ->
-            try {
-                val image = InputImage.fromBitmap(bitmap, 0)
-
-                barcodeScanner.process(image)
-                    .addOnSuccessListener { barcodes ->
-                        if (barcodes.isNotEmpty()) {
-                            continuation.resume(barcodes[0])
-                        } else {
-                            continuation.resume(null)
-                        }
-                    }
-                    .addOnFailureListener { e ->
-                        Log.e(TAG, "Barcode scanning failed", e)
-                        continuation.resume(null)
-                    }
-
-                continuation.invokeOnCancellation {
-                    // Clean up resources if needed
-                }
-            } catch (e: Exception) {
-                Log.e(TAG, "Error scanning for barcodes", e)
-                continuation.resume(null)
-            }
-        }
-    }
-
-    /**
-     * Load a bitmap from a URI
-     * @param uri The URI to load
-     * @return The loaded bitmap
-     */
-    private fun loadBitmapFromUri(uri: Uri): Bitmap {
-        val inputStream = contentResolver.openInputStream(uri)
-            ?: throw IOException("Could not open input stream for URI: $uri")
-
-        val bitmap = BitmapFactory.decodeStream(inputStream)
-        inputStream.close()
-
-        if (bitmap == null) {
-            throw IOException("Could not decode bitmap from URI: $uri")
-        }
-
-        return bitmap
-    }
-
-    /**
-     * Check if a URI points to a PDF file
-     * @param uri The URI to check
-     * @return True if it's a PDF, false otherwise
-     */
-    private fun isPdfFile(uri: Uri): Boolean {
-        val mimeType = getMimeType(uri)
-        return mimeType == "application/pdf"
-    }
-
-    /**
-     * Get the MIME type of a URI
-     * @param uri The URI to check
-     * @return The MIME type or null if unknown
-     */
-    private fun getMimeType(uri: Uri): String? {
-        return if (uri.scheme == ContentResolver.SCHEME_CONTENT) {
-            contentResolver.getType(uri)
-        } else {
-            val fileExtension = MimeTypeMap.getFileExtensionFromUrl(uri.toString())
-            MimeTypeMap.getSingleton().getMimeTypeFromExtension(fileExtension.lowercase(Locale.ROOT))
-        }
-    }
-
-    /**
-     * Create a temporary file
-     * @param suffix The file suffix
-     * @return The created file
-     */
-    private fun createTempFile(suffix: String): File {
-        val timeStamp = SimpleDateFormat("yyyyMMdd_HHmmss", Locale.US).format(Date())
-        val storageDir = context.cacheDir
-        return File.createTempFile(
-            TEMP_FILE_PREFIX + timeStamp,
-            suffix,
-            storageDir
+        return CouponInfo(
+            storeName = coupon.storeName,
+            description = coupon.description,
+            expiryDate = coupon.expiryDate,
+            cashbackDetail = cashbackDetail,
+            redeemCode = coupon.redeemCode,
+            category = coupon.category,
+            rating = coupon.rating,
+            status = coupon.status,
+            discountType = discountType,
+            minimumPurchase = coupon.minimumPurchase,
+            maximumDiscount = coupon.maximumDiscount,
+            paymentMethod = coupon.paymentMethod,
+            platformType = coupon.platformType,
+            usageLimit = coupon.usageLimit
         )
-    }
-
-    /**
-     * Extract a coupon code from a URL
-     * @param url The URL to extract from
-     * @return The coupon code or null if not found
-     */
-    private fun extractCouponCodeFromUrl(url: String): String? {
-        // Common URL patterns for coupon codes
-        val patterns = listOf(
-            Regex("[?&]code=([^&]+)"),
-            Regex("[?&]coupon=([^&]+)"),
-            Regex("[?&]voucher=([^&]+)"),
-            Regex("[?&]promo=([^&]+)"),
-            Regex("/coupon/([^/]+)"),
-            Regex("/voucher/([^/]+)")
-        )
-
-        for (pattern in patterns) {
-            val matchResult = pattern.find(url)
-            if (matchResult != null && matchResult.groupValues.size > 1) {
-                return matchResult.groupValues[1]
-            }
-        }
-
-        return null
-    }
-
-    /**
-     * Extract domain name from a URL
-     * @param url The URL to extract from
-     * @return The domain name
-     */
-    private fun extractDomainFromUrl(url: String): String {
-        return try {
-            val uri = java.net.URI(url)
-            val domain = uri.host ?: return "Unknown Store"
-
-            // Remove www. prefix if present
-            if (domain.startsWith("www.")) {
-                domain.substring(4)
-            } else {
-                domain
-            }
-        } catch (e: Exception) {
-            "Unknown Store"
-        }
     }
 
     /**
@@ -742,7 +627,7 @@ class CouponInputManager(
      */
     fun cleanup() {
         stopScreenshotMonitoring()
-        barcodeScanner.close()
+        barcodeProcessor.cleanup()
         imageProcessor.cleanup()
     }
 }

@@ -34,7 +34,7 @@ class DebugLoggerUtil(private val context: Context) {
      */
     suspend fun testVisionApiDirectly(apiKey: String): String = withContext(Dispatchers.IO) {
         try {
-            Log.d(TAG, "Testing Google Vision API directly with key: ${apiKey.take(5)}...")
+            Log.d(TAG, "Testing Google Vision API directly with configured credentials")
             
             // Load test image
             val testImage = BitmapFactory.decodeResource(
@@ -224,4 +224,4 @@ class DebugLoggerUtil(private val context: Context) {
             Log.e(TAG, "Failed to save response to file", e)
         }
     }
-} 
+}

@@ -8,7 +8,7 @@ import android.os.Parcelable
 import android.util.DisplayMetrics
 import android.util.Log
 import androidx.annotation.VisibleForTesting
-// BuildConfig import removed - using direct debug check
+import com.example.coupontracker.BuildConfig
 import com.example.coupontracker.util.BitmapManager
 import com.example.coupontracker.util.CouponInstanceValidator
 import kotlinx.coroutines.runBlocking
@@ -38,7 +38,7 @@ import kotlinx.parcelize.Parcelize
  */
 class TwoStageDetector(
     private val context: Context,
-    private val isDebugBuild: Boolean = false, // Default to release mode
+    private val isDebugBuild: Boolean = BuildConfig.DEBUG,
     initializeOnCreate: Boolean = true
 ) {
     
@@ -55,8 +55,8 @@ class TwoStageDetector(
         private const val STAGE1_MODEL_PATH = "models/multi_coupon/stage1_coupon_detector.tflite"
         private const val STAGE2_MODEL_PATH = "models/multi_coupon/stage2_field_detector.tflite"
         private const val MANIFEST_PATH = "models/multi_coupon/manifest.json"
-        private const val MIN_STAGE1_MODEL_BYTES = 5_000_000L
-        private const val MIN_STAGE2_MODEL_BYTES = 5_000_000L
+        private const val MIN_STAGE1_MODEL_BYTES = 1_000_000L
+        private const val MIN_STAGE2_MODEL_BYTES = 500_000L
     }
     
     // V2: BitmapManager for memory-safe operations
@@ -74,6 +74,7 @@ class TwoStageDetector(
     private var modelManifest: JSONObject? = null
     private var stubMode: Boolean = false
     private var demoMode: Boolean = false
+    private var disabledReason: String? = null
     private val stage1Classes = arrayOf("coupon_complete", "coupon_partial_top", "coupon_partial_bottom")
     private val stage2Classes = arrayOf("code_region", "benefit_region", "expiry_region", "app_region", "terms_region")
     
@@ -95,10 +96,19 @@ class TwoStageDetector(
         // Always assume initialization is incomplete until the end
         isInitialized = false
 
+        val assetStatus = DetectorAssetInspector.inspect(context)
+        if (!assetStatus.isAvailable) {
+            disabledReason = assetStatus.reasonCode
+            stubMode = assetStatus.state == DetectorAssetState.PLACEHOLDER
+            Log.w(TAG, "Two-stage detector unavailable: ${assetStatus.reasonCode}")
+            return
+        }
+
         // Load model manifest
         loadModelManifest()
 
         if (stubMode) {
+            val detail = "manifest stub_mode=true"
             if (isDebugBuild) {
                 Log.w(
                     TAG,
@@ -111,15 +121,11 @@ class TwoStageDetector(
                 isInitialized = true
                 return
             } else {
-                val message = "Two-stage detector manifest is marked stub_mode=true; trained assets are required for production builds."
-                Log.e(TAG, message)
-                throw IllegalStateException(message)
+                disableDetector("manifest_stub_mode", detail)
             }
         }
 
-        // Try to load models, but fallback gracefully if they're placeholders
-        var modelsLoaded = false
-        try {
+        runCatching {
             ModelAssetIntegrity.ensureAssetMinSize(
                 context,
                 STAGE1_MODEL_PATH,
@@ -132,7 +138,19 @@ class TwoStageDetector(
                 MIN_STAGE2_MODEL_BYTES,
                 "stage2"
             )
+        }.onFailure { error ->
+            val message = when (error) {
+                is IllegalArgumentException -> "Two-stage detector assets below minimum size"
+                is IllegalStateException -> "Two-stage detector assets missing or unreadable"
+                else -> "Two-stage detector asset validation failed"
+            }
+            fallbackToStubMode(message, error)
+            return
+        }
 
+        // Try to load models, but fallback gracefully if they're placeholders
+        var modelsLoaded = false
+        try {
             // Load Stage 1 Model (Coupon Detection)
             loadStage1Model()
 
@@ -143,17 +161,9 @@ class TwoStageDetector(
             Log.i(TAG, "Production models loaded successfully")
 
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to load production models (likely placeholders): ${e.message}")
-
-            if (demoMode) {
-                Log.i(TAG, "Demo mode enabled - continuing with placeholder models for synthetic detections")
-                stage1Interpreter = null
-                stage2Interpreter = null
-                modelsLoaded = true // Allow demo mode to work
-            } else {
-                Log.e(TAG, "No demo mode fallback available, initialization failed")
-                throw e
-            }
+            Log.w(TAG, "Failed to load production models: ${e.message}")
+            fallbackToStubMode("Falling back to stub detections", e)
+            return
         }
 
         if (modelsLoaded) {
@@ -189,10 +199,11 @@ class TwoStageDetector(
     
     private fun loadStage1Model() {
         try {
+            validateModelAsset(STAGE1_MODEL_PATH, MIN_STAGE1_MODEL_BYTES)
             val stage1ModelBuffer = FileUtil.loadMappedFile(context, STAGE1_MODEL_PATH)
             stage1Interpreter = Interpreter(stage1ModelBuffer)
             Log.d(TAG, "Stage 1 model loaded successfully")
-            
+
         } catch (e: Exception) {
             Log.e(TAG, "Error loading Stage 1 model", e)
             throw e
@@ -201,14 +212,68 @@ class TwoStageDetector(
     
     private fun loadStage2Model() {
         try {
+            validateModelAsset(STAGE2_MODEL_PATH, MIN_STAGE2_MODEL_BYTES)
             val stage2ModelBuffer = FileUtil.loadMappedFile(context, STAGE2_MODEL_PATH)
             stage2Interpreter = Interpreter(stage2ModelBuffer)
             Log.d(TAG, "Stage 2 model loaded successfully")
-            
+
         } catch (e: Exception) {
             Log.e(TAG, "Error loading Stage 2 model", e)
             throw e
         }
+    }
+
+    private fun validateModelAsset(assetPath: String, minExpectedBytes: Long) {
+        val friendlyName = assetPath.substringAfterLast('/')
+        runCatching {
+            ModelAssetIntegrity.ensureAssetMinSize(context, assetPath, minExpectedBytes, friendlyName)
+        }.getOrElse { error ->
+            Log.e(TAG, "Failed to validate model asset $assetPath", error)
+            throw IllegalStateException("Unable to validate model asset $assetPath", error)
+        }
+    }
+
+    private fun fallbackToStubMode(reason: String, cause: Throwable? = null) {
+        if (!isDebugBuild) {
+            val detail = reason.ifBlank { "unknown_reason" }
+            disableDetector("asset_validation_failed", detail, cause)
+        }
+
+        if (!stubMode) {
+            Log.w(TAG, "Entering stub mode: $reason", cause)
+        } else if (cause != null) {
+            Log.w(TAG, reason, cause)
+        } else {
+            Log.w(TAG, reason)
+        }
+        stubMode = true
+        stage1Interpreter = null
+        stage2Interpreter = null
+        initializeImageProcessors()
+        isInitialized = true
+    }
+
+    private fun disableDetector(reasonCode: String, details: String, cause: Throwable? = null): Nothing {
+        disabledReason = reasonCode
+        val message = "Multi-coupon detector disabled: $details (reason=$reasonCode)"
+        Log.w(TAG, message, cause)
+        throw MultiCouponDetectorDisabledException(reasonCode, message, cause)
+    }
+
+    @Synchronized
+    fun isStubModeActive(): Boolean = stubMode
+
+    @Synchronized
+    fun isOperational(): Boolean = isInitialized && !stubMode && disabledReason == null
+
+    @Synchronized
+    fun assetStatus(): DetectorAssetStatus = if (isOperational()) {
+        DetectorAssetStatus(DetectorAssetState.AVAILABLE, "ASSETS_VALIDATED")
+    } else {
+        DetectorAssetStatus(
+            if (stubMode) DetectorAssetState.PLACEHOLDER else DetectorAssetState.INVALID,
+            disabledReason ?: "DETECTOR_NOT_INITIALIZED"
+        )
     }
     
     private fun initializeImageProcessors() {
@@ -829,6 +894,12 @@ class TwoStageDetector(
         return bitmapManager.getMemoryStats()
     }
 }
+
+class MultiCouponDetectorDisabledException(
+    val reasonCode: String,
+    message: String,
+    cause: Throwable? = null
+) : IllegalStateException(message, cause)
 
 /**
  * Data classes for detection results

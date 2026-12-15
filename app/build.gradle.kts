@@ -1,3 +1,65 @@
+import com.android.build.gradle.api.ApplicationVariant
+import com.android.build.gradle.api.BaseVariantOutput
+import com.android.build.gradle.internal.api.BaseVariantOutputImpl
+import org.gradle.api.Action
+import com.example.build.VersionInfo
+import com.example.build.Versioning
+import java.util.Properties
+
+val versionInfo = rootProject.extra["appVersionInfo"] as VersionInfo
+val keystoreProperties = Properties().apply {
+    val keystorePropertiesFile = rootProject.file("keystore.properties")
+    if (keystorePropertiesFile.exists()) {
+        keystorePropertiesFile.inputStream().use(::load)
+    }
+}
+
+fun parseBooleanProperty(value: String?): Boolean = value?.equals("true", ignoreCase = true) == true
+
+fun stringPropertyOrEnv(name: String, defaultValue: String = ""): String {
+    return (project.findProperty(name) as? String)
+        ?: (keystoreProperties.getProperty(name) as? String)
+        ?: System.getenv(name)
+        ?: defaultValue
+}
+
+fun escapeBuildConfigString(value: String): String {
+    return value
+        .replace("\\", "\\\\")
+        .replace("\"", "\\\"")
+}
+
+val includeGitHash = parseBooleanProperty(project.findProperty("includeGitHash") as? String)
+    || parseBooleanProperty(System.getenv("INCLUDE_GIT_HASH"))
+val galleryAutoSave = project.findProperty("galleryAutoSave") == "true"
+val candidateSingleAutoSaveEnabled = !galleryAutoSave && parseBooleanProperty(
+    project.findProperty("candidateSingleAutoSaveEnabled") as? String
+)
+val candidateMultiAutoSaveEnabled = !galleryAutoSave && parseBooleanProperty(
+    project.findProperty("candidateMultiAutoSaveEnabled") as? String
+)
+val gitHash = if (includeGitHash) Versioning.currentGitHash(project) else null
+val resolvedVersionName = versionInfo.formatted(versionInfo.metadata, gitHash)
+val sanitizedVersionName = Versioning.sanitizeForFilename(resolvedVersionName)
+val websiteUrl = stringPropertyOrEnv(
+    "WEBSITE_URL",
+    "https://chetank2.github.io/coupontracker/"
+)
+val privacyPolicyUrl = stringPropertyOrEnv(
+    "PRIVACY_POLICY_URL",
+    "https://chetank2.github.io/coupontracker/privacy.html"
+)
+val nativeCmakeArguments = stringPropertyOrEnv("android.externalNativeBuild.cmake.arguments")
+val resolvedNativeCmakeArguments = nativeCmakeArguments
+    .split(';')
+    .map { it.trim() }
+    .filter { it.isNotEmpty() }
+val llmBackend = when {
+    nativeCmakeArguments.contains("-DUSE_LLAMACPP_RUNTIME=ON") -> "llama.cpp"
+    nativeCmakeArguments.contains("-DUSE_MLC_RUNTIME=ON") -> "MLC"
+    else -> "llama.cpp"
+}
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -9,20 +71,42 @@ plugins {
 
 android {
     namespace = "com.example.coupontracker"
-    compileSdk = 34
+    compileSdk = 36
+
+    val supportedAbis = if (llmBackend == "llama.cpp") {
+        listOf("arm64-v8a")
+    } else {
+        listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+    }
 
     defaultConfig {
         applicationId = "com.example.coupontracker"
         minSdk = 24
-        targetSdk = 34
-        versionCode = 1
-        versionName = "1.0"
+        targetSdk = 36
+        versionCode = versionInfo.versionCode()
+        versionName = resolvedVersionName
+        buildConfigField("String", "APP_VERSION", "\"$resolvedVersionName\"")
+        buildConfigField("String", "WEBSITE_URL", "\"${escapeBuildConfigString(websiteUrl)}\"")
+        buildConfigField("String", "PRIVACY_POLICY_URL", "\"${escapeBuildConfigString(privacyPolicyUrl)}\"")
+        buildConfigField("String", "LLM_BACKEND", "\"${escapeBuildConfigString(llmBackend)}\"")
+        buildConfigField(
+            "boolean",
+            "CANDIDATE_SINGLE_AUTO_SAVE_ENABLED",
+            candidateSingleAutoSaveEnabled.toString()
+        )
+        buildConfigField(
+            "boolean",
+            "CANDIDATE_MULTI_AUTO_SAVE_ENABLED",
+            candidateMultiAutoSaveEnabled.toString()
+        )
+        buildConfigField("boolean", "ALLOW_PLAINTEXT_SECURE_PREFERENCES", "false")
 
-        testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+        testInstrumentationRunner = "com.example.coupontracker.HiltTestRunner"
 
         // Native library configuration
         ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            abiFilters.clear()
+            abiFilters += supportedAbis
         }
 
         // CMake configuration for llama.cpp vision
@@ -36,6 +120,10 @@ android {
                     // Works in simplified mode without llama.cpp (for development)
                     // Add libllama.so to app/src/main/jniLibs/ for full inference
                 )
+                if (resolvedNativeCmakeArguments.isEmpty()) {
+                    arguments += "-DUSE_LLAMACPP_RUNTIME=ON"
+                }
+                arguments += resolvedNativeCmakeArguments
             }
         }
 
@@ -63,7 +151,6 @@ android {
         }
     }
 
-    // Using debug signing config for testing
     signingConfigs {
         getByName("debug") {
             // Using the debug keystore for release builds during testing
@@ -72,41 +159,99 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+
+        val releaseKeystorePath = stringPropertyOrEnv("RELEASE_KEYSTORE_PATH")
+        val releaseKeystorePassword = stringPropertyOrEnv("RELEASE_KEYSTORE_PASSWORD")
+        val releaseKeyAlias = stringPropertyOrEnv("RELEASE_KEY_ALIAS")
+        val releaseKeyPassword = stringPropertyOrEnv("RELEASE_KEY_PASSWORD")
+
+        val releaseSigningConfigured = listOf(
+            releaseKeystorePath,
+            releaseKeystorePassword,
+            releaseKeyAlias,
+            releaseKeyPassword
+        ).all { it.isNotBlank() }
+
+        if (releaseSigningConfigured) {
+            create("release") {
+                val keystoreFile = file(releaseKeystorePath)
+                if (!keystoreFile.exists()) {
+                    project.logger.warn("Release keystore file does not exist at $keystoreFile – release build will fail until corrected.")
+                }
+                storeFile = keystoreFile
+                storePassword = releaseKeystorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
+                enableV4Signing = true
+            }
+        } else {
+            project.logger.info("Release signing config not provided – release variant will remain unsigned until RELEASE_KEYSTORE_* properties are set.")
+        }
     }
 
     buildTypes {
         release {
+            buildConfigField("boolean", "GALLERY_AUTO_SAVE_ENABLED", "false")
             isMinifyEnabled = true
             isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
+            // Candidate auto-save is not release-ready. Gradle properties may open
+            // the gates for explicit debug/device experiments, never for release.
+            buildConfigField("boolean", "CANDIDATE_SINGLE_AUTO_SAVE_ENABLED", "false")
+            buildConfigField("boolean", "CANDIDATE_MULTI_AUTO_SAVE_ENABLED", "false")
         }
         debug {
+            buildConfigField("boolean", "GALLERY_AUTO_SAVE_ENABLED", galleryAutoSave.toString())
             isMinifyEnabled = false
             isShrinkResources = false
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
+            // Must be changed explicitly for a local diagnostic build. Production code never
+            // infers plaintext storage from emulator/device identity.
+            buildConfigField("boolean", "ALLOW_PLAINTEXT_SECURE_PREFERENCES", "false")
         }
     }
 
     buildFeatures {
+        aidl = true
         viewBinding = true
         compose = true
         dataBinding = true
+        buildConfig = true
     }
 
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
+        isCoreLibraryDesugaringEnabled = true
     }
 
     kotlinOptions {
         jvmTarget = "17"
+    }
+
+    sourceSets {
+        getByName("main") {
+            jniLibs.setSrcDirs(listOf("libs/mlc_llm/lib", "src/main/jniLibs"))
+        }
+        getByName("test") {
+            java.srcDir("tests")
+            resources.srcDir("tests/fixtures")
+            resources.srcDir("${rootDir}/benchmark/goldenset")
+        }
+        getByName("androidTest") {
+            // Room's MigrationTestHelper loads exported schemas from test assets.
+            assets.srcDir("$projectDir/schemas")
+        }
     }
 
     kapt {
@@ -160,7 +305,7 @@ android {
         abi {
             isEnable = true
             reset()
-            include("armeabi-v7a", "arm64-v8a", "x86", "x86_64")
+            include(*supportedAbis.toTypedArray())
             isUniversalApk = true
         }
     }
@@ -175,6 +320,32 @@ android {
 
     // Note: Modern Android applications use the renderscript-toolkit library
     // instead of the deprecated renderscript support mode
+    applicationVariants.all(
+        Action<ApplicationVariant> {
+            val buildType = this.buildType.name.lowercase()
+            val versionForFiles = sanitizedVersionName
+            this.outputs.all(
+                Action<BaseVariantOutput> {
+                    val output = this as BaseVariantOutputImpl
+                    val abi = output.filters.firstOrNull()?.identifier ?: "universal"
+                    val extension = output.outputFileName.substringAfterLast('.', "")
+                    val baseName = listOf("app", abi, buildType, "v$versionForFiles").joinToString(separator = "-")
+                    output.outputFileName = if (extension.isNotEmpty()) "$baseName.$extension" else baseName
+                }
+            )
+        }
+    )
+}
+
+val releaseTasksRequested = gradle.startParameter.taskNames.any { taskName ->
+    taskName.contains("Release") &&
+        (taskName.startsWith("assemble", ignoreCase = true) || taskName.startsWith("bundle", ignoreCase = true))
+}
+
+if (releaseTasksRequested && android.signingConfigs.findByName("release") == null) {
+    throw org.gradle.api.GradleException(
+        "Release signing config is not configured. Set RELEASE_KEYSTORE_* properties to build signed release artifacts."
+    )
 }
 
 dependencies {
@@ -201,6 +372,7 @@ dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.0")
     implementation("androidx.hilt:hilt-work:1.1.0")
     kapt("androidx.hilt:hilt-compiler:1.1.0")
+    coreLibraryDesugaring("com.android.tools:desugar_jdk_libs:2.0.4")
 
     // Glide
     implementation("com.github.bumptech.glide:glide:4.16.0")
@@ -222,7 +394,8 @@ dependencies {
     
     // Keep barcode scanning if needed (uses bundled model)
     implementation("com.google.mlkit:barcode-scanning:17.2.0")
-
+    implementation("com.google.mediapipe:tasks-genai:0.10.27")
+    implementation("com.google.mediapipe:tasks-core:0.10.14")
 
     implementation("com.google.code.gson:gson:2.10.1")
 
@@ -235,13 +408,18 @@ dependencies {
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     // Testing
+    testImplementation(kotlin("test"))
+    testImplementation(kotlin("test-junit"))
     testImplementation("junit:junit:4.13.2")
     testImplementation("io.mockk:mockk:1.13.9")
     testImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     testImplementation("androidx.arch.core:core-testing:2.2.0")
+    testImplementation("androidx.test:core:1.5.0")
     testImplementation("app.cash.turbine:turbine:1.0.0")
     testImplementation("org.robolectric:robolectric:4.11.1")
+    testImplementation("org.json:json:20231013")
     testImplementation("androidx.test:core:1.5.0")
+    testImplementation("androidx.test:core-ktx:1.5.0")
     testImplementation("com.squareup.okhttp3:mockwebserver:4.12.0")
 
     // Android Testing
@@ -250,10 +428,16 @@ dependencies {
     androidTestImplementation("androidx.arch.core:core-testing:2.2.0")
     androidTestImplementation("androidx.test:runner:1.5.2")
     androidTestImplementation("androidx.test:rules:1.5.0")
+    androidTestImplementation("androidx.navigation:navigation-testing:2.7.7")
     androidTestImplementation("androidx.room:room-testing:2.6.1")
     androidTestImplementation("org.jetbrains.kotlinx:kotlinx-coroutines-test:1.7.3")
     androidTestImplementation("io.mockk:mockk-android:1.13.9")
     androidTestImplementation("app.cash.turbine:turbine:1.0.0")
+    androidTestImplementation("com.google.truth:truth:1.1.5")
+    androidTestImplementation("com.google.dagger:hilt-android-testing:2.50")
+    kaptAndroidTest("com.google.dagger:hilt-android-compiler:2.50")
+    androidTestImplementation("androidx.work:work-testing:2.9.0")
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4:1.6.2")
 
     // Compose
     implementation("androidx.compose.ui:ui:1.6.2")
@@ -265,6 +449,7 @@ dependencies {
     implementation("androidx.hilt:hilt-navigation-compose:1.1.0")
     implementation("androidx.compose.material:material-icons-extended:1.6.2")
     debugImplementation("androidx.compose.ui:ui-tooling:1.6.2")
+    debugImplementation("androidx.compose.ui:ui-test-manifest:1.6.2")
 
     // Coil for image loading
     implementation("io.coil-kt:coil-compose:2.5.0")
@@ -296,10 +481,6 @@ dependencies {
     // Security
     implementation("androidx.security:security-crypto:1.1.0-alpha06")
 
-    // Image Processing & ML (TensorFlow Lite for YOLO models)
-    implementation("org.tensorflow:tensorflow-lite:2.12.0")
-    implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
-
     // Reddit API
     implementation("com.squareup.retrofit2:retrofit:2.9.0")
     implementation("com.squareup.retrofit2:converter-gson:2.9.0")
@@ -310,4 +491,10 @@ dependencies {
     implementation("androidx.camera:camera-camera2:1.3.1")
     implementation("androidx.camera:camera-lifecycle:1.3.1")
     implementation("androidx.camera:camera-view:1.3.1")
+}
+
+tasks.register("testClasses") {
+    group = "verification"
+    description = "Alias for CI scripts expecting the JVM Gradle `testClasses` task."
+    dependsOn("testDebugUnitTest")
 }

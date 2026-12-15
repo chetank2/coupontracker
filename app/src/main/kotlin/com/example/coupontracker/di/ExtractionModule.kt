@@ -1,6 +1,7 @@
 package com.example.coupontracker.di
 
 import android.content.Context
+import com.example.coupontracker.data.local.ExtractionFeedbackDao
 import com.example.coupontracker.extraction.*
 import com.example.coupontracker.learning.ExtractionLearningIntegration
 import com.example.coupontracker.learning.ParameterChangeLogger
@@ -55,9 +56,14 @@ object ExtractionModule {
     @Singleton
     fun provideExtractionLearningIntegration(
         patternLearningEngine: PatternLearningEngine,
-        parameterChangeLogger: ParameterChangeLogger
+        parameterChangeLogger: ParameterChangeLogger,
+        extractionFeedbackDao: ExtractionFeedbackDao
     ): ExtractionLearningIntegration {
-        return ExtractionLearningIntegration(patternLearningEngine, parameterChangeLogger)
+        return ExtractionLearningIntegration(
+            patternLearningEngine,
+            parameterChangeLogger,
+            extractionFeedbackDao
+        )
     }
     
     @Provides
@@ -81,5 +87,36 @@ object ExtractionModule {
             extractionLearningIntegration
         )
     }
-}
 
+    @Provides
+    @Singleton
+    fun provideConfidenceScorer(): ConfidenceScorer {
+        return ConfidenceScorer()
+    }
+
+    @Provides
+    @Singleton
+    fun provideExtractionValidator(
+        confidenceScorer: ConfidenceScorer
+    ): ExtractionValidator {
+        return ExtractionValidator(confidenceScorer)
+    }
+
+    @Provides
+    @Singleton
+    fun provideMultiCouponExtractionService(
+        @ApplicationContext context: Context,
+        ocrEngine: com.example.coupontracker.ocr.OcrEngine,
+        progressiveExtractionService: ProgressiveExtractionService,
+        confidenceScorer: ConfidenceScorer,
+        extractionValidator: ExtractionValidator
+    ): MultiCouponExtractionService {
+        return MultiCouponExtractionService(
+            context = context,
+            ocrEngine = ocrEngine,
+            progressiveExtractionService = progressiveExtractionService,
+            confidenceScorer = confidenceScorer,
+            extractionValidator = extractionValidator
+        )
+    }
+}

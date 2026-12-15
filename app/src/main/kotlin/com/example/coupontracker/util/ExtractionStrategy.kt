@@ -3,89 +3,83 @@ package com.example.coupontracker.util
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import androidx.annotation.VisibleForTesting
 
 /**
- * Extraction strategy for V2 architecture
- * Determines how LLM and OCR are combined in the extraction pipeline
+ * Capture extraction strategy.
+ *
+ * Capture is intentionally OCR-first. Qwen cleanup runs only from the explicit
+ * Clean action after a coupon has been saved.
  */
 enum class ExtractionStrategy {
     /**
-     * LLM locates field regions → OCR extracts text from those regions → Fusion decides
-     * Recommended for most cases - leverages LLM's semantic understanding
+     * OCR extracts text immediately and local heuristics build the saved coupon.
      */
-    LLM_FIRST,
-    
-    /**
-     * OCR finds text regions → LLM validates and labels semantically → Fusion decides
-     * Useful when OCR is more reliable than LLM for text extraction
-     */
-    OCR_FIRST,
-    
-    /**
-     * Parallel execution of LLM and OCR → Fusion arbitrates between results
-     * Experimental - highest accuracy but slowest
-     */
-    HYBRID,
-    
-    /**
-     * Current existing behavior (for backward compatibility)
-     * Uses existing extraction flow without V2 architecture changes
-     */
-    LEGACY
+    OCR_FIRST
 }
 
 /**
- * Global extraction configuration
- * Can be controlled via Remote Config (Firebase) for production rollout
- * 
- * V2 Fix: Now persists strategy to SharedPreferences
+ * Global capture extraction configuration.
  */
 object ExtractionConfig {
     private const val TAG = "ExtractionConfig"
     private const val PREFS_NAME = "extraction_config"
     private const val KEY_STRATEGY = "extraction_strategy"
-    
+
     private var prefs: SharedPreferences? = null
-    
-    // Default strategy (OCR_FIRST - most reliable with current model availability)
-    // LLM_FIRST and HYBRID disabled due to missing MLC-LLM binaries (see CRITICAL_PRODUCTION_BLOCKERS.md)
+
     private var _strategy: ExtractionStrategy = ExtractionStrategy.OCR_FIRST
     private var isInitialized = false
+
+    @VisibleForTesting
+    internal var runtimeAvailabilityChecker: (Context) -> Boolean = { false }
     
+    private lateinit var telemetry: ExtractionTelemetryService
+
     /**
      * Initialize with application context
      * Call this from Application.onCreate() or before first use
      */
     fun init(context: Context) {
         if (isInitialized) return
-        
+
         prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-        
-        // Load saved strategy
-        val savedStrategyName = prefs?.getString(KEY_STRATEGY, ExtractionStrategy.OCR_FIRST.name)
-        try {
-            val savedStrategy = ExtractionStrategy.valueOf(savedStrategyName ?: ExtractionStrategy.OCR_FIRST.name)
-            
-            // Block non-functional strategies due to missing models
-            _strategy = when (savedStrategy) {
-                ExtractionStrategy.LLM_FIRST -> {
-                    Log.w(TAG, "LLM_FIRST requires real MLC-LLM binaries - falling back to OCR_FIRST")
-                    ExtractionStrategy.OCR_FIRST
-                }
-                ExtractionStrategy.HYBRID -> {
-                    Log.w(TAG, "HYBRID requires real MLC-LLM binaries - falling back to OCR_FIRST")
-                    ExtractionStrategy.OCR_FIRST
-                }
-                else -> savedStrategy
-            }
-            
-            Log.d(TAG, "Loaded strategy: ${_strategy.name}")
-        } catch (e: IllegalArgumentException) {
-            Log.w(TAG, "Invalid saved strategy: $savedStrategyName, defaulting to OCR_FIRST")
-            _strategy = ExtractionStrategy.OCR_FIRST
+        telemetry = ExtractionTelemetryService(context)
+
+        val savedStrategy = readSavedStrategy()
+
+        if (savedStrategy != null && !isStrategyAllowed(savedStrategy)) {
+            Log.i(
+                TAG,
+                "Saved strategy ${savedStrategy.name} is no longer supported for capture – using OCR_FIRST"
+            )
+            recordStrategyTelemetry(
+                requested = savedStrategy.name,
+                active = computeDefaultStrategy().name,
+                allowed = false,
+                reason = "manual_clean_required"
+            )
         }
-        
+
+        val defaultStrategy = computeDefaultStrategy()
+
+        val chosen = savedStrategy?.takeIf { isStrategyAllowed(it) } ?: defaultStrategy
+
+        _strategy = chosen
+
+        Log.d(TAG, "Loaded capture strategy: ${_strategy.name}")
+        recordStrategyTelemetry(
+            requested = savedStrategy?.name ?: defaultStrategy.name,
+            active = chosen.name,
+            allowed = true,
+            reason = null
+        )
+
         isInitialized = true
+    }
+
+    private fun computeDefaultStrategy(): ExtractionStrategy {
+        return ExtractionStrategy.OCR_FIRST
     }
     
     /**
@@ -97,42 +91,57 @@ object ExtractionConfig {
     }
     
     /**
-     * Set extraction strategy (can be called from Settings UI or Remote Config)
-     * Persists to SharedPreferences immediately
-     * 
-     * Note: LLM_FIRST and HYBRID are blocked at load time if real models not available
+     * Set capture strategy. Capture currently supports OCR_FIRST only.
      */
     fun setStrategy(strategy: ExtractionStrategy) {
+        if (!isStrategyAllowed(strategy)) {
+            Log.w(TAG, "Attempted to set unsupported capture strategy ${strategy.name}; keeping OCR_FIRST")
+            prefs?.edit()?.putString(KEY_STRATEGY, strategy.name)?.apply()
+            recordStrategyTelemetry(
+                requested = strategy.name,
+                active = _strategy.name,
+                allowed = false,
+                reason = "manual_clean_required"
+            )
+            return
+        }
+
         if (_strategy != strategy) {
             Log.d(TAG, "Strategy changed: ${_strategy.name} → ${strategy.name}")
-            _strategy = strategy
-            
-            // Persist to SharedPreferences
-            prefs?.edit()?.putString(KEY_STRATEGY, strategy.name)?.apply()
-        }
-    }
-    
-    /**
-     * Get available strategies based on current model availability
-     * Returns only OCR_FIRST and LEGACY until real MLC-LLM binaries are integrated
-     */
-    fun getAvailableStrategies(): List<ExtractionStrategy> {
-        val mlcAvailable = try {
-            com.example.coupontracker.llm.MlcLlmNative.isAvailable()
-        } catch (e: Exception) {
-            false
-        }
-        
-        return if (mlcAvailable) {
-            // All strategies available when real MLC-LLM is present
-            ExtractionStrategy.values().toList()
-        } else {
-            // Only working strategies when using mock
-            listOf(
-                ExtractionStrategy.OCR_FIRST,  // ✅ Works with ML Kit OCR
-                ExtractionStrategy.LEGACY      // ✅ Works with fallback to OCR
+            updateStrategyInternal(strategy, persist = true)
+            recordStrategyTelemetry(
+                requested = strategy.name,
+                active = strategy.name,
+                allowed = true,
+                reason = null
             )
         }
+    }
+
+    private fun recordStrategyTelemetry(
+        requested: String,
+        active: String,
+        allowed: Boolean,
+        reason: String?
+    ) {
+        runCatching {
+            telemetry.trackStrategySelection(
+                requestedStrategy = requested,
+                activeStrategy = active,
+                allowed = allowed,
+                reason = reason,
+                advancedEnabled = false
+            )
+        }.onFailure { error ->
+            Log.w(TAG, "Telemetry recording failed", error)
+        }
+    }
+
+    /**
+     * Capture always starts with OCR. Model cleanup is a separate explicit action.
+     */
+    fun getAvailableStrategies(): List<ExtractionStrategy> {
+        return listOf(ExtractionStrategy.OCR_FIRST)
     }
     
     /**
@@ -140,6 +149,60 @@ object ExtractionConfig {
      */
     fun isStrategyAvailable(strategy: ExtractionStrategy): Boolean {
         return getAvailableStrategies().contains(strategy)
+    }
+
+    fun areAdvancedStrategiesEnabled(): Boolean = false
+
+    @Suppress("UNUSED_PARAMETER")
+    fun setAdvancedStrategiesEnabled(enabled: Boolean, persist: Boolean = true) {
+        updateStrategyInternal(ExtractionStrategy.OCR_FIRST, persist = false)
+        recordStrategyTelemetry(
+            requested = enabled.toString(),
+            active = ExtractionStrategy.OCR_FIRST.name,
+            allowed = false,
+            reason = "manual_clean_required"
+        )
+    }
+
+    @Suppress("UNUSED_PARAMETER")
+    fun refreshRuntimeAvailability(context: Context) {
+        if (!isInitialized) {
+            return
+        }
+
+        if (_strategy != ExtractionStrategy.OCR_FIRST) {
+            Log.i(TAG, "Manual-clean flow requires OCR_FIRST capture – reverting from ${_strategy.name}")
+            updateStrategyInternal(ExtractionStrategy.OCR_FIRST, persist = false)
+        }
+    }
+
+    @VisibleForTesting
+    internal fun resetForTesting() {
+        prefs = null
+        _strategy = ExtractionStrategy.OCR_FIRST
+        isInitialized = false
+        runtimeAvailabilityChecker = { false }
+    }
+
+    private fun updateStrategyInternal(strategy: ExtractionStrategy, persist: Boolean) {
+        _strategy = strategy
+        if (persist) {
+            prefs?.edit()?.putString(KEY_STRATEGY, strategy.name)?.apply()
+        }
+    }
+
+    private fun readSavedStrategy(): ExtractionStrategy? {
+        val savedStrategyName = prefs?.getString(KEY_STRATEGY, null) ?: return null
+        return try {
+            ExtractionStrategy.valueOf(savedStrategyName)
+        } catch (e: IllegalArgumentException) {
+            Log.w(TAG, "Invalid saved strategy: $savedStrategyName, ignoring")
+            null
+        }
+    }
+
+    private fun isStrategyAllowed(strategy: ExtractionStrategy): Boolean {
+        return strategy == ExtractionStrategy.OCR_FIRST
     }
     
     /**
@@ -194,8 +257,7 @@ object ExtractionConfig {
     }
     
     /**
-     * Remote Config integration
-     * Call this from Application.onCreate() to fetch strategy from Firebase
+     * Remote Config integration. Unsupported values keep capture on OCR_FIRST.
      */
     fun updateFromRemoteConfig(remoteStrategy: String) {
         try {
@@ -212,13 +274,7 @@ object ExtractionConfig {
      */
     fun getStrategyName(): String = _strategy.name
     
-    /**
-     * Check if using legacy mode (backward compatibility)
-     */
-    fun isLegacyMode(): Boolean = _strategy == ExtractionStrategy.LEGACY
-    
-    /**
-     * Check if using any V2 architecture strategy
-     */
-    fun isV2Mode(): Boolean = _strategy != ExtractionStrategy.LEGACY
+    fun isLegacyMode(): Boolean = false
+
+    fun isV2Mode(): Boolean = true
 }

@@ -3,22 +3,27 @@ package com.example.coupontracker.universal
 import android.content.Context
 import android.graphics.Bitmap
 import android.util.Log
-import com.example.coupontracker.data.model.CashbackInfo
-import com.example.coupontracker.data.model.CashbackType
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.model.FieldType
-import com.example.coupontracker.util.IndianCurrencyParser
-import com.example.coupontracker.util.IndianDateParser
+import com.example.coupontracker.extraction.FieldCandidate
+import com.example.coupontracker.extraction.ProgressiveExtractionService
+import com.example.coupontracker.extraction.TextBlock
+import com.example.coupontracker.extraction.validation.CouponFieldBundleValidator
+import com.example.coupontracker.extraction.validation.FieldValueBundle
+import com.example.coupontracker.extraction.validation.SpatialFieldConsistencyValidator
+import com.example.coupontracker.util.OcrTextCleaner
 import dagger.hilt.android.qualifiers.ApplicationContext
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.util.*
 import javax.inject.Inject
 import javax.inject.Singleton
 
 /**
- * Universal extraction service that orchestrates the universal extraction pipeline
- * without brand-specific hardcoding, using learned patterns and adaptive scoring.
+ * Universal extraction orchestrator that blends deterministic patterns,
+ * LLM-driven semantics, learned patterns, heuristics, and contextual defaults.
+ * The cleaned OCR transcript is preserved end-to-end so every fallback stage
+ * has access to the same canonical text.
  */
 @Singleton
 class UniversalExtractionService @Inject constructor(
@@ -26,157 +31,146 @@ class UniversalExtractionService @Inject constructor(
     private val fieldDetector: UniversalFieldDetector,
     private val patternLearner: PatternLearningEngine,
     private val confidenceScorer: AdaptiveConfidenceScorer,
-    private val progressiveExtractionService: com.example.coupontracker.extraction.ProgressiveExtractionService
+    private val progressiveExtractionService: ProgressiveExtractionService
 ) {
+    private val spatialValidator = SpatialFieldConsistencyValidator()
+    private val bundleValidator = CouponFieldBundleValidator(spatialValidator)
+    private val textHeuristics = UniversalExtractionTextHeuristics
+    private val candidateBlender = UniversalCandidateBlender(textHeuristics)
+    private val couponFactory = UniversalCouponFactory(textHeuristics)
+    private val passRunner = UniversalCandidatePassRunner(
+        androidContext = androidContext,
+        fieldDetector = fieldDetector,
+        patternLearner = patternLearner,
+        confidenceScorer = confidenceScorer,
+        progressiveExtractionService = progressiveExtractionService,
+        textHeuristics = textHeuristics
+    )
+
     companion object {
         private const val TAG = "UniversalExtractionService"
-        private const val MIN_EXTRACTION_CONFIDENCE = 0.4f
-        private const val USE_PROGRESSIVE_PIPELINE = true  // Feature flag for new pipeline
     }
 
-    /**
-     * Extract coupon information using universal patterns
-     * Now delegates to progressive extraction pipeline for better results
-     */
     suspend fun extractCoupon(
         image: Bitmap,
         ocrText: String,
-        context: ExtractionContext = ExtractionContext()
+        context: ExtractionContext = ExtractionContext(),
+        ocrBlocks: List<TextBlock> = emptyList()
     ): UniversalExtractionResult = withContext(Dispatchers.Default) {
-        
-        if (USE_PROGRESSIVE_PIPELINE) {
-            Log.d(TAG, "✨ Using NEW progressive extraction pipeline")
-            return@withContext extractWithProgressivePipeline(image, ocrText, context)
-        }
-        
-        // Legacy extraction (kept for comparison/fallback)
-        Log.d(TAG, "Starting legacy universal extraction")
-        
-        try {
-            // Detect all fields using universal patterns
-            val detectedFields = fieldDetector.detectFields(image, ocrText, context)
-            
-            // Extract best candidates for each field
-            val extractedFields = mutableMapOf<FieldType, ExtractionCandidate>()
-            
-            for ((fieldType, candidates) in detectedFields) {
-                val bestCandidate = candidates
-                    .filter { it.confidence >= MIN_EXTRACTION_CONFIDENCE }
-                    .maxByOrNull { it.confidence }
-                
-                if (bestCandidate != null) {
-                    extractedFields[fieldType] = bestCandidate
-                    Log.d(TAG, "Best $fieldType: '${bestCandidate.text}' (confidence: ${bestCandidate.confidence})")
-                }
+        if (context.authoritativeCandidateMode) {
+            require(!context.sessionId.isNullOrBlank()) {
+                "Authoritative extraction requires a processing session"
             }
-            
-            // Convert to Coupon object
-            val coupon = buildCouponFromFields(extractedFields, image.toString())
-            
-            // Calculate overall confidence
-            val overallConfidence = calculateOverallConfidence(extractedFields)
-            
+            require(!context.candidateId.isNullOrBlank()) {
+                "Authoritative extraction requires a processing candidate"
+            }
+            require(context.ownershipProof?.proven == true) {
+                "Authoritative extraction requires positive crop ownership proof"
+            }
+            require(context.cropBounds != null) {
+                "Authoritative extraction requires crop bounds"
+            }
+            require((context.sourceWidth ?: 0) > 0 && (context.sourceHeight ?: 0) > 0) {
+                "Authoritative extraction requires source dimensions"
+            }
+            require(ocrBlocks.isNotEmpty() || context.ocrBlocks.isNotEmpty()) {
+                "Authoritative extraction requires crop-scoped OCR blocks"
+            }
+        }
+        val cleanedOcr = OcrTextCleaner.cleanOcrText(ocrText).trim().ifBlank { ocrText }
+        val contextWithText = context.copy(
+            cleanedOcrText = cleanedOcr,
+            originalOcrText = ocrText,
+            ocrBlocks = ocrBlocks.ifEmpty { context.ocrBlocks }
+        )
+
+        var candidateBuckets = emptyMap<FieldType, List<ExtractionCandidate>>()
+        // A Bitmap's toString() value is an object identity, not a resolvable URI. Keeping
+        // the absence explicit prevents metadata extraction from silently changing the
+        // relative-expiry reference time in a downstream pass.
+        val imageUri = contextWithText.sourceImageUri.orEmpty()
+
+        return@withContext try {
+            Log.d(TAG, "Starting universal extraction with cleaned OCR length=${cleanedOcr.length}")
+            val mutableCandidateBuckets = passRunner.collectCandidates(
+                image = image,
+                cleanedOcr = cleanedOcr,
+                imageUri = imageUri,
+                context = contextWithText
+            )
+
+            val allCandidates = mutableCandidateBuckets.mapValues { it.value.toList() }
+                .also { candidateBuckets = it }
+            val blendedFields = candidateBlender.blendCandidates(allCandidates, cleanedOcr, contextWithText)
+            val coupon = couponFactory.buildCouponFromFields(blendedFields, imageUri, cleanedOcr, contextWithText)
+            val confidence = candidateBlender.calculateOverallConfidence(blendedFields, mutableCandidateBuckets)
+            val fieldCandidates = blendedFields.mapValues { (_, candidate) ->
+                FieldCandidate(
+                    value = candidate.text,
+                    confidence = candidate.confidence,
+                    source = candidate.source.name,
+                    context = candidate.context["source"] ?: candidate.context["pass"]
+                )
+            }
+            val bundleValidation = bundleValidator.validate(
+                bundle = FieldValueBundle(
+                    storeName = coupon.storeName,
+                    description = coupon.description,
+                    redeemCode = coupon.redeemCode,
+                    expiryDateText = blendedFields[FieldType.EXPIRY_DATE]?.text
+                ),
+                fields = fieldCandidates,
+                rawOcrText = cleanedOcr,
+                ocrBlocks = contextWithText.ocrBlocks,
+                imageHeight = image.height
+            )
+            val spatialResult = bundleValidation.spatialResult
+            if (bundleValidation.needsAttention) {
+                Log.w(TAG, "Final bundle validation requires checks: ${bundleValidation.reason}")
+                return@withContext UniversalExtractionResult(
+                    coupon = coupon.copy(needsAttention = true),
+                    confidence = confidence.coerceAtMost(if (bundleValidation.trusted) 0.6f else 0.35f),
+                    extractedFields = blendedFields,
+                    allCandidates = allCandidates,
+                    success = bundleValidation.trusted && blendedFields.isNotEmpty(),
+                    error = bundleValidation.reason
+                )
+            }
+
+            if (!spatialResult.consistent) {
+                Log.w(TAG, "Spatial validation failed: ${spatialResult.reason}")
+                return@withContext UniversalExtractionResult(
+                    coupon = coupon.copy(needsAttention = true),
+                    confidence = confidence.coerceAtMost(0.35f),
+                    extractedFields = blendedFields,
+                    allCandidates = allCandidates,
+                    success = false,
+                    error = spatialResult.reason
+                )
+            }
+
             UniversalExtractionResult(
                 coupon = coupon,
-                confidence = overallConfidence,
-                extractedFields = extractedFields,
-                allCandidates = detectedFields,
-                success = extractedFields.isNotEmpty()
+                confidence = confidence,
+                extractedFields = blendedFields,
+                allCandidates = allCandidates,
+                success = blendedFields.isNotEmpty()
             )
-            
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             Log.e(TAG, "Universal extraction failed", e)
             UniversalExtractionResult(
-                coupon = createFallbackCoupon(),
-                confidence = 0.0f,
+                coupon = couponFactory.createReviewOnlyCoupon(cleanedOcr),
+                confidence = 0f,
                 extractedFields = emptyMap(),
-                allCandidates = emptyMap(),
+                allCandidates = candidateBuckets,
                 success = false,
                 error = e.message
             )
         }
     }
-    
-    /**
-     * Extract using new progressive pipeline and convert result to UniversalExtractionResult
-     */
-    private suspend fun extractWithProgressivePipeline(
-        image: Bitmap,
-        ocrText: String,
-        context: ExtractionContext
-    ): UniversalExtractionResult {
-        try {
-            val progressiveResult = progressiveExtractionService.extractCoupon(
-                androidContext = androidContext,
-                image = image,
-                ocrText = ocrText,
-                ocrBlocks = emptyList(),
-                imageUri = image.toString()
-            )
-            
-            // Convert ProgressiveExtractionResult to UniversalExtractionResult
-            val extractedFields = progressiveResult.extractedFields.mapValues { (_, fieldCandidate) ->
-                ExtractionCandidate(
-                    text = fieldCandidate.value,
-                    confidence = fieldCandidate.confidence,
-                    source = when (fieldCandidate.source) {
-                        "explicit_pattern", "all_caps", "title_case_early", "repeated_word" -> ExtractionSource.PATTERN_MATCHING
-                        "compound_cashback", "simple_amount", "percentage", "upto_amount" -> ExtractionSource.PATTERN_MATCHING
-                        "relative_date", "absolute_date", "valid_until" -> ExtractionSource.PATTERN_MATCHING
-                        "context_code", "generic_code", "no_code_indicator" -> ExtractionSource.CONTEXT_CLUES
-                        "semantic_from", "semantic_cashback", "semantic_via" -> ExtractionSource.CONTEXT_CLUES
-                        "semantic_cashback_amount", "semantic_discount_percent", "semantic_discount_amount" -> ExtractionSource.CONTEXT_CLUES
-                        "semantic_last_amount", "semantic_offer_sentence", "semantic_substantial_sentence" -> ExtractionSource.CONTEXT_CLUES
-                        "heuristic_capital", "heuristic_number", "heuristic_first_sentence" -> ExtractionSource.PATTERN_MATCHING
-                        "default_first_line", "default_ocr_text", "default_zero", "default_no_code" -> ExtractionSource.PATTERN_MATCHING
-                        "learned_pattern" -> ExtractionSource.LEARNED_PATTERN
-                        else -> ExtractionSource.PATTERN_MATCHING
-                    },
-                    context = mapOf(
-                        "source" to fieldCandidate.source,
-                        "context" to (fieldCandidate.context ?: ""),
-                        "passes_used" to progressiveResult.passesUsed.toString()
-                    )
-                )
-            }
-            
-            Log.d(TAG, "✅ Progressive pipeline: ${extractedFields.size} fields, confidence: ${progressiveResult.confidence}, passes: ${progressiveResult.passesUsed}")
-            
-            return UniversalExtractionResult(
-                coupon = progressiveResult.coupon,
-                confidence = progressiveResult.confidence,
-                extractedFields = extractedFields,
-                allCandidates = emptyMap(),
-                success = progressiveResult.success,
-                error = progressiveResult.error
-            )
-            
-        } catch (e: Exception) {
-            Log.e(TAG, "Progressive extraction failed, falling back to legacy", e)
-            // Fallback to legacy by disabling flag temporarily
-            val legacyContext = context
-            return withContext(Dispatchers.Default) {
-                val detectedFields = fieldDetector.detectFields(image, ocrText, legacyContext)
-                val extractedFields = mutableMapOf<FieldType, ExtractionCandidate>()
-                for ((fieldType, candidates) in detectedFields) {
-                    val bestCandidate = candidates.filter { it.confidence >= MIN_EXTRACTION_CONFIDENCE }.maxByOrNull { it.confidence }
-                    if (bestCandidate != null) extractedFields[fieldType] = bestCandidate
-                }
-                val coupon = buildCouponFromFields(extractedFields, image.toString())
-                UniversalExtractionResult(
-                    coupon = coupon,
-                    confidence = calculateOverallConfidence(extractedFields),
-                    extractedFields = extractedFields,
-                    allCandidates = detectedFields,
-                    success = extractedFields.isNotEmpty()
-                )
-            }
-        }
-    }
 
-    /**
-     * Learn from successful extraction
-     */
     suspend fun learnFromSuccess(
         extractionResult: UniversalExtractionResult,
         originalText: String,
@@ -189,7 +183,7 @@ class UniversalExtractionService @Inject constructor(
                 originalText = originalText,
                 context = context
             )
-            
+
             confidenceScorer.updateFromFeedback(
                 candidate = candidate,
                 fieldType = fieldType,
@@ -198,16 +192,12 @@ class UniversalExtractionService @Inject constructor(
         }
     }
 
-    /**
-     * Learn from user correction
-     */
     suspend fun learnFromCorrection(
         extractionResult: UniversalExtractionResult,
         correctedCoupon: Coupon,
         originalText: String,
         context: ExtractionContext
     ) {
-        // Learn from corrections for each field
         correctedCoupon.redeemCode?.let { correctCode ->
             val extractedCandidate = extractionResult.extractedFields[FieldType.COUPON_CODE]
             if (extractedCandidate != null && extractedCandidate.text != correctCode) {
@@ -218,7 +208,7 @@ class UniversalExtractionService @Inject constructor(
                     originalText = originalText,
                     context = context
                 )
-                
+
                 confidenceScorer.updateFromFeedback(
                     candidate = extractedCandidate,
                     fieldType = FieldType.COUPON_CODE,
@@ -226,8 +216,7 @@ class UniversalExtractionService @Inject constructor(
                 )
             }
         }
-        
-        // Similar learning for other fields...
+
         correctedCoupon.expiryDate?.let { correctDate ->
             val extractedCandidate = extractionResult.extractedFields[FieldType.EXPIRY_DATE]
             if (extractedCandidate != null) {
@@ -245,169 +234,19 @@ class UniversalExtractionService @Inject constructor(
         }
     }
 
-    /**
-     * Get extraction statistics for monitoring
-     * V2: Now suspend because patternLearner queries Room
-     */
     suspend fun getExtractionStats(): ExtractionStats {
         val patternStats = patternLearner.getPatternStats()
         val featureImportance = confidenceScorer.getFeatureImportance()
-        
         return ExtractionStats(
             patternStats = patternStats,
             featureImportance = featureImportance,
             totalPatternsLearned = patternStats.values.sumOf { it.totalPatterns }
         )
     }
-
-    // Private helper methods
-
-    private fun buildCouponFromFields(
-        extractedFields: Map<FieldType, ExtractionCandidate>,
-        imageUri: String
-    ): Coupon {
-        
-        // Extract store name
-        val storeName = extractedFields[FieldType.STORE_NAME]?.text ?: "Unknown Store"
-        
-        // Extract coupon code
-        val redeemCode = extractedFields[FieldType.COUPON_CODE]?.text
-        
-        // Extract and parse expiry date
-        val expiryDate = extractedFields[FieldType.EXPIRY_DATE]?.let { candidate ->
-            parseExpiryDate(candidate.text)
-        }
-        
-        // Extract and parse amount
-        val amountCandidate = extractedFields[FieldType.AMOUNT]
-        val (cashbackAmount, cashbackInfo) = if (amountCandidate != null) {
-            parseCashbackAmount(amountCandidate.text)
-        } else {
-            Pair(0.0, CashbackInfo(CashbackType.AMOUNT, 0.0))
-        }
-        
-        // Build description from available information
-        val description = buildDescription(extractedFields)
-        
-        return Coupon(
-            id = 0, // Auto-generated by Room
-            storeName = storeName,
-            description = description,
-            expiryDate = expiryDate,
-            cashbackAmount = cashbackAmount, // Legacy field
-            redeemCode = redeemCode,
-            imageUri = imageUri,
-            
-            // New typed cashback fields
-            cashbackType = cashbackInfo.type.name.lowercase(),
-            cashbackValueNum = cashbackInfo.valueNum,
-            cashbackCurrency = cashbackInfo.currency,
-            offerText = null,
-            
-            category = null,
-            rating = null,
-            status = "ACTIVE",
-            createdAt = Date(),
-            updatedAt = Date()
-        )
-    }
-
-    private fun parseExpiryDate(dateText: String): Date? {
-        return try {
-            val parseResult = IndianDateParser.extractExpiryFromText(dateText)
-            if (parseResult.date != null && parseResult.confidence > 0.5f) {
-                // Convert LocalDate to Date
-                Date.from(parseResult.date.atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toInstant())
-            } else {
-                // Fallback to simple date parsing
-                IndianDateParser.parseExpiryIST(dateText).date?.let { localDate ->
-                    Date.from(localDate.atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toInstant())
-                }
-            }
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to parse expiry date: $dateText", e)
-            null
-        }
-    }
-
-    private fun parseCashbackAmount(amountText: String): Pair<Double, CashbackInfo> {
-        return try {
-            // Use Indian currency parser for robust parsing
-            val numericValue = IndianCurrencyParser.parseAmount(amountText) ?: 0.0
-            
-            // Determine cashback type
-            val cashbackInfo = when {
-                amountText.contains("%") -> CashbackInfo(CashbackType.PERCENT, numericValue)
-                amountText.contains("₹") || amountText.contains("Rs") -> CashbackInfo(CashbackType.AMOUNT, numericValue, "INR")
-                numericValue <= 100 && (amountText.contains("off", ignoreCase = true) || amountText.contains("discount", ignoreCase = true)) -> {
-                    // Likely a percentage without % symbol
-                    CashbackInfo(CashbackType.PERCENT, numericValue)
-                }
-                else -> CashbackInfo(CashbackType.AMOUNT, numericValue, "INR")
-            }
-            
-            Pair(numericValue, cashbackInfo)
-            
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to parse cashback amount: $amountText", e)
-            Pair(0.0, CashbackInfo(CashbackType.AMOUNT, 0.0))
-        }
-    }
-
-    private fun buildDescription(extractedFields: Map<FieldType, ExtractionCandidate>): String {
-        val parts = mutableListOf<String>()
-        
-        extractedFields[FieldType.AMOUNT]?.text?.let { parts.add(it) }
-        extractedFields[FieldType.STORE_NAME]?.text?.let { store ->
-            if (parts.isEmpty()) {
-                parts.add("Coupon for $store")
-            }
-        }
-        
-        return if (parts.isNotEmpty()) {
-            parts.joinToString(" ")
-        } else {
-            "Coupon extracted using universal patterns"
-        }
-    }
-
-    private fun calculateOverallConfidence(extractedFields: Map<FieldType, ExtractionCandidate>): Float {
-        if (extractedFields.isEmpty()) return 0.0f
-        
-        val confidences = extractedFields.values.map { it.confidence }
-        val averageConfidence = confidences.average().toFloat()
-        
-        // Boost confidence based on number of fields extracted
-        val fieldBonus = when (extractedFields.size) {
-            1 -> 0.0f
-            2 -> 0.1f
-            3 -> 0.2f
-            else -> 0.3f
-        }
-        
-        return (averageConfidence + fieldBonus).coerceAtMost(1.0f)
-    }
-
-    private fun createFallbackCoupon(): Coupon {
-        return Coupon(
-            id = 0,
-            storeName = "Extraction Failed",
-            description = "Universal extraction could not process this coupon",
-            expiryDate = null,
-            cashbackAmount = 0.0,
-            redeemCode = null,
-            imageUri = null,
-            category = null,
-            rating = null,
-            status = "NEEDS_REVIEW",
-            createdAt = Date(),
-            updatedAt = Date()
-        )
-    }
 }
 
 /**
- * Result of universal extraction
+ * Result of universal extraction.
  */
 data class UniversalExtractionResult(
     val coupon: Coupon,
@@ -419,7 +258,7 @@ data class UniversalExtractionResult(
 )
 
 /**
- * Statistics about extraction patterns and performance
+ * Aggregated statistics for monitoring.
  */
 data class ExtractionStats(
     val patternStats: Map<FieldType, PatternFieldStats>,

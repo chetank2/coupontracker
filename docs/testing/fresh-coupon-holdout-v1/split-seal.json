@@ -1,0 +1,45 @@
+{
+  "schema_version": "fresh-coupon-holdout-split-v1",
+  "campaign_id": null,
+  "status": "DRAFT_UNSEALED",
+  "created_at": null,
+  "capture_cutoff_at": null,
+  "sealed_at": null,
+  "sealed_by": null,
+  "selection_method": "Assign opaque inputs to exactly one group before any pipeline execution.",
+  "selection_salt_sha256": null,
+  "existing_corpus_exclusion_sha256": null,
+  "capture_manifest_sha256": null,
+  "groups": {
+    "detector_layout": {
+      "required_screenshots": 20,
+      "required_complete_targets": 30,
+      "required_zero_target_controls": 5,
+      "public_manifest_sha256": null,
+      "private_oracle_sha256": null
+    },
+    "grid_store": {
+      "required_screenshots_min": 10,
+      "required_screenshots_max": 12,
+      "required_complete_cards": 50,
+      "public_manifest_sha256": null,
+      "private_oracle_sha256": null
+    },
+    "redeem_code_confusables": {
+      "required_code_bearing_coupons": 18,
+      "required_uppercase_o_codes": 5,
+      "required_digit_zero_codes": 5,
+      "required_other_confusable_codes": 6,
+      "public_manifest_sha256": null,
+      "private_oracle_sha256": null
+    },
+    "no_code_controls": {
+      "required_explicit_controls": 3,
+      "recommended_additional_negatives": 5,
+      "public_manifest_sha256": null,
+      "private_oracle_sha256": null
+    }
+  },
+  "adjudication_log_sha256": null,
+  "notes": "Do not change status to SEALED until every hash is populated and membership is frozen."
+}

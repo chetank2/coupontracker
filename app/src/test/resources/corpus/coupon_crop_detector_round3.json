@@ -1,0 +1,781 @@
+{
+  "schemaVersion": 1,
+  "archivedScreens": [
+    {
+      "id": "cred_scroll_16",
+      "file": "coupon-training/data/detector-round3-private/cred_scroll_16.png",
+      "sha256": "2aa3c4fe1808c25daeb57724f0166e388c4a118bf15f2b2fedbc548d87e686f2",
+      "split": "train",
+      "family": "cred_scroll",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0703704,
+            0.1783333,
+            0.9666667,
+            0.645
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.0703704,
+            0.7016667,
+            0.9666667,
+            0.975
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cred_scroll_17",
+      "file": "coupon-training/data/detector-round3-private/cred_scroll_17.png",
+      "sha256": "518dce56001059936a24561c053948801f340b202f09810749c40a99a939d1da",
+      "split": "train",
+      "family": "cred_scroll",
+      "surfaces": [
+        {
+          "cls": 1,
+          "box": [
+            0.0703704,
+            0.1266667,
+            0.9666667,
+            0.21
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0703704,
+            0.2666667,
+            0.9666667,
+            0.7483333
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.0703704,
+            0.805,
+            0.9666667,
+            0.975
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cred_scroll_18",
+      "file": "coupon-training/data/detector-round3-private/cred_scroll_18.png",
+      "sha256": "a185bf3ee392072b68dfc50cd00c1885aafe4b8a121ab52cce56af7d4739bf5a",
+      "split": "train",
+      "family": "cred_scroll",
+      "surfaces": [
+        {
+          "cls": 1,
+          "box": [
+            0.0703704,
+            0.1266667,
+            0.9666667,
+            0.215
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0703704,
+            0.2716667,
+            0.9666667,
+            0.7666667
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.0703704,
+            0.825,
+            0.9666667,
+            0.975
+          ]
+        }
+      ]
+    },
+    {
+      "id": "cred_scroll_19",
+      "file": "coupon-training/data/detector-round3-private/cred_scroll_19.png",
+      "sha256": "d1e1a05ea441b7d85b15506eae41c95386794591bf50d6769be9ab8472aa8fdd",
+      "split": "train",
+      "family": "cred_scroll",
+      "surfaces": [
+        {
+          "cls": 1,
+          "box": [
+            0.0703704,
+            0.1266667,
+            0.9666667,
+            0.2733333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0703704,
+            0.3316667,
+            0.9666667,
+            0.8133333
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.0703704,
+            0.87,
+            0.9666667,
+            0.975
+          ]
+        }
+      ]
+    },
+    {
+      "id": "swiggy_voucher_grid_02",
+      "file": "coupon-training/data/detector-round3-private/swiggy_voucher_grid_02.png",
+      "sha256": "6c567680b29fc7d2530c6dc63c5103a9745339ef96a7cdd7efe83d29e96f9353",
+      "split": "train",
+      "family": "swiggy_voucher_grid",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0481481,
+            0.28,
+            0.4703704,
+            0.49
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5296296,
+            0.28,
+            0.9481481,
+            0.49
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0481481,
+            0.5116667,
+            0.4703704,
+            0.72
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5296296,
+            0.5116667,
+            0.9481481,
+            0.72
+          ]
+        }
+      ]
+    },
+    {
+      "id": "swiggy_voucher_grid_20",
+      "file": "coupon-training/data/detector-round3-private/swiggy_voucher_grid_20.png",
+      "sha256": "53bf34f897e9d189b92c383b0bc8d44f66b83f3b5c478fab31b08cf37d49b84d",
+      "split": "train",
+      "family": "swiggy_voucher_grid",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0481481,
+            0.155,
+            0.4703704,
+            0.3616667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5296296,
+            0.155,
+            0.9481481,
+            0.3616667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0481481,
+            0.3866667,
+            0.4703704,
+            0.5916667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5296296,
+            0.3866667,
+            0.9481481,
+            0.5916667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0481481,
+            0.6166667,
+            0.4703704,
+            0.8233333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5296296,
+            0.6166667,
+            0.9481481,
+            0.8233333
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.0481481,
+            0.8483333,
+            0.4703704,
+            0.975
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.5296296,
+            0.8483333,
+            0.9481481,
+            0.975
+          ]
+        }
+      ]
+    },
+    {
+      "id": "amazon_pay_rewards_08",
+      "file": "coupon-training/data/detector-round3-private/amazon_pay_rewards_08.png",
+      "sha256": "7dab65344fa2ae90ed32f980f27f26361128172079ab534828707122d0a3b452",
+      "split": "fresh_real",
+      "family": "amazon_pay_rewards",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.1116667,
+            0.4814815,
+            0.375
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5185185,
+            0.1116667,
+            0.937037,
+            0.375
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.3866667,
+            0.4814815,
+            0.6516667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5185185,
+            0.3866667,
+            0.937037,
+            0.6516667
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.0592593,
+            0.6633333,
+            0.4814815,
+            0.9133333
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.5185185,
+            0.6633333,
+            0.937037,
+            0.9133333
+          ]
+        }
+      ]
+    },
+    {
+      "id": "amazon_pay_rewards_10",
+      "file": "coupon-training/data/detector-round3-private/amazon_pay_rewards_10.png",
+      "sha256": "3c419be081dbb071a2f3fc2fa3018a1498ce2fe5b9c108420bd4a296c7acd389",
+      "split": "fresh_real",
+      "family": "amazon_pay_rewards",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.1333333,
+            0.4814815,
+            0.3966667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.1333333,
+            0.9296296,
+            0.3966667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.41,
+            0.4814815,
+            0.6733333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.41,
+            0.9296296,
+            0.6733333
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.0592593,
+            0.685,
+            0.4814815,
+            0.9133333
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.5111111,
+            0.685,
+            0.9296296,
+            0.9133333
+          ]
+        }
+      ]
+    },
+    {
+      "id": "amazon_pay_rewards_11",
+      "file": "coupon-training/data/detector-round3-private/amazon_pay_rewards_11.png",
+      "sha256": "45bad7a797de6ba4cd01aa54c614e8b90c5d88ea83c197fe02e612fa9dfdbd18",
+      "split": "fresh_real",
+      "family": "amazon_pay_rewards",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.0966667,
+            0.4814815,
+            0.3616667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.0966667,
+            0.9296296,
+            0.3616667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.3733333,
+            0.4814815,
+            0.6366667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.3733333,
+            0.9296296,
+            0.6366667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.6483333,
+            0.4814815,
+            0.9116667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.6483333,
+            0.9296296,
+            0.9116667
+          ]
+        }
+      ]
+    },
+    {
+      "id": "amazon_pay_rewards_12",
+      "file": "coupon-training/data/detector-round3-private/amazon_pay_rewards_12.png",
+      "sha256": "6656e2694c4c9ba9721b4d758d89bace3326f8e1a5abcb7d35b6c46ea9c3c9f2",
+      "split": "fresh_real",
+      "family": "amazon_pay_rewards",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.0966667,
+            0.4814815,
+            0.36
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.0966667,
+            0.9296296,
+            0.36
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.3733333,
+            0.4814815,
+            0.6366667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.3733333,
+            0.9296296,
+            0.6366667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.6483333,
+            0.4814815,
+            0.9116667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.6483333,
+            0.9296296,
+            0.9116667
+          ]
+        }
+      ]
+    },
+    {
+      "id": "amazon_pay_rewards_13",
+      "file": "coupon-training/data/detector-round3-private/amazon_pay_rewards_13.png",
+      "sha256": "d62d38131f3dd870b7d4897f890264e60877b2576d86a8aa579c293cda6c0169",
+      "split": "fresh_real",
+      "family": "amazon_pay_rewards",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.0966667,
+            0.4814815,
+            0.36
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.0966667,
+            0.9296296,
+            0.36
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.3733333,
+            0.4814815,
+            0.6366667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.3733333,
+            0.9296296,
+            0.6366667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.6483333,
+            0.4814815,
+            0.9116667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.6483333,
+            0.9296296,
+            0.9116667
+          ]
+        }
+      ]
+    },
+    {
+      "id": "amazon_pay_rewards_14",
+      "file": "coupon-training/data/detector-round3-private/amazon_pay_rewards_14.png",
+      "sha256": "52290397e639585b7edb29144c78425dd5b18f359077fed9b1a8a4b0f5812191",
+      "split": "fresh_real",
+      "family": "amazon_pay_rewards",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.105,
+            0.4814815,
+            0.37
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.105,
+            0.9296296,
+            0.37
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.3816667,
+            0.4814815,
+            0.645
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.3816667,
+            0.9296296,
+            0.645
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.0592593,
+            0.6583333,
+            0.4814815,
+            0.9133333
+          ]
+        },
+        {
+          "cls": 2,
+          "box": [
+            0.5111111,
+            0.6583333,
+            0.9296296,
+            0.9133333
+          ]
+        }
+      ]
+    },
+    {
+      "id": "amazon_pay_rewards_15",
+      "file": "coupon-training/data/detector-round3-private/amazon_pay_rewards_15.png",
+      "sha256": "206702f47a5d8565ee0f7c9c3551adce4981960228f670f71502db7a1d2baa90",
+      "split": "fresh_real",
+      "family": "amazon_pay_rewards",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.095,
+            0.4814815,
+            0.3583333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.095,
+            0.9296296,
+            0.3583333
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.3716667,
+            0.4814815,
+            0.635
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.3716667,
+            0.9296296,
+            0.635
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.0592593,
+            0.6466667,
+            0.4814815,
+            0.9116667
+          ]
+        },
+        {
+          "cls": 0,
+          "box": [
+            0.5111111,
+            0.6466667,
+            0.9296296,
+            0.9116667
+          ]
+        }
+      ]
+    },
+    {
+      "id": "jackpot_modal_07",
+      "file": "coupon-training/data/detector-round3-private/jackpot_modal_07.png",
+      "sha256": "76f44d6925ed45f0a82e2c1b9e5b61163e7f98bcff038404fb6101f5d9d76d4c",
+      "split": "fresh_real",
+      "family": "jackpot_modal",
+      "surfaces": [
+        {
+          "cls": 0,
+          "box": [
+            0.1851852,
+            0.2566667,
+            0.8148148,
+            0.54
+          ]
+        }
+      ]
+    },
+    {
+      "id": "app_info",
+      "file": "coupon-training/data/detector-round3-private/app_info.png",
+      "sha256": "6358a462243e72a8ffb7d66dd22a923451bedb6bc96e717029c69283539f529d",
+      "split": "train",
+      "family": "android_settings",
+      "surfaces": []
+    },
+    {
+      "id": "accessibility_settings",
+      "file": "coupon-training/data/detector-round3-private/accessibility_settings.png",
+      "sha256": "8f6b9ac5630c06ed2db986ebcb0510e4f818b7b875fde556b03f8f4ded468778",
+      "split": "train",
+      "family": "android_settings",
+      "surfaces": []
+    },
+    {
+      "id": "display_settings",
+      "file": "coupon-training/data/detector-round3-private/display_settings.png",
+      "sha256": "046b4c6b9cb55df0283c6b45ade28e51fc90cd98943a75117851e1ca3b7628c8",
+      "split": "train",
+      "family": "android_settings",
+      "surfaces": []
+    },
+    {
+      "id": "sound_settings",
+      "file": "coupon-training/data/detector-round3-private/sound_settings.png",
+      "sha256": "f72989032f4d5c9ffadd0d73d640a01e9836906331fb6c6229665d4bf399ce4d",
+      "split": "train",
+      "family": "android_settings",
+      "surfaces": []
+    },
+    {
+      "id": "settings",
+      "file": "coupon-training/data/detector-round3-private/settings.png",
+      "sha256": "dcd9ad59ef3836281b5c9ab87d1fe4454002a12ad4de5f8afd4a6065b03eff4c",
+      "split": "train",
+      "family": "android_settings",
+      "surfaces": []
+    },
+    {
+      "id": "calculator",
+      "file": "coupon-training/data/detector-round3-private/calculator.png",
+      "sha256": "875d48f0db778111fd4c0aa2d1fa4e1235bde9c7b6778ec4dcecdabf522e487a",
+      "split": "fresh_real",
+      "family": "android_calculator",
+      "surfaces": []
+    },
+    {
+      "id": "timer",
+      "file": "coupon-training/data/detector-round3-private/timer.png",
+      "sha256": "0d7f5903c166c580181c9ee99ccc69b213d4a331afc215f121918ee02b48a1c2",
+      "split": "fresh_real",
+      "family": "android_clock",
+      "surfaces": []
+    }
+  ]
+}

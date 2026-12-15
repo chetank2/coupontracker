@@ -30,29 +30,12 @@ class MlKitOcrEngine @Inject constructor(
     // ML Kit text recognizer (offline, bundled in APK)
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     
-    override suspend fun recognize(bitmap: Bitmap): String = withContext(Dispatchers.IO) {
-        try {
-            Log.d(TAG, "🔍 Starting ML Kit OCR recognition...")
-            
-            val inputImage = InputImage.fromBitmap(bitmap, 0)
-            val visionText = recognizer.process(inputImage).await()
-            
-            val extractedText = visionText.text
-            Log.d(TAG, "✅ ML Kit extracted ${extractedText.length} chars")
-            
-            if (extractedText.isBlank()) {
-                Log.w(TAG, "⚠️ ML Kit returned empty text")
-            }
-            
-            return@withContext extractedText
-            
-        } catch (e: Exception) {
-            Log.e(TAG, "❌ ML Kit OCR failed", e)
-            return@withContext ""
-        }
-    }
+    override suspend fun recognize(bitmap: Bitmap): String = recognizeBoxed(bitmap).text
     
-    override suspend fun recognizeWithBoxes(bitmap: Bitmap): List<OcrTextSpan> = withContext(Dispatchers.IO) {
+    override suspend fun recognizeWithBoxes(bitmap: Bitmap): List<OcrTextSpan> =
+        recognizeBoxed(bitmap).spans
+
+    override suspend fun recognizeBoxed(bitmap: Bitmap): BoxedOcrResult = withContext(Dispatchers.IO) {
         try {
             Log.d(TAG, "🔍 Starting ML Kit OCR with bounding boxes...")
             
@@ -75,7 +58,8 @@ class MlKitOcrEngine @Inject constructor(
                                         boundingBox.right,
                                         boundingBox.bottom
                                     ),
-                                    confidence = element.confidence ?: 0.0f
+                                    confidence = element.confidence,
+                                    angleDegrees = element.angle
                                 )
                             )
                         }
@@ -84,11 +68,11 @@ class MlKitOcrEngine @Inject constructor(
             }
             
             Log.d(TAG, "✅ ML Kit extracted ${spans.size} text spans")
-            return@withContext spans
+            return@withContext BoxedOcrResult(visionText.text, spans, "MLKIT")
             
         } catch (e: Exception) {
             Log.e(TAG, "❌ ML Kit OCR with boxes failed", e)
-            return@withContext emptyList()
+            return@withContext BoxedOcrResult("", emptyList(), "MLKIT")
         }
     }
     
@@ -106,4 +90,3 @@ class MlKitOcrEngine @Inject constructor(
         }
     }
 }
-

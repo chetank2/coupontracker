@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "cases": [
+    {"id":"list-scale","catalogNumber":2,"transform":"SCALE","factor":0.5},
+    {"id":"list-rotate","catalogNumber":2,"transform":"ROTATE_90"},
+    {"id":"list-chrome","catalogNumber":2,"transform":"ADD_CHROME","top":96,"bottom":120},
+    {"id":"grid-reorder","catalogNumber":22,"transform":"REORDER_CARDS"},
+    {"id":"list-neighbor","catalogNumber":2,"transform":"ADD_NEIGHBOR"},
+    {"id":"list-background-code-pixels","catalogNumber":2,"transform":"REPLACE_BACKGROUND","zone":"TOP"},
+    {"id":"list-background-expiry-pixels","catalogNumber":2,"transform":"REPLACE_BACKGROUND","zone":"BOTTOM"},
+    {"id":"list-partial-neighbor","catalogNumber":2,"transform":"ADD_PARTIAL_NEIGHBOR"},
+    {"id":"list-contrast","catalogNumber":2,"transform":"CONTRAST","factor":1.25},
+    {"id":"list-modal","catalogNumber":2,"transform":"MODAL_OVERLAY"},
+    {"id":"grid-carousel-clip","catalogNumber":22,"transform":"CAROUSEL_CLIP"},
+    {"id":"grid-seed-perturbation","catalogNumber":22,"transform":"SEED_PERTURBATION","seed":41}
+  ]
+}

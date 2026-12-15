@@ -2,10 +2,14 @@ package com.example.coupontracker.util
 
 import android.graphics.Bitmap
 import android.util.Log
-import com.example.coupontracker.util.CouponInfo
+import com.example.coupontracker.data.util.DescriptionUtils
+import com.example.coupontracker.extraction.rules.CouponInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
+import java.time.ZoneId
+import java.util.Date
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
@@ -30,7 +34,8 @@ class LlmOcrFusionService(
     suspend fun fuseResults(
         bitmap: Bitmap,
         llmResult: CouponInfo,
-        brand: String?
+        brand: String?,
+        captureTimestamp: Date? = null
     ): CouponInfo = withContext(Dispatchers.IO) {
         
         Log.d(TAG, "Starting LLM-OCR fusion for brand: $brand")
@@ -41,17 +46,14 @@ class LlmOcrFusionService(
             
             // Fuse each field independently
             val fusedCode = fuseCode(llmResult.redeemCode, ocrSpans, brand)
-            val fusedExpiry = fuseExpiryDate(llmResult.expiryDate, ocrSpans)
-            val fusedAmount = fuseCashbackAmount(llmResult.cashbackAmount, ocrSpans, brand)
+            val fusedExpiry = fuseExpiryDate(llmResult.expiryDate, ocrSpans, captureTimestamp)
+            val fusedDetail = fuseCashbackDetail(llmResult.cashbackDetail, ocrSpans, brand)
             
             // Return fused result
             llmResult.copy(
                 redeemCode = fusedCode,
                 expiryDate = fusedExpiry, // Already a Date object, no conversion needed
-                cashbackAmount = fusedAmount?.let { amount ->
-                    // Parse Indian currency format with thousand separators
-                    IndianCurrencyParser.parseAmount(amount) ?: llmResult.cashbackAmount
-                } ?: llmResult.cashbackAmount
+                cashbackDetail = fusedDetail ?: llmResult.cashbackDetail
             )
             
         } catch (e: Exception) {
@@ -88,7 +90,7 @@ class LlmOcrFusionService(
                 }
                 
                 if (closeMatches.isNotEmpty()) {
-                    val rankedMatches = rankCodesUniversally(closeMatches)
+                    val rankedMatches = rankCodesUniversally(closeMatches, normalizedLlmCode)
                     val bestMatch = rankedMatches.firstOrNull()
                     
                     if (bestMatch != null && bestMatch.score > 0.6) {
@@ -261,7 +263,17 @@ class LlmOcrFusionService(
     /**
      * Fuse expiry dates with OCR validation, preserving LLM confidence
      */
-    private fun fuseExpiryDate(llmExpiry: java.util.Date?, ocrSpans: List<TextSpan>): java.util.Date? {
+    private fun fuseExpiryDate(
+        llmExpiry: java.util.Date?,
+        ocrSpans: List<TextSpan>,
+        captureTimestamp: Date?
+    ): java.util.Date? {
+        val zone = ZoneId.of("Asia/Kolkata")
+        val baseDate = captureTimestamp
+            ?.toInstant()
+            ?.atZone(zone)
+            ?.toLocalDate()
+            ?: LocalDate.now(zone)
         // Extract OCR date candidates near expiry keywords
         val ocrDateCandidates = ocrSpans
             .nearKeywords(EXPIRY_KEYWORDS, maxDistance = 300)
@@ -269,6 +281,7 @@ class LlmOcrFusionService(
                 // Extract potential date strings near expiry keywords
                 val text = span.text
                 val datePatterns = listOf(
+                    Regex("(?i)(?:expires?|expiring|valid)\\s+(?:in|within)\\s+\\d+\\s+(?:hours?|days?|weeks?|months?)"),
                     Regex("\\d{1,2}[/-]\\d{1,2}[/-]\\d{2,4}"),
                     Regex("\\d{1,2}\\s+[A-Za-z]{3,9}\\s*\\d{2,4}"),
                     Regex("[A-Za-z]{3,9}\\s+\\d{1,2},?\\s*\\d{4}")
@@ -284,14 +297,20 @@ class LlmOcrFusionService(
             // LLM has no expiry, use best OCR candidate
             llmExpiry == null && ocrDateCandidates.isNotEmpty() -> {
                 val bestCandidate = ocrDateCandidates.maxByOrNull { candidate ->
-                    IndianDateParser.parseExpiryIST(candidate).confidence
+                    val extracted = IndianDateParser.extractExpiryFromText(candidate, baseDate)
+                    val parsed = IndianDateParser.parseExpiryIST(candidate, baseDate)
+                    maxOf(extracted.confidence, parsed.confidence)
                 }
                 
                 if (bestCandidate != null) {
-                    val parseResult = IndianDateParser.parseExpiryIST(bestCandidate)
-                    if (parseResult.confidence > 0.7f && parseResult.date != null) {
+                    var parseResult = IndianDateParser.extractExpiryFromText(bestCandidate, baseDate)
+                    if (parseResult.date == null) {
+                        parseResult = IndianDateParser.parseExpiryIST(bestCandidate, baseDate)
+                    }
+                    val parsedDate = parseResult.date
+                    if (parseResult.confidence > 0.7f && parsedDate != null) {
                         Log.d(TAG, "Using OCR expiry (no LLM): $bestCandidate")
-                        java.util.Date.from(parseResult.date.atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toInstant())
+                        java.util.Date.from(parsedDate.atStartOfDay(zone).toInstant())
                     } else {
                         null
                     }
@@ -325,16 +344,22 @@ class LlmOcrFusionService(
                     Log.d(TAG, "LLM expiry has low confidence ($llmConfidence), checking OCR alternatives")
                     
                     val bestOcrCandidate = ocrDateCandidates.maxByOrNull { candidate ->
-                        IndianDateParser.parseExpiryIST(candidate).confidence
+                        val extracted = IndianDateParser.extractExpiryFromText(candidate, baseDate)
+                        val parsed = IndianDateParser.parseExpiryIST(candidate, baseDate)
+                        maxOf(extracted.confidence, parsed.confidence)
                     }
                     
                     if (bestOcrCandidate != null) {
-                        val ocrParseResult = IndianDateParser.parseExpiryIST(bestOcrCandidate)
+                        var ocrParseResult = IndianDateParser.extractExpiryFromText(bestOcrCandidate, baseDate)
+                        if (ocrParseResult.date == null) {
+                            ocrParseResult = IndianDateParser.parseExpiryIST(bestOcrCandidate, baseDate)
+                        }
                         
                         // Only replace if OCR is significantly better
-                        if (ocrParseResult.confidence > llmConfidence + 0.3f && ocrParseResult.date != null) {
+                        val parsedOcrDate = ocrParseResult.date
+                        if (ocrParseResult.confidence > llmConfidence + 0.3f && parsedOcrDate != null) {
                             Log.d(TAG, "Using OCR expiry (much better confidence): $bestOcrCandidate (${ocrParseResult.confidence}) vs LLM (${llmConfidence})")
-                            java.util.Date.from(ocrParseResult.date.atStartOfDay(java.time.ZoneId.of("Asia/Kolkata")).toInstant())
+                            java.util.Date.from(parsedOcrDate.atStartOfDay(zone).toInstant())
                         } else {
                             Log.d(TAG, "Keeping LLM expiry despite low confidence: OCR not significantly better")
                             llmExpiry
@@ -354,44 +379,44 @@ class LlmOcrFusionService(
     }
     
     /**
-     * Fuse cashback amounts with brand-aware validation
+     * Fuse cashback details with brand-aware validation
      */
-    private fun fuseCashbackAmount(llmAmount: Double?, ocrSpans: List<TextSpan>, brand: String?): String? {
-        val ocrAmountCandidates = ocrSpans
+    private fun fuseCashbackDetail(llmDetail: String?, ocrSpans: List<TextSpan>, brand: String?): String? {
+        val ocrDetailCandidates = ocrSpans
             .nearKeywords(AMOUNT_KEYWORDS)
             .mapNotNull { span ->
                 val patterns = getUniversalCashbackPatterns()
                 patterns.firstNotNullOfOrNull { pattern ->
-                    pattern.find(span.text)?.value
+                    val raw = pattern.find(span.text)?.value
+                    raw?.let { DescriptionUtils.formatCashbackDetail(it) ?: it.trim() }
                 }
             }
             .distinct()
         
         return when {
-            llmAmount == null && ocrAmountCandidates.isNotEmpty() -> {
-                val bestCandidate = ocrAmountCandidates.first()
-                Log.d(TAG, "Using OCR amount (no LLM): $bestCandidate")
+            llmDetail.isNullOrBlank() && ocrDetailCandidates.isNotEmpty() -> {
+                val bestCandidate = ocrDetailCandidates.first()
+                Log.d(TAG, "Using OCR cashback detail (no LLM): $bestCandidate")
                 bestCandidate
             }
             
-            llmAmount != null && ocrAmountCandidates.isNotEmpty() -> {
-                // Validate LLM amount against OCR
-                val llmAmountStr = llmAmount.toString()
-                val hasOcrSupport = ocrAmountCandidates.any { candidate ->
-                    val normalizedOcr = candidate.replace(Regex("\\s+"), "")
-                    llmAmountStr.contains(normalizedOcr) || normalizedOcr.contains(llmAmountStr)
+            !llmDetail.isNullOrBlank() && ocrDetailCandidates.isNotEmpty() -> {
+                val normalizedLlm = llmDetail.replace(Regex("\\s+"), "").lowercase()
+                val hasOcrSupport = ocrDetailCandidates.any { candidate ->
+                    val normalizedOcr = candidate.replace(Regex("\\s+"), "").lowercase()
+                    normalizedOcr.contains(normalizedLlm) || normalizedLlm.contains(normalizedOcr)
                 }
-                
+
                 if (hasOcrSupport) {
-                    Log.d(TAG, "LLM amount validated by OCR: $llmAmount")
-                    llmAmountStr
+                    Log.d(TAG, "LLM cashback detail validated by OCR: $llmDetail")
+                    llmDetail
                 } else {
-                    Log.w(TAG, "LLM amount not supported by OCR, using OCR: ${ocrAmountCandidates.first()}")
-                    ocrAmountCandidates.first()
+                    Log.w(TAG, "LLM cashback detail not supported by OCR, using OCR: ${ocrDetailCandidates.first()}")
+                    ocrDetailCandidates.first()
                 }
             }
             
-            else -> llmAmount?.toString()
+            else -> llmDetail
         }
     }
     
@@ -401,12 +426,31 @@ class LlmOcrFusionService(
     private suspend fun extractOcrTextSpans(bitmap: Bitmap): List<TextSpan> {
         return withContext(Dispatchers.IO) {
             try {
-                // Use Tesseract OCR for text detection
-                // TODO: Implement recognizeWithBoxes in TesseractOcrEngine for accurate bounding boxes
-                val fullText = ocrEngine.recognize(bitmap)
+                val boxedSpans = runCatching {
+                    ocrEngine.recognizeBoxed(bitmap).spans
+                        .filter { it.text.isNotBlank() && it.boundingBox.width() > 0 && it.boundingBox.height() > 0 }
+                        .map { span ->
+                            TextSpan(
+                                text = span.text.trim(),
+                                x = span.boundingBox.left,
+                                y = span.boundingBox.top,
+                                width = span.boundingBox.width(),
+                                height = span.boundingBox.height()
+                            )
+                        }
+                }.getOrElse { error ->
+                    Log.w(TAG, "OCR boxed spans unavailable, falling back to plain text OCR", error)
+                    emptyList()
+                }
+
+                if (boxedSpans.isNotEmpty()) {
+                    Log.d(TAG, "Extracted ${boxedSpans.size} boxed text spans from OCR")
+                    return@withContext boxedSpans
+                }
+
+                val fullText = ocrEngine.recognizeBoxed(bitmap).text
                 
                 // Split text into lines and create simple TextSpan objects
-                // For now, we don't have accurate bounding boxes, so we use null
                 val textSpans = mutableListOf<TextSpan>()
                 
                 val lines = fullText.split("\n").filter { it.isNotBlank() }
@@ -414,7 +458,7 @@ class LlmOcrFusionService(
                     textSpans.add(
                         TextSpan(
                             text = line.trim(),
-                            x = 0, // TODO: Get actual bounding box from TesseractOcrEngine
+                            x = 0,
                             y = 0,
                             width = bitmap.width,
                             height = 20 // Estimated line height
@@ -433,55 +477,96 @@ class LlmOcrFusionService(
     }
     
     /**
-     * Universal code ranking - replaces brand-specific BrandAwareCouponValidator
+     * Universal code ranking without brand-specific validators.
      */
-    private fun rankCodesUniversally(codeTokens: List<String>): List<CodeCandidate> {
+    private data class CodeCandidate(
+        val text: String,
+        val baseMatch: Boolean,
+        val contextualMatch: Boolean,
+        val score: Double
+    )
+
+    private fun rankCodesUniversally(
+        codeTokens: List<String>,
+        reference: String? = null
+    ): List<CodeCandidate> {
+        val normalizedReference = reference?.normalize()
         return codeTokens
             .map { it.trim().uppercase() }
             .filter { it.length in 4..16 }
             .map { token ->
                 val baseScore = calculateUniversalCodeScore(token)
-                CodeCandidate(token, baseScore > 0.5, false, baseScore)
+                val contextualBonus = normalizedReference?.let { ref ->
+                    calculateReferenceBonus(token, ref)
+                } ?: 0.0
+                val finalScore = (baseScore + contextualBonus).coerceIn(0.0, 1.0)
+                CodeCandidate(token, finalScore >= 0.5, false, finalScore)
             }
             .filter { it.baseMatch }
             .sortedByDescending { it.score }
     }
-    
+
     /**
      * Calculate universal code score without brand-specific patterns
      */
     private fun calculateUniversalCodeScore(code: String): Double {
         var score = 0.0
-        
+
         // Base format validation
         val basePattern = Regex("^[A-Z0-9][A-Z0-9_-]{3,15}$")
         if (!basePattern.matches(code)) return 0.0
-        
+
         // Length scoring (sweet spot 6-12 chars)
         score += when (code.length) {
             in 6..12 -> 0.4
             in 4..5, in 13..16 -> 0.2
             else -> 0.0
         }
-        
+
         // Character variety (good codes have mix of letters and numbers)
         val hasLetters = code.any { it.isLetter() }
         val hasNumbers = code.any { it.isDigit() }
         if (hasLetters && hasNumbers) score += 0.3
         else if (hasLetters || hasNumbers) score += 0.1
-        
+
+        // Reward solid uppercase alphabetic tokens of reasonable length
+        val allLetters = code.all { it.isLetter() }
+        if (allLetters && code.length in 6..12) {
+            score += 0.2
+        }
+
         // Penalize obvious non-codes
         val junkPatterns = listOf("VOUCHER", "COUPON", "OFFER", "DISCOUNT", "NEEDED", "USING")
         if (junkPatterns.any { code.contains(it) }) score -= 0.5
-        
+
         // Penalize all same character
         if (code.toSet().size < 2) score -= 0.3
         
         // Reasonable dash/underscore usage
         val separatorCount = code.count { it == '-' || it == '_' }
         if (separatorCount > 3) score -= 0.2
-        
+
         return maxOf(0.0, minOf(1.0, score))
+    }
+
+    private fun calculateReferenceBonus(token: String, reference: String): Double {
+        val normalizedToken = token.normalize()
+
+        if (normalizedToken == reference) {
+            return 0.2
+        }
+
+        if (normalizedToken.contains(reference)) {
+            val extraChars = normalizedToken.length - reference.length
+            val hasLeadingPrefix = normalizedToken.endsWith(reference)
+            val hasTrailingSuffix = normalizedToken.startsWith(reference)
+            if (extraChars in 1..2 && (hasLeadingPrefix || hasTrailingSuffix)) {
+                return 0.15
+            }
+        }
+
+        val distance = editDistance(normalizedToken, reference)
+        return if (distance <= 2) 0.05 else 0.0
     }
     
     /**
@@ -559,4 +644,3 @@ private fun List<TextSpan>.nearKeywords(keywords: List<String>, maxDistance: Int
 private fun String.normalize(): String {
     return this.trim().uppercase().replace(Regex("\\s+"), "")
 }
-

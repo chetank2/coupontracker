@@ -1,180 +1,173 @@
 package com.example.coupontracker.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.layout.width
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Camera
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.graphics.painter.Painter
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import com.example.coupontracker.R
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import com.example.coupontracker.ui.theme.BrandElevation
+import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandTypography
 import kotlinx.coroutines.launch
 
-/**
- * A simplified bottom sheet that shows only three coupon capture options:
- * Camera, Upload, and Manual Entry
- */
+/** Camera, upload, and manual capture methods. */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SimplifiedCaptureBottomSheet(
     onDismiss: () -> Unit,
     onCameraCapture: () -> Unit,
     onUpload: () -> Unit,
-    onManualEntry: () -> Unit
+    onManualEntry: () -> Unit,
+    onScreenshotUpload: (() -> Unit)? = null // Optional screenshot upload for multi-coupon
 ) {
     val sheetState = rememberModalBottomSheetState()
     val scope = rememberCoroutineScope()
+    val colors = MaterialTheme.colorScheme
+
+    fun dismissSheet() {
+        scope.launch { sheetState.hide() }.invokeOnCompletion {
+            if (!sheetState.isVisible) onDismiss()
+        }
+    }
+
+    fun selectMethod(action: () -> Unit) {
+        action()
+        dismissSheet()
+    }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
-        sheetState = sheetState
+        sheetState = sheetState,
+        containerColor = colors.surface,
+        contentColor = colors.onSurface,
+        tonalElevation = BrandElevation.None,
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BrandSpacing.Medium),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .verticalScroll(rememberScrollState())
+                .padding(horizontal = BrandSpacing.ContentEdge)
+                .padding(bottom = BrandSpacing.Large),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Medium),
         ) {
-            Text(
-                text = "Add coupon",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.primary
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = stringResource(R.string.ticket_wallet_add_coupon),
+                    style = BrandTypography.HeadlineSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                    modifier = Modifier.weight(1f).semantics { heading() },
+                )
+                BrandIconButton(
+                    painterResource(R.drawable.ticket_wallet_add_close),
+                    stringResource(R.string.ticket_wallet_close_add),
+                    onClick = ::dismissSheet,
+                )
+            }
+            CaptureMethodRow(
+                title = stringResource(R.string.ticket_wallet_upload),
+                subtitle = stringResource(R.string.ticket_wallet_upload_hint),
+                icon = painterResource(R.drawable.ticket_wallet_add_image),
+                emphasized = true,
+                onClick = { selectMethod(onUpload) },
             )
-
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
-
-            Text(
-                text = "Pick how you want to capture this offer.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
+            CaptureMethodRow(
+                title = stringResource(R.string.ticket_wallet_scan),
+                subtitle = stringResource(R.string.ticket_wallet_scan_hint),
+                icon = painterResource(R.drawable.ticket_wallet_add_scan),
+                onClick = { selectMethod(onCameraCapture) },
             )
-
-            Spacer(modifier = Modifier.height(BrandSpacing.Large))
-
-            CaptureOptionCard(
-                title = "Scan with camera",
-                subtitle = "Live detection highlights codes and expiry",
-                icon = Icons.Default.Camera,
-                accentColor = MaterialTheme.colorScheme.primary,
-                onClick = {
-                    onCameraCapture()
-                    scope.launch { sheetState.hide() }.invokeOnCompletion {
-                        if (!sheetState.isVisible) onDismiss()
-                    }
-                }
+            CaptureMethodRow(
+                title = stringResource(R.string.ticket_wallet_manual),
+                icon = painterResource(R.drawable.ticket_wallet_add_edit),
+                onClick = { selectMethod(onManualEntry) },
             )
-
-            Spacer(modifier = Modifier.height(BrandSpacing.Medium))
-
-            CaptureOptionCard(
-                title = "Upload screenshot",
-                subtitle = "Instantly extract from your gallery",
-                icon = Icons.Default.Upload,
-                accentColor = MaterialTheme.colorScheme.secondary,
-                onClick = {
-                    onUpload()
-                    scope.launch { sheetState.hide() }.invokeOnCompletion {
-                        if (!sheetState.isVisible) onDismiss()
-                    }
-                }
-            )
-
-            Spacer(modifier = Modifier.height(BrandSpacing.Medium))
-
-            CaptureOptionCard(
-                title = "Type manually",
-                subtitle = "Enter code yourself when screenshots are messy",
-                icon = Icons.Default.Edit,
-                accentColor = MaterialTheme.colorScheme.tertiary,
-                onClick = {
-                    onManualEntry()
-                    scope.launch { sheetState.hide() }.invokeOnCompletion {
-                        if (!sheetState.isVisible) onDismiss()
-                    }
-                }
-            )
-
-            Spacer(modifier = Modifier.height(BrandSpacing.Large))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            ) {
+                Icon(painterResource(R.drawable.ticket_wallet_add_shield), null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
+                Text(stringResource(R.string.ticket_wallet_capture_on_device), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
+            }
         }
     }
 }
 
 @Composable
-private fun CaptureOptionCard(
+private fun CaptureMethodRow(
     title: String,
-    subtitle: String,
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    accentColor: Color,
-    onClick: () -> Unit
+    icon: Painter,
+    onClick: () -> Unit,
+    subtitle: String? = null,
+    emphasized: Boolean = false,
 ) {
-    Card(
+    val colors = MaterialTheme.colorScheme
+    Surface(
+        onClick = onClick,
         modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = accentColor.copy(alpha = 0.08f)
-        ),
-        onClick = onClick
+        shape = BrandShapes.CardShape,
+        color = if (emphasized) colors.secondaryContainer else colors.surface,
+        contentColor = if (emphasized) colors.onSecondaryContainer else colors.onSurface,
+        border = if (emphasized) null else BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
     ) {
         Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
+            modifier = Modifier.heightIn(min = BrandSpacing.Giant).padding(BrandSpacing.Small),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = title,
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = subtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
             Box(
-                modifier = Modifier
-                    .size(44.dp)
-                    .background(
-                        color = accentColor,
-                        shape = MaterialTheme.shapes.small
-                    ),
-                contentAlignment = Alignment.Center
+                modifier = Modifier.size(BrandSpacing.ExtraLarge).background(
+                    color = if (emphasized) colors.surface else colors.secondaryContainer,
+                    shape = BrandShapes.Small,
+                ),
+                contentAlignment = Alignment.Center,
             ) {
                 Icon(
-                    imageVector = icon,
+                    painter = icon,
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.size(24.dp)
+                    tint = if (emphasized) colors.onSurface else colors.onSecondaryContainer,
+                    modifier = Modifier.size(19.dp),
                 )
             }
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny),
+            ) {
+                Text(text = title, style = BrandTypography.TitleMedium)
+                if (subtitle != null) {
+                    Text(text = subtitle, style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
+                }
+            }
+            Icon(
+                painter = painterResource(R.drawable.ticket_wallet_add_right),
+                contentDescription = null,
+                tint = colors.onSurfaceVariant,
+                modifier = Modifier.size(BrandSpacing.Medium),
+            )
         }
     }
 }

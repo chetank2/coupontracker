@@ -1,16 +1,14 @@
 # CouponTracker
 
-CouponTracker is an Android app for turning coupon screenshots into offers you can find again in your Vault.
+CouponTracker is an Android app for keeping offers, redeem codes and expiry dates in a local Vault. It reads coupon images on the device. You can check the extracted details against the original screenshot before saving.
 
-The current Android workflow is under development on [`codex/gallery-harness-flow`](https://github.com/chetank2/coupontracker/tree/codex/gallery-harness-flow). Follow [pull request #185](https://github.com/chetank2/coupontracker/pull/185) for changes. The default branch, `main`, contains an older implementation.
+## Add a screenshot
 
-## From screenshot to Vault
-
-1. Upload a coupon screenshot from your gallery. Check the preview to make sure you selected the right image.
-2. Open **In queue** to see screenshots being processed alongside coupons waiting for review.
-3. Compare each suggestion with the screenshot. Edit the store, description, expiry date and redeem code as needed.
-4. If the app asks you to confirm a code, make that decision inline during review.
-5. Save the coupon and open **Vault** to find it later.
+1. Open **Vault → Add coupon → Upload screenshot** and choose an image. The app locates coupons automatically. You can also use **Scan with camera** or **Enter manually**.
+2. **Reading coupon** shows progress. When **Back to Vault** appears, you can leave and find the upload under **In queue**. The same tab lists work in progress, reviews and failed uploads. Use **Retry** when offered.
+3. Open **Review coupon** and check **Store**, **Offer**, **Redeem code** and **Expiry date**. For multiple coupons, check each result separately. Expand the screenshot or switch between the whole image and a scrollable width view. These controls only change the preview.
+4. If a code is uncertain, cycle through the readings when available. Tap the check mark to confirm, type a correction, or tap **×** to clear the suggestion and enter a code. Save is disabled while a suggestion awaits a decision. If a blank code needs clarification on Save, choose **Code not visible** or **No code needed**.
+5. Tap **Save coupon**. Find saved offers under **Active** or **History**, depending on their status. Open a saved coupon to edit it or mark it used.
 
 Check the offer terms with the issuing merchant before redeeming. A saved coupon may have expired or have restrictions.
 
@@ -20,10 +18,33 @@ Visit the [project website](https://chetank2.github.io/coupontracker/) or read t
 
 Report bugs in [GitHub Issues](https://github.com/chetank2/coupontracker/issues). Keep personal details and redeem codes out of public reports. For support, privacy questions or grievances, email the developer and grievance officer, Chetan K (chetank2), at [mymailchetan25@gmail.com](mailto:mymailchetan25@gmail.com).
 
-## Working with this branch
+## Optional on-device models
 
-Build the older Android app with `./gradlew :app:assembleDebug`. See the [testing instructions](TESTING_INSTRUCTIONS.md) for this branch. Earlier build reports and implementation notes are in the [documentation archive](https://github.com/chetank2/coupontracker/tree/0d88a9908b4696f2cf0a5f6c1c00ba1530feea8c/docs/archive).
+Open **Settings → Coupon models** to set up Gemma Vision for image checks or add a compatible MediaPipe instruction model for text suggestions. Use a trusted `.task` or `.bin` file. The app tests compatibility before switching. Text suggestions still require review. Model downloads require network access.
 
-## License
+## Build the Android app
 
-This project is licensed under the MIT License - see the [LICENSE](https://github.com/chetank2/coupontracker/blob/0d88a9908b4696f2cf0a5f6c1c00ba1530feea8c/LICENSE) file for details.
+Use JDK 17, Android SDK Platform 36, the Android NDK and CMake 3.22.1. Set `JAVA_HOME` to your JDK and configure the SDK with `ANDROID_HOME` or `sdk.dir` in local.properties. The app declares minimum API 24, targets API 36 and builds for ARM64 by default. The native bridge targets API 26. See [Android build configuration](app/build.gradle.kts).
+
+**Native libraries are local build inputs.** A fresh checkout needs compatible ARM64 llama.cpp libraries in `app/src/main/jniLibs/arm64-v8a/`. [CMake](app/src/main/cpp/CMakeLists.txt) requires `libllama.so`, `libggml-base.so` and `libggml-cpu.so`. Include the matching runtime dependencies. The [native build script](scripts/build_llama_cpp.sh) uses Git, CMake, Make and the NDK to fetch and build llama.cpp. It tracks upstream and can replace local libraries. Check compatibility with the repository headers before using its output.
+
+From the repository root, run the Gradle wrapper. The first build needs access to the configured [dependency repositories](settings.gradle.kts).
+
+```sh
+./gradlew :app:assembleDebug :app:assembleDebugAndroidTest
+./gradlew :app:testDebugUnitTest
+python3 scripts/check_candidate_pipeline_invariants.py
+git diff --check
+```
+
+Debug APKs are under `app/build/outputs/apk/debug/`. Building the Android test APK does not run the device tests.
+
+**Gallery automatic saving** is off by default in debug builds. The explicit experiment `./gradlew :app:assembleDebug -PgalleryAutoSave=true` enables it only for eligible uploads. Release builds always disable it. See the [gallery workflow and acceptance criteria](docs/superpowers/specs/2026-12-13-gallery-auto-save.md).
+
+## Contributor references
+
+- [Project guide](AGENTS.md)
+- [Extraction architecture and save rules](docs/agents/extraction-architecture-contract.md)
+- [Testing and acceptance](docs/agents/testing-acceptance-contract.md)
+- [Archived training workflow](docs/archive/coupon-training_README_STANDARDIZED_PROCESS.md)
+- [MIT license](LICENSE)

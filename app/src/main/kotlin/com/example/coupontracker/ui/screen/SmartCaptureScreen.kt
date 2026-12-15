@@ -5,6 +5,8 @@ import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.camera.core.CameraSelector
+import android.annotation.SuppressLint
+import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
@@ -39,10 +41,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
-import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -66,9 +68,12 @@ import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
+import com.example.coupontracker.ui.components.BrandTopBar
+import com.example.coupontracker.ui.components.GlassSurface
 import com.example.coupontracker.ui.components.PulsatingHighlight
 import com.example.coupontracker.ui.components.TooltipOverlay
 import com.example.coupontracker.ui.navigation.Screen
+import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.CaptureMode
 import com.example.coupontracker.ui.viewmodel.SmartCaptureViewModel
@@ -162,21 +167,15 @@ fun SmartCaptureScreen(
         }
     }
 
-    // Handle coupon info
-    LaunchedEffect(uiState.couponInfo) {
-        uiState.couponInfo?.let { couponInfo ->
-            if (couponInfo.storeName.isNotBlank() || couponInfo.description.isNotBlank()) {
-                // Navigate to CouponForm with the image URI
-                Log.d("SmartCaptureScreen", "Navigating to CouponForm with image URI")
-                uiState.capturedImageUri?.let { uri ->
-                    navController.navigate(
-                        Screen.CouponForm.createRoute(
-                            imageUri = uri.toString(),
-                            isBatchMode = false
-                        )
-                    )
-                }
-            }
+    LaunchedEffect(uiState.capturedImageUri) {
+        uiState.capturedImageUri?.let { uri ->
+            navController.navigate(
+                Screen.CouponForm.createRoute(
+                    imageUri = uri.toString(),
+                    sourceType = com.example.coupontracker.domain.processing.SourceType.SMART_CAPTURE
+                )
+            )
+            viewModel.resetState()
         }
     }
 
@@ -199,8 +198,8 @@ fun SmartCaptureScreen(
 
     Scaffold(
         topBar = {
-            TopAppBar(
-                title = { Text("Capture Coupon") },
+            BrandTopBar(
+                title = "Capture coupon",
                 navigationIcon = {
                     IconButton(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
@@ -208,7 +207,24 @@ fun SmartCaptureScreen(
                 }
             )
         },
-        snackbarHost = { SnackbarHost(snackbarHostState) }
+        snackbarHost = {
+            SnackbarHost(snackbarHostState) { snackbarData ->
+                GlassSurface(
+                    modifier = Modifier
+                        .padding(BrandSpacing.Medium)
+                        .fillMaxWidth(),
+                    shape = BrandShapes.Large,
+                    tint = MaterialTheme.colorScheme.surface,
+                ) {
+                    Snackbar(
+                        snackbarData = snackbarData,
+                        containerColor = Color.Transparent,
+                        contentColor = MaterialTheme.colorScheme.onSurface,
+                        actionColor = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
     ) { paddingValues ->
         Box(
             modifier = Modifier
@@ -220,11 +236,6 @@ fun SmartCaptureScreen(
                 CameraPreview(
                     imageCapture = imageCapture,
                     cameraExecutor = cameraExecutor,
-                    onImageCaptured = { uri ->
-                        // Image captured, let the ViewModel handle it
-                        // The ViewModel will determine if it's a QR code, multiple coupons, or a single coupon
-                        viewModel.processImageUri(uri)
-                    },
                     onError = { error ->
                         Log.e("SmartCaptureScreen", "Camera error: $error")
                         scope.launch {
@@ -410,11 +421,12 @@ fun SmartCaptureScreen(
     }
 }
 
+@SuppressLint("UnsafeOptInUsageError")
+@OptIn(ExperimentalGetImage::class)
 @Composable
 private fun CameraPreview(
     imageCapture: ImageCapture,
     cameraExecutor: ExecutorService,
-    onImageCaptured: (Uri) -> Unit,
     onError: (String) -> Unit,
     viewModel: SmartCaptureViewModel
 ) {
@@ -442,11 +454,15 @@ private fun CameraPreview(
                 val imageAnalysis = ImageAnalysis.Builder()
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .build()
-                    .also {
-                        it.setAnalyzer(cameraExecutor) { imageProxy ->
-                            // Process the image for smart detection
-                            viewModel.processImage(imageProxy, ContextCompat.getMainExecutor(ctx))
+                    .also { analysis ->
+                        @OptIn(ExperimentalGetImage::class)
+                        val analyzer = ImageAnalysis.Analyzer { imageProxy ->
+                            viewModel.processImage(
+                                imageProxy,
+                                ContextCompat.getMainExecutor(ctx)
+                            )
                         }
+                        analysis.setAnalyzer(cameraExecutor, analyzer)
                     }
 
                 try {
