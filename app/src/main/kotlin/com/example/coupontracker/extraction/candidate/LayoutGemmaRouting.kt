@@ -4,14 +4,12 @@ package com.example.coupontracker.extraction.candidate
 enum class LayoutGemmaRoute {
     NOT_NEEDED,
     CLASSIFY_MEASURED_IDS,
-    GENERATE_ROUGH_SEEDS,
     REVIEW
 }
 
 data class LayoutGemmaRouteInput(
     val layoutResolved: Boolean,
     val measuredClassificationProposalCount: Int,
-    val roughSeedGenerationAllowed: Boolean,
     val fullImageRequestAvailable: Boolean
 ) {
     init {
@@ -26,7 +24,6 @@ object LayoutGemmaRoutePolicy {
         !input.fullImageRequestAvailable -> LayoutGemmaRoute.REVIEW
         input.measuredClassificationProposalCount > 0 ->
             LayoutGemmaRoute.CLASSIFY_MEASURED_IDS
-        input.roughSeedGenerationAllowed -> LayoutGemmaRoute.GENERATE_ROUGH_SEEDS
         else -> LayoutGemmaRoute.REVIEW
     }
 }

@@ -316,16 +316,14 @@ class RoughLayoutSeedParseException(
 )
 
 class RoughLayoutSeedJsonParser {
-    fun parse(raw: String): RoughLayoutSeedGeneration = parse(raw, null)
-
-    internal fun parse(raw: String, markers: RoughLayoutEdgeMarkers?): RoughLayoutSeedGeneration {
+    fun parse(raw: String): RoughLayoutSeedGeneration {
         val byteCount = raw.toByteArray(Charsets.UTF_8).size
         if (byteCount > MAX_RESPONSE_BYTES) {
             throw malformed(RoughLayoutSeedEnvelope.INVALID, byteCount, RoughLayoutSeedParseStage.ENVELOPE)
         }
         val decoded = decodeEnvelope(raw, byteCount)
         return try {
-            parseStrict(decoded.json, markers)
+            parseStrict(decoded.json)
         } catch (error: JSONException) {
             throw malformed(decoded.envelope, byteCount, RoughLayoutSeedParseStage.JSON)
         } catch (error: IllegalArgumentException) {
@@ -334,7 +332,7 @@ class RoughLayoutSeedJsonParser {
         }
     }
 
-    private fun parseStrict(json: String, markers: RoughLayoutEdgeMarkers?): RoughLayoutSeedGeneration {
+    private fun parseStrict(json: String): RoughLayoutSeedGeneration {
         val root = JSONObject(json)
         require(root.keySet() == ROOT_KEYS) { "ROOT_KEYS" }
         require((root.opt("v") as? Number)?.toDouble() == CONTRACT_VERSION.toDouble()) { "VERSION" }
@@ -349,12 +347,6 @@ class RoughLayoutSeedJsonParser {
                 val (left, top, right, bottom) = List(4) { coordinate ->
                     val value = item.opt(coordinate)
                     require(value is Number) { "COORDINATE_TYPE" }
-                    if (markers != null) {
-                        val axis = if (coordinate % 2 == 0) markers.x else markers.y
-                        require(value is Int && value in axis) {
-                            "UNLISTED_EDGE"
-                        }
-                    }
                     value.toDouble() / 100.0
                 }
                 val width = right - left

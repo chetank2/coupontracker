@@ -11,19 +11,6 @@ import org.robolectric.RobolectricTestRunner
 @RunWith(RobolectricTestRunner::class)
 class LayoutInferenceArtifactTest {
     @Test
-    fun `framed artifact maps only screenshot pixels and excludes both label margins`() {
-        val window = PixelBounds(30, 20, 230, 120)
-        val transform = LayoutInferenceTransform(1000, 500, 260, 140, window)
-        val source = PixelBounds(0, 0, 1000, 500)
-        assertEquals(window, transform.sourceToInference(source))
-        assertEquals(source, transform.inferenceToSource(window))
-        assertEquals(PixelBounds(250, 100, 750, 400),
-            transform.normalizedInferenceToSource(NormalizedBounds(0.25, 0.2, 0.75, 0.8)))
-        kotlin.test.assertFails { transform.inferenceToSource(window.copy(top = 19)) }
-        kotlin.test.assertFails { transform.inferenceToSource(window.copy(right = 231)) }
-    }
-
-    @Test
     fun `pre-scale preserves aspect and records actual inference dimensions`() {
         val source = Bitmap.createBitmap(1000, 2000, Bitmap.Config.ARGB_8888)
         val artifact = LayoutInferenceArtifact.create(source, 512)

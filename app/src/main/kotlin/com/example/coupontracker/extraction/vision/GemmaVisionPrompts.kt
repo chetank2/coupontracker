@@ -1,7 +1,5 @@
 package com.example.coupontracker.extraction.vision
 
-import com.example.coupontracker.extraction.candidate.RoughLayoutEdgeMarkers
-
 object GemmaVisionPrompts {
     const val VERIFICATION: String =
         "Read this coupon image. Return JSON only: " +
@@ -44,18 +42,8 @@ object GemmaVisionPrompts {
             "Keep each ID once. Never create IDs or return coordinates, text, or prose."
     }
 
-    fun roughLayoutSeeds(maxSeeds: Int): String = roughLayoutSeeds(maxSeeds, null)
-
-    internal fun roughLayoutSeeds(maxSeeds: Int, markers: RoughLayoutEdgeMarkers?): String {
+    fun roughLayoutSeeds(maxSeeds: Int): String {
         require(maxSeeds in 1..8)
-        if (markers != null) {
-            return """JSON only: {"v":2,"s":[[null,null,null,null]]}. Replace nulls with left, top, right, bottom. """ +
-                "Use only printed edge labels. Left/right X (top or bottom): ${markers.x.joinToString(" ")}. " +
-                "Top/bottom Y (left or right): ${markers.y.joinToString(" ")}. " +
-                "One complete visible coupon per array in reading order, up to $maxSeeds. " +
-                "Include artwork and attached redemption strip. Exclude partial cards and surrounding dialogs. " +
-                "For forms, no coupons or unclear edges return an empty s array."
-        }
         return """JSON only. Use {"v":2,"s":[[null,null,null,null]]} as the shape. Replace the four """ +
             "nulls with left, top, right, bottom integer percentages of the image (0 to 100). " +
             "Use up to $maxSeeds arrays, one per coupon offer and redemption area. Box rows are arrays, not objects. " +

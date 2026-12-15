@@ -180,61 +180,6 @@ class GemmaLayoutAdjudicatorTest {
         source.recycle()
     }
 
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `rough request carries current markers through the single model call and strict parser`() = runTest {
-        val fixture = fixture("""{"v":2,"s":[[20,30,80,70]]}""")
-        val source = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888)
-        source.eraseColor(Color.BLACK)
-        Canvas(source).drawRect(80f, 240f, 320f, 560f, Paint().apply { color = Color.WHITE })
-        val artifact = fixture.adjudicator.createLayoutInferenceArtifact(source)
-        var admitted = 0
-        coEvery { fixture.model.extractRawFromImage(any(), null, any(), any<VisionRequestOptions>()) } coAnswers {
-            assertTrueIdentity(artifact.bitmap, firstArg())
-            val prompt = arg<String>(2)
-            assertTrue(prompt.contains("X (top or bottom): 20 80"))
-            assertTrue(prompt.contains("Y (left or right): 30 70"))
-            val options = arg<VisionRequestOptions>(3)
-            assertEquals(384, options.maxImageEdge)
-            options.onAdmitted()
-            ModelExtractionResult(fixture.response, 5L, false)
-        }
-        val result = artifact.use {
-            fixture.adjudicator.generateRoughSeedsAfterGate(RoughLayoutSeedRequest("session", it)) { admitted++ }
-        }
-        assertEquals(1, admitted)
-        assertEquals(NormalizedBounds(0.2, 0.3, 0.8, 0.7), result.generation.seeds.single().normalizedBounds)
-        coVerify(exactly = 1) { fixture.model.extractRawFromImage(any(), null, any(), any<VisionRequestOptions>()) }
-        assertTrue(artifact.bitmap.isRecycled)
-        assertFalse(source.isRecycled)
-        source.recycle()
-    }
-
-    @Test
-    @GraphicsMode(GraphicsMode.Mode.NATIVE)
-    fun `unlisted box and cancellation never cause an unframed retry`() = runTest {
-        val source = Bitmap.createBitmap(400, 800, Bitmap.Config.ARGB_8888)
-        source.eraseColor(Color.BLACK)
-        Canvas(source).drawRect(80f, 240f, 320f, 560f, Paint().apply { color = Color.WHITE })
-        for (cancel in listOf(false, true)) {
-            val fixture = fixture("""{"v":2,"s":[[10,10,90,90]]}""")
-            val artifact = fixture.adjudicator.createLayoutInferenceArtifact(source)
-            coEvery { fixture.model.extractRawFromImage(any(), null, any(), any<VisionRequestOptions>()) } coAnswers {
-                if (cancel) throw kotlinx.coroutines.CancellationException()
-                ModelExtractionResult(fixture.response, 5L, false)
-            }
-            val failure = runCatching {
-                artifact.use { fixture.adjudicator.generateRoughSeedsAfterGate(RoughLayoutSeedRequest("s", it)) }
-            }.exceptionOrNull()
-            if (cancel) assertTrue(failure is kotlinx.coroutines.CancellationException)
-            else assertTrue(failure is RoughLayoutSeedParseException)
-            coVerify(exactly = 1) { fixture.model.extractRawFromImage(any(), null, any(), any<VisionRequestOptions>()) }
-            assertTrue(artifact.bitmap.isRecycled)
-            assertFalse(source.isRecycled)
-        }
-        source.recycle()
-    }
-
     private fun fixture(response: String): Fixture {
         val selector = mockk<ModelSelector>()
         val control = mockk<GemmaVisionControl>()

@@ -88,22 +88,5 @@ class RoughLayoutSeedJsonParserTest {
         assertEquals("NEAR_FULL_IMAGE", error.reason)
     }
 
-    @Test
-    fun `marked requests reject the entire response on stale wrong axis or fractional choices`() {
-        val current = RoughLayoutEdgeMarkers(listOf(12, 88), listOf(32, 68))
-        val valid = "[12,32,88,68]"
-        fun reply(rows: String) = """{"v":2,"s":[$rows]}"""
-        assertEquals(1, parser.parse(reply("$valid,$valid"), current).seeds.size)
-        assertTrue(parser.parse(reply(""), current).seeds.isEmpty())
-        for (invalid in listOf("[10,10,90,90]", "[12,33,88,68]", "[32,12,88,68]",
-            "[12,32.2,88,68]", "[12,32.0000000000000001,88,68]", "[12,null,88,68]", "[12,32,88]")) {
-            val error = assertFails { parser.parse(reply("$valid,$invalid"), current) }
-            assertTrue(error is RoughLayoutSeedParseException)
-            assertEquals(RoughLayoutSeedParseStage.SCHEMA, (error as RoughLayoutSeedParseException).stage)
-        }
-        assertFails { parser.parse(reply(valid), current.copy(y = listOf(21, 79))) }
-        assertFails { parser.parse(reply("[1,1,99,99]"), RoughLayoutEdgeMarkers(listOf(1, 99), listOf(1, 99))) }
-    }
-
     private fun seed(): String = """{"v":2,"s":[[5,10,45,40]]}"""
 }

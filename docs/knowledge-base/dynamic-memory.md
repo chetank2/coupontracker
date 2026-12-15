@@ -8372,3 +8372,36 @@ Tests/evidence:
   the frame may affect readability. Host simulation establishes neither
   model recovery nor latency. Independent unseen recovery and safety
   evidence are still needed before enabling automatic saving.
+
+## 2026-12-15 — Limit layout decisions to measured coupon IDs
+
+- Incident — Five earlier development diagnostics with printed edge
+  labels took a mean of 113,317 ms per attempt and yielded no usable
+  hints. Three exceeded the output limit and two returned invalid
+  coordinates. On the same grid the measured ID request selected four
+  viable cells, while the diagnostic coordinate request exceeded the
+  output limit. The five images were already handled deterministically.
+- First loss — Layout routing allowed coordinate generation without a
+  measured candidate. Invalid responses failed before original-pixel
+  refinement could establish any crop.
+- Root cause — Providing valid edge choices could not guarantee that the
+  model would produce a bounded array of coordinates. The production
+  route spent a request on this unsupported assumption.
+- Why previous checks missed it — Host replay supplied reference-derived
+  choices. It verified marker availability and pixel refinement, while
+  the model's ability to supply valid choices was still unknown.
+- Prevention — With zero eligible IDs, preserve exclusions and skip
+  before model setup and reservation. Only measured candidates can reach
+  layout classification. Retain primary evidence on failed recovery,
+  recheck closure, isolate the selected crop and leave conflicting OCR
+  code readings for review. Keep historical leases and unmarked explicit
+  diagnostic probes separate from production routing.
+- Evidence — Both zero-ID regression cases reached preflight before this
+  change. Host checks now cover the skipped request, measured admission
+  and cancellation, invalid IDs, grid closure, a real selected crop with
+  conflicting OCR doubles, and independent zero-write worker controls.
+  Static checks reject production coordinate requests and reservations.
+- Remaining prevention gap — A missed measurement still requires review.
+  Removing one route establishes neither faster inference nor additional
+  recoveries. Live selection, field accuracy on unseen images and genuine
+  saves still need separate evidence. Automatic save gates remain closed.

@@ -129,7 +129,7 @@ class CouponBundleSeedGeneratorTest {
     }
 
     @Test
-    fun `unresolved measured windows route to geometry recovery not Gemma classification`() {
+    fun `unresolved measured windows stay out of ID classification`() {
         val regions = listOf(
             measuredFragment("first", PixelBounds(20, 40, 280, 300)),
             measuredFragment("second", PixelBounds(320, 40, 580, 300))
@@ -141,7 +141,7 @@ class CouponBundleSeedGeneratorTest {
     }
 
     @Test
-    fun `unconfirmed crop blocked by mixed geometry selects rough recovery`() {
+    fun `mixed geometry excludes unconfirmed crops from ID classification`() {
         val mixed = measuredFragment("mixed", PixelBounds(20, 20, 580, 700)).copy(
             surfaceComposition = CouponSurfaceComposition.MIXED
         )

@@ -100,3 +100,28 @@ answer and retain the synthetic geometry controls. Use only the five
 known images, grid, popup and form for this development replay. Model
 behavior, latency and unseen recovery require later independent evidence.
 Local only. Revert this revision independently to return to 88c4dabda.
+
+## Revision 6 · 2026-12-15 · HIGH risk
+
+Restrict production layout requests to classification of existing,
+eligible measured coupons by stable ID. With no eligible measurement,
+return POLICY_SKIPPED and NO_MEASURED_CANDIDATES before any model
+preparation, reservation or rendering. Keep prior exclusions, including
+the primary detector's evidence on unsuccessful recovery. Use an excluded
+sentinel for a blank result. Preserve NO_CORROBORATED_MEASURED_ROLE,
+independent grid evidence, the single-use lease and typed failures.
+
+Only independently supported, isolated crops may reach field OCR.
+Keep uncertain values editable through existing review and validation.
+With no ready crop the existing worker reports REVIEW_REQUIRED with
+LAYOUT_UNRESOLVED. Never ask users to draw boxes. No automatic save,
+manual crop or new write path. Remove the experimental marker contract.
+The previous unmarked request remains available for explicit diagnostics.
+
+Verify zero-ID behavior and absence of calls, admission and settlement.
+Cover measured classification, unknown and partial results, grid and
+overlap guards, a selected crop with conflicting code readings, and
+unavailable, timed out and cancelled requests. Require host tests,
+debug assemblies and candidate invariants. Local development evidence
+only. No speed, unseen recovery or rollout claim. Revert this revision
+independently to return to 7fb21e835.

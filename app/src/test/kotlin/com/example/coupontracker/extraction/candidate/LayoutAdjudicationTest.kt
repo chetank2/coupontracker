@@ -16,29 +16,7 @@ class LayoutAdjudicationTest {
     fun `layout prompts do not contain copyable example decisions`() {
         assertFalse(Regex("""\[\d+,\d+,\d+,\d+]""")
             .containsMatchIn(GemmaVisionPrompts.roughLayoutSeeds(8)))
-        val marked = GemmaVisionPrompts.roughLayoutSeeds(8, RoughLayoutEdgeMarkers(listOf(11, 87), listOf(32, 60)))
-        assertFalse(Regex("""\[\d+,\d+,\d+,\d+]""").containsMatchIn(marked))
-        assertTrue(marked.contains("empty s array"))
         assertFalse(GemmaVisionPrompts.layoutAdjudication(listOf("R1", "R2")).contains("\"r\":\"COUPON\""))
-    }
-
-    @Test
-    fun `rough recovery preserves existing crops and admits only independently proven additions`() {
-        val existing = region().copy(boundaryValidated = true, ownershipAmbiguous = false)
-        val sentinel = region().copy(
-            candidateId = "sentinel",
-            bounds = PixelBounds(0, 0, 400, 800),
-            regionType = CandidateRegionType.FULL_IMAGE_SENTINEL,
-            completeness = CandidateCompleteness.OCCLUDED
-        )
-        val adjacent = existing.copy(candidateId = "new", bounds = PixelBounds(10, 510, 300, 700))
-        val overlap = adjacent.copy(candidateId = "overlap", bounds = PixelBounds(10, 200, 300, 640))
-        val prior = listOf(existing, sentinel)
-
-        assertEquals(prior, mergeRecoveredSurfaces(prior, emptyList()))
-        assertEquals(prior, mergeRecoveredSurfaces(prior, listOf(overlap)))
-        assertEquals(prior, mergeRecoveredSurfaces(prior, listOf(adjacent.copy(boundaryValidated = false))))
-        assertEquals(prior + adjacent, mergeRecoveredSurfaces(prior, listOf(adjacent)))
     }
 
     @Test
@@ -94,7 +72,7 @@ class LayoutAdjudicationTest {
     }
 
     @Test
-    fun `fragment and mixed geometry select recovery instead of ID classification`() {
+    fun `fragment and mixed geometry are excluded from ID classification`() {
         val fragment = region().copy(surfaceComposition = CouponSurfaceComposition.FRAGMENT)
         val mixed = region().copy(
             candidateId = "mixed",
