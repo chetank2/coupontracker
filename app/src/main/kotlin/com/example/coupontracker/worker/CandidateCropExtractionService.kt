@@ -534,8 +534,12 @@ class CandidateCropExtractionService @Inject constructor(
                     it.status == "REJECTED" && it.source == CandidateFieldProposalSource.PARSER &&
                         it.value?.any { c -> c.category == CharCategory.CURRENCY_SYMBOL } == true
                 }
-                focusedReview(bitmap, CropOcr(reviewContext), spans, spanRefs,
-                    finalOfferText.takeIf { currencyConflict && finalOfferSupported }, finalCode)
+                val reviewOffer = if (!offerRoleInseparable && offerArbitration.conflictReason == null) {
+                    finalOfferProposals.singleOrNull {
+                        it.source == CandidateFieldProposalSource.ROLE_RESOLVER && it.supported
+                    }?.value ?: finalOfferText.takeIf { finalOfferSupported }
+                } else null
+                focusedReview(bitmap, CropOcr(reviewContext), spans, spanRefs, reviewOffer, currencyConflict, finalCode)
             } else emptyList()
         )
         } catch (error: CancellationException) {
@@ -545,26 +549,15 @@ class CandidateCropExtractionService @Inject constructor(
         }
     }
 
-    // Reread only an isolated token in the accepted line. Never replace primary OCR evidence.
+    // Reread only isolated price words and the exact code token. Never replace primary OCR evidence.
     private suspend fun focusedReview(
         bitmap: Bitmap, ocr: CropOcr, spans: List<OcrTextSpan>, refs: List<CandidateOcrSpanRef>,
-        offer: String?, code: String?
+        offer: String?, currencyConflict: Boolean, code: String?
     ): List<ReviewReading> = buildList {
-        val number = offer?.split(' ')?.singleOrNull { it.isNotEmpty() && it.all(Char::isDigit) }
-        if (number != null && offer.none { it.category == CharCategory.CURRENCY_SYMBOL }) {
-            val token = refs.singleOrNull { it.text == number }
-            if (token != null) {
-                val center = (token.top + token.bottom) / 2
-                val line = refs.filter { center in it.top until it.bottom }.sortedBy { it.left }
-                val next = line.getOrNull(line.indexOf(token) + 1)
-                if (line.joinToString(" ") { it.text } == offer && line.zipWithNext().all { (a, b) -> a.right <= b.left }) {
-                    val bounds = Rect(token.left, line.minOf { it.top }, next?.left ?: token.right, line.maxOf { it.bottom })
-                    val amount = optionalRead { ocr.reviewAmount(bitmap, bounds, number) }
-                    if (amount != null) add(ReviewReading("OFFER", line.joinToString(" ") {
-                        if (it === token) amount else it.text
-                    }, line.map { it.id }, visualAmount = true))
-                }
-            }
+        if (offer != null) {
+            CandidateReviewAmountResolver.resolve(refs, offer, currencyConflict) { bounds, number ->
+                optionalRead { ocr.reviewAmount(bitmap, bounds, number) }
+            }?.let(::add)
         }
         if (code == null || !CandidateFieldReviewPolicy.hasLookalikes(code)) return@buildList
         val token = refs.singleOrNull { it.text == code } ?: return@buildList

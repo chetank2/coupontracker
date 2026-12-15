@@ -103,7 +103,7 @@ object CandidateFieldReviewPolicy {
         }
         return CandidateReviewFields(
             store = store.checkedCaption(raw, offer.prefill),
-            offer = if (raw != null && rows.currencyConflict(offer.prefill)) {
+            offer = if (raw != null && (rows.currencyConflict(offer.prefill) || rows.changedPrice(offer.prefill))) {
                 offer.copy(label = FieldReviewLabel.CHECK_THIS, prefill = null,
                     suggestion = rows.focused("OFFER", "VISUAL_AMOUNT_REREAD").singleOrNull())
             } else offer,
@@ -143,8 +143,7 @@ object CandidateFieldReviewPolicy {
     private fun List<CouponCandidateFieldEvidence>.pointer(field: String): String? =
         singleOrNull {
             it.fieldType == field && it.source == "OCR" && it.status == "REJECTED" &&
-                (it.extractionStrategy in setOf("GEMMA_OCR_POINTER", "MODEL_OCR_POINTER") ||
-                    (field == "OFFER" && it.extractionStrategy == "VISUAL_AMOUNT_REREAD")) &&
+                it.extractionStrategy in setOf("GEMMA_OCR_POINTER", "MODEL_OCR_POINTER") &&
                 it.reason == "CONFIRM_CROP_READING" &&
                 !it.proposedValue.isNullOrBlank()
         }?.proposedValue
@@ -158,6 +157,43 @@ object CandidateFieldReviewPolicy {
             .singleOrNull { (line, next) -> next == offer && line.equals(prefill, ignoreCase = true) }
             ?.first ?: return this
         return if (caption == prefill) this else copy(label = FieldReviewLabel.CHECK_THIS, prefill = caption)
+    }
+
+    // Compare price slots only within one owned crop. Never edit the accepted OCR evidence.
+    private val priceSlot = Regex(
+        """(?i)(?<!\S)([\p{Sc}\p{L}\p{P}]?\d{1,6})(?:/-)?\s+(?:off|back|cashback)\b""" +
+            """|\b(?:min(?:imum)? order(?: value)?|on orders? (?:above|over)):?\s+([\p{Sc}\p{L}\p{P}]?\d{1,6})(?![\d%,.])"""
+    )
+
+    private fun List<CouponCandidateFieldEvidence>.changedPrice(offer: String?): Boolean {
+        if (offer == null) return false
+        val raw = singleOrNull { it.fieldType == "RAW_CROP_OCR" && it.status == "ACCEPTED" } ?: return false
+        val owned = raw.spanIds()
+        fun CouponCandidateFieldEvidence.belongs() =
+            sessionId == raw.sessionId && candidateId == raw.candidateId && source == "OCR" &&
+                spanIds().let { it.isNotEmpty() && owned.containsAll(it) }
+        val accepted = singleOrNull {
+            it.fieldType == "OFFER" && it.proposedValue == offer && it.status == "ACCEPTED" && it.belongs()
+        } ?: return false
+        fun prices(text: String) = priceSlot.findAll(text.replace(Regex("""(\p{Sc})[ \t]+(?=\d)"""), "$1")).map {
+            it.groupValues[1].ifBlank { it.groupValues[2] }
+        }.toList()
+        val printed = prices(raw.proposedValue.orEmpty())
+        val proposed = prices(offer)
+        if (proposed.isEmpty() || proposed.size != printed.size) return false
+        if (focused("OFFER", "VISUAL_AMOUNT_REREAD").singleOrNull()?.let { it != offer } == true) return true
+        if (proposed != printed || proposed.any {
+                !it.first().isDigit() && it.first().category != CharCategory.CURRENCY_SYMBOL
+            }) return true
+        // A longer parser reading may have swallowed the immediately preceding store row.
+        if (accepted.extractionStrategy != "PARSER") return false
+        val shorter = singleOrNull {
+            it.fieldType == "OFFER" && it.extractionStrategy == "ROLE_RESOLVER" && it.belongs() &&
+                it.reason == "SUPERSEDED_BY_AGREEMENT"
+        }?.proposedValue ?: return false
+        val store = unconflictedOcrValue("STORE") ?: return false
+        return offer == "$store $shorter" && raw.proposedValue.orEmpty().lineSequence()
+            .zipWithNext().count { (a, b) -> a == store && b == shorter } == 1
     }
 
     private fun List<CouponCandidateFieldEvidence>.currencyConflict(offer: String?): Boolean {

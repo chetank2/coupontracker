@@ -357,15 +357,70 @@ class CandidateFieldReviewPolicyTest {
 
     private var sequence = 0
 
-    @Test fun visualRereadIsOnlyAnUnconfirmedOffer() {
+    @Test fun orphanVisualRereadCannotSupplyAnOffer() {
         val hint = row("OFFER", "Save ₹200", status = "REJECTED", strategy = "VISUAL_AMOUNT_REREAD",
             reason = "CONFIRM_CROP_READING")
         val review = CandidateFieldReviewPolicy.derive(listOf(hint))
-        assertEquals("Save ₹200", review.offer.suggestion)
+        assertNull(review.offer.suggestion)
         assertNull(review.offer.prefill)
         assertEquals(FieldReviewLabel.CHECK_THIS, review.offer.label)
         assertNull(CandidateFieldReviewPolicy.derive(listOf(hint.copy(fieldType = "STORE"))).store.suggestion)
         assertNull(CandidateFieldReviewPolicy.derive(listOf(hint, row("OFFER", "Locked"))).offer.suggestion)
+    }
+
+    @Test fun onlyOwnedPriceConflictsWithholdAnOffer() {
+        fun derive(text: String, offer: String, ids: String = """["one"]"""): CandidateFieldReview {
+            val raw = row("RAW_CROP_OCR", text, strategy = "candidate_crop_deterministic")
+                .copy(ocrSpanIdsJson = """["one"]""")
+            return CandidateFieldReviewPolicy.derive(listOf(raw,
+                row("OFFER", offer, strategy = "PARSER").copy(ocrSpanIdsJson = ids))).offer
+        }
+        for ((text, offer) in listOf(
+            "Flat 350/- off" to "Flat ₹350/- off", "45 back" to "55 back",
+            "Save ₹30 off Min order: 60" to "Save ₹30 off Min order: ₹60",
+            "Flat T250 off" to "Flat T250 off", "{200 off" to "{200 off"
+        )) {
+            assertEquals(FieldReviewLabel.CHECK_THIS, derive(text, offer).label)
+            assertNull(derive(text, offer).prefill)
+            assertEquals(offer, derive(text, offer, """["other"]""").prefill)
+        }
+        for (text in listOf("₹ 200 off", "₹100 off", "€250 off", "USD 20 off", "Rs. 150 off",
+            "Get 45% off", "3 items", "Till 7 May", "Code X100", "40 off", "Save 125")) {
+            assertEquals(text, derive(text, text).prefill)
+        }
+    }
+
+    @Test fun splitMarkNeedsAJoinedRereadToDisplaceTheUnmarkedValue() {
+        val ids = """["price", "off"]"""
+        val base = listOf(row("RAW_CROP_OCR", "Flat R 90 off", strategy = "candidate_crop_deterministic"),
+            row("OFFER", "Flat R 90 off", strategy = "ROLE_RESOLVER")).map { it.copy(ocrSpanIdsJson = ids) }
+        val hint = row("OFFER", "Flat ₹90 off", status = "REJECTED", strategy = "VISUAL_AMOUNT_REREAD",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = ids)
+        val joined = CandidateFieldReviewPolicy.derive(base + hint).offer
+        assertNull(joined.prefill)
+        assertEquals("Flat ₹90 off", joined.suggestion)
+        assertEquals(FieldReviewLabel.CHECK_THIS, joined.label)
+        for (invalid in listOf(hint.copy(sessionId = "other"), hint.copy(candidateId = "peer"),
+            hint.copy(ocrSpanIdsJson = """["not-owned"]"""))) {
+            val original = CandidateFieldReviewPolicy.derive(base + invalid).offer
+            assertEquals("Flat R 90 off", original.prefill)
+            assertNull(original.suggestion)
+        }
+    }
+
+    @Test fun independentlyOwnedStoreRowIsNotPartOfTheShorterOffer() {
+        val ids = """["a","b"]"""
+        val rows = listOf(
+            row("RAW_CROP_OCR", "Shop\nFlat ₹20 off", strategy = "candidate_crop_deterministic"),
+            row("STORE", "Shop"),
+            row("OFFER", "Shop Flat ₹20 off", strategy = "PARSER"),
+            row("OFFER", "Flat ₹20 off", status = "REJECTED", strategy = "ROLE_RESOLVER",
+                reason = "SUPERSEDED_BY_AGREEMENT")
+        ).map { it.copy(ocrSpanIdsJson = ids) }
+        val review = CandidateFieldReviewPolicy.derive(rows)
+        assertNull(review.offer.prefill)
+        assertEquals("Shop", review.store.prefill)
+        assertEquals("Shop Flat ₹20 off", CandidateFieldReviewPolicy.derive(rows.dropLast(1)).offer.prefill)
     }
 
     private fun row(

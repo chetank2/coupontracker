@@ -1,6 +1,10 @@
 package com.example.coupontracker.worker
 
 import android.graphics.Rect
+import androidx.test.core.app.ApplicationProvider
+import com.example.couponprototype.CropOcr
+import io.mockk.mockkConstructor
+import io.mockk.unmockkConstructor
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.extraction.candidate.CandidateCropVisualStateVerifier
 import com.example.coupontracker.extraction.candidate.CandidateVisualState
@@ -517,6 +521,42 @@ class CandidateCropExtractionServiceTest {
             assertEquals("MLKIT+TESSERACT", result.ocrAttempt.engineIdentity)
             assertTrue(result.visualVerification is CandidateVisualVerification.ReviewRequired)
         } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test fun priceReaderFailureIsOptionalButCancellationStopsAnalysis() = runTest {
+        val spans = listOf(
+            OcrTextSpan("Shop", Rect(15, 5, 80, 25), 1f),
+            OcrTextSpan("Flat", Rect(15, 50, 55, 80), 1f),
+            OcrTextSpan("R375", Rect(60, 50, 120, 80), 1f),
+            OcrTextSpan("off", Rect(130, 50, 165, 80), 1f)
+        )
+        coEvery { ocrEngine.recognizeBoxed(any()) } returns BoxedOcrResult(
+            "Shop\nFlat R375 off", spans, "MLKIT"
+        )
+        coEvery { ocrEngine.recognizeIndependentBoxed(any(), any()) } returns null
+        coEvery { visualVerifier.verify(any(), any(), any()) } returns
+            CandidateVisualVerification.ReviewRequired("control")
+        val bitmap = Bitmap.createBitmap(240, 150, Bitmap.Config.ARGB_8888)
+        suspend fun analyze(ambiguous: Boolean) = service.analyze(
+            bitmap, null, true, ambiguous, reviewContext = ApplicationProvider.getApplicationContext()
+        ) as CandidateCropReadyAnalysis
+        mockkConstructor(CropOcr::class)
+        try {
+            coEvery { anyConstructed<CropOcr>().reviewAmount(any(), any(), any()) } throws
+                IllegalStateException("Unavailable")
+            assertTrue(analyze(true).reviewReadings.isEmpty())
+            coVerify(exactly = 0) { anyConstructed<CropOcr>().reviewAmount(any(), any(), any()) }
+            val result = analyze(false)
+            assertTrue(result.reviewReadings.isEmpty())
+            assertEquals(spans, result.spans)
+            coVerify(exactly = 1) { anyConstructed<CropOcr>().reviewAmount(any(), any(), "375") }
+            coEvery { anyConstructed<CropOcr>().reviewAmount(any(), any(), any()) } throws
+                kotlinx.coroutines.CancellationException("Cancelled")
+            assertTrue(runCatching { analyze(false) }.exceptionOrNull() is CandidateCropCancellationException)
+        } finally {
+            unmockkConstructor(CropOcr::class)
             bitmap.recycle()
         }
     }
