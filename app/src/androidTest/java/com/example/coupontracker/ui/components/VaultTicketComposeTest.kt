@@ -10,6 +10,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.test.assertCountEquals
@@ -31,6 +32,7 @@ import com.example.coupontracker.data.model.FieldTrustSnapshot
 import com.example.coupontracker.ui.home.CandidateSessionCard
 import com.example.coupontracker.ui.home.CandidateSessionUiModel
 import com.example.coupontracker.ui.model.toCouponCardModel
+import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import java.io.File
 import java.time.LocalDate
@@ -82,10 +84,11 @@ class VaultTicketComposeTest {
             }
         }
         for (night in listOf(false, true)) {
+            val palette = if (night) BrandColors.Dark else BrandColors.Light
             val theme = if (night) "dark" else "light"
             compose.runOnIdle { dark.value = night; large.value = false; sample.value = null }
             compose.onNodeWithText("Extracting coupon").assertIsDisplayed()
-            assertPalette(capture("$theme-live"), CouponCardState.Loading)
+            assertTicket(capture("$theme-live"), palette, CouponCardState.Loading)
             for ((state, item) in listOf(
                 "Expires in 3 days" to coupon,
                 "Expired" to coupon.copy(expiryDate = date(-1)),
@@ -98,11 +101,11 @@ class VaultTicketComposeTest {
                 compose.onNodeWithText("Code ••••••").assertIsDisplayed()
                 compose.onNodeWithText("DEMO300").assertDoesNotExist()
                 val image = capture("$theme-${state.substringBefore(' ')}")
-                assertPalette(image, when (state) {
+                assertTicket(image, palette, when (state) {
                     "Expired" -> CouponCardState.Expired
                     "Used" -> CouponCardState.Redeemed
                     else -> CouponCardState.Default
-                })
+                }, state)
                 compose.onNodeWithText("Code ••••••").performClick()
                 compose.onNodeWithText("DEMO300").assertIsDisplayed()
                 capture("$theme-${state.substringBefore(' ')}-revealed")
@@ -129,24 +132,67 @@ class VaultTicketComposeTest {
         return image
     }
 
-    // Check areas of solid fill rather than font or contour edge pixels.
-    private fun assertPalette(image: Bitmap, state: CouponCardState) {
-        val pixels = IntArray(image.width * image.height)
-        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
-        val expired = state == CouponCardState.Expired
-        val body = if (expired) 0xFF273141.toInt() else 0xFF272727.toInt()
-        val stub = if (state == CouponCardState.Redeemed) 0xFF545454.toInt() else body
+    @SdkSuppress(minSdkVersion = 26)
+    private fun assertTicket(
+        image: Bitmap,
+        palette: BrandColors.Palette,
+        state: CouponCardState,
+        badgeLabel: String? = null,
+    ) {
+        val pixels = image.pixels()
+        val body = if (state == CouponCardState.Expired) palette.SurfaceVariant else palette.Surface
+        val stub = if (state == CouponCardState.Redeemed) palette.SurfaceVariant else body
         val middle = pixels.size / 2
-        // Sample inside the stub, clear of the live caption and the rotated used edge.
         val stubBand = pixels.size * 7 / 10 until pixels.size * 8 / 10
-        assertTrue("$state body", (0 until middle).count { pixels[it] == body } > middle / 3)
-        assertTrue("$state stub", stubBand.count { pixels[it] == stub } > stubBand.count() / 3)
-        assertEquals("$state rose badge", expired, 0xFFFFDAD6.toInt() in pixels)
-        assertEquals("$state cream badge", !expired && state != CouponCardState.Loading, 0xFFFBEBD6.toInt() in pixels)
-        if (expired) {
-            assertTrue("Expired badge text", 0xFF642C30.toInt() in pixels)
-            assertTrue("Expired supporting text", 0xFFC3CDDC.toInt() in pixels)
-            assertTrue("Expired primary text", 0xFFFFFFFF.toInt() in pixels)
+        assertTrue("$state body", (0 until middle).count { pixels[it] == body.toArgb() } > middle / 3)
+        assertTrue("$state stub", stubBand.count { pixels[it] == stub.toArgb() } > stubBand.count() / 3)
+        assertTicketEdges(image, palette.Background.toArgb())
+        if (badgeLabel == null) {
+            assertTrue("Live caption", palette.OnBackground.toArgb() in pixels)
+            return
+        }
+
+        val badge = compose.onNodeWithText(badgeLabel, useUnmergedTree = true).captureToImage().asAndroidBitmap().pixels()
+        val badgeFill = when (state) {
+            CouponCardState.Default -> palette.OnSurface
+            CouponCardState.Expired -> palette.Surface
+            else -> palette.SurfaceVariant
+        }
+        val ink = if (state == CouponCardState.Default) palette.Surface else palette.OnSurfaceVariant
+        assertTrue("$state badge", badgeFill != body && badgeFill.toArgb() in badge)
+        assertTrue("$state badge text", ink.toArgb() in badge)
+        val menu = compose.onNodeWithContentDescription("Coupon actions for Atlas")
+            .captureToImage().asAndroidBitmap().pixels()
+        assertTrue("$state menu icon", palette.OnSurface.toArgb() in menu)
+        assertTrue("$state supporting text", palette.OnSurfaceVariant.toArgb() in pixels)
+        val offer = compose.onNodeWithText("₹300 off", useUnmergedTree = true).captureToImage().asAndroidBitmap()
+        assertTrue("$state offer", palette.OnSurface.toArgb() in offer.pixels())
+    }
+
+    private fun Bitmap.pixels() = IntArray(width * height).also {
+        getPixels(it, 0, width, 0, 0, width, height)
+    }
+
+    private fun assertTicketEdges(image: Bitmap, background: Int) = with(compose.density) {
+        val inset = 16.dp.roundToPx()
+        val inside = inset + 1.dp.roundToPx()
+        val shoulder = inset + 14.dp.roundToPx()
+        for (right in listOf(false, true)) {
+            fun pixel(x: Int, y: Int) = image.getPixel(if (right) image.width - 1 - x else x, y)
+            assertEquals("Rounded top corner", background, pixel(inside, inside))
+            assertTrue("Top edge", pixel(shoulder, inside) != background)
+            // A contour line can match the light background for one pixel.
+            // Look for a continuous opening and allow for the tilted stub.
+            val span = 5.dp.roundToPx()
+            fun gapAfter(x: Int, start: Int) = (start until image.height - span).first { y ->
+                (y until y + span).all { pixel(x, it) == background }
+            }
+            val cut = gapAfter(inside, inset + 80.dp.roundToPx())
+            assertTrue("Open side notch", pixel(inside, cut + span) == background)
+            assertTrue("Body beside notch", (cut until cut + span).any { pixel(shoulder, it) != background })
+            val bottom = gapAfter(shoulder, cut + 26.dp.roundToPx())
+            assertTrue("Stub below notch", bottom > cut + 36.dp.roundToPx())
+            assertEquals("Rounded bottom corner", background, pixel(inside, bottom - 2.dp.roundToPx()))
         }
     }
 

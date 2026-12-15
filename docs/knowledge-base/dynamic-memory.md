@@ -8229,3 +8229,32 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
 - **Remaining prevention gap.** Good source coverage. Tester must run the
   new checks on the phone and compare the History spacing with the prior
   capture. Color assertions alone cannot prove the entire layout.
+
+### Vault design system alignment, December 15, 2026
+
+[Product brief, revision 3](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** Expired tickets introduced a blue cast in the
+  black theme. All states had square outer corners.
+- **First loss.** VaultTicket.kt supplied local colors and a rectangular
+  path. WalletStack.kt supplied a fixed white menu icon.
+- **Root cause.** The reference guided the ticket geometry and palette
+  without checking the existing BrandShapes and BrandColors contracts.
+- **Why previous process missed it.** The previous screenshot assertions
+  enshrined the same literal colors as the renderer. They never checked
+  outer corners or menu visibility against either shared palette.
+- **Prevention added.** Apply the CouponCard radius to the outer corners,
+  keep the seam square and draw both cuts. Use neutral theme surfaces,
+  pill badges, a Divider contour and outline, a Stroke seam and OnSurface
+  menu icons. The minimum calculated contrast over the contour is 5.43:1
+  for supporting text and 10.94:1 for the icon.
+- **Tests and evidence.** VaultTicketComposeTest now samples the rendered
+  fills, badges, text, menu, corners and notches against independent
+  light and dark theme expectations. Java 17 passed 17 focused tests,
+  1,506 full-suite tests with six skips and both debug assemblies.
+- **Remaining prevention gap.** Good source coverage. Tester still needs
+  to inspect the phone captures in both themes. Separate audit findings
+  remain outside this change. OnboardingScreen.kt line 307 uses a 15 dp
+  demo ticket. CouponDetailScreen.kt line 441 uses an 18 dp offer shape.
+  SettingsScreen.kt line 528 uses custom green for the ready state.
+  ExtractionDashboard.kt lines 153, 162 and 218 use custom result colors.

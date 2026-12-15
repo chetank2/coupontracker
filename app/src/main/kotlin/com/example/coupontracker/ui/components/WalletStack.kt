@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
+import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 
@@ -67,7 +68,7 @@ fun WalletStack(
                         val label = "Coupon actions for ${model.brandName.ifBlank { "Coupon" }}"
                         if (ticketWallet) {
                             IconButton(onClick = { menuExpanded = true }) {
-                                Icon(Icons.Default.MoreVert, label, tint = Color.White)
+                                Icon(Icons.Default.MoreVert, label, tint = BrandColors.OnSurface)
                             }
                         } else {
                             BrandIconButton(Icons.Default.MoreVert, label, onClick = { menuExpanded = true })
