@@ -8112,3 +8112,21 @@ Tests/evidence:
 - Remaining prevention gap: Good coverage for the current inputs. Larger
   individual transforms can still exceed the worker budget. Compare output
   hashes and rerun the constrained test when expanding the corpus.
+
+## 2026-12-15 — Keep both training entry points without maintaining copies
+
+- The root scripts duplicated four tools under coupon-training. Both web
+  UIs import model helpers, so removing the root entry points would break
+  callers. Update the shared implementations under coupon-training/scripts
+  and coupon-training/data_collection/scripts.
+- The root prepare_android_model.py, prepare_simplified_model.py and
+  update_model_history.py delegate without changing the caller's working
+  directory. process_india_coupons.py supplies its own root before the
+  shared processor computes paths. Otherwise both entry points would
+  silently process the same images and write to the same annotations.
+- Good coverage for existing imports and CLI use. The synthetic tests in
+  tests/test_training_script_entrypoints.py cover defaults, relative paths,
+  pattern and asset generation, history appends and separate India inputs
+  and outputs. Baseline comparisons normalized only generated timestamps.
+  No real training or app assets were used. Keep wrappers and shared
+  scripts together when packaging tools and test any new public helpers.
