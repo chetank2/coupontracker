@@ -1,6 +1,7 @@
 package com.example.coupontracker.extraction.candidate
 
 import android.graphics.Bitmap
+import com.example.coupontracker.model.VisionSelection
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -54,7 +55,8 @@ data class LayoutAdjudicationRequest(
     val sessionId: String,
     val verificationImage: Bitmap,
     val proposals: List<AdjudicationProposal>,
-    val offerEvidenceIds: Set<String> = emptySet()
+    val offerEvidenceIds: Set<String> = emptySet(),
+    val vision: VisionSelection? = null
 )
 
 data class ProposalAdjudication(

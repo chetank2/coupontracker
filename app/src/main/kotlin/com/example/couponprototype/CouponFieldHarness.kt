@@ -7,7 +7,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.CancellationException
 
-internal enum class FieldReply(val maxChars: Int) { NUMBER(16), JSON(512) }
+internal enum class FieldReply(val maxChars: Int) { NUMBER(16), JSON(512), OFFER_LINE(256) }
 
 internal data class CouponFieldRequest(val format: FieldReply, val prompt: String)
 
@@ -19,6 +19,21 @@ internal fun interface CouponFieldProvider {
 internal object CouponFieldHarness {
     // Conservative UTF-8 input bound under the runner context, reserving vision and output space.
     const val PROMPT_BYTES = 1536 - 256 - 512
+
+    const val OFFER_PROMPT = "What is the discount on this coupon? Reply only with the printed offer."
+    private val discount = Regex(
+        """(?i)(?:flat +)?(?:(?:100|[1-9][0-9]?) *%|(?:[₹$€£]|Rs\.?|INR|USD) *[1-9][0-9]{0,5}(?:\.[0-9]{2})?) +(?:off|cashback|back)"""
+    )
+
+    private val offerSignal = Regex("""(?i)\d\s*%|\b(?:off|cashback|discount|back)\b""")
+    private fun offerLine(lines: Map<Int, String>) =
+        lines.entries.singleOrNull { offerSignal.containsMatchIn(it.value) }?.takeIf { discount.matches(it.value) }
+
+    /** The generated text never becomes a value. Only a unique complete OCR line can be proposed. */
+    fun offerPointer(reply: String, lines: Map<Int, String>): Int? {
+        val pointer = offerLine(lines) ?: return null
+        return pointer.key.takeIf { reply.trim(' ', '\r', '\n', '\t') == pointer.value }
+    }
 
     fun disputedPrice(description: FieldDiagnostic) = with(description) {
         failure == FieldFailureReason.DESCRIPTION_CURRENCY_UNREAD ||
@@ -107,6 +122,25 @@ internal object CouponFieldHarness {
         }
 
         val budget = VisionVerificationConfig.FIELD_LABEL_RESPONSE_TIMEOUT_MS
+        if (format == FieldReply.OFFER_LINE) {
+            val diagnostic = candidate.diagnostics.description
+            if ("description" !in requested || fields.description.rawValue != null ||
+                diagnostic.failure !in setOf(
+                    FieldFailureReason.DESCRIPTION_MISSING,
+                    FieldFailureReason.DESCRIPTION_LINE_UNSUPPORTED
+                ) || proposal.closure == null || proposal.admissionBasis !in TRUSTED_ADMISSION_BASES ||
+                ids.size != lines.size
+            ) return emptyMap()
+            val contained = ids.values.associateWith { lines[it].text }
+            val line = offerLine(contained) ?: return emptyMap()
+            if (diagnostic.evidence.any {
+                    it.kind == OcrEvidenceKind.WITHHOLDING_VETO && it.text != "W1" ||
+                        it.kind == OcrEvidenceKind.MLKIT_LINE && it.lineIndex != line.key
+                }) return emptyMap()
+            val reply = withTimeoutOrNull(budget) { ask(OFFER_PROMPT) } ?: return emptyMap()
+            val index = offerPointer(reply, contained) ?: return emptyMap()
+            return mapOf("description" to listOf(index))
+        }
         if (format == FieldReply.NUMBER) {
             // Keep completed picks on timeout. If two roles claim a line, neither wins by order.
             val picks = linkedMapOf<String, Int>()

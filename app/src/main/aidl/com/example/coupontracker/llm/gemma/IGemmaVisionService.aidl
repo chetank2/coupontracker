@@ -27,4 +27,5 @@ interface IGemmaVisionService {
         int maxOutputTokens,
         IGemmaVisionCallback callback
     );
+    void releaseLiteRt(long requestId, String filename, IGemmaVisionCallback callback);
 }

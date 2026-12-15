@@ -69,6 +69,27 @@ class LiteRtVisionRunnerTest {
     }
 
     @Test
+    fun releaseIsDigestScopedAndNoOpWhenIdle() {
+        install(first)
+        val actions = mutableListOf<String>()
+        val runner = LiteRtVisionRunner(storage.root) { _, _ ->
+            actions += "open"
+            object : LiteRtImageSession {
+                override fun generate(png: ByteArray, prompt: String, outputTokens: Int) = "yes"
+                override fun close() { actions += "close" }
+            }
+        }
+        runner.closeIfCurrent(first)
+        runner.infer(first, image(), "read", probe, 2)
+        assertThrows(IllegalArgumentException::class.java) { runner.closeIfCurrent("../$first") }
+        runner.closeIfCurrent(second)
+        runner.infer(first, image(), "read", probe, 2)
+        runner.closeIfCurrent(first)
+        runner.closeIfCurrent(first)
+        assertEquals(listOf("open", "close"), actions)
+    }
+
+    @Test
     fun refusesMalformedAndOversizedImagesAndRequestsBeforeNativeOpen() {
         val runner = LiteRtVisionRunner(storage.root) { _, _ -> error("Unexpected open") }
         val valid = image()
@@ -86,7 +107,7 @@ class LiteRtVisionRunnerTest {
     @Test
     fun plainLinesAndJsonAreBoundedDistinctProtocols() {
         assertEquals("{}", json.parse(" {} "))
-        for (raw in listOf("{}", "one\ntwo", "a\u0000b", " ", "a".repeat(257))) {
+        for (raw in listOf("{}", "one\ntwo", "a\u0000b", "\u001C20% off", " ", "a".repeat(257))) {
             assertThrows(IllegalArgumentException::class.java) { LiteRtVisionReply.OFFER_LINE.parse(raw) }
         }
         assertThrows(IllegalArgumentException::class.java) { probe.parse("a".repeat(65)) }

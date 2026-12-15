@@ -1,5 +1,9 @@
 package com.example.coupontracker.worker
 
+import com.example.coupontracker.extraction.model.SelectedCouponVision
+import com.example.coupontracker.model.CouponVisionModel
+import com.example.coupontracker.model.VisionCapability
+import com.example.coupontracker.model.VisionSelection
 import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
@@ -75,6 +79,22 @@ class CandidateGemmaPreflightWorkerTest {
                 )
             )
         )
+    }
+
+    @Test fun customPreflightSharesClaimsAndNeverPreparesDefaultGemma() = runTest {
+        seed()
+        val control = mockk<GemmaVisionControl>()
+        val selected = mockk<SelectedCouponVision>()
+        val choice = VisionSelection(CouponVisionModel("a".repeat(64) + ".litertlm", 12, VisionCapability.FIELDS, true))
+        every { selected.selection } returns choice
+        coEvery { selected.gate(choice, VisionCapability.FIELDS) } returns GemmaVisionGateDecision(true, true)
+        val preflight = CandidateFieldPreflight(control, coordinator, selected)
+        repeat(2) {
+            assertEquals(null, preflight.prepare(SESSION, 2, "owner$it", allowRecovery = true))
+        }
+        coVerify(exactly = 1) { selected.gate(choice, VisionCapability.FIELDS) }
+        coVerify(exactly = 0) { control.prepareSessionInference() }
+        coVerify(exactly = 0) { control.gateForInference() }
     }
 
     @Test

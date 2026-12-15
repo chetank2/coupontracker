@@ -24,6 +24,13 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
+data class VisionChoiceState(
+    val selection: VisionSelection,
+    val enabled: Boolean,
+    val progress: String? = null,
+    val message: String? = null
+)
+
 data class ModelChoiceState(
     val model: CouponTextModel?,
     val progress: String? = null,
@@ -65,7 +72,8 @@ class ModelImportViewModel @Inject constructor(
     private val securePreferencesManager: SecurePreferencesManager,
     private val gemmaVisionRuntime: GemmaVisionRuntime,
     private val couponModels: CouponModelStore,
-    private val gemmaVisionControl: GemmaVisionControl
+    private val gemmaVisionControl: GemmaVisionControl,
+    private val visionModels: CouponVisionModelStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ModelImportUiState())
@@ -74,6 +82,49 @@ class ModelImportViewModel @Inject constructor(
     private var installJob: Job? = null
     private val _choice = MutableStateFlow(ModelChoiceState(couponModels.installed))
     val choice = _choice.asStateFlow()
+
+    private fun visionState(message: String? = null) = VisionChoiceState(
+        visionModels.selection, securePreferencesManager.isGemmaVisionVerifierEnabled(), message = message
+    )
+    private val _visionChoice = MutableStateFlow(visionState())
+    val visionChoice = _visionChoice.asStateFlow()
+
+    fun addVision(url: String, uri: Uri?, checksum: String, role: VisionCapability) = changeVision {
+        visionModels.add(url, uri, checksum, role, it)
+    }
+
+    fun recheckVision(role: VisionCapability) = changeVision { visionModels.recheck(role, it) }
+
+    fun useDefaultVision(remove: Boolean) = changeVision { visionModels.useDefault(remove) }
+
+    fun setCustomVisionEnabled(enabled: Boolean) {
+        if (!visionModels.selection.custom || installJob?.isActive == true) return
+        val saved = securePreferencesManager.setGemmaVisionVerifierEnabled(enabled)
+        _visionChoice.value = visionState(if (saved == SecureWriteResult.SUCCESS) null else "Couldn’t save image preferences.")
+    }
+
+    private fun changeVision(action: suspend ((String) -> Unit) -> Unit) {
+        if (installJob?.isActive == true || uiState.value.isImporting || uiState.value.gemmaRuntimeCheckRunning) return
+        installJob = viewModelScope.launch {
+            _visionChoice.value = visionState().copy(progress = "Preparing…")
+            var message: String? = null
+            try {
+                action { status -> _visionChoice.update { it.copy(progress = status) } }
+            } catch (cancel: CancellationException) {
+                message = "Setup cancelled."
+                throw cancel
+            } catch (error: ModelInputException) {
+                message = error.message
+            } catch (_: java.io.IOException) {
+                message = "Check the file, link and free storage. For gated downloads, use Files."
+            } catch (_: Exception) {
+                message = "Couldn’t use this model. Check the file or try a smaller model."
+            } finally {
+                _visionChoice.value = visionState(message)
+                checkInstalledModel()
+            }
+        }
+    }
 
     fun addModel(url: String, checksum: String, uri: Uri? = null) = changeModel { progress ->
         if (uri == null) couponModels.download(url, checksum, progress)

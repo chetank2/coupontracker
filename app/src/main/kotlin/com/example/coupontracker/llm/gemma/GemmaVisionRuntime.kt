@@ -257,6 +257,14 @@ class GemmaVisionRuntime internal constructor(
         }
     }
 
+    internal suspend fun releaseLiteRt(filename: String): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+            readinessMutex.withLock {
+                gateway.releaseLiteRt(filename)
+                true
+            }
+        } ?: false
+
     internal suspend fun inferLiteRt(
         bitmap: Bitmap,
         request: LiteRtVisionRequest,

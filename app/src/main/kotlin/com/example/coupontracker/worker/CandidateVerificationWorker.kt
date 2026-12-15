@@ -343,8 +343,9 @@ class CandidateVerificationWorker @AssistedInject constructor(
         }
 
         val preparedVisualDiagnostic = if (prepared.analysis is CandidateCropReadyAnalysis) {
-            prepared.analysis.visualVerification?.toDiagnostic()
+            val diagnostic = prepared.analysis.visualVerification?.toDiagnostic()
                 ?: VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED)
+            if (prepared.analysis.customVision) diagnostic.copy(modelIdentity = "LITERT_VISION") else diagnostic
         } else {
             VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED)
         }
@@ -592,7 +593,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 visualStateVerified = analysis.visualVerification is CandidateVisualVerification.Verified,
                 visualStateContradiction = hasVisualContradiction
             )
-            val reviewOnly = requiresCorrection || galleryAttempt && !(
+            val reviewOnly = requiresCorrection || analysis.customVision || galleryAttempt && !(
                 GalleryAutoSavePolicy.enabled && GalleryAutoSavePolicy.inScope(session) &&
                     candidate.ownershipSource == HybridCandidateAdapter.SOURCE &&
                     GalleryAutoSavePolicy.eligible(validation, peers.size == 1, analysis.completeMeasuredFields) &&

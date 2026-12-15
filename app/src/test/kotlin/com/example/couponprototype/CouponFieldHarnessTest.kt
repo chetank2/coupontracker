@@ -177,4 +177,43 @@ class CouponFieldHarnessTest {
             assertEquals(CandidateReviewOutcome.NEEDS_REVIEW, row.reviewCandidate()?.outcome)
         }
     }
+
+    @Test fun imageOnlyResponsesMustMatchASingleCompleteOwnedDiscount() = runTest {
+        val offer = "20% off"
+        val lines = mapOf(0 to "Shop", 1 to offer)
+        assertEquals(1, CouponFieldHarness.offerPointer(" 20% off ", lines))
+        for (bad in listOf("20% OFF", "20% off Shop", "1", "a:1", "20% off\nShop", "30% off")) {
+            assertNull(CouponFieldHarness.offerPointer(bad, lines))
+        }
+        for (bad in listOf("$10", "20% off Shop", "20% off\n", "A20% off", "10", "Orders", "0% off")) {
+            assertNull(CouponFieldHarness.offerPointer(bad, mapOf(2 to bad)))
+        }
+        assertNull(CouponFieldHarness.offerPointer(offer, lines + (2 to offer)))
+        assertNull(CouponFieldHarness.offerPointer(offer, lines + (2 to "40% off")))
+        val candidate = complete.copy(
+            diagnostics = complete.diagnostics.copy(description = open.copy(failure = FieldFailureReason.DESCRIPTION_MISSING)),
+            mlkit = OcrRead("mlkit", listOf(OcrLine("Shop", bounds), OcrLine(offer, Rect(1, 25, 90, 50))))
+        )
+        var calls = 0
+        val result = CouponFieldHarness.suggest(candidate, FieldReply.OFFER_LINE) {
+            assertEquals(CouponFieldHarness.OFFER_PROMPT, it.prompt)
+            calls++
+            offer
+        }
+        assertEquals(mapOf("description" to listOf(1)), result)
+        assertEquals(1, calls)
+        val outside = candidate.copy(mlkit = OcrRead("mlkit", listOf(OcrLine(offer, Rect(-1, 25, 90, 50)))))
+        val continuation = candidate.copy(diagnostics = candidate.diagnostics.copy(
+            description = open.copy(failure = FieldFailureReason.DESCRIPTION_CONTINUATION_UNPROVEN)
+        ))
+        val disputed = candidate.copy(diagnostics = candidate.diagnostics.copy(
+            description = open.copy(
+                failure = FieldFailureReason.DESCRIPTION_LINE_UNSUPPORTED,
+                evidence = listOf(OcrEvidenceRef(OcrEvidenceKind.WITHHOLDING_VETO, "W6"))
+            )
+        ))
+        for (blocked in listOf(outside, continuation, disputed, complete)) {
+            assertTrue(CouponFieldHarness.suggest(blocked, FieldReply.OFFER_LINE) { error("Unsafe offer") }.isEmpty())
+        }
+    }
 }

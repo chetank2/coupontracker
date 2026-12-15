@@ -1,5 +1,7 @@
 package com.example.coupontracker.worker
 
+import com.example.coupontracker.extraction.model.SelectedCouponVision
+import com.example.coupontracker.model.VisionCapability
 import android.content.Context
 import androidx.hilt.work.HiltWorker
 import androidx.work.CoroutineWorker
@@ -48,7 +50,8 @@ class CandidateGemmaPreflightWorker @AssistedInject constructor(
 /** The session claims are shared by new candidates and older queued workers. */
 class CandidateFieldPreflight @Inject constructor(
     private val control: GemmaVisionControl,
-    private val leases: CandidateStageLeaseCoordinator
+    private val leases: CandidateStageLeaseCoordinator,
+    private val vision: SelectedCouponVision? = null
 ) {
     internal data class Attempt(
         val claim: CandidateStageClaimOutcome,
@@ -76,7 +79,8 @@ class CandidateFieldPreflight @Inject constructor(
         ownerId: String,
         recovery: Boolean
     ): Attempt {
-        if (recovery && control.gate().blockReason != GemmaVisionBlockReason.RECOVERY_REQUIRED) {
+        val choice = vision?.selection
+        if (recovery && (choice?.custom == true || control.gate().blockReason != GemmaVisionBlockReason.RECOVERY_REQUIRED)) {
             return Attempt(CandidateStageClaimOutcome.TERMINAL)
         }
         val scope = CandidateStageScope(
@@ -96,7 +100,11 @@ class CandidateFieldPreflight @Inject constructor(
 
         val outcome = try {
             CandidateGemmaPreflightOutcome.fromDecision(
-                if (recovery) control.gateForInference() else control.prepareSessionInference()
+                when {
+                    choice?.custom == true -> requireNotNull(vision).gate(choice, VisionCapability.FIELDS)
+                    recovery -> control.gateForInference()
+                    else -> control.prepareSessionInference()
+                }
             )
         } catch (cancelled: CancellationException) {
             throw cancelled

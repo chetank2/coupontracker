@@ -1,5 +1,7 @@
 package com.example.coupontracker.extraction.candidate
 
+import com.example.coupontracker.extraction.model.SelectedCouponVision
+import com.example.coupontracker.model.VisionCapability
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
@@ -135,7 +137,8 @@ class CandidateLayoutProposalEngine @Inject constructor(
     @ApplicationContext private val context: Context,
     private val ocrEngine: OcrEngine,
     private val layoutAdjudicator: GemmaLayoutAdjudicator,
-    private val cropVerificationRenderer: MeasuredCropVerificationRenderer
+    private val cropVerificationRenderer: MeasuredCropVerificationRenderer,
+    private val vision: SelectedCouponVision? = null
 ) {
     private val fuser = CandidateSceneGraphFuser()
     private val visualSurfaceGenerator = VisualSurfaceProposalGenerator()
@@ -174,6 +177,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         val measured = try {
             resolveMeasured(bitmap, sessionId, layoutRevision, unowned?.regions.orEmpty(), allowReviewGrid,
                 hybridReview && allowUnownedRecovery && allowReviewGrid && layoutRevision == 0,
+                hybridReview && allowUnownedRecovery,
                 gemmaOneShot, onGemmaInferenceAdmitted)
         } catch (failure: Throwable) {
             bitmap.recycle()
@@ -459,6 +463,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         primary: List<FusedCandidateRegion>,
         allowReviewGrid: Boolean,
         reviewSurfaces: Boolean,
+        reviewOnly: Boolean,
         gemmaOneShot: LayoutGemmaOneShot,
         onGemmaInferenceAdmitted: suspend () -> Unit
     ): CandidateLayoutResolution {
@@ -675,7 +680,10 @@ class CandidateLayoutProposalEngine @Inject constructor(
             )
         )
         // Establish eligibility before preparing the model or spending the layout lease.
+        val choice = vision?.selection
+        val identity = choice?.identity ?: "GEMMA_VISION"
         val skipReason = when {
+            choice?.custom == true && !reviewOnly -> "CUSTOM_VISION_REQUIRES_REVIEW"
             route != LayoutGemmaRoute.CLASSIFY_MEASURED_IDS -> "NO_MEASURED_CANDIDATES"
             recovered == null && unowned -> "NO_CORROBORATED_MEASURED_ROLE"
             else -> null
@@ -687,14 +695,16 @@ class CandidateLayoutProposalEngine @Inject constructor(
                 gemmaAttempted = false,
                 gemmaRequested = false,
                 gemmaInferenceStarted = false,
-                gemmaDiagnostic = VisualDiagnostic(VisualDiagnosticOutcome.POLICY_SKIPPED, failureCode = skipReason),
+                gemmaDiagnostic = VisualDiagnostic(VisualDiagnosticOutcome.POLICY_SKIPPED, modelIdentity = identity, failureCode = skipReason),
                 diagnostics = diagnostics
             )
         }
         val requestKind = LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION
         diagnostics += "gemma_layout_route=${route.name}"
 
-        val gemmaGate = layoutAdjudicator.prepareLayoutSessionInference()
+        val gemmaGate = if (choice?.custom == true) {
+            requireNotNull(vision).gate(choice, VisionCapability.LAYOUT)
+        } else layoutAdjudicator.prepareLayoutSessionInference()
         if (!gemmaGate.allowed) {
             val reason = requireNotNull(gemmaGate.blockReason)
             diagnostics += "vlm_gate_denied=${reason.name}"
@@ -714,7 +724,8 @@ class CandidateLayoutProposalEngine @Inject constructor(
                     } else {
                         VisualDiagnosticOutcome.UNAVAILABLE
                     },
-                    failureCode = "GEMMA_GATE_${reason.name}",
+                    modelIdentity = identity,
+                    failureCode = if (choice?.custom == true) "VISION_GATE_${reason.name}" else "GEMMA_GATE_${reason.name}",
                     blockReason = reason
                 ),
                 diagnostics = diagnostics
@@ -735,6 +746,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
                 gemmaInferenceStarted = false,
                 gemmaDiagnostic = VisualDiagnostic(
                     VisualDiagnosticOutcome.POLICY_SKIPPED,
+                    modelIdentity = identity,
                     failureCode = diagnostics.last()
                 ),
                 diagnostics = diagnostics
@@ -757,6 +769,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
                         LayoutAdjudicationRequest(
                             sessionId = sessionId,
                             verificationImage = verificationImage,
+                            vision = choice,
                             proposals = adjudicationProposals,
                             offerEvidenceIds = adjudicationProposals
                                 .filter { it.candidateId in corroboratedCouponIds }
@@ -853,6 +866,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
                         VisualDiagnostic(
                             VisualDiagnosticOutcome.CANCELLED,
                             System.currentTimeMillis() - gemmaStartedAt,
+                            modelIdentity = identity,
                             failureCode = "VLM_CANCELLED"
                         ),
                         gemmaRequested = true,
@@ -930,7 +944,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
             gemmaAttempted = gemmaInferenceStarted,
             gemmaRequested = true,
             gemmaInferenceStarted = gemmaInferenceStarted,
-            gemmaDiagnostic = gemmaDiagnostic,
+            gemmaDiagnostic = gemmaDiagnostic.copy(modelIdentity = identity),
             diagnostics = diagnostics,
             gridMerchantCaptions = GridMerchantCaptionPolicy.locate(
                 gutterTileBounds, ocrSpans, contentViewport

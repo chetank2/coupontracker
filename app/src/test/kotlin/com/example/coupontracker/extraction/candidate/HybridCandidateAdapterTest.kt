@@ -5,6 +5,9 @@ import com.example.couponprototype.*
 import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.local.CouponProcessingSession
+import com.example.coupontracker.model.CouponVisionModel
+import com.example.coupontracker.model.VisionCapability
+import com.example.coupontracker.model.VisionSelection
 import com.example.coupontracker.worker.CandidateCropReadyAnalysis
 import com.example.coupontracker.worker.CandidateCropReviewAnalysis
 import kotlinx.coroutines.test.runTest
@@ -45,6 +48,46 @@ class HybridCandidateAdapterTest {
             evidence = known(3).evidence), FieldParseResult(),
         RedeemCodeState.NOT_VISIBLE, "Use now"
     ), OcrRead("mlkit", lines), OcrRead("tess", lines))
+
+    @Test fun textChoiceHasPriorityAndUnsupportedVisionNeverFallsBack() {
+        assertEquals(FieldReader.GEMMA_VISION, FieldReader.choose(false, VisionSelection()))
+        assertEquals(FieldReader.UNSUPPORTED, FieldReader.choose(false, VisionSelection(broken = true)))
+        for ((role, expected) in mapOf(
+            VisionCapability.OFFER_ONLY to FieldReader.OFFER_LINE, VisionCapability.LAYOUT to FieldReader.UNSUPPORTED,
+            VisionCapability.FIELDS to FieldReader.SELECTED_VISION, VisionCapability.LAYOUT_AND_FIELDS to FieldReader.SELECTED_VISION
+        )) {
+            val choice = VisionSelection(CouponVisionModel("a".repeat(64) + ".litertlm", 12, role, true))
+            assertEquals(FieldReader.SELECTED_TEXT, FieldReader.choose(true, choice))
+            assertEquals(expected, FieldReader.choose(false, choice))
+        }
+    }
+
+    @Test fun imageOnlyOfferUsesContainedOcrForConfirmationAndNeverAssignsTheOffer() = runTest {
+        val ticket = listOf(line("Nova", 2), line("Nova", 46), line("20% off", 140), lines[2], lines[3])
+        val primary = OcrRead("mlkit", ticket)
+        val secondary = OcrRead("tess", ticket.map { if (it.text == "20% off") line("20% OFF", 140) else it })
+        val diagnostics = CandidateCropFieldParser.diagnostics(primary, secondary, 600, cropHeight = 700)
+        val input = CandidateResult(proposal, diagnostics, primary, secondary)
+        assertEquals(diagnostics.store.failure.toString(), "Nova", diagnostics.store.value)
+        for (response in listOf("20% off", "20% off Sample Shop", "10% off")) {
+            var calls = 0
+            val result = HybridCandidateAdapter.project(input, session, "crop", FieldReader.OFFER_LINE) { request ->
+                calls++
+                assertEquals(CouponFieldHarness.OFFER_PROMPT, request.prompt)
+                assertEquals(FieldReply.OFFER_LINE, request.format)
+                response
+            } as CandidateCropReadyAnalysis
+            assertEquals(diagnostics.description.failure.toString(), 1, calls)
+            assertFalse(result.offerSupported)
+            assertTrue(result.offerText.isEmpty())
+            if (response == "20% off") {
+                val pointer = result.reviewReadings.single { it.reader != null }
+                assertEquals(FieldReader.OFFER_LINE, pointer.reader)
+                assertEquals(listOf(result.ocrSpanIds[2]), pointer.spanIds)
+                assertEquals(lines[1].text, pointer.text)
+            } else assertTrue(result.reviewReadings.none { it.reader != null })
+        }
+    }
 
     @Test fun multilineDisputeNeedsAllPricesAndIndependentIdentity() = runTest {
         val body = listOf(

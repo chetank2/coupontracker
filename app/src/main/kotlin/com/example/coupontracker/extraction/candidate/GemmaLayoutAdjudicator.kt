@@ -1,6 +1,10 @@
 package com.example.coupontracker.extraction.candidate
 
+import com.example.coupontracker.extraction.model.SelectedCouponVision
+import com.example.coupontracker.model.VisionCapability
 import android.util.Log
+import android.os.SystemClock
+import com.example.coupontracker.extraction.model.ModelExtractionResult
 import com.example.coupontracker.llm.gemma.GemmaVisionControl
 import com.example.coupontracker.llm.gemma.GemmaVisionGateDecision
 import com.example.coupontracker.extraction.model.GemmaVisionCouponModel
@@ -21,7 +25,8 @@ import javax.inject.Singleton
 @Singleton
 class GemmaLayoutAdjudicator @Inject constructor(
     private val modelSelector: ModelSelector,
-    private val gemmaVisionControl: GemmaVisionControl
+    private val gemmaVisionControl: GemmaVisionControl,
+    private val vision: SelectedCouponVision? = null
 ) : LayoutAdjudicator {
     private val parser = LayoutAdjudicationJsonParser()
     private val roughSeedParser = RoughLayoutSeedJsonParser()
@@ -31,7 +36,8 @@ class GemmaLayoutAdjudicator @Inject constructor(
     }
 
     suspend fun prepareLayoutSessionInference(): GemmaVisionGateDecision =
-        gemmaVisionControl.prepareSessionInference()
+        vision?.selection?.takeIf { it.custom }?.let { vision.gate(it, VisionCapability.LAYOUT) }
+            ?: gemmaVisionControl.prepareSessionInference()
 
     fun createLayoutInferenceArtifact(source: android.graphics.Bitmap): LayoutInferenceArtifact =
         LayoutInferenceArtifact.create(source, runtimePolicy.layoutMaxImageEdge)
@@ -40,8 +46,9 @@ class GemmaLayoutAdjudicator @Inject constructor(
         request: LayoutAdjudicationRequest,
         onInferenceAdmitted: suspend () -> Unit = {}
     ): LayoutGemmaResponse.MeasuredClassification {
-        gemmaVisionControl.requireEnabledForInference()
-        return classifyMeasuredIdsAfterGate(request, onInferenceAdmitted)
+        val pinned = request.copy(vision = request.vision ?: vision?.selection)
+        if (pinned.vision?.custom != true) gemmaVisionControl.requireEnabledForInference()
+        return classifyMeasuredIdsAfterGate(pinned, onInferenceAdmitted)
     }
 
     suspend fun adjudicateAfterGate(
@@ -60,9 +67,9 @@ class GemmaLayoutAdjudicator @Inject constructor(
         require(request.proposals.none { it.directSources.isEmpty() }) {
             "Gemma adjudication requires direct geometry provenance"
         }
-        val adapter = modelSelector.select(ModelRole.LOW_CONFIDENCE_RETRY)
-        val gemmaAdapter = adapter as? GemmaVisionCouponModel
-            ?: error("Layout adjudication requires the configured Gemma vision adapter")
+        val choice = request.vision ?: vision?.selection
+        check(choice == vision?.selection)
+        val custom = choice?.custom == true
         val prompt = GemmaVisionPrompts.layoutAdjudication(
             request.proposals.map { it.proposalId },
             request.offerEvidenceIds
@@ -74,9 +81,28 @@ class GemmaLayoutAdjudicator @Inject constructor(
             val budget = GemmaVisionGenerationBudgetPolicy.measuredClassification(
                 request.proposals.size
             )
-            gemmaAdapter.prepareVisionRuntime("layout", budget)
-            rawLayoutInference(gemmaAdapter, artifact, prompt, budget, onInferenceAdmitted)
+            if (custom) {
+                val start = SystemClock.elapsedRealtime()
+                val raw = requireNotNull(vision).infer(
+                    requireNotNull(choice), VisionCapability.LAYOUT, artifact.bitmap, prompt,
+                    VisionRequestOptions(
+                        stage = "layout", maxImageEdge = artifact.maxImageEdge,
+                        responseTimeoutMs = runtimePolicy.layoutResponseTimeoutMs,
+                        generationBudget = budget, onAdmitted = onInferenceAdmitted
+                    )
+                )
+                ModelExtractionResult(raw, SystemClock.elapsedRealtime() - start, false)
+            } else {
+                val adapter = modelSelector.select(ModelRole.LOW_CONFIDENCE_RETRY) as? GemmaVisionCouponModel
+                    ?: error("Layout adjudication requires the configured Gemma vision adapter")
+                adapter.prepareVisionRuntime("layout", budget)
+                rawLayoutInference(adapter, artifact, prompt, budget) {
+                    check(choice == vision?.selection)
+                    onInferenceAdmitted()
+                }
+            }
         }
+        check(choice == vision?.selection)
         val parsed = parser.parse(
             raw = result.canonicalJson,
             expectedProposalIds = request.proposals.mapTo(linkedSetOf()) { it.proposalId }
@@ -89,7 +115,7 @@ class GemmaLayoutAdjudicator @Inject constructor(
             parsed.copy(
                 latencyMs = result.latencyMs,
                 diagnostics = listOf(
-                    "model=${adapter.mode.name}",
+                    if (custom) "model=LITERT_VISION" else "model=VLM_GEMMA",
                     "contract=layout-adjudication-v3",
                     "classifications=$classifications"
                 )

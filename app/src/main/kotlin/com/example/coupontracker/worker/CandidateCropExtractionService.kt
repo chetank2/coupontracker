@@ -1,5 +1,6 @@
 package com.example.coupontracker.worker
 
+import com.example.coupontracker.extraction.model.SelectedCouponVision
 import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
 import com.example.coupontracker.extraction.candidate.ReviewReading
 import android.graphics.Bitmap
@@ -65,7 +66,8 @@ class CandidateCropCancellationException(
  */
 class CandidateCropExtractionService @Inject constructor(
     private val ocrEngine: OcrEngine,
-    private val visualStateVerifier: CandidateCropVisualStateVerifier
+    private val visualStateVerifier: CandidateCropVisualStateVerifier,
+    private val vision: SelectedCouponVision? = null
 ) {
     @Inject lateinit var hybrid: HybridCandidateAdapter
 
@@ -283,10 +285,12 @@ class CandidateCropExtractionService @Inject constructor(
             boundaryValidated = boundaryValidated,
             ownershipAmbiguous = ownershipAmbiguous
         ) || roleAdjudicationRequired || (!expirySupported && !deferExpiry)
+        val choice = if (visualStateRequired) vision?.selection else null
         var visualVerification = if (visualStateRequired) {
             beforeVisualVerification() ?: visualStateVerifier.verify(
                 crop = bitmap,
                 ocr = CandidateCropOcrAuthority(
+                    vision = choice,
                     rawText = cropOcr,
                     exactCode = code.takeIf { codeSupported },
                     noCodeGrounded = noCodeGrounded,
@@ -358,6 +362,7 @@ class CandidateCropExtractionService @Inject constructor(
                 visualVerification = visualStateVerifier.verify(
                     crop = bitmap,
                     ocr = CandidateCropOcrAuthority(
+                        vision = choice,
                         rawText = alternate.text,
                         exactCode = code?.takeIf { textSupported(alternate.text, it) },
                         noCodeGrounded = NO_CODE_REGEX.containsMatchIn(alternate.text),
@@ -528,6 +533,7 @@ class CandidateCropExtractionService @Inject constructor(
             spanRefs = effectiveSpanRefs,
             ocrEngineIdentity = effectiveOcrEngineIdentity,
             ocrAttempt = effectiveOcrAttempt,
+            customVision = choice?.custom == true,
             reviewReadings = if (reviewContext != null && boundaryValidated && !ownershipAmbiguous &&
                 effectiveSpanRefs == spanRefs && boxedOcr.attempt.engines.any { it.engineIdentity == "MLKIT" }
             ) {
@@ -759,7 +765,7 @@ class CandidateCropExtractionService @Inject constructor(
                     printed -> "HYBRID_EXPIRY_WORDING"
                     reading.visualAmount -> "VISUAL_AMOUNT_REREAD"
                     reading.focusedCode -> "FOCUSED_CODE_OCR"
-                    reading.reader == com.example.coupontracker.extraction.candidate.FieldReader.SELECTED_TEXT -> "MODEL_OCR_POINTER"
+                    reading.reader != com.example.coupontracker.extraction.candidate.FieldReader.GEMMA_VISION -> "MODEL_OCR_POINTER"
                     else -> "GEMMA_OCR_POINTER"
                 },
                 status = if (printed) "OBSERVED" else "REJECTED",
@@ -920,5 +926,6 @@ data class CandidateCropReadyAnalysis(
     override val ocrEngineIdentity: String = "UNKNOWN",
     override val ocrAttempt: OcrAttempt = OcrAttempt.success(ocrEngineIdentity, spans.isNotEmpty()),
     val reviewReadings: List<ReviewReading> = emptyList(),
-    val completeMeasuredFields: Boolean = false
+    val completeMeasuredFields: Boolean = false,
+    val customVision: Boolean = false
 ) : CandidateCropAnalysis

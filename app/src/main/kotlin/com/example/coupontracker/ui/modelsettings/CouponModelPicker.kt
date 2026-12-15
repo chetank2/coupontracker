@@ -1,6 +1,16 @@
 package com.example.coupontracker.ui.modelsettings
 
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Switch
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.unit.dp
+import com.example.coupontracker.model.VisionCapability
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -29,6 +39,7 @@ import com.example.coupontracker.ui.theme.BrandSpacing
 @Composable
 internal fun CouponModelPicker(viewModel: ModelImportViewModel) {
     val choice by viewModel.choice.collectAsState()
+    val custom by viewModel.visionChoice.collectAsState()
     val vision by viewModel.uiState.collectAsState()
     var notice by remember(choice) { mutableStateOf<SetupNotice?>(null) }
     var checksum by rememberSaveable { mutableStateOf("") }
@@ -38,7 +49,7 @@ internal fun CouponModelPicker(viewModel: ModelImportViewModel) {
     }
     TextModelPanel(
         choice = choice,
-        busy = vision.isImporting || vision.gemmaRuntimeCheckRunning,
+        busy = vision.isImporting || vision.gemmaRuntimeCheckRunning || custom.progress != null,
         notice = notice,
         checksum = checksum,
         onChecksumChange = { checksum = it },
@@ -131,4 +142,105 @@ internal fun TextModelPanel(
             dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
         )
     }
+}
+
+internal fun VisionCapability.label() = when (this) {
+    VisionCapability.OFFER_ONLY -> "Offer suggestions only"
+    VisionCapability.LAYOUT -> "Identify measured coupons"
+    VisionCapability.FIELDS -> "Verify coupon fields"
+    VisionCapability.LAYOUT_AND_FIELDS -> "Identify coupons and verify fields"
+}
+
+@Composable
+internal fun VisionModelPicker(viewModel: ModelImportViewModel) {
+    val state by viewModel.visionChoice.collectAsState()
+    val text by viewModel.choice.collectAsState()
+    val gemma by viewModel.uiState.collectAsState()
+    val selected = state.selection
+    val model = selected.installed
+    var expanded by remember(selected) { mutableStateOf(false) }
+    var remove by remember { mutableStateOf(false) }
+    var role by rememberSaveable(selected.generation) { mutableStateOf(model?.capability ?: VisionCapability.OFFER_ONLY) }
+    var address by remember(selected) { mutableStateOf("") }
+    var checksum by rememberSaveable(selected.generation) { mutableStateOf("") }
+    var notice by remember(state) { mutableStateOf<SetupNotice?>(null) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) notice = SetupNotice.DISMISSED else viewModel.addVision("", uri, checksum, role)
+    }
+    val idle = text.progress == null && !gemma.isImporting && !gemma.gemmaRuntimeCheckRunning && state.progress == null
+    val full = Modifier.fillMaxWidth()
+    Column(full.padding(BrandSpacing.Medium), verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+        Text("Image reader", style = MaterialTheme.typography.titleMedium)
+        Text(when {
+            selected.broken -> "Saved selection unavailable. Choose a reader again."
+            model?.selected == true -> "Local model · ${model.capability.label()}"
+            else -> "Default · Gemma Vision"
+        }, style = MaterialTheme.typography.titleSmall)
+        if (model != null) Text("LiteRT-LM · ${model.bytes / 1_048_576} MiB · ${model.filename.take(8)}")
+        if (selected.active != null) {
+            Row(full, verticalAlignment = Alignment.CenterVertically) {
+                Text("Use image checks", Modifier.weight(1f))
+                Switch(state.enabled, viewModel::setCustomVisionEnabled, enabled = idle)
+            }
+            if (model?.capability == VisionCapability.OFFER_ONLY) {
+                Text("Suggests a printed discount for you to confirm on an isolated coupon. Other checks use OCR.")
+            }
+            if (text.model?.selected == true) Text("Your text model takes priority for line suggestions.")
+        }
+        if (state.progress != null) {
+            LinearProgressIndicator(modifier = full)
+            Text(state.progress.orEmpty())
+            TextButton(onClick = viewModel::cancelInstall) { Text("Cancel") }
+        } else {
+            state.message?.let { Text(it) }
+            notice?.let { SetupMessage(it) }
+            if (selected.custom) OutlinedButton(onClick = { viewModel.useDefaultVision(false) }, enabled = idle, modifier = full) {
+                Text("Use default image reader")
+            }
+            if (model != null) {
+                OutlinedButton(onClick = { viewModel.recheckVision(model.capability) }, enabled = idle, modifier = full) {
+                    Text(if (model.selected) "Recheck model" else "Check and use local model")
+                }
+            }
+            TextButton(onClick = { expanded = !expanded }, enabled = idle) {
+                Text(if (expanded) "Close setup" else if (model == null) "Add a vision model" else "Replace vision model")
+            }
+            if (expanded) {
+                Text("Choose a trusted .litertlm vision file up to 4 GiB. Leave extra space for its cache. A successful test on sample images switches readers.")
+                Text("Choose what to check", style = MaterialTheme.typography.titleSmall)
+                Column(full.selectableGroup()) {
+                    VisionCapability.entries.forEach { option ->
+                        Row(
+                            full.heightIn(min = 48.dp).selectable(role == option, enabled = idle, role = Role.RadioButton,
+                                onClick = { role = option }),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
+                        ) {
+                            RadioButton(role == option, onClick = null, enabled = idle)
+                            Text(option.label())
+                        }
+                    }
+                }
+                OutlinedTextField(checksum, { checksum = it }, modifier = full, enabled = idle,
+                    label = { Text("SHA-256 (optional)") }, singleLine = true, shape = BrandShapes.InputShape)
+                Button(onClick = { notice = launchSetupAction(SetupNotice.FILES) { files.launch(arrayOf("*/*")) } },
+                    modifier = full, enabled = idle) { Text("Import and test") }
+                OutlinedTextField(address, { address = it }, modifier = full, enabled = idle, singleLine = true,
+                    label = { Text("Direct HTTPS link") }, supportingText = { Text("Hugging Face or GitHub") },
+                    shape = BrandShapes.InputShape)
+                OutlinedButton(onClick = { viewModel.addVision(address, null, checksum, role) },
+                    modifier = full, enabled = idle && address.isNotBlank()) { Text("Download and test") }
+            }
+            if (model != null) TextButton(onClick = { remove = true }, enabled = idle) { Text("Remove vision model") }
+        }
+    }
+    if (remove) AlertDialog(
+        onDismissRequest = { remove = false },
+        title = { Text("Remove local vision model?") },
+        text = { Text("This returns image checks to Gemma Vision. Your coupons stay on this device.") },
+        confirmButton = {
+            TextButton(onClick = { remove = false; viewModel.useDefaultVision(true) }, enabled = idle) { Text("Remove") }
+        },
+        dismissButton = { TextButton(onClick = { remove = false }) { Text("Cancel") } }
+    )
 }

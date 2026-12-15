@@ -71,6 +71,16 @@ class GemmaVisionService : Service() {
             }
         }
 
+        override fun releaseLiteRt(requestId: Long, filename: String?, callback: IGemmaVisionCallback?) {
+            if (callback == null) return
+            executor.execute {
+                respond(requestId, callback, customVision = true) {
+                    liteRt.closeIfCurrent(requireNotNull(filename))
+                    "RELEASED"
+                }
+            }
+        }
+
         override fun inferLiteRt(
             requestId: Long, filename: String?, image: ParcelFileDescriptor?, prompt: String?,
             reply: String?, maxOutputTokens: Int, callback: IGemmaVisionCallback?

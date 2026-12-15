@@ -147,6 +147,13 @@ internal class GemmaVisionRemoteGateway(
         }
     }
 
+    suspend fun releaseLiteRt(filename: String) {
+        val result = execute("litert_release", timeoutMs = 5_000L, existingOnly = true) {
+            service, requestId, callback, _ -> service.releaseLiteRt(requestId, filename, callback)
+        }
+        check(result == "RELEASED")
+    }
+
     fun shutdown() {
         val current = endpoint ?: return
         terminate(current)
@@ -161,6 +168,7 @@ internal class GemmaVisionRemoteGateway(
         onSuccessSettled: () -> Unit = {},
         onFailureSettled: (Throwable) -> Unit = {},
         resetEndpoint: Boolean = false,
+        existingOnly: Boolean = false,
         start: (IGemmaVisionService, Long, IGemmaVisionCallback, GemmaVisionArtifactStore.Artifact?) -> Unit
     ): String {
         require(timeoutMs > 0L) { "responseTimeoutMs must be positive" }
@@ -192,7 +200,9 @@ internal class GemmaVisionRemoteGateway(
             var nativeStartedAtNanos: Long? = null
             try {
                 withTimeout(timeoutMs) {
-                    val connected = bindEndpoint().also { current = it }
+                    val connected = if (existingOnly) endpoint ?: return@withTimeout "RELEASED"
+                        else bindEndpoint()
+                    current = connected
                     Log.i(
                         TAG,
                         "GEMMA_REMOTE_PHASE request=$fixedRequestId stage=$stage phase=BOUND " +
@@ -256,7 +266,7 @@ internal class GemmaVisionRemoteGateway(
                 )
                 current?.let { connected ->
                     lease?.fail(fixedRequestId, connected.generation, timeout)
-                    terminate(connected)
+                    if (!existingOnly) terminate(connected)
                 }
                 cleanup()
                 throw timeout
@@ -269,7 +279,7 @@ internal class GemmaVisionRemoteGateway(
                 )
                 current?.let { connected ->
                     lease?.fail(fixedRequestId, connected.generation, cancelled)
-                    terminate(connected)
+                    if (!existingOnly) terminate(connected)
                 }
                 cleanup()
                 throw cancelled

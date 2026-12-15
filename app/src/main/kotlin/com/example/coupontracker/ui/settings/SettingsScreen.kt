@@ -175,14 +175,16 @@ private fun hasNotificationPermission(context: Context): Boolean =
 
 @Composable
 fun OfflineReaderSettingsScreen(navController: NavController, viewModel: ModelImportViewModel) {
+    val choice by viewModel.visionChoice.collectAsState()
     SettingsPage(stringResource(R.string.settings_offline_reader), onBack = { navController.popBackStack() }) {
         Text(
-            "Coupon scanning works on your phone with OCR. Both models are optional.",
+            "Coupon scanning uses on-device OCR. You can add optional image and text checks.",
             style = BrandTypography.BodyMedium,
             color = MaterialTheme.colorScheme.onBackground,
         )
+        SettingsPanel { com.example.coupontracker.ui.modelsettings.VisionModelPicker(viewModel) }
+        if (!choice.selection.custom) SettingsPanel { ModelManagementCard(viewModel) }
         SettingsPanel { com.example.coupontracker.ui.modelsettings.CouponModelPicker(viewModel) }
-        SettingsPanel { ModelManagementCard(viewModel) }
     }
 }
 
@@ -458,6 +460,7 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
     val context = LocalContext.current
     val uiState by modelImportViewModel.uiState.collectAsState()
     val text by modelImportViewModel.choice.collectAsState()
+    val local by modelImportViewModel.visionChoice.collectAsState()
     val securePrefsManager = remember { SecurePreferencesManager(context) }
     var showLicenseGate by remember { mutableStateOf(false) }
     var notice by remember(uiState) { mutableStateOf<SetupNotice?>(null) }
@@ -483,7 +486,7 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
     }
     VisionModelPanel(
         vision = uiState,
-        textBusy = text.progress != null,
+        textBusy = text.progress != null || local.progress != null,
         notice = notice,
         onPage = {
             notice = launchSetupAction(SetupNotice.BROWSER) {

@@ -1,6 +1,9 @@
 package com.example.coupontracker.extraction.candidate
 
+import com.example.coupontracker.extraction.model.SelectedCouponVision
+import com.example.coupontracker.model.VisionCapability
 import android.graphics.Bitmap
+import com.example.coupontracker.model.VisionSelection
 import com.example.coupontracker.data.local.CouponCandidateFieldEvidence
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.extraction.model.GemmaVisionCouponModel
@@ -39,7 +42,8 @@ data class CandidateCropOcrAuthority(
     val deferCodeRole: Boolean = false,
     val groundedStore: String? = null,
     val groundedOffer: String? = null,
-    val merchantCaptionBounds: PixelBounds? = null
+    val merchantCaptionBounds: PixelBounds? = null,
+    val vision: VisionSelection? = null
 ) {
     fun roleRequest(preferred: List<CandidateOcrSpanRef> = emptyList()): CandidateOcrRoleRequest? = spanRefs
         .takeIf { it.isNotEmpty() }
@@ -122,7 +126,8 @@ class CandidateCropVisualStateVerifier internal constructor(
     private val parser: VisionFieldJsonParser = VisionFieldJsonParser(),
     private val runtimePolicy: VisionRuntimePolicy = VisionRuntimePolicy.default(),
     private val imageOnlyCodeArea: (suspend (Bitmap, suspend () -> Unit) -> String)? = null,
-    private val imageOnlyExpiry: (suspend (Bitmap, suspend () -> Unit) -> String)? = null
+    private val imageOnlyExpiry: (suspend (Bitmap, suspend () -> Unit) -> String)? = null,
+    private val vision: SelectedCouponVision? = null
 ) {
     internal constructor(
         availability: suspend () -> CandidateVlmAvailability,
@@ -141,8 +146,10 @@ class CandidateCropVisualStateVerifier internal constructor(
     @Inject
     constructor(
         gemmaVisionCouponModel: GemmaVisionCouponModel,
-        gemmaVisionControl: GemmaVisionControl
+        gemmaVisionControl: GemmaVisionControl,
+        selected: SelectedCouponVision? = null
     ) : this(
+        vision = selected,
         availability = {
             // Workers own recovery admission before the crop attempts inference.
             val gate = gemmaVisionControl.gate()
@@ -204,6 +211,57 @@ class CandidateCropVisualStateVerifier internal constructor(
         crop: Bitmap,
         ocr: CandidateCropOcrAuthority,
         onAdmitted: suspend () -> Unit = {}
+    ): CandidateVisualVerification {
+        val choice = ocr.vision ?: vision?.selection
+        if (choice != vision?.selection) return CandidateVisualVerification.ReviewRequired("VISION_SELECTION_CHANGED")
+        if (choice?.custom == true) {
+            val selected = requireNotNull(vision)
+            val gate = selected.gate(choice, VisionCapability.FIELDS)
+            if (!gate.allowed) return CandidateVisualVerification.ReviewRequired(
+                "VISION_GATE_${gate.blockReason}", gate.blockReason
+            )
+            // Bind this entire sequence, including optional image-only checks, to the same generation.
+            suspend fun read(prompt: String, rows: String? = null): String {
+                val count = when {
+                    rows == null -> 0
+                    rows.trimStart().startsWith("ALIASES:") -> GemmaVisionCouponModel.fieldRoleAliasCount(rows)
+                    else -> rows.lineSequence().count { it.isNotBlank() }
+                }
+                return selected.infer(
+                    choice, VisionCapability.FIELDS, crop,
+                    GemmaVisionCouponModel.buildMultimodalPrompt(prompt, rows),
+                    GemmaVisionRuntime.VisionRequestOptions(
+                        stage = "field_labels", maxImageEdge = VisionVerificationConfig.LAYOUT_MAX_IMAGE_EDGE,
+                        responseTimeoutMs = runtimePolicy.fieldLabelResponseTimeoutMs,
+                        generationBudget = GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(count),
+                        onAdmitted = onAdmitted
+                    )
+                )
+            }
+            val result = CandidateCropVisualStateVerifier(
+                availability = { CandidateVlmAvailability.Available },
+                inference = { _, rows, prompt, _ -> read(prompt, rows) },
+                parser = parser, runtimePolicy = runtimePolicy,
+                imageOnlyCodeArea = { _, _ -> read(GemmaVisionPrompts.CODE_AREA_IMAGE_ONLY) },
+                imageOnlyExpiry = { _, _ -> read(GemmaVisionPrompts.EXPIRY_IMAGE_ONLY) }
+            ).verifyBound(crop, ocr.copy(vision = choice), onAdmitted)
+            if (!selected.gate(choice, VisionCapability.FIELDS).allowed) {
+                return CandidateVisualVerification.ReviewRequired("VISION_SELECTION_CHANGED")
+            }
+            return if (result is CandidateVisualVerification.ReviewRequired) {
+                result.copy(disposition = CandidateVisualDisposition.REVIEW)
+            } else result
+        }
+        return verifyBound(crop, ocr) {
+            check(vision?.selection == choice)
+            onAdmitted()
+        }.takeIf { choice == vision?.selection } ?: CandidateVisualVerification.ReviewRequired("VISION_SELECTION_CHANGED")
+    }
+
+    private suspend fun verifyBound(
+        crop: Bitmap,
+        ocr: CandidateCropOcrAuthority,
+        onAdmitted: suspend () -> Unit
     ): CandidateVisualVerification {
         when (val currentAvailability = availability()) {
             is CandidateVlmAvailability.Unavailable ->
@@ -359,6 +417,11 @@ class CandidateCropVisualStateVerifier internal constructor(
                 }
             }
         }
+        if (ocr.vision?.custom == true && durableParsed.fieldFailures.isNotEmpty()) {
+            return CandidateVisualVerification.ReviewRequired(
+                "VLM_MALFORMED_RESPONSE:FIELD_SELECTION", latencyMs = elapsedSince(startedAt)
+            )
+        }
         val codeEvidence = if (observeCodeArea && durableParsed.layoutState in setOf(
                 Coupon.LayoutState.COMPLETE, Coupon.LayoutState.MODAL_FOREGROUND
             )
@@ -382,6 +445,11 @@ class CandidateCropVisualStateVerifier internal constructor(
                 durableParsed.withCodeAreaFailure("VLM_INFERENCE_FAILED:CODE_AREA_${error.javaClass.simpleName}")
             }
         } else durableParsed
+        if (ocr.vision?.custom == true && "CODE" in codeEvidence.fieldFailures) {
+            return CandidateVisualVerification.ReviewRequired(
+                codeEvidence.fieldFailures.getValue("CODE"), latencyMs = elapsedSince(startedAt)
+            )
+        }
         val confirmedOfferCard = codeEvidence.codeObservation == VisionCodeObservation.OFFER_ONLY &&
             !ocr.groundedOffer.isNullOrBlank()
         val useGroundedOffer = confirmedOfferCard && (

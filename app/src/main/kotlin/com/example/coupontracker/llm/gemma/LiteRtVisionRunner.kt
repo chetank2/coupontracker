@@ -35,7 +35,7 @@ internal enum class LiteRtVisionReply(val maxTokens: Int, private val maxChars: 
             require(framed is StrictJsonEnvelopeResult.Complete)
             return framed.canonicalJson
         }
-        val line = raw.trim()
+        val line = raw.trim(' ', '\t', '\r', '\n')
         require(line.isNotEmpty() && line.none {
             it.isISOControl() || it in "{}[]`" || it == '\u2028' || it == '\u2029'
         })
@@ -78,6 +78,11 @@ internal class LiteRtVisionRunner(
             throw error
         }
         return reply.parse(raw)
+    }
+
+    fun closeIfCurrent(filename: String) {
+        VisionModelFiles.requireName(filename)
+        if (current?.first?.name == filename) close()
     }
 
     override fun close() {

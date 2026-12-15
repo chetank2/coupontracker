@@ -1,5 +1,8 @@
 package com.example.coupontracker.extraction.candidate
 
+import com.example.coupontracker.extraction.model.SelectedCouponVision
+import com.example.coupontracker.model.VisionCapability
+import com.example.coupontracker.model.VisionSelection
 import android.content.Context
 import com.example.couponprototype.CandidateReviewOutcome
 import com.example.couponprototype.FieldDiagnosticState
@@ -62,7 +65,8 @@ class HybridCandidateAdapter @Inject constructor(
     private val control: GemmaVisionControl,
     private val runtime: GemmaVisionRuntime,
     private val models: CouponModelStore,
-    private val leases: CandidateStageLeaseCoordinator
+    private val leases: CandidateStageLeaseCoordinator,
+    private val vision: SelectedCouponVision? = null
 ) {
     suspend fun analyze(
         bitmap: Bitmap,
@@ -77,7 +81,11 @@ class HybridCandidateAdapter @Inject constructor(
         val crop = OwnedCrop.fromPersisted(bitmap, requireNotNull(session.sourceContentHash), proposal)
         val result = CouponPipeline(context).analyze(crop)
         val custom = models.installed?.takeIf { it.selected }
-        val reader = if (custom == null) FieldReader.GEMMA_VISION else FieldReader.SELECTED_TEXT
+        val choice = vision?.selection
+        fun currentReader() = if (custom != null) models.installed == custom else
+            models.installed?.selected != true && vision?.selection == choice
+        val reader = FieldReader.choose(custom != null, choice)
+        val role = if (reader == FieldReader.OFFER_LINE) VisionCapability.OFFER_ONLY else VisionCapability.FIELDS
         val stage = CandidateStageScope(session.sessionId, candidate.candidateId,
             session.layoutRevision, "HYBRID_FIELD_GEMMA")
         val verification = stage.copy(stage = "CANDIDATE_VERIFICATION")
@@ -89,6 +97,10 @@ class HybridCandidateAdapter @Inject constructor(
             project(result, session, prefix, reader, provePrice = { slot ->
                 CropOcr(context).confirmedAmount(crop.bitmap, slot)
             }) { request ->
+                if (!currentReader()) return@project null
+                if (custom == null && choice?.custom == true && !requireNotNull(vision).gate(choice, role).allowed) {
+                    return@project null
+                }
                 // Claim lazily, after crop and prompt validation. A failed claim also consumes this attempt.
                 if (reserved == null) {
                     reserved = false
@@ -98,17 +110,32 @@ class HybridCandidateAdapter @Inject constructor(
                 if (reserved != true || !ownsBatch()) return@project null
                 val reply = if (custom != null) {
                     models.suggest(custom, request, onAdmitted)
+                } else if (choice?.custom == true) {
+                    requireNotNull(vision).infer(
+                        choice, role, bitmap, request.prompt,
+                        GemmaVisionRuntime.VisionRequestOptions(
+                            stage = "field_labels",
+                            generationBudget = GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(result.mlkit.lines.size),
+                            onAdmitted = {
+                                check(currentReader())
+                                onAdmitted()
+                            }
+                        )
+                    )
                 } else {
-                    if (!control.prepareSessionInference().allowed) return@project null
+                    if (choice != vision?.selection || !control.prepareSessionInference().allowed) return@project null
                     runtime.runVisionInferenceOrThrow(bitmap, request.prompt,
                         GemmaVisionRuntime.VisionRequestOptions(
                             stage = "field_labels",
                             generationBudget = GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(result.mlkit.lines.size),
-                            onAdmitted = onAdmitted
+                            onAdmitted = {
+                                check(currentReader())
+                                onAdmitted()
+                            }
                         )
                     )
                 }
-                if (ownsBatch()) reply else null
+                if (ownsBatch() && currentReader()) reply else null
             }.also { projected ->
                 if (projected is CandidateCropReadyAnalysis && projected.reviewReadings.any { it.reader != null } &&
                     ownsBatch()) outcome = CandidateStageTerminalOutcome.SUCCEEDED
@@ -116,9 +143,12 @@ class HybridCandidateAdapter @Inject constructor(
         } finally {
             if (reserved == true) settled = withContext(NonCancellable) { leases.settle(stage, owner, outcome) }
         }
-        if (analysis is CandidateCropReadyAnalysis && (!settled || outcome != CandidateStageTerminalOutcome.SUCCEEDED)) {
-            analysis.copy(reviewReadings = analysis.reviewReadings.filter { it.reader == null })
-        } else analysis
+        if (analysis !is CandidateCropReadyAnalysis) return@withContext analysis
+        val keep = settled && outcome == CandidateStageTerminalOutcome.SUCCEEDED && currentReader()
+        analysis.copy(
+            reviewReadings = if (keep) analysis.reviewReadings else analysis.reviewReadings.filter { it.reader == null },
+            customVision = custom == null && choice?.custom == true && reserved == true
+        )
     }
 
     companion object {
@@ -259,8 +289,10 @@ class HybridCandidateAdapter @Inject constructor(
             if (ownership.codeOwned && ownership.expiryOwned) {
                 val names = mapOf("store" to "STORE", "description" to "OFFER", "expiry" to "EXPIRY", "redeem_code" to "CODE")
                 val format = when (reader) {
-                    FieldReader.GEMMA_VISION -> FieldReply.JSON
+                    FieldReader.GEMMA_VISION, FieldReader.SELECTED_VISION -> FieldReply.JSON
                     FieldReader.SELECTED_TEXT -> FieldReply.NUMBER
+                    FieldReader.OFFER_LINE -> FieldReply.OFFER_LINE
+                    FieldReader.UNSUPPORTED -> null
                 }
                 val locked = listOfNotNull(
                     store?.let { "STORE" }, offer?.let { "OFFER" },
@@ -274,7 +306,7 @@ class HybridCandidateAdapter @Inject constructor(
                         notes += ReviewReading("OFFER", verified, offerIds, visualAmount = true)
                     }
                 }
-                CouponFieldHarness.suggest(result, format, provider).forEach { (name, indices) ->
+                if (format != null) CouponFieldHarness.suggest(result, format, provider).forEach { (name, indices) ->
                     val selected = indices.map { byIndex.getValue(it) }
                     if (selected.any { it.id in locked || it.id in offerIds }) return@forEach
                     notes += ReviewReading(names.getValue(name), selected.joinToString(" ") { it.text }, selected.map { it.id }, reader)
@@ -301,7 +333,19 @@ class HybridCandidateAdapter @Inject constructor(
     }
 }
 
-enum class FieldReader { GEMMA_VISION, SELECTED_TEXT }
+enum class FieldReader {
+    GEMMA_VISION, SELECTED_TEXT, SELECTED_VISION, OFFER_LINE, UNSUPPORTED;
+
+    companion object {
+        internal fun choose(textSelected: Boolean, choice: VisionSelection?) = when {
+            textSelected -> SELECTED_TEXT
+            choice?.custom != true -> GEMMA_VISION
+            choice.active?.capability == VisionCapability.OFFER_ONLY -> OFFER_LINE
+            choice.active?.capability?.fields == true -> SELECTED_VISION
+            else -> UNSUPPORTED
+        }
+    }
+}
 
 data class ReviewReading(
     val field: String, val text: String, val spanIds: List<String>,

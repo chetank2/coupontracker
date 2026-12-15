@@ -37,3 +37,21 @@
 **Delivery.** docs/superpowers/specs/2026-12-15-selectable-vision.md revision 2, chetank2/coupontracker on origin. Start and work locally on codex/gemma-layout-performance at cb97c905b91fcaaae93424868c8606263294b156. Publication and merge are unauthorized. CI, PR metadata, reviewers, merge method and post-merge verification are outside this phase. Preserve branches.
 
 **Open questions.** B2 owns compatibility classification, install and replacement cleanup, download limits and selection. Assume no model is compatible until checked. No material gap blocks the private backend.
+
+## Revision 3 · 15 December 2026 · Select a verified vision model
+
+**Intake and provenance.** The orchestrator accepted Planner B2 after independent B1 verification. The user wants lower upload latency and a choice of local vision models including non-Gemma models. No new phone campaign, automatic saving, broad corpus or publication is authorized.
+
+**User story and workflow.** As a coupon owner, I want to choose a compatible private reader through Settings, import a trusted file or use a direct approved HTTPS link, see what passed the device checks and use it for supported tasks after Gallery or Share uploads. I can cancel, recheck, return to Gemma or remove my file. Preserve my global opt-out and my text model choice.
+
+**Outcome and architecture.** Keep one atomic, digest-named LiteRT-LM vision slot in private storage. Check size, free space, container, integrity and device compatibility before activation. Test synthetic images through the same runtime and response contracts as live calls. Bind a selection generation through request admission and settlement. Check exact measured layout IDs and owned field roles only within verified capabilities. Offer-only models may point to one complete, eligible OCR discount line in an owned hybrid crop for explicit review. Keep existing text priority. No guessed geometry, unsupported fallback to another model, blind field assignment or new save authority.
+
+**Failure and acceptance.** A failed check, broken model, stale result, conflicting evidence or unavailable capability must keep the existing safe review path. A failed replacement preserves the previous installation. Test restarts, cleanup, cancellation, strict probes, negative controls, stale generations, opt-out, ownership, unsupported routes and text priority. Verify Java 17 host checks, both debug assemblies, release R8, pipeline invariants and whitespace. Record the selection postmortem in docs/knowledge-base/dynamic-memory.md.
+
+**Risk and rollback.** HIGH because switching readers affects native lifetime, privacy, classification and crop verification. Keep Gemma as default. Return to default in Settings for containment or revert this isolated change. No schema migration, change to existing text files or model data deletion outside the owned slot.
+
+**Delivery.** Local development branch codex/gemma-layout-performance at 55ad62a13f233dc58c290292270c58b2ae5b4093. Origin chetank2/coupontracker remains untouched. No PR, CI, merge, branch deletion or deployment. Independent exact-commit host verification follows.
+
+**Open questions.** Assume only device-tested roles can be enabled. No benchmark, real-phone compatibility or accuracy claim follows from a synthetic check. No material intake gap blocks local implementation.
+
+**Lifecycle amendment.** Remove only the matching cached custom engine through the same bounded admission queue before deleting its files. On probe failure, cancellation, removal, deactivation or replacement, defer deletion if disposal is uncertain. Never bind an idle service just for cleanup or invalidate default Gemma health.

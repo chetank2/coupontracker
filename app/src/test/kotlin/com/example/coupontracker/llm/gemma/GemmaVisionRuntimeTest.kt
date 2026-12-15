@@ -430,6 +430,46 @@ class GemmaVisionRuntimeTest {
     }
 
     @Test
+    fun `release preserves Gemma readiness and does not bind a missing service`() = runBlocking {
+        val file = "b".repeat(64) + ".litertlm"
+        assertTrue(GemmaVisionRuntime(context, GemmaVisionRemoteGateway(context)).releaseLiteRt(file))
+        val gateway = readyGateway()
+        coEvery { gateway.releaseLiteRt(file) } just Runs
+        markReady()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        runtime.ensureCurrentProcessReady()
+        assertTrue(runtime.releaseLiteRt(file))
+        assertEquals(GemmaVisionRuntimeState.READY, runtime.ensureCurrentProcessReady().state)
+        coVerify(exactly = 1) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { gateway.shutdown() }
+    }
+
+    @Test
+    fun `release waits for the active custom image request`() = runBlocking {
+        val gateway = readyGateway()
+        val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)
+        val request = LiteRtVisionRequest("a".repeat(64) + ".litertlm", "read", LiteRtVisionReply.OFFER_LINE)
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        coEvery { gateway.inferLiteRt(any(), any(), any(), any()) } coAnswers {
+            started.complete(Unit)
+            finish.await()
+            "done"
+        }
+        coEvery { gateway.releaseLiteRt(any()) } just Runs
+        val runtime = GemmaVisionRuntime(context, gateway)
+        val inference = async { runtime.inferLiteRt(image, request) }
+        started.await()
+        val cleanup = async { runtime.releaseLiteRt(request.filename) }
+        yield()
+        coVerify(exactly = 0) { gateway.releaseLiteRt(any()) }
+        finish.complete(Unit)
+        assertEquals("done", inference.await())
+        assertTrue(cleanup.await())
+        image.recycle()
+    }
+
+    @Test
     fun `custom image admission invalidates warm vision even after timeout`() = runBlocking {
         val gateway = readyGateway()
         val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)

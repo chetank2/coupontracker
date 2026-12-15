@@ -4,12 +4,20 @@ import com.example.coupontracker.llm.gemma.GemmaVisionControlReason
 import com.example.coupontracker.llm.gemma.GemmaVisionControlState
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
 import com.example.coupontracker.model.CouponTextModel
+import com.example.coupontracker.model.VisionCapability
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Test
 
 class ModelSetupPresentationTest {
+    @Test fun imageChoiceDescribesOnlyTheCheckedRole() {
+        assertEquals("Offer suggestions only", VisionCapability.OFFER_ONLY.label())
+        assertEquals("Identify measured coupons", VisionCapability.LAYOUT.label())
+        assertEquals("Verify coupon fields", VisionCapability.FIELDS.label())
+        assertEquals("Identify coupons and verify fields", VisionCapability.LAYOUT_AND_FIELDS.label())
+    }
+
     @Test fun textChoiceDistinguishesMissingInactiveSelectedAndCancelled() {
         val installed = CouponTextModel("ignored.bin", "Local reader", 42L, false)
         assertEquals("No text model installed", ModelChoiceState(null).title())

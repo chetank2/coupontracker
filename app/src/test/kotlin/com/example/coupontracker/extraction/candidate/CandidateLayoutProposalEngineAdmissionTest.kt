@@ -1,5 +1,9 @@
 package com.example.coupontracker.extraction.candidate
 
+import com.example.coupontracker.extraction.model.SelectedCouponVision
+import com.example.coupontracker.model.CouponVisionModel
+import com.example.coupontracker.model.VisionCapability
+import com.example.coupontracker.model.VisionSelection
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -294,6 +298,45 @@ class CandidateLayoutProposalEngineAdmissionTest {
         } finally {
             unmockkObject(HybridCandidateAdapter.Companion)
         }
+    }
+
+    @Test fun customModelCannotClassifyOutsideReviewOnlyRouting() = runTest {
+        val selected = mockk<SelectedCouponVision>()
+        every { selected.selection } returns VisionSelection(
+            CouponVisionModel("a".repeat(64) + ".litertlm", 12, VisionCapability.LAYOUT, true)
+        )
+        mockkConstructor(CandidateSceneGraphFuser::class)
+        try {
+            every { anyConstructed<CandidateSceneGraphFuser>().fuse(any()) } returns listOf(pendingCard)
+            val result = engine(mockk(), offerAndRedemption, selected).resolve("s", source.toURI().toString())
+            assertEquals("CUSTOM_VISION_REQUIRES_REVIEW", result.gemmaDiagnostic.failureCode)
+            assertFalse(result.gemmaRequested)
+            assertEquals(listOf(pendingCard), result.regions)
+            result.bitmap.recycle()
+        } finally {
+            unmockkConstructor(CandidateSceneGraphFuser::class)
+        }
+    }
+
+    @Test fun unsupportedVisionCapabilityLeavesPrimaryUnchangedAndNeverStartsGemma() = runTest {
+        val adjudicator = mockk<GemmaLayoutAdjudicator>()
+        val selected = mockk<SelectedCouponVision>()
+        val choice = VisionSelection(CouponVisionModel("a".repeat(64) + ".litertlm", 12, VisionCapability.OFFER_ONLY, true))
+        every { selected.selection } returns choice
+        coEvery { selected.gate(choice, VisionCapability.LAYOUT) } returns
+            GemmaVisionGateDecision(true, false, GemmaVisionBlockReason.INCOMPATIBLE_RUNTIME)
+        val lease = mockk<LayoutGemmaOneShot>()
+        withHybrid {
+            val result = engine(adjudicator, offerAndRedemption, selected).resolve(
+                "s", source.toURI().toString(), hybridReview = true, allowUnownedRecovery = true, gemmaOneShot = lease
+            )
+            assertEquals(listOf(unowned), result.regions)
+            assertFalse(result.gemmaInferenceStarted)
+            result.bitmap.recycle()
+        }
+        coVerify(exactly = 1) { selected.gate(choice, VisionCapability.LAYOUT) }
+        coVerify(exactly = 0) { lease.reserve(any()) }
+        coVerify(exactly = 0) { adjudicator.prepareLayoutSessionInference() }
     }
 
     @Test fun mixedLayoutsAndDefaultOffNeverRequestVision() = runTest {
@@ -887,7 +930,9 @@ class CandidateLayoutProposalEngineAdmissionTest {
         }
     }
 
-    private fun engine(adjudicator: GemmaLayoutAdjudicator, spans: List<OcrTextSpan> = emptyList()): CandidateLayoutProposalEngine {
+    private fun engine(
+        adjudicator: GemmaLayoutAdjudicator, spans: List<OcrTextSpan> = emptyList(), selected: SelectedCouponVision? = null
+    ): CandidateLayoutProposalEngine {
         val ocr = mockk<OcrEngine>()
         coEvery { ocr.recognizeBoxed(any()) } returns BoxedOcrResult(
             text = "",
@@ -898,7 +943,7 @@ class CandidateLayoutProposalEngineAdmissionTest {
             context,
             ocr,
             adjudicator,
-            MeasuredCropVerificationRenderer()
+            MeasuredCropVerificationRenderer(), selected
         )
     }
 }
