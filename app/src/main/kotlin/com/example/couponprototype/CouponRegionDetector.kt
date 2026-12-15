@@ -386,24 +386,27 @@ internal class CouponRegionDetector(bitmap: Bitmap) {
             if (rect.left <= inset || rect.top <= inset ||
                 rect.right + inset >= width || rect.bottom + inset >= height
             ) return false
-            val outside = mutableListOf<Int>()
+            val outside = RgbMedianHistogram()
             for (x in rect.left until rect.right) {
-                outside += colors[(rect.top - inset) * width + x]
-                outside += colors[(rect.bottom - 1 + inset) * width + x]
+                outside.add(colors[(rect.top - inset) * width + x])
+                outside.add(colors[(rect.bottom - 1 + inset) * width + x])
             }
             for (y in rect.top until rect.bottom) {
-                outside += colors[y * width + rect.left - inset]
-                outside += colors[y * width + rect.right - 1 + inset]
+                outside.add(colors[y * width + rect.left - inset])
+                outside.add(colors[y * width + rect.right - 1 + inset])
             }
-            fun median(shift: Int): Int = outside.map { (it shr shift) and 0xFF }.sorted()[outside.size / 2]
-            val surround = (median(16) shl 16) or (median(8) shl 8) or median(0)
-            fun distinct(samples: List<Int>): Boolean =
-                samples.count { colorDistance(it, surround) > SURROUND_COLOR_TOLERANCE } * 2 > samples.size
-            val top = (rect.left until rect.right).map { x -> colors[(rect.top + inset) * width + x] }
-            val bottom = (rect.left until rect.right).map { x -> colors[(rect.bottom - 1 - inset) * width + x] }
-            val left = (rect.top until rect.bottom).map { y -> colors[y * width + rect.left + inset] }
-            val right = (rect.top until rect.bottom).map { y -> colors[y * width + rect.right - 1 - inset] }
-            return distinct(top) && distinct(bottom) && distinct(left) && distinct(right)
+            val surround = outside.median() ?: return false
+            fun distinct(start: Int, step: Int, length: Int): Boolean {
+                var count = 0
+                for (i in 0 until length) {
+                    if (colorDistance(colors[start + i * step], surround) > SURROUND_COLOR_TOLERANCE) count++
+                }
+                return count * 2 > length
+            }
+            return distinct((rect.top + inset) * width + rect.left, 1, rect.width()) &&
+                distinct((rect.bottom - 1 - inset) * width + rect.left, 1, rect.width()) &&
+                distinct(rect.top * width + rect.left + inset, width, rect.height()) &&
+                distinct(rect.top * width + rect.right - 1 - inset, width, rect.height())
         }
 
         private fun clusteredEdges(range: IntRange, support: (Int) -> Boolean): List<Int> {

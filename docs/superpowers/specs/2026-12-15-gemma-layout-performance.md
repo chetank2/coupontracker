@@ -163,3 +163,11 @@ The five-layout replay revealed that an accepted logo token or minimum-order wor
 Require a unique current owned OCR record and store reading. Clear proven fragments for review and suggest only a unique printed caption on the same header row. Never reconstruct missing spelling, punctuation or separate rows. Preserve raw values, trust, all other fields, storage and automatic-save gates. A placeholder still requires typing.
 
 Compare both development OCR streams on the five recorded layouts. Require no new wrong defaults or suggestions, stable controls, seven exact simulated reviewed saves and stable retries per stream. Check conflicting and missing evidence, Java 17 tests, debug assemblies, candidate invariants and whitespace. Live recognition, timing and phone validation remain separate. Preserve branches. No publication, PR or merge. Revert this local change alone if merchant review regresses.
+
+## Revision 11 — reduce measured layout work (HIGH, local only)
+
+Gallery users wait for measured boundaries and a Gemma decision before seeing an editable coupon. From local `codex/gemma-layout-performance` at `27b22de7b1f8b8520236cbd144cf4fb6daf47788`, the CouponTracker team will reduce redundant pixel work and the single-ID classification request. The device runtime and save paths remain unchanged.
+
+Use exact per-channel upper medians, strict side majorities and identical sample positions. Preserve closure evidence, first failure, foreground exceptions and all geometry and ownership gates. Shorten only the single measured ID prompt. Keep v3 responses, OCR hints, exact IDs, uncertainty and multi-ID behavior. No change to automatic saving.
+
+Check sorted-reference parity, edge and clipping controls, pixel reads, prompt contracts, three paired five-layout host runs and both recorded OCR review streams. Require parity apart from timing. Run Java 17 tests, both debug builds, invariants and whitespace checks. Host timing cannot establish phone latency or model quality. No device, publication, PR or merge in this change. Revert this local commit alone on regression.

@@ -1,5 +1,6 @@
 package com.example.coupontracker.worker
 
+import com.example.coupontracker.extraction.candidate.LayoutAdjudicationJsonParser
 import com.example.coupontracker.extraction.vision.GemmaVisionPrompts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,5 +61,32 @@ class VisionVerificationPromptsTest {
         assertFalse(prompt.contains("\"role\":\"UNKNOWN\""))
         assertTrue(prompt.contains("r is a JSON boolean"))
         assertTrue(prompt.contains("An offer card can lead to details or redemption elsewhere"))
+    }
+
+    @Test
+    fun singleMeasuredIdKeepsTheStrictContractInAShorterRequest() {
+        val ids = listOf("R1234")
+        for (hints in listOf(emptySet(), ids.toSet())) {
+            val prompt = GemmaVisionPrompts.layoutAdjudication(ids, hints)
+            assertTrue(prompt.length < if (hints.isEmpty()) 450 else 500)
+            assertEquals(hints.isNotEmpty(), "Local OCR confirmed an offer" in prompt)
+            assertTrue("""{"v":3,"p":[{"id":"R1234","r":ROLE,"c":EDGES,"f":false,"m":false}]}""" in prompt)
+            for (term in listOf("crop", "SCREEN", "true", "false", "null if unclear", "COMPLETE",
+                "PARTIAL_TOP", "PARTIAL_BOTTOM", "OCCLUDED", "foreground", "modal", "No coordinates, text or prose")) {
+                assertTrue(term, term in prompt)
+            }
+        }
+        val parser = LayoutAdjudicationJsonParser()
+        val valid = """{"v":3,"p":[{"id":"R1234","r":true,"c":"COMPLETE","f":false,"m":false}]}"""
+        assertEquals("R1234", parser.parse(valid, ids.toSet()).proposals.single().proposalId)
+        val invalid = listOf(
+            valid.replace("R1234", "R2"),
+            valid.replace("true", "1"),
+            valid.replace("COMPLETE", "FULL"),
+            valid.replace("\"id\"", "\"x\":0,\"id\"")
+        )
+        for (bad in invalid) {
+            assertTrue(runCatching { parser.parse(bad, ids.toSet()) }.exceptionOrNull() is IllegalArgumentException)
+        }
     }
 }
