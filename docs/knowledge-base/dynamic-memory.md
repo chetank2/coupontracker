@@ -8314,3 +8314,32 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
   and whitespace checks passed. Production rendering stayed unchanged.
 - **Remaining prevention gap.** This checks the sampled labels at two
   sizes on one phone. Other scripts and devices can differ.
+
+### Vault perforations and redeem code sizing, December 15, 2026
+
+[Product brief, revision 4](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** The painted seam hid the wallet background and
+  the 48 dp redeem section crowded the code under a 146 dp offer.
+- **First loss.** VaultTicket drew a dashed line on top of two filled
+  pieces. The stub and its reveal target each requested a 48 dp minimum.
+- **Root cause.** The side notches were cut from the clip, but the small
+  openings had no geometry. The code section ignored the measured offer.
+- **Why previous process missed it.** Existing captures had a uniform
+  background and checked the side notches, colors and text. They did
+  not check the small openings, height ratio or taps near both edges.
+- **Prevention added.** Clip matching halves of 4 dp circles through
+  all ticket layers. Distribute the holes about 8 dp apart and rotate
+  the lower edge with the Used stub. Size the stub from the measured
+  offer divided by the golden ratio. Cap the proportional calculation
+  at 200 dp of offer height and allow wrapped code to grow further.
+  Pass the minimum height through to the centered reveal target.
+- **Tests and evidence.** Java 17 passed 17 focused tests and 1,506
+  full-suite tests with six skips. Debug and instrumentation APKs built.
+  VaultTicketComposeTest now checks both edges against a two-color
+  background, the opaque bridges, the ratio without tilt or gap, both
+  tap locations and clearance below a wrapped Used code at 1.6× type.
+- **Remaining prevention gap.** Independent phone execution and visual
+  inspection are pending. Density and rotation can affect antialiasing
+  at the rims. The pixel checks sample the openings and bridges inside
+  those boundaries.

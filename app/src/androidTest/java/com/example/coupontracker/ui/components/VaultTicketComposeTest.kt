@@ -3,12 +3,18 @@ package com.example.coupontracker.ui.components
 import android.graphics.Bitmap
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -17,12 +23,14 @@ import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertHeightIsAtLeast
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.captureToImage
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.filters.SdkSuppress
@@ -38,6 +46,11 @@ import java.io.File
 import java.time.LocalDate
 import java.time.ZoneId
 import java.util.Date
+import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -194,6 +207,152 @@ class VaultTicketComposeTest {
             assertTrue("Stub below notch", bottom > cut + 36.dp.roundToPx())
             assertEquals("Rounded bottom corner", background, pixel(inside, bottom - 2.dp.roundToPx()))
         }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 26)
+    fun perforationsExposeTheParentAcrossBothEdges() {
+        val state = mutableStateOf<CouponCardState>(CouponCardState.Default)
+        val bodyHeight = mutableStateOf(146.dp)
+        val left = Color.Magenta
+        val right = Color.Cyan
+        compose.setContent {
+            CouponTrackerTheme(darkTheme = false) {
+                Box(
+                    Modifier.testTag("sample").width(362.dp).drawBehind {
+                        drawRect(left)
+                        drawRect(right, topLeft = Offset(size.width / 2f, 0f))
+                    }.padding(12.dp),
+                ) {
+                    VaultTicket(
+                        state = state.value,
+                        body = { Box(Modifier.height(bodyHeight.value)) },
+                    )
+                }
+            }
+        }
+        with(compose.density) {
+            val inset = 12.dp.roundToPx()
+            for ((name, current) in listOf(
+                "active" to CouponCardState.Default,
+                "expired" to CouponCardState.Expired,
+                "loading" to CouponCardState.Loading,
+                "used" to CouponCardState.Redeemed,
+            )) {
+                compose.runOnIdle { state.value = current }
+                val image = capture("holes-$name")
+                val width = image.width - 2 * inset
+                val body = 146.dp.roundToPx()
+                val used = current == CouponCardState.Redeemed
+                val angle = if (used) Math.toRadians(1.8) else 0.0
+                val gap = if (used) 2.dp.roundToPx() else 0
+                val drop = ceil(width * sin(angle)).toInt()
+                val stub = image.height - 2 * inset - body - gap - drop
+                assertEquals(name, (body / 1.61803399).roundToInt(), stub)
+
+                // Sample in each piece's local coordinates, including the detached edge.
+                fun checkPixel(x: Float, lower: Boolean, opening: Boolean) {
+                    val radians = if (lower) angle else 0.0
+                    val y = if (lower) 0.8.dp.toPx() else -0.8.dp.toPx()
+                    val px = inset + floor(x * cos(radians) - y * sin(radians)).toInt()
+                    val py = inset + body + (if (lower) gap else 0) +
+                        floor(x * sin(radians) + y * cos(radians)).toInt()
+                    val expected = if (px < image.width / 2) left else right
+                    val actual = image.getPixel(px, py)
+                    val location = "$name ($px, $py) lower=$lower opening=$opening"
+                    if (opening) {
+                        assertEquals(location, expected.toArgb(), actual)
+                    } else {
+                        assertTrue(location, actual != left.toArgb() && actual != right.toArgb())
+                    }
+                }
+                val notch = 9.dp.toPx()
+                val span = width - 2 * notch
+                val count = (span / 8.dp.toPx()).roundToInt()
+                for (lower in listOf(false, true)) {
+                    for (index in 0 until count) {
+                        checkPixel(notch + (index + 0.5f) * span / count, lower, opening = true)
+                        if (index > 0) checkPixel(notch + index * span / count, lower, opening = false)
+                    }
+                }
+            }
+            // A wrapped body changes the ratio target until excessive blank space would result.
+            for (height in listOf(182.dp, 260.dp)) {
+                compose.runOnIdle {
+                    state.value = CouponCardState.Default
+                    bodyHeight.value = height
+                }
+                val ticket = compose.onNodeWithTag("sample").fetchSemanticsNode().boundsInRoot
+                val stub = ticket.height.roundToInt() - 2 * inset - height.roundToPx()
+                assertEquals((minOf(height, 200.dp).roundToPx() / 1.61803399).roundToInt(), stub)
+            }
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 26)
+    fun centeredCodeUsesWholeStubAndLongCodesGrowAboveNextRow() {
+        val enlarged = mutableStateOf(false)
+        val longCode = "AB72Z-".repeat(14)
+        var detailTaps = 0
+        compose.setContent {
+            CouponTrackerTheme(darkTheme = false) {
+                val density = LocalDensity.current.density
+                CompositionLocalProvider(LocalDensity provides Density(density, if (enlarged.value) 1.6f else 1f)) {
+                    Column(Modifier.testTag("sample").width(320.dp).background(BrandColors.Background).padding(12.dp)) {
+                        val model = coupon.toCouponCardModel(now = date(0)).let {
+                            if (enlarged.value) it.copy(brandName = "Atlas Outdoor Supplies", code = longCode)
+                            else it.copy(condition = null)
+                        }
+                        CouponCard(
+                            model = model,
+                            state = if (enlarged.value) CouponCardState.Redeemed else CouponCardState.Default,
+                            variant = CouponCardVariant.WalletStack,
+                            ticketWallet = true,
+                            onTap = { detailTaps++ },
+                            modifier = Modifier.testTag("ticket"),
+                        )
+                        Box(Modifier.testTag("next").fillMaxWidth().height(12.dp).background(BrandColors.Stroke))
+                    }
+                }
+            }
+        }
+        val ticket = compose.onNodeWithTag("ticket")
+        val frame = ticket.fetchSemanticsNode().boundsInRoot
+        val seam = with(compose.density) { 146.dp.roundToPx() }
+        val stub = (seam / 1.61803399).roundToInt()
+        assertEquals(seam + stub, frame.height.roundToInt())
+        fun assertCentered(label: String) {
+            val text = compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+            assertEquals(frame.center.x, text.center.x, 1f)
+            assertEquals(frame.top + seam + stub / 2f, text.center.y, 1f)
+        }
+        capture("code-centered")
+        assertCentered("Code ••••••")
+        compose.mainClock.autoAdvance = false
+        val inset = with(compose.density) { 8.dp.toPx() }
+        for (y in listOf(seam + inset, frame.height - inset)) {
+            ticket.performTouchInput { click(Offset(center.x, y)) }
+            compose.mainClock.advanceTimeBy(500)
+            assertCentered("DEMO300")
+            compose.mainClock.advanceTimeBy(4_100)
+            compose.onNodeWithText("Code ••••••").assertIsDisplayed()
+        }
+        compose.mainClock.autoAdvance = true
+        compose.runOnIdle {
+            assertEquals(0, detailTaps)
+            enlarged.value = true
+        }
+        compose.onNodeWithText("Code ••••••").performClick()
+        compose.onNodeWithText(longCode).assertIsDisplayed()
+        capture("code-wrapped-used")
+        val code = compose.onNodeWithText(longCode, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val terms = compose.onNodeWithText("on orders above ₹1,499", useUnmergedTree = true)
+            .fetchSemanticsNode().boundsInRoot
+        val next = compose.onNodeWithTag("next").fetchSemanticsNode().boundsInRoot
+        assertTrue(code.height > with(compose.density) { 124.dp.toPx() })
+        assertTrue(terms.bottom < code.top && code.bottom < next.top)
+        assertTrue(ticket.fetchSemanticsNode().boundsInRoot.bottom <= next.top)
     }
 
     @Test

@@ -27,7 +27,6 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.PathFillType
 import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.addOutline
@@ -37,13 +36,14 @@ import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.painter.Painter
-import androidx.compose.ui.layout.layout
+import androidx.compose.ui.layout.Layout
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.coupontracker.R
@@ -52,8 +52,12 @@ import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.LocalBrandPalette
 import kotlin.math.ceil
+import kotlin.math.roundToInt
 import kotlin.math.sin
 
+private const val GoldenRatio = 1.618033988749895
+private val MinimumBody = 146.dp
+private val ProportionalBodyLimit = 200.dp
 private const val StubTilt = 1.8f
 private val Square = CornerSize(0.dp)
 private val BodyShape = BrandShapes.CouponCard.copy(bottomStart = Square, bottomEnd = Square)
@@ -138,7 +142,7 @@ internal fun VaultCouponCard(
         },
         stub = {
             Box(
-                Modifier.fillMaxWidth().heightIn(min = 48.dp).then(reveal).padding(horizontal = 18.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().then(reveal).padding(horizontal = 18.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -181,7 +185,7 @@ private fun TicketHeader(brand: String, label: String, state: CouponCardState, a
     }
 }
 
-/** The body can grow independently of the stub. Both cuts stay on the actual seam. */
+/** Measure the offer first. Long codes can outgrow the proportional minimum. */
 @Composable
 internal fun VaultTicket(
     state: CouponCardState,
@@ -195,32 +199,41 @@ internal fun VaultTicket(
     val stubColor = if (used) palette.SurfaceVariant else bodyColor
     val ink = remember(palette.Divider) { contourInk(palette.Divider) }
     val contour = painterResource(R.drawable.ticket_wallet_contour)
-    Column(modifier.fillMaxWidth()) {
-        Box(
-            Modifier.fillMaxWidth().heightIn(min = 146.dp)
-                .ticketPiece(palette, bodyColor, contour, ink, stub = false),
-            contentAlignment = Alignment.CenterStart,
-        ) {
-            if (state != CouponCardState.Loading) body()
-        }
-        val tilt = if (used) Modifier.detachedStub() else Modifier
-        Box(
-            Modifier.fillMaxWidth().then(tilt).heightIn(min = 48.dp)
-                .ticketPiece(palette, stubColor, contour, ink, stub = true),
-        ) {
-            if (state != CouponCardState.Loading) stub()
+    Layout(
+        modifier = modifier.fillMaxWidth(),
+        content = {
+            Box(
+                Modifier.fillMaxWidth().heightIn(min = MinimumBody)
+                    .ticketPiece(palette, bodyColor, contour, ink, stub = false),
+                contentAlignment = Alignment.CenterStart,
+            ) {
+                if (state != CouponCardState.Loading) body()
+            }
+            val tilt = if (used) Modifier.graphicsLayer {
+                transformOrigin = TransformOrigin(0f, 0f)
+                rotationZ = StubTilt
+            } else Modifier
+            Box(
+                Modifier.fillMaxWidth().then(tilt)
+                    .ticketPiece(palette, stubColor, contour, ink, stub = true),
+                propagateMinConstraints = true,
+            ) {
+                if (state != CouponCardState.Loading) stub()
+            }
+        },
+    ) { pieces, constraints ->
+        val available = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
+        val offer = pieces[0].measure(available)
+        val basis = minOf(offer.height, ProportionalBodyLimit.roundToPx())
+        val code = pieces[1].measure(available.copy(minHeight = (basis / GoldenRatio).roundToInt()))
+        // Keep the gap and the drop of the tilted right edge outside the ratio.
+        val gap = if (used) 2.dp.roundToPx() else 0
+        val drop = if (used) ceil(code.width * sin(Math.toRadians(StubTilt.toDouble()))).toInt() else 0
+        layout(offer.width, offer.height + gap + code.height + drop) {
+            offer.place(0, 0)
+            code.place(0, offer.height + gap)
         }
     }
-}
-
-// Reserve the full drop of the rotated right edge so it cannot overlap the next row.
-private fun Modifier.detachedStub(): Modifier = padding(top = 2.dp).layout { measurable, constraints ->
-    val piece = measurable.measure(constraints)
-    val drop = ceil(piece.width * sin(Math.toRadians(StubTilt.toDouble()))).toInt()
-    layout(piece.width, piece.height + drop) { piece.place(0, 0) }
-}.graphicsLayer {
-    transformOrigin = TransformOrigin(0f, 0f)
-    rotationZ = StubTilt
 }
 
 private fun Modifier.ticketPiece(
@@ -231,30 +244,45 @@ private fun Modifier.ticketPiece(
     stub: Boolean,
 ): Modifier = drawWithCache {
     val seam = if (stub) 0f else size.height
-    val radius = 9.dp.toPx()
+    val radius = minOf(9.dp.toPx(), size.width / 2f)
     val shape = if (stub) StubShape else BodyShape
-    val outline = shape.createOutline(size, layoutDirection, this)
-    val cut = Path().apply {
-        fillType = PathFillType.EvenOdd
-        addOutline(outline)
+    val border = Path().apply {
+        addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
         addOval(Rect(Offset(0f, seam), radius))
         addOval(Rect(Offset(size.width, seam), radius))
     }
+    val cut = Path().apply {
+        fillType = PathFillType.EvenOdd
+        addPath(border)
+        // Half a pitch at each end keeps the holes symmetric between the notches.
+        val span = size.width - 2 * radius
+        val count = (span / 8.dp.toPx()).roundToInt()
+        val holeRadius = 2.dp.toPx()
+        repeat(count) { index ->
+            val x = radius + (index + 0.5f) * span / count
+            addOval(Rect(Offset(x, seam), holeRadius))
+        }
+    }
     val edge = Stroke(width = 1.dp.toPx())
-    val dashes = PathEffect.dashPathEffect(floatArrayOf(6.dp.toPx(), 2.dp.toPx()))
-    // Align the existing artwork on both halves even when the offer wraps.
-    val art = Size(350.dp.toPx(), 194.dp.toPx())
+    // Anchor both halves to the same point on the artwork, even for wrapped offers.
+    val art = Size(350.dp.toPx(), MinimumBody.toPx() + ProportionalBodyLimit.toPx() / GoldenRatio.toFloat())
     val artLeft = size.width - art.width
-    val artTop = seam - 146.dp.toPx()
-    onDrawBehind {
+    val artTop = seam - MinimumBody.toPx()
+    onDrawWithContent {
         clipRect {
             clipPath(cut) {
                 drawRect(fill)
                 translate(artLeft, artTop) {
                     with(contour) { draw(art, colorFilter = ink) }
                 }
-                drawPath(cut, palette.Divider, style = edge)
-                drawLine(palette.Stroke, Offset(radius, seam), Offset(size.width - radius, seam), 2.dp.toPx(), pathEffect = dashes)
+                // Only the exterior has a rule. Leave the bridges between holes intact.
+                clipRect(
+                    top = if (stub) edge.width else 0f,
+                    bottom = if (stub) size.height else size.height - edge.width,
+                ) {
+                    drawPath(border, palette.Divider, style = edge)
+                }
+                this@onDrawWithContent.drawContent()
             }
         }
     }
