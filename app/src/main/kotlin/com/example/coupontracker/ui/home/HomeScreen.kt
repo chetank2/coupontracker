@@ -390,7 +390,10 @@ fun HomeScreen(
                 VaultStateHeading(
                     stringResource(R.string.ticket_wallet_history_heading),
                     stringResource(R.string.ticket_wallet_history_intro),
-                    Modifier.padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ExtraSmall),
+                    Modifier.padding(
+                        start = BrandSpacing.CardPadding, end = BrandSpacing.CardPadding,
+                        top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.CardPadding,
+                    ),
                 )
             }
             val filterHighlights: @Composable () -> Unit = {

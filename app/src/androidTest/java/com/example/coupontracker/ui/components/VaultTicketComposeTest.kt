@@ -85,7 +85,7 @@ class VaultTicketComposeTest {
             val theme = if (night) "dark" else "light"
             compose.runOnIdle { dark.value = night; large.value = false; sample.value = null }
             compose.onNodeWithText("Extracting coupon").assertIsDisplayed()
-            capture("$theme-live")
+            assertPalette(capture("$theme-live"), CouponCardState.Loading)
             for ((state, item) in listOf(
                 "Expires in 3 days" to coupon,
                 "Expired" to coupon.copy(expiryDate = date(-1)),
@@ -97,7 +97,12 @@ class VaultTicketComposeTest {
                 compose.onNodeWithText("on orders above ₹1,499").assertIsDisplayed()
                 compose.onNodeWithText("Code ••••••").assertIsDisplayed()
                 compose.onNodeWithText("DEMO300").assertDoesNotExist()
-                capture("$theme-${state.substringBefore(' ')}")
+                val image = capture("$theme-${state.substringBefore(' ')}")
+                assertPalette(image, when (state) {
+                    "Expired" -> CouponCardState.Expired
+                    "Used" -> CouponCardState.Redeemed
+                    else -> CouponCardState.Default
+                })
                 compose.onNodeWithText("Code ••••••").performClick()
                 compose.onNodeWithText("DEMO300").assertIsDisplayed()
                 capture("$theme-${state.substringBefore(' ')}-revealed")
@@ -115,11 +120,33 @@ class VaultTicketComposeTest {
     }
 
     @SdkSuppress(minSdkVersion = 26)
-    private fun capture(name: String) {
+    private fun capture(name: String): Bitmap {
         val image = compose.onNodeWithTag("sample").captureToImage().asAndroidBitmap()
         val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
         File(cache, "vault-ticket-$name.png").outputStream().use {
             assertTrue(image.compress(Bitmap.CompressFormat.PNG, 100, it))
+        }
+        return image
+    }
+
+    // Check areas of solid fill rather than font or contour edge pixels.
+    private fun assertPalette(image: Bitmap, state: CouponCardState) {
+        val pixels = IntArray(image.width * image.height)
+        image.getPixels(pixels, 0, image.width, 0, 0, image.width, image.height)
+        val expired = state == CouponCardState.Expired
+        val body = if (expired) 0xFF273141.toInt() else 0xFF272727.toInt()
+        val stub = if (state == CouponCardState.Redeemed) 0xFF545454.toInt() else body
+        val middle = pixels.size / 2
+        // Sample inside the stub, clear of the live caption and the rotated used edge.
+        val stubBand = pixels.size * 7 / 10 until pixels.size * 8 / 10
+        assertTrue("$state body", (0 until middle).count { pixels[it] == body } > middle / 3)
+        assertTrue("$state stub", stubBand.count { pixels[it] == stub } > stubBand.count() / 3)
+        assertEquals("$state rose badge", expired, 0xFFFFDAD6.toInt() in pixels)
+        assertEquals("$state cream badge", !expired && state != CouponCardState.Loading, 0xFFFBEBD6.toInt() in pixels)
+        if (expired) {
+            assertTrue("Expired badge text", 0xFF642C30.toInt() in pixels)
+            assertTrue("Expired supporting text", 0xFFC3CDDC.toInt() in pixels)
+            assertTrue("Expired primary text", 0xFFFFFFFF.toInt() in pixels)
         }
     }
 

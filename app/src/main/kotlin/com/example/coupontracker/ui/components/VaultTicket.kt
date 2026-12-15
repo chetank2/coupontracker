@@ -49,22 +49,43 @@ import com.example.coupontracker.ui.theme.BrandTypography
 import kotlin.math.ceil
 import kotlin.math.sin
 
-private val Charcoal = Color(0xFF272727)
-private val Slate = Color(0xFF545454)
-private val Cream = Color(0xFFFBEBD6)
-private val Umber = Color(0xFF62380D)
+private val UsedStub = Color(0xFF545454)
 private const val StubTilt = 1.8f
 
-// Keep the fine lines visible but cap even the densest intersection at #707070
-// for at least 4.9:1 contrast with white text.
-private val ContourInk = ColorFilter.colorMatrix(
+private data class TicketColors(
+    val fill: Color,
+    val supporting: Color,
+    val badge: Color,
+    val badgeText: Color,
+    val contour: ColorFilter,
+    val outline: Color,
+    val seam: Color,
+)
+
+// Limit the color of even the densest contour intersections behind small text.
+private fun contourInk(red: Float, green: Float, blue: Float) = ColorFilter.colorMatrix(
     ColorMatrix(floatArrayOf(
-        0f, 0f, 0f, 0f, 112f,
-        0f, 0f, 0f, 0f, 112f,
-        0f, 0f, 0f, 0f, 112f,
+        0f, 0f, 0f, 0f, red,
+        0f, 0f, 0f, 0f, green,
+        0f, 0f, 0f, 0f, blue,
         0f, 0f, 0f, 3f, 0f,
     )),
 )
+
+private val StandardColors = TicketColors(
+    fill = Color(0xFF272727), supporting = Color.White,
+    badge = Color(0xFFFBEBD6), badgeText = Color(0xFF62380D),
+    contour = contourInk(112f, 112f, 112f),
+    outline = Color(0xFF909090), seam = Color.White,
+)
+private val ExpiredColors = TicketColors(
+    fill = Color(0xFF273141), supporting = Color(0xFFC3CDDC),
+    badge = Color(0xFFFFDAD6), badgeText = Color(0xFF642C30),
+    contour = contourInk(69f, 83f, 100f), // #455364 maintains 4.89:1 for supporting text.
+    outline = Color(0xFF617188), seam = Color(0xFF9EACC0),
+)
+private val CouponCardState.ticketColors: TicketColors
+    get() = if (this == CouponCardState.Expired) ExpiredColors else StandardColors
 
 @Composable
 internal fun VaultCouponCard(
@@ -77,6 +98,7 @@ internal fun VaultCouponCard(
     interactionSource: MutableInteractionSource,
     modifier: Modifier,
 ) {
+    val colors = state.ticketColors
     val label = when (state) {
         CouponCardState.Redeemed -> stringResource(R.string.ticket_wallet_vault_used)
         CouponCardState.Expired -> stringResource(R.string.ticket_wallet_vault_expired)
@@ -101,7 +123,7 @@ internal fun VaultCouponCard(
         ),
         body = {
             Column(Modifier.fillMaxWidth().padding(start = 18.dp, top = 6.dp, bottom = 16.dp)) {
-                TicketHeader(model.brandName.ifBlank { stringResource(R.string.ticket_wallet_coupon) }, label, headerAction)
+                TicketHeader(model.brandName.ifBlank { stringResource(R.string.ticket_wallet_coupon) }, label, colors, headerAction)
                 val offer = model.valueLabel.ifBlank { stringResource(R.string.coupon_saved_offer) }
                 val size = when {
                     offer.length <= 14 -> 40
@@ -117,7 +139,7 @@ internal fun VaultCouponCard(
                     color = Color.White,
                 )
                 model.condition?.let {
-                    Text(it, Modifier.padding(top = 6.dp, end = 18.dp), style = BrandTypography.BodyMedium, color = Color.White)
+                    Text(it, Modifier.padding(top = 6.dp, end = 18.dp), style = BrandTypography.BodyMedium, color = colors.supporting)
                 }
                 model.statusLabel?.takeIf { it != label }?.let {
                     Row(
@@ -126,9 +148,9 @@ internal fun VaultCouponCard(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         if (model.statusInProgress) {
-                            CircularProgressIndicator(Modifier.size(14.dp), color = Color.White, strokeWidth = 2.dp)
+                            CircularProgressIndicator(Modifier.size(14.dp), color = colors.supporting, strokeWidth = 2.dp)
                         }
-                        Text(it, style = BrandTypography.BodySmall, color = Color.White)
+                        Text(it, style = BrandTypography.BodySmall, color = colors.supporting)
                     }
                 }
             }
@@ -141,7 +163,7 @@ internal fun VaultCouponCard(
                 Text(
                     if (masked) stringResource(R.string.ticket_wallet_code_value, "••••••")
                     else model.code.ifBlank { stringResource(R.string.coupon_no_code) },
-                    color = Color.White, style = BrandTypography.BodyMedium, textAlign = TextAlign.Center,
+                    color = colors.supporting, style = BrandTypography.BodyMedium, textAlign = TextAlign.Center,
                 )
             }
         },
@@ -149,11 +171,11 @@ internal fun VaultCouponCard(
 }
 
 @Composable
-private fun TicketHeader(brand: String, label: String, action: (@Composable () -> Unit)?) {
+private fun TicketHeader(brand: String, label: String, colors: TicketColors, action: (@Composable () -> Unit)?) {
     val badge: @Composable () -> Unit = {
         Text(
-            label, Modifier.background(Cream, RoundedCornerShape(8.dp)).padding(horizontal = 11.dp, vertical = 5.dp),
-            style = BrandTypography.BodySmall, fontWeight = FontWeight.SemiBold, color = Umber,
+            label, Modifier.background(colors.badge, RoundedCornerShape(8.dp)).padding(horizontal = 11.dp, vertical = 5.dp),
+            style = BrandTypography.BodySmall, fontWeight = FontWeight.SemiBold, color = colors.badgeText,
         )
     }
     BoxWithConstraints(Modifier.fillMaxWidth().padding(end = if (action == null) 18.dp else 2.dp)) {
@@ -182,14 +204,17 @@ internal fun VaultTicket(
     stub: @Composable () -> Unit = {},
 ) {
     val used = state == CouponCardState.Redeemed
-    val fill = if (state == CouponCardState.Expired) Slate else Charcoal
+    val colors = state.ticketColors
     val contour = painterResource(R.drawable.ticket_wallet_contour)
     Column(modifier.fillMaxWidth()) {
-        Box(Modifier.fillMaxWidth().heightIn(min = 146.dp).ticketPiece(fill, contour, stub = false), contentAlignment = Alignment.CenterStart) {
+        Box(Modifier.fillMaxWidth().heightIn(min = 146.dp).ticketPiece(colors, contour, stub = false), contentAlignment = Alignment.CenterStart) {
             if (state != CouponCardState.Loading) body()
         }
         val tilt = if (used) Modifier.detachedStub() else Modifier
-        Box(Modifier.fillMaxWidth().then(tilt).heightIn(min = 48.dp).ticketPiece(if (used) Slate else fill, contour, stub = true)) {
+        Box(
+            Modifier.fillMaxWidth().then(tilt).heightIn(min = 48.dp)
+                .ticketPiece(colors, contour, stub = true, fill = if (used) UsedStub else colors.fill),
+        ) {
             if (state != CouponCardState.Loading) stub()
         }
     }
@@ -205,7 +230,12 @@ private fun Modifier.detachedStub(): Modifier = padding(top = 2.dp).layout { mea
     rotationZ = StubTilt
 }
 
-private fun Modifier.ticketPiece(fill: Color, contour: Painter, stub: Boolean): Modifier = drawWithCache {
+private fun Modifier.ticketPiece(
+    colors: TicketColors,
+    contour: Painter,
+    stub: Boolean,
+    fill: Color = colors.fill,
+): Modifier = drawWithCache {
     val seam = if (stub) 0f else size.height
     val radius = 9.dp.toPx()
     val cut = Path().apply {
@@ -225,10 +255,10 @@ private fun Modifier.ticketPiece(fill: Color, contour: Painter, stub: Boolean): 
             clipPath(cut) {
                 drawRect(fill)
                 translate(artLeft, artTop) {
-                    with(contour) { draw(art, colorFilter = ContourInk) }
+                    with(contour) { draw(art, colorFilter = colors.contour) }
                 }
-                drawPath(cut, Color(0xFF909090), style = edge)
-                drawLine(Color.White, Offset(radius, seam), Offset(size.width - radius, seam), 2.dp.toPx(), pathEffect = dashes)
+                drawPath(cut, colors.outline, style = edge)
+                drawLine(colors.seam, Offset(radius, seam), Offset(size.width - radius, seam), 2.dp.toPx(), pathEffect = dashes)
             }
         }
     }

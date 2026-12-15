@@ -8205,3 +8205,27 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
   suite tests with six skips and both debug assemblies after the fix.
 - **Remaining prevention gap.** Good source coverage. Tester must rerun the
   corrected commit and inspect both live screenshots for legibility.
+
+### History introduction and expired palette, December 15, 2026
+
+[Product brief, revision 2](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** The phone capture showed a crowded History
+  introduction and a gray expired ticket with the same badge as Active.
+- **First loss.** HomeScreen.kt applied only 8 dp below the History
+  introduction. VaultTicket.kt reused the used stub gray and cream chip.
+- **Root cause.** The heading shared one vertical inset and status colors
+  only distinguished the fills. The expired state needed its own palette.
+- **Why previous process missed it.** The earlier tests checked labels and
+  actions on isolated tickets. They did not check status colors or spacing
+  between the heading and the first ticket on the actual screen.
+- **Prevention added.** Keep the top inset at 8 dp and give History 20 dp
+  below its introduction outside Search. Only Expired gets a navy body
+  and stub, rose badge, lighter secondary text and softer artwork. The
+  computed minimum supporting text contrast over the contour is 4.89:1.
+- **Tests and evidence.** VaultTicketComposeTest checks rendered colors
+  in both themes and protects Active, Used and Loading. Java 17 passed 17
+  focused tests, 1,506 full-suite tests with six skips and both debug builds.
+- **Remaining prevention gap.** Good source coverage. Tester must run the
+  new checks on the phone and compare the History spacing with the prior
+  capture. Color assertions alone cannot prove the entire layout.
