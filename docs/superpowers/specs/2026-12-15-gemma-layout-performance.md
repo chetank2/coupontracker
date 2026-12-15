@@ -203,3 +203,11 @@ Verify prompt size and meaning, strict parsing and typed refusals through reserv
 Restore the shared single- and multi-crop Gemma request from 27b22de7b1f8b8520236cbd144cf4fb6daf47788, including the conditional OCR hint. Preserve the R11 scan improvements, R13 queue action, R14 typed failures and every ownership, review, retry and automatic-save guard. No parser, runtime or budget changes. Pin exact outputs and verify the original file blob, malformed responses, Java 17 unit suite, both debug assemblies and candidate invariants.
 
 Independent Tester verification on the isolated build remains necessary. No phone or publishing by Developer. Contain any regression by reverting this change alone. A known-input success cannot establish reliable recovery or unseen accuracy.
+
+## Revision 16 — Verify private source identity for a remaining area
+
+**HIGH, local test-first investigation.** Base fb37186eff2c6501e36a527a66d3159579dfbafc. The R15 upload still showed no remaining-area action after the reviewed save. Whether its phone storage used a path alias is unknown.
+
+First test the unchanged Room projection with a real staged source and a direct or aliased private files root. Require the same valid bytes, dimensions and readable canonical file. Only if direct succeeds and the alias fails may the source store verify those two representations of its exact session files. Preserve stored UI identities and transaction checks. Reject unexpected paths, child links and stale or unaligned sources. No extraction, schema, worker, prompt, save or automatic-gate changes.
+
+Verify the synthetic and opt-in existing development image separately, including one successful confirmation, preserved edits, stale refusals and replay. Require Java 17 host tests, both debug assemblies, invariants and whitespace. No device, publication or new isolated APK run. Revert this change alone for a regression. Host proof cannot establish the live failure cause.

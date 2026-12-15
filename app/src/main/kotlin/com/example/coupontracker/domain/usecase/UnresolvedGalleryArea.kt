@@ -90,7 +90,7 @@ class UnresolvedGalleryArea @Inject constructor(
             saved[row.candidateId] = coupon to crop
         }
         try {
-            if (sources.readableSourceUri(id, source.normalizedUri) != source.normalizedUri ||
+            if (!sources.matchesReviewSource(id, source) ||
                 !sources.canAlignCrop(source.normalizedUri, source.width, source.height) ||
                 !sources.isValid(source)
             ) return null

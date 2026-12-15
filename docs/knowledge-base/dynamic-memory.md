@@ -8929,3 +8929,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added — Restore the shared request byte for byte from 27b22de7b and pin the full single- and multi-ID outputs with and without OCR hints. Preserve R11 scan improvements, R13 explicit queue confirmation and R14 schema diagnostics.
 - Remaining prevention gap — The shared request is longer. Prior development results cannot establish repeatability, latency or unseen recovery on the integrated build. Keep all automatic-save gates closed pending separate evidence.
 - Evidence — 66 focused tests passed. The Java 17 suite passed 1,596 tests with seven skips. Both debug assemblies, candidate invariants, whitespace and prompt blob equality passed in the implementation worktree. Independent device verification is separate.
+
+### Canonical source identity for the last gallery area — R16
+
+- Incident / failure — The R15 phone run saved seven exact coupons with simulated reviews and preserved edits on retry, but a remaining area was unavailable after one save. The phone’s actual reason is unknown.
+- First loss — A host reproduction using Room and the real source store showed that the projection rejected the readable, aligned source only when the private files root was an alias. The direct root succeeded with the same bytes.
+- Root cause — Staging records the configured path. Reading returns the canonical path. Comparing their URI strings rejected valid aliases of the same private file.
+- Why previous checks missed it — The source mock always returned the supplied URI. A Compose test exercised an already available projection.
+- Prevention added — The source store verifies both the staged and canonical forms against the expected original and normalized filenames under this session. Every child must resolve to its exact expected location. Keep the displayed stored identity and recheck the source, alignment, hash, peers and session in the confirmation transaction.
+- Remaining prevention gap — A simulated root alias demonstrates a reproducible host defect. The phone’s path and full live settlement still require independent evidence. All save gates remain unchanged.
+- Evidence — Before the fix only the alias failed, on both synthetic and existing development inputs. Afterward each run passed 29 focused tests. Java 17 passed 1,599 full-suite tests with seven skips. Both debug assemblies, candidate invariants and whitespace passed locally.
