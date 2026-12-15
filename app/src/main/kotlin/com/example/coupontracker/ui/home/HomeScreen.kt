@@ -1,5 +1,8 @@
 package com.example.coupontracker.ui.home
 
+import com.example.coupontracker.domain.usecase.RemainingArea
+import com.example.coupontracker.ui.components.CouponCropSelection
+import com.example.coupontracker.ui.components.FittedCouponSourceImage
 import com.example.coupontracker.ui.components.*
 import android.content.Context
 import androidx.activity.compose.BackHandler
@@ -295,15 +298,17 @@ fun HomeScreen(
                         }
                     }
                     items(homeUiState.candidateSessions, key = { it.sessionId }) { session ->
-                        val editable = if (session.status == "REVIEW_REQUIRED") {
-                            val count by remember(session.sessionId, session.layoutRevision) {
-                                viewModel.editableCount(session.sessionId, session.layoutRevision)
+                        val review = if (session.status == "REVIEW_REQUIRED") {
+                            val state by remember(session.sessionId, session.layoutRevision) {
+                                viewModel.queueReview(session.sessionId, session.layoutRevision)
                             }.collectAsState(initial = null)
-                            count
-                        } else 0
+                            state
+                        } else QueueReview()
                         CandidateSessionCard(
-                            session = session.copy(readyCandidateCount = editable ?: 0),
-                            loading = editable == null,
+                            session = session.copy(readyCandidateCount = review?.editable ?: 0),
+                            loading = review == null,
+                            area = review?.area,
+                            onSkip = viewModel::skipArea,
                             onOpen = { navController.navigate(Screen.CandidateSession.createRoute(session.sessionId)) },
                             onRetry = { viewModel.retryCandidateSession(session.sessionId, session.layoutRevision) },
                         )
@@ -583,14 +588,58 @@ private fun VaultStateHeading(title: String, description: String, modifier: Modi
 }
 
 @Composable
+private fun RemainingAreaDialog(area: RemainingArea, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val selection = with(area.bounds) {
+        CouponCropSelection.validated(area.source.width, area.source.height, left, top, right, bottom)
+    } ?: return
+    var ready by remember(area) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.queue_check_area)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+                Text(stringResource(R.string.queue_area_explanation))
+                FittedCouponSourceImage(
+                    area.source.normalizedUri, stringResource(R.string.queue_area_title), selection,
+                    modifier = Modifier.fillMaxWidth().height(240.dp),
+                    onHighlightReady = { ready = it }
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(enabled = ready, onClick = onConfirm) { Text(stringResource(R.string.queue_skip_area)) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
+
+@Composable
 internal fun CandidateSessionCard(
     session: CandidateSessionUiModel,
     loading: Boolean = false,
     onOpen: () -> Unit,
     onRetry: () -> Unit,
+    area: RemainingArea? = null,
+    onSkip: ((RemainingArea) -> Unit)? = null,
 ) {
+    val available = area?.takeIf {
+        !loading && onSkip != null && it.sessionId == session.sessionId && it.revision == session.layoutRevision &&
+            it.source.normalizedUri == session.sourceUri
+    }
+    val actions = ProcessingHomePolicy.actions(session.status, session.readyCandidateCount, available != null)
+    var checking by remember(available) { mutableStateOf(false) }
+    if (checking && available != null && ProcessingHomeAction.CHECK_AREA in actions) {
+        RemainingAreaDialog(available, onDismiss = { checking = false }) {
+            checking = false
+            onSkip?.invoke(available)
+        }
+    }
     val (title, hint) = if (loading) {
         R.string.ticket_wallet_form_loading_coupon to null
+    } else if (ProcessingHomeAction.CHECK_AREA in actions) {
+        R.string.queue_area_title to R.string.queue_area_hint
     } else when (session.status) {
         "ACCEPTED", "PROPOSING", "EXTRACTING" ->
             R.string.ticket_wallet_queue_extracting to R.string.ticket_wallet_queue_live_hint
@@ -615,10 +664,6 @@ internal fun CandidateSessionCard(
         return
     }
     val colors = MaterialTheme.colorScheme
-    val actions = ProcessingHomePolicy.actions(
-        status = session.status,
-        readyCandidateCount = session.readyCandidateCount,
-    )
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = BrandShapes.InputShape,
@@ -660,6 +705,9 @@ internal fun CandidateSessionCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
                     if (ProcessingHomeAction.REVIEW in actions) {
                         TextButton(onClick = onOpen) { Text(stringResource(R.string.ticket_wallet_queue_review_action)) }
+                    }
+                    if (ProcessingHomeAction.CHECK_AREA in actions) {
+                        TextButton(onClick = { checking = true }) { Text(stringResource(R.string.queue_check_area)) }
                     }
                     if (ProcessingHomeAction.RETRY in actions) {
                         TextButton(onClick = onRetry) { Text(stringResource(R.string.ticket_wallet_queue_retry)) }

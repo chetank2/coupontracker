@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.home
 
+import com.example.coupontracker.domain.usecase.RemainingArea
+import com.example.coupontracker.domain.usecase.UnresolvedGalleryArea
 import com.example.coupontracker.ui.components.*
 import kotlinx.coroutines.flow.flatMapLatest
 import androidx.lifecycle.ViewModel
@@ -70,6 +72,8 @@ data class HomeUiState(
     val banner: HomeBanner? = null
 )
 
+internal data class QueueReview(val editable: Int = 0, val area: RemainingArea? = null)
+
 data class CandidateSessionUiModel(
     val sessionId: String,
     val sourceUri: String?,
@@ -107,6 +111,7 @@ class HomeViewModel @Inject constructor(
     sessionDao: CouponProcessingSessionDao,
     private val coordinator: CouponProcessingCoordinator,
     private val presentation: IntakePresentationAdapter,
+    private val unresolvedArea: UnresolvedGalleryArea,
     private val retryCandidateLayout: RetryCandidateLayoutUseCase,
     private val lifecycleActions: CouponLifecycleActions,
     private val recoverSelectedVerification: RecoverSelectedCandidateVerificationUseCase,
@@ -242,11 +247,17 @@ class HomeViewModel @Inject constructor(
     }
 
     // Observe only the queue cards currently on screen. A complete boundary can still lack usable fields.
-    fun editableCount(sessionId: String, revision: Int) = coordinator.observe(sessionId).map { snapshot ->
-        if (snapshot.session.layoutRevision == revision && snapshot.session.status == "REVIEW_REQUIRED") {
-            presentation.editableCount(snapshot)
-        } else 0
+    internal fun queueReview(sessionId: String, revision: Int) = coordinator.observe(sessionId).map { snapshot ->
+        val session = snapshot.session
+        if (session.layoutRevision != revision || session.status != "REVIEW_REQUIRED") return@map QueueReview()
+        val count = presentation.editableCount(snapshot)
+        val area = if (count == 0 && session.persistedCouponCount > 0) unresolvedArea.find(sessionId, revision) else null
+        QueueReview(count, area)
     }.distinctUntilChanged()
+
+    internal fun skipArea(area: RemainingArea) {
+        viewModelScope.launch { unresolvedArea.confirm(area) }
+    }
 
     fun retryCandidateSession(sessionId: String, expectedRevision: Int) {
         viewModelScope.launch { retryCandidateLayout(sessionId, expectedRevision) }

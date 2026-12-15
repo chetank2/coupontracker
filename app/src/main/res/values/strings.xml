@@ -240,6 +240,11 @@
     <string name="ticket_wallet_queue_review_hint">Open the coupon to check the details.</string>
     <string name="ticket_wallet_queue_failed_hint">Open to see what happened.</string>
     <string name="ticket_wallet_queue_retry">Retry</string>
+    <string name="queue_area_title">One area left to check</string>
+    <string name="queue_area_hint">We couldn’t tell whether another area contains a coupon.</string>
+    <string name="queue_check_area">Check remaining area</string>
+    <string name="queue_area_explanation">If the highlighted area has no coupon, skip it to finish this upload. Your saved coupons will stay unchanged.</string>
+    <string name="queue_skip_area">Skip this area</string>
     <string name="ticket_wallet_queue_crop">Crop</string>
     <string name="ticket_wallet_queue_review_action">Open coupon</string>
     <string name="ticket_wallet_queue_live_hint">Coupon recognition is in progress.</string>

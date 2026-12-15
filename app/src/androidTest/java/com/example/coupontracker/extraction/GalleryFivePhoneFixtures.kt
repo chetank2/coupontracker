@@ -58,7 +58,7 @@ internal class GalleryFivePhoneFixtures(private val context: Context, args: Bund
         check(name == "vision-probe-" + UUID.fromString(name.removePrefix("vision-probe-")))
         root = File(context.filesDir.canonicalFile, name)
         check(root.canonicalFile == root && root.isDirectory)
-        val inputs = listOf("manifest.json", "timestamps.json", "geometry.json", "answers.json") + (1..5).map { "$it.png" }
+        val inputs = listOf("manifest.json", "timestamps.json", "geometry.json", "answers.json", "remaining.json") + (1..5).map { "$it.png" }
         check(root.listFiles()?.toSet() == inputs.map(root::resolve).toSet())
         inputs.forEach { checked(it) }
         val manifest = checked("manifest.json")
@@ -126,8 +126,17 @@ internal class GalleryFivePhoneFixtures(private val context: Context, args: Bund
         }
     }
 
+    private lateinit var remaining: JSONObject
+
+    fun approvedRemaining(case: Case): List<Int>? =
+        remaining.optJSONArray(case.hash)?.let { box -> List(4) { box.getInt(it) } }
+
     /** Called only after all five machine projections and zero-write checks have been recorded. */
     fun openReferences(): Map<Case, Map<List<Int>, JSONObject>> {
+        val area = checked("remaining.json")
+        check(area.sha() == "3ee5ace47769d9f76b9e07d55699f02f9c747db3a2f17748f8b9adbd093d789f")
+        remaining = JSONObject(area.readText())
+        check(remaining.length() == 1 && cases.single { remaining.has(it.hash) }.expected == 1)
         val geometry = checked("geometry.json")
         val answers = checked("answers.json")
         check(geometry.sha() == "e46cb8db65a4ec51bec017cdc5e55d03a13e503e09931482f2a4458f55d3397d")

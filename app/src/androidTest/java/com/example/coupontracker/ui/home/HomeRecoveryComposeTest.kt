@@ -1,5 +1,14 @@
 package com.example.coupontracker.ui.home
 
+import android.graphics.Bitmap
+import android.net.Uri
+import androidx.compose.ui.semantics.SemanticsProperties
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.test.platform.app.InstrumentationRegistry
+import com.example.coupontracker.data.processing.CandidateSourceArtifact
+import com.example.coupontracker.domain.usecase.RemainingArea
+import com.example.coupontracker.extraction.candidate.PixelBounds
+import java.io.File
 import androidx.compose.foundation.layout.Column
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.test.junit4.createComposeRule
@@ -16,6 +25,50 @@ import org.junit.Test
 class HomeRecoveryComposeTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun remainingAreaRequiresExplicitConfirmation() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val file = File.createTempFile("preview", ".png", context.cacheDir)
+        val image = Bitmap.createBitmap(100, 200, Bitmap.Config.ARGB_8888)
+        try {
+            file.outputStream().use { check(image.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+            val uri = Uri.fromFile(file).toString()
+            val source = mutableStateOf(uri + ".missing")
+            var skips = 0
+            composeRule.setContent {
+                CouponTrackerTheme {
+                    val area = RemainingArea(
+                        "s", 0, "panel", CandidateSourceArtifact(
+                            source.value, source.value, 100, 200, 0, "hash", 1, "TEST", 1.0
+                        ), PixelBounds(5, 10, 95, 80), mapOf("ticket" to (1L to PixelBounds(5, 100, 95, 190)))
+                    )
+                    CandidateSessionCard(
+                        CandidateSessionUiModel("s", source.value, "REVIEW_REQUIRED", 0, 0),
+                        onOpen = { error("no draft") }, onRetry = { error("no retry") }, area = area,
+                        onSkip = { check(it == area); skips++ }
+                    )
+                }
+            }
+            val checkArea = composeRule.onNodeWithText("Check remaining area")
+            val skip = composeRule.onNodeWithText("Skip this area")
+            checkArea.performClick()
+            skip.assertIsNotEnabled()
+            composeRule.onNodeWithText("Cancel").performClick()
+            composeRule.runOnIdle { check(skips == 0); source.value = uri }
+            checkArea.performClick()
+            composeRule.waitUntil(10_000) { SemanticsProperties.Disabled !in skip.fetchSemanticsNode().config }
+            composeRule.onNodeWithText("Cancel").performClick()
+            composeRule.runOnIdle { check(skips == 0) }
+            checkArea.performClick()
+            composeRule.waitUntil(10_000) { SemanticsProperties.Disabled !in skip.fetchSemanticsNode().config }
+            skip.performClick()
+            composeRule.runOnIdle { check(skips == 1) }
+        } finally {
+            image.recycle()
+            file.delete()
+        }
+    }
 
     @Test
     fun threeActionableUploadsOpenDirectlyInQueue() {

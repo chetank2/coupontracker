@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -183,7 +184,8 @@ internal fun FittedCouponSourceImage(
     modifier: Modifier = Modifier,
     indicatorColor: Color = MaterialTheme.colorScheme.primary,
     messageColor: Color = MaterialTheme.colorScheme.onSurface,
-    fitWidth: Boolean = false
+    fitWidth: Boolean = false,
+    onHighlightReady: ((Boolean) -> Unit)? = null
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val description = if (selection == null) label else {
@@ -213,6 +215,12 @@ internal fun FittedCouponSourceImage(
                     maxOf(maxHeight, maxWidth * (imageSize.height / imageSize.width))
                 } else maxHeight
                 val viewport = with(LocalDensity.current) { Size(maxWidth.toPx(), height.toPx()) }
+                if (onHighlightReady != null) {
+                    DisposableEffect(imageUri, imageSize, viewport, selection, layoutDirection) {
+                        onHighlightReady(selection?.fit(imageSize, viewport, layoutDirection) != null)
+                        onDispose { onHighlightReady(false) }
+                    }
+                }
                 val visible = constraints.maxHeight
                 LaunchedEffect(fitWidth, viewport, selection) {
                     val center = selection?.fit(imageSize, viewport, layoutDirection)?.center?.y

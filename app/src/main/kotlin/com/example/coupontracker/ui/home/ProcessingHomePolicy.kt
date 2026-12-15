@@ -10,6 +10,7 @@ enum class ProcessingHomeClassification {
 
 enum class ProcessingHomeAction {
     REVIEW,
+    CHECK_AREA,
     RETRY
 }
 
@@ -47,10 +48,13 @@ object ProcessingHomePolicy {
     fun actions(
         status: String,
         readyCandidateCount: Int,
+        hasRemainingArea: Boolean = false,
     ): Set<ProcessingHomeAction> = buildSet {
         when {
             status == "REVIEW_REQUIRED" && readyCandidateCount > 0 ->
                 add(ProcessingHomeAction.REVIEW)
+            status == "REVIEW_REQUIRED" && readyCandidateCount == 0 && hasRemainingArea ->
+                add(ProcessingHomeAction.CHECK_AREA)
             status == "REVIEW_REQUIRED" || status == "FAILED" ->
                 add(ProcessingHomeAction.RETRY)
             else -> Unit

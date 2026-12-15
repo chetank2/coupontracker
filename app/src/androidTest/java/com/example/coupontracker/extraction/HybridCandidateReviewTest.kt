@@ -12,6 +12,9 @@ import org.json.JSONArray
 import com.example.coupontracker.util.ImageMetadataExtractor
 import android.net.Uri
 import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
+import com.example.coupontracker.domain.usecase.UnresolvedGalleryArea
+import com.example.coupontracker.ui.home.ProcessingHomeClassification
+import com.example.coupontracker.ui.home.ProcessingHomePolicy
 import com.example.coupontracker.extraction.candidate.CandidateBundleValidationInput
 import com.example.coupontracker.extraction.candidate.CandidateFieldOwnershipPolicy
 import com.example.coupontracker.extraction.candidate.CandidateExpiryResolutionPolicy
@@ -95,6 +98,7 @@ class HybridCandidateReviewTest {
     @Inject lateinit var saveProvider: Provider<ResolveCandidateReviewUseCase>
     @Inject lateinit var repositoryProvider: Provider<CouponRepository>
 
+    @Inject lateinit var remainingAreas: Provider<UnresolvedGalleryArea>
     @Inject lateinit var liveDatabase: Provider<CouponDatabase>
     @Inject lateinit var liveCoordinator: Provider<RoomCouponProcessingCoordinator>
     @Inject lateinit var liveRuntime: Provider<GemmaVisionRuntime>
@@ -104,6 +108,7 @@ class HybridCandidateReviewTest {
     @Test fun liveGalleryFive() = runBlocking {
         val args = InstrumentationRegistry.getArguments()
         assumeTrue(args.getString("liveGalleryFive") == "true")
+        check(args.getString("simulateRemainingAreaSkip") == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val fixtures = GalleryFivePhoneFixtures(context, args)
         hiltRule.inject()
@@ -163,7 +168,23 @@ class HybridCandidateReviewTest {
                         .put("cropCount", crops).put("ownedReviews", drafts.size).put("writesBeforeReview", 0)
                         .put("reviews", JSONArray(drafts.map { it.report }))
                         .put("candidates", JSONArray(all.map { c ->
+                            val evidence = snapshot.fieldEvidence.filter { it.candidateId == c.candidateId }
+                            val fields = JSONObject()
+                            for (key in listOf("STORE", "OFFER", "CODE", "EXPIRY")) {
+                                val rows = evidence.filter { it.fieldType == key }
+                                fields.put(key, JSONObject()
+                                    .put("accepted", rows.count { it.status == "ACCEPTED" })
+                                    .put("rejected", rows.count { it.status == "REJECTED" })
+                                    .put("distinctValues", rows.mapNotNull { it.proposedValue }.distinct().size)
+                                    .put("maxLength", rows.maxOfOrNull { it.proposedValue.orEmpty().length } ?: 0)
+                                    .put("hasDigits", rows.any { it.proposedValue?.any(Char::isDigit) == true })
+                                    .put("hasLetters", rows.any { it.proposedValue?.any(Char::isLetter) == true }))
+                            }
                             JSONObject().put("status", c.status).put("validated", c.boundaryValidated)
+                                .put("box", JSONArray(listOf(c.pixelLeft, c.pixelTop, c.pixelRight, c.pixelBottom)))
+                                .put("type", c.regionType).put("complete", c.completeness)
+                                .put("evidenceCount", evidence.size).put("fields", fields)
+                                .put("boundaryCount", snapshot.boundaryEvidence.count { it.candidateId == c.candidateId })
                                 .put("ambiguous", c.ownershipAmbiguous).put("decision", c.bundleValidationDecision)
                                 .put("reason", c.bundleValidationReason?.takeIf { it.matches(Regex("[A-Z_]{1,80}")) })
                         }))
@@ -207,6 +228,10 @@ class HybridCandidateReviewTest {
                     val replay = coordinator.start(request)
                     val original = drafts.first().candidate.sessionId
                     check(replay.sessionId == original)
+                    fixtures.approvedRemaining(case)?.let { approved ->
+                        verifyRemainingArea(case, original, approved)
+                        fixtures.checkpoint("REMAINING_AREA_CHECKED", ids.size)
+                    }
                     val settled = requireNotNull(sessionDao.getById(original))
                     if (settled.status != "COMPLETED" || settled.persistedCouponCount != case.expected ||
                         settled.reviewCandidateCount != 0) case.fail("SETTLEMENT", "INCOMPLETE")
@@ -220,6 +245,34 @@ class HybridCandidateReviewTest {
             modeProvider.set(previous)
             if (!wasEnabled) control.setEnabled(false)
         }
+    }
+
+    private suspend fun verifyRemainingArea(
+        case: GalleryFivePhoneFixtures.Case, sid: String, approved: List<Int>
+    ) {
+        val session = requireNotNull(sessionDao.getById(sid))
+        val areas = remainingAreas.get()
+        val before = couponDao.getAllCoupons().first().associateBy { it.id }
+        val display = areas.find(sid, session.layoutRevision)
+        case.row.put("remainingAreaAvailable", display != null).put("beforeSkip", session.status)
+            .put("beforeReviewCount", session.reviewCandidateCount).put("readyCount", session.readyCandidateCount)
+            .put("stage", session.lastCompletedStage).put("processedItems", session.processedItems)
+        if (display == null || display.source.contentHash != case.hash ||
+            with(display.bounds) { listOf(left, top, right, bottom) } != approved ||
+            ProcessingHomePolicy.classify(session) != ProcessingHomeClassification.ACTION_REQUIRED
+        ) return case.fail("REMAINING_AREA", "UNEXPECTED_PROJECTION")
+        val candidates = candidateDao.getForRevision(sid, session.layoutRevision)
+        val saved = candidates.filter { it.status == "COMMITTED" }
+        if (saved.size != case.expected || !areas.confirm(display)) return case.fail("REMAINING_AREA", "NOT_CONFIRMED")
+        val after = requireNotNull(sessionDao.getById(sid))
+        val skipped = requireNotNull(candidateDao.get(sid, display.candidateId))
+        check(skipped.status == "REJECTED" && skipped.rejectionReason == "USER_REJECTED")
+        check(saved.all { it == candidateDao.get(sid, it.candidateId) })
+        check(couponDao.getAllCoupons().first().associateBy { it.id } == before)
+        check(ProcessingHomePolicy.classify(after) == ProcessingHomeClassification.HIDDEN)
+        check(after.rejectedCandidateCount == 1 && after.reviewCandidateCount == 0 && !areas.confirm(display))
+        case.row.put("simulatedSkip", true).put("afterSkip", after.status)
+            .put("remainingStatus", skipped.rejectionReason).put("savedUnchanged", true).put("queueHidden", true)
     }
 
     private suspend fun awaitGalleryWorkers(

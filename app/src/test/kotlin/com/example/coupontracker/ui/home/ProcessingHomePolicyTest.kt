@@ -8,6 +8,15 @@ import org.junit.Test
 
 class ProcessingHomePolicyTest {
     @Test
+    fun separateAreaOnlyReplacesRetryWhenNoDraftIsEditable() {
+        assertEquals(setOf(ProcessingHomeAction.CHECK_AREA), ProcessingHomePolicy.actions("REVIEW_REQUIRED", 0, true))
+        assertEquals(setOf(ProcessingHomeAction.REVIEW), ProcessingHomePolicy.actions("REVIEW_REQUIRED", 1, true))
+        assertEquals(setOf(ProcessingHomeAction.RETRY), ProcessingHomePolicy.actions("REVIEW_REQUIRED", 0, false))
+        assertEquals(setOf(ProcessingHomeAction.RETRY), ProcessingHomePolicy.actions("FAILED", 0, true))
+        assertTrue(ProcessingHomePolicy.actions("COMPLETED", 0, true).isEmpty())
+    }
+
+    @Test
     fun `only authoritative active work is live`() {
         assertEquals(ProcessingHomeClassification.LIVE, classify("EXTRACTING"))
         assertEquals(ProcessingHomeClassification.HIDDEN, classify("EXTRACTING", "SHADOW"))
