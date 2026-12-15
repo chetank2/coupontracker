@@ -603,9 +603,29 @@ class CandidateLayoutProposalEngine @Inject constructor(
         if (recovering) diagnostics += "recovery_local_roles=${corroboratedCouponIds.size}"
         val measuredProposals = fused.toGemmaAdjudicationProposals(bitmap.width, bitmap.height)
         val corroboratedProposals = measuredProposals.filter { it.candidateId in corroboratedCouponIds }
-        diagnostics += "vlm_measured=${measuredProposals.size}"
-        diagnostics += "vlm_corroborated=${corroboratedProposals.size}"
-        val adjudicationProposals = corroboratedProposals.ifEmpty { measuredProposals }
+        val unowned = corroboratedProposals.isEmpty() &&
+            fused.none { it.completeness == CandidateCompleteness.COMPLETE &&
+                it.boundaryValidated && !it.ownershipAmbiguous } &&
+            CandidateSelectionPolicy.decide(fused).none { it.selected }
+        // Only a would-skip may try an independent contour. Quarantine one weak card,
+        // never a peer, a primary exclusion, a grid or an already owned measurement.
+        val prior = fused.filterNot { it.regionType == CandidateRegionType.FULL_IMAGE_SENTINEL }
+        val replaceable = prior.singleOrNull()?.takeIf {
+            it.regionType == CandidateRegionType.CARD && !it.compositeGridSupported &&
+                !it.boundaryValidated && it.ownershipAmbiguous &&
+                measuredProposals.singleOrNull()?.candidateId == it.candidateId
+        }
+        val context = ProposalContext(sessionId, layoutRevision, bitmap, ocrSpans, emptyList(), null,
+            contentViewport = contentViewport)
+        val contour = if (unowned && grid == null && !recovering &&
+            (prior.isEmpty() || replaceable != null)
+        ) ClosedCouponContourProposer.propose(context, replaceable) else null
+        val adjudicationProposals = if (contour != null) {
+            corroboratedCouponIds += contour.candidateId
+            listOf(contour).toGemmaAdjudicationProposals(bitmap.width, bitmap.height)
+        } else corroboratedProposals.ifEmpty { measuredProposals }
+        diagnostics += "vlm_measured=${if (contour == null) measuredProposals.size else adjudicationProposals.size}"
+        diagnostics += "vlm_corroborated=${if (contour == null) corroboratedProposals.size else adjudicationProposals.size}"
         val route = LayoutGemmaRoutePolicy.decide(
             LayoutGemmaRouteInput(
                 layoutResolved = false,
@@ -616,10 +636,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         // Establish eligibility before preparing the model or spending the layout lease.
         val skipReason = when {
             route != LayoutGemmaRoute.CLASSIFY_MEASURED_IDS -> "NO_MEASURED_CANDIDATES"
-            corroboratedProposals.isEmpty() &&
-                fused.none { it.completeness == CandidateCompleteness.COMPLETE &&
-                    it.boundaryValidated && !it.ownershipAmbiguous } &&
-                CandidateSelectionPolicy.decide(fused).none { it.selected } -> "NO_CORROBORATED_MEASURED_ROLE"
+            contour == null && unowned -> "NO_CORROBORATED_MEASURED_ROLE"
             else -> null
         }
         if (skipReason != null) {
@@ -716,6 +733,21 @@ class CandidateLayoutProposalEngine @Inject constructor(
                     diagnostics += adjudication.diagnostics
                     diagnostics += "layout_proposal_decisions=" + adjudication.proposals.joinToString(",") {
                         "${it.proposalId}:${it.completeness.name}:${it.foreground}:${it.modal}"
+                    }
+                    if (contour != null) {
+                        val decision = adjudication.proposals.singleOrNull()
+                        if (!gemmaInferenceStarted || decision == null ||
+                            decision.proposalId != adjudicationProposals.single().proposalId ||
+                            decision.visualRole != VisualRole.COUPON ||
+                            decision.completeness != CandidateCompleteness.COMPLETE ||
+                            ClosedCouponContourProposer.propose(context, replaceable) != contour
+                        ) return@runCatching fused
+                        val confirmed = ProposalAdjudicationPolicy.apply(
+                            listOf(contour), adjudicationProposals, adjudication, corroboratedCouponIds
+                        )
+                        return@runCatching if (CandidateSelectionPolicy.decide(confirmed).single().selected) {
+                            confirmed
+                        } else fused
                     }
                     val proposalById = adjudicationProposals.associateBy { it.proposalId }
                     if (recovering) {

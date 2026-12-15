@@ -8,7 +8,7 @@ import com.example.coupontracker.extraction.layout.CouponLayoutDetection
 import com.example.coupontracker.ml.HybridCouponDetector
 import com.example.coupontracker.ocr.OcrTextSpan
 
-private const val EDGE_GRADIENT_RADIUS_PX = 2
+internal const val EDGE_GRADIENT_RADIUS_PX = 2
 
 data class ProposalContext(
     val sessionId: String,
@@ -1571,7 +1571,7 @@ object VisualSurfaceBoundaryDetector {
         return if (count == 0) 0.0 else total / count
     }
 
-    private fun colorDistance(first: Int, second: Int): Double {
+    internal fun colorDistance(first: Int, second: Int): Double {
         val red = kotlin.math.abs(((first shr 16) and 0xff) - ((second shr 16) and 0xff))
         val green = kotlin.math.abs(((first shr 8) and 0xff) - ((second shr 8) and 0xff))
         val blue = kotlin.math.abs((first and 0xff) - (second and 0xff))
@@ -1583,7 +1583,7 @@ object VisualSurfaceBoundaryDetector {
     // All four independently measured sides must still clear this floor, and
     // weak multi-card surfaces require visual-role adjudication before they
     // can own fields.
-    private const val MIN_EDGE_SCORE = 12.0
+    internal const val MIN_EDGE_SCORE = 12.0
     private const val MIN_FOUR_EDGE_CONFIDENCE = 0.72
     private const val CONFIDENCE_NORMALIZER = 80.0
     private const val MIN_WIDTH_RATIO = 0.12

@@ -122,9 +122,9 @@ internal object ClosedSurfaceComponentProposer {
     private fun colorBin(color: Int) =
         ((color shr 20 and 15) shl 8) or ((color shr 12 and 15) shl 4) or (color shr 4 and 15)
 
-    private const val ANALYSIS_EDGE = 800
+    internal const val ANALYSIS_EDGE = 800
     private const val BACKGROUND_DISTANCE = 54
-    private const val MIN_WIDTH = 0.15
-    private const val MIN_HEIGHT = 0.04
-    private const val MAX_COMPONENTS = 16
+    internal const val MIN_WIDTH = 0.15
+    internal const val MIN_HEIGHT = 0.04
+    internal const val MAX_COMPONENTS = 16
 }

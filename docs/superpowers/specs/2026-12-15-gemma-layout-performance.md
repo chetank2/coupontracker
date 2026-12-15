@@ -125,3 +125,11 @@ unavailable, timed out and cancelled requests. Require host tests,
 debug assemblies and candidate invariants. Local development evidence
 only. No speed, unseen recovery or rollout claim. Revert this revision
 independently to return to 7fb21e835.
+
+## Revision 7 — recover an embedded bordered coupon (HIGH, local development only)
+
+Android screenshot users should reach isolated crop OCR and editable review without drawing a box. On the existing zero-ID skip, or one unowned complete uncorroborated outer card only, try a bounded independent original-pixel contour measurement. The development replay found one such card cutting both sides of the tilted ticket. A shared local offer and populated labeled code must be wholly inside the intersection to replace that hypothesis. Keep it intact on failure. Preserve exclusions, grids, deterministic selection, existing ownership and measured calls.
+
+Require an unambiguous closed surface, aligned directly from opposite edges with real margins, and local offer and redemption anchors. Reject incomplete, continued, unsafe or conflicting surfaces. Classify a single stable measured ID once under the existing budget and remeasure before any promotion. A model cannot supply coordinates or fields here. Only the selected original crop feeds field extraction. Uncertain values stay editable, unresolved layouts write nothing and automatic saving stays closed.
+
+Prove the pre/post change with synthetic geometry, admission and isolated OCR tests plus a development replay of the ticket, popup, form and grid with recorded OCR and a simulated classifier. Require Java 17 host tests, both debug assemblies, invariants and whitespace checks. No device, corpus or production claim. Roll back this revision as one local commit to restore revision 6 skips.

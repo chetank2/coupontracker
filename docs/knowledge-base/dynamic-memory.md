@@ -8405,3 +8405,36 @@ Tests/evidence:
   Removing one route establishes neither faster inference nor additional
   recoveries. Live selection, field accuracy on unseen images and genuine
   saves still need separate evidence. Automatic save gates remain closed.
+
+## 2026-12-15 — Independent measurement of bordered tickets
+
+- Incident — The development email ticket never reached isolated crop OCR.
+  An all-letter token following an explicit code label could locate a
+  redemption area without proving the token itself.
+- First loss — The host replay with recorded Vision lines left one
+  unowned card. It cut both sides of the ticket and had no corroborated
+  role. Word input instead produced no eligible ID. The same pixels
+  exposed both skips.
+- Root cause — Axis-aligned scans missed opposing sloped borders. OCR
+  word boxes could also combine a large discount and the smaller code
+  into one reconstructed row.
+- Why missed — Prior measured-ID tests started from known boxes. Line
+  fixtures alone hid the difference between lines and word elements.
+- Prevention — Only on those skips, measure connected gradient contours
+  with real background margins. Require consistent opposing slopes,
+  closed endpoints and no continuing rails, unique anchors and peer
+  safety. Preserve word identities across text bands and require the
+  same anchors to quarantine a prior card. Recheck the original after a
+  positive complete ID decision. Only an isolated source crop reaches
+  field review. Synthetic tests include tilted double borders, competing
+  roles, clipped and continued edges, invalid decisions, changed pixels,
+  cancellation and conflicting code readings.
+- Remaining gap — Development pixels, recorded macOS Vision and a
+  simulated classifier establish no live Android, unseen-layout,
+  inference-time or save result. Both line and word replays selected
+  one ticket (IoU 0.979). Local OCR misread the price prefix as a digit.
+  The accepted role reading conflicted with a rejected currency reading,
+  and the review policy returned CHECK_THIS without prefilling the
+  amount. Grid selection stayed at four in one call. The popup and form
+  stayed unselected. Unproven boundaries and exhausted budgets remain
+  unresolved. Save gates are unchanged.
