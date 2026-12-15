@@ -653,15 +653,20 @@ class CandidateLayoutProposalEngineAdmissionTest {
 
     // Supply the earlier detector output only. The contour scan, fusion of its one
     // direct proposal and the verification renderer all run on the source pixels.
-    private suspend fun withContour(prior: List<FusedCandidateRegion>, block: suspend () -> Unit) {
+    private suspend fun withContour(
+        prior: List<FusedCandidateRegion>,
+        draw: (Bitmap) -> Unit = { drawTicket(it, -0.1, 160, 310, 208, 190, doubleOutline = true) },
+        block: suspend () -> Unit
+    ) {
         val image = Bitmap.createBitmap(320, 640, Bitmap.Config.ARGB_8888)
-        drawTicket(image, -0.1, 160, 310, 208, 190, doubleOutline = true)
+        draw(image)
         source.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
         image.recycle()
         mockkConstructor(CandidateSceneGraphFuser::class)
         try {
             every { anyConstructed<CandidateSceneGraphFuser>().fuse(any()) } answers {
-                if (firstArg<List<RegionProposal>>().singleOrNull()?.directMeasurement?.method == "ALIGNED_CONTOUR") {
+                val method = firstArg<List<RegionProposal>>().singleOrNull()?.directMeasurement?.method
+                if (method in setOf("ALIGNED_CONTOUR", "OFFER_AND_ACTION", "ATTACHED_EXPIRY_BAND")) {
                     callOriginal()
                 } else prior
             }
@@ -745,6 +750,60 @@ class CandidateLayoutProposalEngineAdmissionTest {
                 coVerify(exactly = 0) { lease.reserve(any()) }
                 result.bitmap.recycle()
             }
+        }
+    }
+
+    @Test fun newSurfacesRequireInitialGalleryReviewAndAnExactPositiveDecision() = runTest {
+        mockkObject(HybridCandidateAdapter.Companion)
+        try {
+            coEvery { HybridCandidateAdapter.measure(any(), any(), any(), any()) } returns null
+            for (strip in listOf(true, false)) {
+                val prior = if (strip) listOf(pendingCard.copy(
+                    bounds = PixelBounds(40, 160, 280, 320), regionType = CandidateRegionType.MODAL,
+                    boundaryValidated = true
+                )) else emptyList()
+                withContour(prior, { drawReviewPanel(it, strip) }) {
+                    for (case in listOf("notGallery", "ordinary", "noRecovery", "retry", "wrong", "partial", "negative", "yes")) {
+                        val vision = mockk<GemmaLayoutAdjudicator>()
+                        val lease = mockk<LayoutGemmaOneShot>(relaxed = true)
+                        coEvery { lease.reserve(LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION) } returns true
+                        coEvery { vision.prepareLayoutSessionInference() } returns GemmaVisionGateDecision(true, true)
+                        coEvery { vision.adjudicateAfterGate(any(), any()) } coAnswers {
+                            val p = firstArg<LayoutAdjudicationRequest>().proposals.single()
+                            secondArg<suspend () -> Unit>().invoke()
+                            LayoutAdjudication(listOf(ProposalAdjudication(
+                                if (case == "wrong") "different" else p.proposalId,
+                                if (case == "negative") VisualRole.NON_COUPON else VisualRole.COUPON,
+                                if (case == "partial") CandidateCompleteness.PARTIAL_BOTTOM else CandidateCompleteness.COMPLETE,
+                                true, false, null
+                            )))
+                        }
+                        val result = engine(vision, if (strip) reviewLabels.take(2) else reviewLabels)
+                            .resolve("s", source.toURI().toString(), layoutRevision = if (case == "retry") 1 else 0,
+                                hybridReview = case != "ordinary", allowUnownedRecovery = case != "noRecovery",
+                                allowReviewGrid = case != "notGallery", gemmaOneShot = lease)
+                        try {
+                            val expected = if (case in setOf("wrong", "partial", "negative", "yes")) 1 else 0
+                            assertEquals("strip=$strip case=$case", expected == 1, result.gemmaRequested)
+                            coVerify(exactly = expected) { lease.reserve(any()) }
+                            coVerify(exactly = expected) { vision.adjudicateAfterGate(any(), any()) }
+                            val selected = CandidateSelectionPolicy.decide(result.regions).filter { it.selected }
+                            if (case == "yes") {
+                                assertEquals(1, selected.size)
+                                assertTrue(result.regions.single().bounds.bottom >= if (strip) 372 else 414)
+                                assertEquals(null, result.regions.single().measuredClosure)
+                            } else {
+                                assertTrue(selected.isEmpty())
+                                if (strip) assertEquals(prior, result.regions)
+                            }
+                        } finally {
+                            result.bitmap.recycle()
+                        }
+                    }
+                }
+            }
+        } finally {
+            unmockkObject(HybridCandidateAdapter.Companion)
         }
     }
 

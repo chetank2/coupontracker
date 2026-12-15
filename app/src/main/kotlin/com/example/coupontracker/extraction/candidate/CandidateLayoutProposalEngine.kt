@@ -167,7 +167,9 @@ class CandidateLayoutProposalEngine @Inject constructor(
         // Keep the first detector's evidence separate. A second measurement must stand
         // on its own, and a failed recovery must retain the original exclusion zones.
         val measured = try {
-            resolveMeasured(bitmap, sessionId, layoutRevision, unowned?.regions.orEmpty(), allowReviewGrid, gemmaOneShot, onGemmaInferenceAdmitted)
+            resolveMeasured(bitmap, sessionId, layoutRevision, unowned?.regions.orEmpty(), allowReviewGrid,
+                hybridReview && allowUnownedRecovery && allowReviewGrid && layoutRevision == 0,
+                gemmaOneShot, onGemmaInferenceAdmitted)
         } catch (failure: Throwable) {
             bitmap.recycle()
             throw failure
@@ -451,6 +453,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         layoutRevision: Int,
         primary: List<FusedCandidateRegion>,
         allowReviewGrid: Boolean,
+        reviewSurfaces: Boolean,
         gemmaOneShot: LayoutGemmaOneShot,
         onGemmaInferenceAdmitted: suspend () -> Unit
     ): CandidateLayoutResolution {
@@ -617,15 +620,29 @@ class CandidateLayoutProposalEngine @Inject constructor(
         }
         val context = ProposalContext(sessionId, layoutRevision, bitmap, ocrSpans, emptyList(), null,
             contentViewport = contentViewport)
-        val contour = if (unowned && grid == null && !recovering &&
-            (prior.isEmpty() || replaceable != null)
-        ) ClosedCouponContourProposer.propose(context, replaceable) else null
-        val adjudicationProposals = if (contour != null) {
-            corroboratedCouponIds += contour.candidateId
-            listOf(contour).toGemmaAdjudicationProposals(bitmap.width, bitmap.height)
+        val eligible = unowned && grid == null && !recovering
+        val contour = if (eligible && (prior.isEmpty() || replaceable != null)) {
+            ClosedCouponContourProposer.propose(context, replaceable)
+        } else null
+        val divider = prior.singleOrNull()?.takeIf {
+            it.regionType in setOf(CandidateRegionType.CARD, CandidateRegionType.MODAL) &&
+                !it.compositeGridSupported && it.ownershipAmbiguous &&
+                measuredProposals.singleOrNull()?.candidateId == it.candidateId
+        }
+        val review = if (eligible && reviewSurfaces && contour == null && (prior.isEmpty() || divider != null)) {
+            ReviewCouponSurfaceProposer.propose(context, divider)
+        } else null
+        val recovered = contour ?: review
+        if (reviewSurfaces && recovered != null) {
+            val b = recovered.bounds
+            diagnostics += "review_measured=${b.left},${b.top},${b.right},${b.bottom}"
+        }
+        val adjudicationProposals = if (recovered != null) {
+            corroboratedCouponIds += recovered.candidateId
+            listOf(recovered).toGemmaAdjudicationProposals(bitmap.width, bitmap.height)
         } else corroboratedProposals.ifEmpty { measuredProposals }
-        diagnostics += "vlm_measured=${if (contour == null) measuredProposals.size else adjudicationProposals.size}"
-        diagnostics += "vlm_corroborated=${if (contour == null) corroboratedProposals.size else adjudicationProposals.size}"
+        diagnostics += "vlm_measured=${if (recovered == null) measuredProposals.size else adjudicationProposals.size}"
+        diagnostics += "vlm_corroborated=${if (recovered == null) corroboratedProposals.size else adjudicationProposals.size}"
         val route = LayoutGemmaRoutePolicy.decide(
             LayoutGemmaRouteInput(
                 layoutResolved = false,
@@ -636,7 +653,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         // Establish eligibility before preparing the model or spending the layout lease.
         val skipReason = when {
             route != LayoutGemmaRoute.CLASSIFY_MEASURED_IDS -> "NO_MEASURED_CANDIDATES"
-            contour == null && unowned -> "NO_CORROBORATED_MEASURED_ROLE"
+            recovered == null && unowned -> "NO_CORROBORATED_MEASURED_ROLE"
             else -> null
         }
         if (skipReason != null) {
@@ -734,16 +751,22 @@ class CandidateLayoutProposalEngine @Inject constructor(
                     diagnostics += "layout_proposal_decisions=" + adjudication.proposals.joinToString(",") {
                         "${it.proposalId}:${it.completeness.name}:${it.foreground}:${it.modal}"
                     }
-                    if (contour != null) {
+                    if (reviewSurfaces) {
+                        diagnostics += adjudication.proposals.map { "review_role=${it.visualRole.name}:${it.completeness.name}" }
+                    }
+                    if (recovered != null) {
                         val decision = adjudication.proposals.singleOrNull()
                         if (!gemmaInferenceStarted || decision == null ||
                             decision.proposalId != adjudicationProposals.single().proposalId ||
                             decision.visualRole != VisualRole.COUPON ||
-                            decision.completeness != CandidateCompleteness.COMPLETE ||
-                            ClosedCouponContourProposer.propose(context, replaceable) != contour
+                            decision.completeness != CandidateCompleteness.COMPLETE
                         ) return@runCatching fused
+                        val repeated = if (review == null) {
+                            ClosedCouponContourProposer.propose(context, replaceable)
+                        } else ReviewCouponSurfaceProposer.propose(context, divider)
+                        if (repeated != recovered) return@runCatching fused
                         val confirmed = ProposalAdjudicationPolicy.apply(
-                            listOf(contour), adjudicationProposals, adjudication, corroboratedCouponIds
+                            listOf(recovered), adjudicationProposals, adjudication, corroboratedCouponIds
                         )
                         return@runCatching if (CandidateSelectionPolicy.decide(confirmed).single().selected) {
                             confirmed

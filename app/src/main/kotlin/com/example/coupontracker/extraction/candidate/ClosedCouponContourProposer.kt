@@ -18,7 +18,7 @@ import kotlin.math.sqrt
 /** Independent last measurement for a bordered ticket. Never proposes fields or model coordinates. */
 internal object ClosedCouponContourProposer {
     // Bound both the original copy and the combined work of validating nested frames.
-    private const val MAX_PIXELS = 8 * 1024 * 1024
+    internal const val MAX_PIXELS = 8 * 1024 * 1024
     private val codeLabel = Regex("""(?i)\bcode\b""")
     private val labeledCode = Regex("""(?i)^\s*(?:use|redeem)\s+code(?:\s*[:#-]\s*|\s+)[a-z0-9][a-z0-9_-]{2,}\s*$""")
     private val form = Regex("""(?i)\b(?:enter|type|input|paste)\b.*\b(?:code|coupon|voucher)\b""")
@@ -105,7 +105,7 @@ internal object ClosedCouponContourProposer {
 
     // Tall discount glyphs can make the row tolerance swallow a smaller code below.
     // Split such a row only where adjacent centres leave the shorter text band.
-    private fun anchorRows(words: List<OcrTextSpan>): List<BoundedOcrLine> =
+    internal fun anchorRows(words: List<OcrTextSpan>): List<BoundedOcrLine> =
         BoundedOcrTextReconstructor.lines(words).flatMap { row ->
             val ordered = row.spanIndexes.sortedBy { words[it].boundingBox.centerY() }
             val bands = mutableListOf<MutableList<Int>>()
@@ -159,6 +159,17 @@ internal object ClosedCouponContourProposer {
             if (b.left - a.right > minOf(a.height(), b.height())) return null
         }
         return selected.flatMapTo(linkedSetOf()) { row -> row.spanIndexes.map(local::get) }
+    }
+
+    /** Convert inclusive gradient samples to exclusive pixel bounds without adding a stride. */
+    internal fun sourceComponents(pixels: IntArray, width: Int, height: Int): List<PixelBounds>? {
+        val step = (maxOf(width, height) + ANALYSIS_EDGE - 1) / ANALYSIS_EDGE
+        val boxes = mutableListOf<PixelBounds>()
+        val complete = components(pixels, width, height, step) { edges ->
+            val b = edges.box
+            boxes += b.copy(right = b.right + 1, bottom = b.bottom + 1)
+        }
+        return boxes.takeIf { complete }
     }
 
     /** One eight-connected pass. Sampling uses the same source gradient as the four-side detector. */

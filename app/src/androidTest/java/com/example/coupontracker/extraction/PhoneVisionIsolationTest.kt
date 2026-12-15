@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import com.example.coupontracker.worker.CandidateCropExtractionService
 import com.example.coupontracker.worker.CandidateCropReadyAnalysis
+import com.example.coupontracker.worker.CandidateCropReviewAnalysis
+import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.domain.usecase.CandidateFieldReviewPolicy
 import java.io.ByteArrayOutputStream
 import io.mockk.coEvery
@@ -57,10 +59,19 @@ class PhoneVisionIsolationTest {
 
     @Test fun grid() = runProbe(single = true, grid = true)
 
-    private fun runProbe(single: Boolean, grid: Boolean = false) = runBlocking {
+    @Test fun review() = runProbe(single = false, review = true)
+
+    private fun runProbe(single: Boolean, grid: Boolean = false, review: Boolean = false) = runBlocking {
         val args = InstrumentationRegistry.getArguments()
-        assumeTrue(args.getString(if (grid) "gridVisionIsolation" else if (single) "singleVisionIsolation" else "phoneVisionIsolation") == "true")
+        val optIn = when {
+            review -> "reviewVisionIsolation"
+            grid -> "gridVisionIsolation"
+            single -> "singleVisionIsolation"
+            else -> "phoneVisionIsolation"
+        }
+        assumeTrue(args.getString(optIn) == "true")
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        if (review) check(context.packageName == "com.example.coupontracker.ctauto189")
         check(context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0)
         check(Process.myUserHandle() == android.os.UserHandle.getUserHandleForUid(0))
         val name = requireNotNull(args.getString("runDir"))
@@ -78,6 +89,7 @@ class PhoneVisionIsolationTest {
         }
         checkpoint("VERIFY")
         val manifest = File(dir, "manifest.json")
+        if (review) check(manifest.canonicalFile == File(dir.canonicalFile, "manifest.json"))
         check(manifest.digest() == args.getString("manifestSha256"))
         val expected = JSONArray(manifest.readText())
         check(expected.length() == if (single) 1 else 5)
@@ -87,6 +99,10 @@ class PhoneVisionIsolationTest {
             }
         }
         check(files.indices.map(expected::getString).distinct().size == files.size)
+        if (review) {
+            check(args.getString("manifestSha256") == "f843d8dd3224f2305a65d9167a1e6149150acb3c7cd25a9dbeaa8d6ce4f695d9")
+            check(dir.listFiles()?.toSet() == files.toSet() + manifest + output)
+        }
         if (grid) {
             check(expected.getString(0) == "6c567680b29fc7d2530c6dc63c5103a9745339ef96a7cdd7efe83d29e96f9353")
             hilt.inject()
@@ -114,7 +130,9 @@ class PhoneVisionIsolationTest {
         val engine = CandidateLayoutProposalEngine(isolated, ocr, vision, MeasuredCropVerificationRenderer())
         try {
             checkpoint("HEALTH")
+            val healthStart = SystemClock.elapsedRealtime()
             val health = runtime.runHealthCheck()
+            if (review) report.put("healthMs", SystemClock.elapsedRealtime() - healthStart)
             report.put("health", health.state.name)
             check(health.state == GemmaVisionRuntimeState.READY)
             check(control.setEnabled(true).state == GemmaVisionControlState.ENABLED)
@@ -144,9 +162,10 @@ class PhoneVisionIsolationTest {
                     checkpoint("ADMITTED")
                 }
                 checkpoint("RESOLVE")
+                val layoutStart = SystemClock.elapsedRealtime()
                 val layout = engine.resolve(
                     session, Uri.fromFile(image).toString(), hybridReview = true, allowUnownedRecovery = true,
-                    gemmaOneShot = reservation, onGemmaInferenceAdmitted = { admit() }
+                    allowReviewGrid = review, gemmaOneShot = reservation, onGemmaInferenceAdmitted = { admit() }
                 )
                 try {
                     val decisions = CandidateSelectionPolicy.decide(layout.regions)
@@ -156,10 +175,15 @@ class PhoneVisionIsolationTest {
                         bitmap.getPixels(it, 0, bitmap.width, 0, 0, bitmap.width, bitmap.height)
                     } else null
                     val viewport = if (single) PixelContentViewportPolicy.derive(bitmap) else null
-                    if (single) {
+                    if (single || review) {
                         val submitted = layout.diagnostics.singleOrNull { it.startsWith("vlm_crop_verification_inputs=") }
                             ?.substringAfter('=')?.toInt() ?: 0
                         row.put("submitted", submitted)
+                    }
+                    if (review) {
+                        row.put("layoutMs", SystemClock.elapsedRealtime() - layoutStart)
+                            .put("reviewGrid", layout.corroboratedReviewGrid)
+                            .put("measurements", JSONArray(layout.diagnostics.filter { REVIEW_DIAGNOSTIC.matches(it) }))
                     }
                     row.put("outcome", layout.gemmaDiagnostic.outcome.name)
                         .put("latencyMs", layout.gemmaDiagnostic.latencyMs)
@@ -183,6 +207,11 @@ class PhoneVisionIsolationTest {
                                 .put("crop", padded?.box()).put("complete", region.completeness.name)
                                 .put("owned", region.boundaryValidated && !region.ownershipAmbiguous)
                                 .apply {
+                                    if (review) {
+                                        val reason = region.ownershipRejectionReason ?:
+                                            decisions.single { it.candidateId == region.candidateId }.reason
+                                        if (reason != null) put("reason", reason.takeIf { SAFE_REASON.matches(it) } ?: "OTHER")
+                                    }
                                     if (pixels != null) {
                                         put("closure", FullSurfaceClosurePolicy.classify(
                                             pixels, bitmap.width, bitmap.height, region.bounds, requireNotNull(viewport)
@@ -197,9 +226,15 @@ class PhoneVisionIsolationTest {
                     layout.gemmaDiagnostic.failureCode?.takeIf { it.matches(Regex("[A-Z_:a-z0-9]+")) }
                         ?.let { row.put("failureCode", it) }
                     checkpoint("RESOLVED")
+                    if (review) {
+                        checkpoint("FIELDS")
+                        val fieldStart = SystemClock.elapsedRealtime()
+                        reviewCrops(context, session, layout, row)
+                        row.put("fieldsMs", SystemClock.elapsedRealtime() - fieldStart)
+                    }
                     // Separate diagnostics only for inputs that needed no recovery. Never feed
                     // this second opinion to the resolver or retry an attempted request.
-                    if (!single && !layout.gemmaRequested && !row.has("route") && selected.isNotEmpty()) {
+                    if (!review && !single && !layout.gemmaRequested && !row.has("route") && selected.isNotEmpty()) {
                         check(control.gate().allowed)
                         row.put("route", "DIAGNOSTIC_ONLY")
                         checkpoint("DIAGNOSTIC")
@@ -258,6 +293,85 @@ class PhoneVisionIsolationTest {
         } finally {
             prefs.edit().clear().commit()
             context.deleteSharedPreferences(name)
+        }
+    }
+
+    // Natural layout routing only. Project review in memory without a second model call or a write.
+    private suspend fun reviewCrops(
+        context: Context, session: String, layout: CandidateLayoutResolution, row: JSONObject
+    ) {
+        val verifier = mockk<CandidateCropVisualStateVerifier>()
+        coEvery { verifier.verify(any(), any(), any()) } returns
+            CandidateVisualVerification.ReviewRequired("FIELD_MODEL_UNAVAILABLE")
+        val service = CandidateCropExtractionService(ocr, verifier)
+        row.put("fieldModel", "UNAVAILABLE")
+        val regions = row.getJSONArray("regions")
+        for ((index, region) in layout.regions.withIndex()) {
+            val report = regions.getJSONObject(index)
+            if (!report.getBoolean("selected")) continue
+            val box = report.optJSONArray("crop")
+            if (box == null || region.measuredClosure != null) {
+                report.put("disposition", if (box == null) "NO_SAFE_CROP" else "HYBRID_OWNED")
+                continue
+            }
+            val b = PixelBounds(box.getInt(0), box.getInt(1), box.getInt(2), box.getInt(3))
+            val caption = layout.gridMerchantCaptions[region.bounds]?.takeIf { b.contains(it) }?.let {
+                PixelBounds(it.left - b.left, it.top - b.top, it.right - b.left, it.bottom - b.top)
+            }
+            val crop = Bitmap.createBitmap(layout.bitmap, b.left, b.top, b.width, b.height)
+            val bytes = ByteArrayOutputStream()
+            try {
+                check(crop.compress(Bitmap.CompressFormat.JPEG, 96, bytes))
+            } finally {
+                if (crop !== layout.bitmap) crop.recycle()
+            }
+            val jpeg = requireNotNull(BitmapFactory.decodeByteArray(bytes.toByteArray(), 0, bytes.size()))
+            val analysis = try {
+                service.analyze(jpeg, java.util.Date(), region.boundaryValidated, region.ownershipAmbiguous,
+                    "MEDIASTORE_MEDIUM", 0.8, spanIdPrefix = region.candidateId, merchantCaptionBounds = caption,
+                    reviewContext = context, reviewGrid = layout.corroboratedReviewGrid) { error("FIELD_INFERENCE") }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                report.put("disposition", "ANALYSIS_FAILURE").put("error", failure.javaClass.simpleName)
+                continue
+            } finally {
+                jpeg.recycle()
+            }
+            report.put("spanCount", analysis.spans.size)
+            if (analysis is CandidateCropReviewAnalysis) {
+                report.put("disposition", "REVIEW_REQUIRED")
+                    .put("boundary", analysis.boundaryDecision.reason.takeIf { SAFE_REASON.matches(it) } ?: "OTHER")
+                continue
+            }
+            check(analysis is CandidateCropReadyAnalysis)
+            val evidence = with(analysis) {
+                val ownership = CandidateFieldOwnershipPolicy.evaluate(
+                    spans, listOf(info.storeName, offerText).filter(String::isNotBlank),
+                    code.takeIf { codeSupported }, expirySupported
+                )
+                val ownedCode = codeSupported && ownership.codeOwned
+                service.buildEvidence(
+                    session, region.candidateId, cropOcr, info.storeName.takeIf { storeSupported },
+                    offerText.takeIf { offerSupported }, code.takeIf { ownedCode },
+                    when {
+                        ownedCode -> Coupon.CodeState.PRESENT
+                        noCodeGrounded -> Coupon.CodeState.NO_CODE_NEEDED
+                        else -> Coupon.CodeState.UNKNOWN
+                    },
+                    info.expiryDate?.time?.toString().takeIf { expirySupported && ownership.expiryOwned },
+                    "MEDIASTORE_MEDIUM", 0.8,
+                    spans, b.width, b.height, System.currentTimeMillis(), fieldProposals, ocrSpanIdPrefix,
+                    acceptedSpanIdsByField, ocrSpanIds, expiryReviewReason, reviewReadings
+                )
+            }
+            val fields = CandidateFieldReviewPolicy.derive(evidence)
+            report.put("disposition", "CLEAN_CROP").put("fieldReview", JSONArray(
+                listOf(fields.store, fields.offer, fields.code, fields.expiry).map {
+                    JSONObject().put("field", it.field.name).put("label", it.label.name)
+                        .put("prefilled", !it.prefill.isNullOrBlank())
+                }
+            ))
         }
     }
 
@@ -386,6 +500,9 @@ class PhoneVisionIsolationTest {
     }
 
     private companion object {
+        private val SAFE_REASON = Regex("[A-Z_]+")
+        private val REVIEW_DIAGNOSTIC = Regex("review_role=[A-Z_]+:[A-Z_]+|review_measured=[0-9,]+")
+
         val COUNT = Regex(
             "(?:vlm_crop_verification_inputs|vlm_adjudicated|vlm_rough_seeds|" +
                 "vlm_measured|vlm_corroborated|recovery_[a-z_]+)=[0-9]+"

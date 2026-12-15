@@ -107,6 +107,8 @@ internal class CouponRegionDetector(bitmap: Bitmap) {
             lines.any { it.text.startsWith("About ", ignoreCase = true) }
 
     companion object {
+        internal fun sourceStride(width: Int): Int = if (width > 950) 2 else 1
+
         /**
          * Surface closure cannot make an action proposal field-authoritative when it describes
          * the same measured surface as a repeated-grid tile. Demotion preserves the proposal's
@@ -221,7 +223,7 @@ internal class CouponRegionDetector(bitmap: Bitmap) {
     }
 
     private inner class PixelComponents(bitmap: Bitmap) {
-        val stride = if (bitmap.width > 950) 2 else 1
+        val stride = sourceStride(bitmap.width)
         private val width = bitmap.width / stride
         private val height = bitmap.height / stride
         private val colors = IntArray(width * height)

@@ -8438,3 +8438,33 @@ Tests/evidence:
   amount. Grid selection stayed at four in one call. The popup and form
   stayed unselected. Unproven boundaries and exhausted budgets remain
   unresolved. Save gates are unchanged.
+
+## 2026-12-15 — Attached dates and separate actions in gallery review
+
+- Incident — A popup ended at its internal divider. A second offer
+  had no outer frame around its panel, dated expiry and separate action.
+  Neither reached crop verification.
+- First loss — Candidate discovery left one short, uncorroborated
+  modal in the first case and no eligible measured ID in the second.
+  The model had no safe choice to classify.
+- Root cause — The previous recovery required a redemption anchor
+  inside one measured contour. An attached expiry alone cannot prove a
+  code, and a separate button falls outside the offer panel.
+- Why previous checks missed it — Bordered tickets, grids and ordinary
+  expiry-only refusals did not exercise a verified physical join.
+  Scripted review crops supplied the missing boundary in advance.
+- Prevention — Initial gallery review can propose a unique extension
+  with continuing rails and an attached date, or aligned offer and action
+  components separated by one date. Require original-pixel closure, peer
+  checks and a repeated measurement after an exact complete coupon ID
+  decision. Preserve the previous layout on refusal. Test clipped peers,
+  detached and ambiguous text, enclosing offers, wrong decisions and
+  ineligible sessions. Only the selected crop can provide field evidence.
+- Remaining prevention gap — The eight development images with recorded
+  line and word OCR and simulated classification recovered both groups.
+  The clipped detail layout stayed unresolved. The form stayed excluded,
+  the grid kept four selections and the three single-card controls kept
+  one each. These checks establish no Android OCR, live model, latency,
+  unseen-layout or save outcome. The isolated Android probe projects
+  review in memory with field-model inference unavailable. All automatic
+  save gates remain closed.
