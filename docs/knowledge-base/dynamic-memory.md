@@ -8479,3 +8479,33 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
   safety. The new animation still needs independent phone playback and
   visual acceptance. Frame comparisons alone cannot establish smoothness
   under real extraction load. No processing or save policy changed.
+
+### Vault startup correction, December 15, 2026
+
+- **Incident/failure.** The installed 54de817a build crashed entering the
+  Vault on the phone. The separate QA build reproduced the same SlotTable
+  exception after skipping onboarding. The orchestrator restored the
+  working main app.
+- **First loss.** HomeScreen returned from an inline Column while loading
+  or showing a read failure. Scaffold could fail before the first saved
+  collection appeared. Batch save feedback had the same defect.
+- **Root cause.** In the debug bytecode both paths opened five replaceable
+  groups and closed six. The early exit and shared layout cleanup closed
+  an extra group. The separate shared reading branch was balanced.
+- **Why previous process missed it.** Isolated controls and state tests
+  never launched MainActivity with onboarding complete. The header alone
+  cannot prove the content composed.
+- **Prevention added.** Use mutually exclusive branches in Home and Batch
+  Scanner. Preserve file feedback, save priority and shared reading. The new
+  MainActivityStartupTest guards the exact isolated QA package, restores
+  the onboarding preference and requires resolved tabs and content through
+  recreation, relaunch and a round trip to an unavailable coupon.
+- **Tests and evidence.** Traversing compiled debug paths with javap after
+  the change showed four opens and four closes for Home reading and batch
+  save feedback, eight of each for shared reading. Java 17 passed 18 focused
+  and 1,529 full-suite tests with six skips. Both debug assemblies, candidate
+  invariants and diff checks passed.
+- **Remaining prevention gap.** The generated paths are balanced. Independent
+  phone startup proof remains pending. Hilt instrumentation substitutes the
+  application and initializes a test WorkManager, so retain a separate
+  installed-app launch check. No coupon or processing rules changed.

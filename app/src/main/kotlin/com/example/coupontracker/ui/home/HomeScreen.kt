@@ -242,189 +242,189 @@ fun HomeScreen(
         FileFeedback(fileChoice)
         if (homeUiState.loading || homeUiState.readFailed) {
             ReadingScreen("your Vault", homeUiState.readFailed, viewModel::retryCollection)
-            return@Column
-        }
-        val showActive = !searching && selectedTab == HomeLifecycleTab.ACTIVE
-        val statusCards: @Composable () -> Unit = {
-            homeUiState.banner?.let { banner ->
-                HomeBannerCard(
-                    banner = banner,
-                    onDismiss = viewModel::dismissHomeBanner,
-                )
-            }
-            val hidden = homeUiState.hiddenUnsafeCouponCount
-            if (hidden > 0) {
-                Text(
-                    text = "$hidden unsafe extraction result${if (hidden == 1) " is" else "s are"} hidden from your coupons.",
-                    modifier = Modifier.padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (showActive) {
-            statusCards()
-        }
-
-        if (searching) {
-            VaultSearchControls(search, searchQuery, viewModel::updateSearchQuery, coupons.size, hasActiveFilters, ::openFilters)
         } else {
-            HomeLifecycleTabs(
-                selected = selectedTab,
-                counts = homeUiState.tabCounts,
-                onSelected = viewModel::selectTab,
-            )
-        }
-
-        Spacer(Modifier.height(BrandSpacing.Small))
-
-        if (!searching && selectedTab == HomeLifecycleTab.IN_QUEUE) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(
-                    horizontal = BrandSpacing.CardPadding,
-                    vertical = BrandSpacing.ExtraSmall,
-                ),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
-            ) {
-                item(key = "queue-heading") {
-                    QueueHeading(homeUiState.tabCounts.inQueue)
-                }
-                if (homeUiState.candidateSessions.isEmpty()) {
-                    item(key = "queue-empty") {
-                        LifecycleEmptyState(HomeLifecycleTab.IN_QUEUE)
-                    }
-                }
-                items(homeUiState.candidateSessions, key = { it.sessionId }) { session ->
-                    val editable = if (session.status == "REVIEW_REQUIRED") {
-                        val count by remember(session.sessionId, session.layoutRevision) {
-                            viewModel.editableCount(session.sessionId, session.layoutRevision)
-                        }.collectAsState(initial = null)
-                        count
-                    } else 0
-                    CandidateSessionCard(
-                        session = session.copy(readyCandidateCount = editable ?: 0),
-                        loading = editable == null,
-                        onOpen = { navController.navigate(Screen.CandidateSession.createRoute(session.sessionId)) },
-                        onRetry = { viewModel.retryCandidateSession(session.sessionId, session.layoutRevision) },
+            val showActive = !searching && selectedTab == HomeLifecycleTab.ACTIVE
+            val statusCards: @Composable () -> Unit = {
+                homeUiState.banner?.let { banner ->
+                    HomeBannerCard(
+                        banner = banner,
+                        onDismiss = viewModel::dismissHomeBanner,
                     )
                 }
-                item(key = "queue-notices") { statusCards() }
+                val hidden = homeUiState.hiddenUnsafeCouponCount
+                if (hidden > 0) {
+                    Text(
+                        text = "$hidden unsafe extraction result${if (hidden == 1) " is" else "s are"} hidden from your coupons.",
+                        modifier = Modifier.padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
             }
-        } else {
-            if (!searching && selectedTab == HomeLifecycleTab.EXPIRED) {
-                VaultStateHeading(
-                    stringResource(R.string.ticket_wallet_history_heading),
-                    stringResource(R.string.ticket_wallet_history_intro),
-                    Modifier.padding(
-                        start = BrandSpacing.CardPadding, end = BrandSpacing.CardPadding,
-                        top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.CardPadding,
+            if (showActive) {
+                statusCards()
+            }
+
+            if (searching) {
+                VaultSearchControls(search, searchQuery, viewModel::updateSearchQuery, coupons.size, hasActiveFilters, ::openFilters)
+            } else {
+                HomeLifecycleTabs(
+                    selected = selectedTab,
+                    counts = homeUiState.tabCounts,
+                    onSelected = viewModel::selectTab,
+                )
+            }
+
+            Spacer(Modifier.height(BrandSpacing.Small))
+
+            if (!searching && selectedTab == HomeLifecycleTab.IN_QUEUE) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(
+                        horizontal = BrandSpacing.CardPadding,
+                        vertical = BrandSpacing.ExtraSmall,
                     ),
-                )
-            }
-            val filterHighlights: @Composable () -> Unit = {
-                FilterHighlightsBanner(
-                    filterState = filters.filterState,
-                    searchQuery = if (searching) "" else searchQuery,
-                    onClearStore = { store ->
-                        viewModel.updateFilterState { it.copy(selectedStores = it.selectedStores - store) }
-                    },
-                    onClearCategory = { category ->
-                        viewModel.updateFilterState { it.copy(selectedCategories = it.selectedCategories - category) }
-                    },
-                    onClearStatus = {
-                        viewModel.updateFilterState { it.copy(status = CouponStatusFilter.ALL) }
-                    },
-                    onClearValueRange = {
-                        viewModel.updateFilterState { it.copy(minValue = null, maxValue = null) }
-                    },
-                    onClearExpiry = {
-                        viewModel.updateFilterState { it.copy(expiryRange = ExpiryRange.ALL) }
-                    },
-                    onClearSearch = { viewModel.updateSearchQuery("") },
-                    onClearAll = { viewModel.setFilterState(FilterState()) },
-                )
-            }
-            if (showActive) filterHighlights()
-
-            if (coupons.isEmpty()) {
-                val emptyContent: @Composable () -> Unit = {
-                    VaultEmptyState(
-                        scope = searchScope,
-                        available = if (searchScope == HomeLifecycleTab.EXPIRED) homeUiState.tabCounts.expired else homeUiState.tabCounts.active,
-                        query = searchQuery,
-                        filtered = hasActiveFilters,
-                        searching = searching,
-                        clearQuery = { viewModel.updateSearchQuery("") },
-                        clearFilters = { viewModel.setFilterState(FilterState()) },
-                        closeSearch = search.close,
-                    )
-                }
-                if (showActive) {
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        emptyContent()
+                    verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                ) {
+                    item(key = "queue-heading") {
+                        QueueHeading(homeUiState.tabCounts.inQueue)
                     }
-                } else {
-                    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                        if (hasActiveFilters) item(key = "saved-filters") { filterHighlights() }
-                        item(key = "saved-empty") { emptyContent() }
-                        item(key = "saved-notices") { statusCards() }
+                    if (homeUiState.candidateSessions.isEmpty()) {
+                        item(key = "queue-empty") {
+                            LifecycleEmptyState(HomeLifecycleTab.IN_QUEUE)
+                        }
                     }
+                    items(homeUiState.candidateSessions, key = { it.sessionId }) { session ->
+                        val editable = if (session.status == "REVIEW_REQUIRED") {
+                            val count by remember(session.sessionId, session.layoutRevision) {
+                                viewModel.editableCount(session.sessionId, session.layoutRevision)
+                            }.collectAsState(initial = null)
+                            count
+                        } else 0
+                        CandidateSessionCard(
+                            session = session.copy(readyCandidateCount = editable ?: 0),
+                            loading = editable == null,
+                            onOpen = { navController.navigate(Screen.CandidateSession.createRoute(session.sessionId)) },
+                            onRetry = { viewModel.retryCandidateSession(session.sessionId, session.layoutRevision) },
+                        )
+                    }
+                    item(key = "queue-notices") { statusCards() }
                 }
             } else {
-                val now = java.util.Date()
-                WalletStack(
-                    coupons = coupons.map { coupon ->
-                        val eligibility = HomeCouponLifecyclePolicy.actionEligibility(
-                            coupon,
-                            now.time
+                if (!searching && selectedTab == HomeLifecycleTab.EXPIRED) {
+                    VaultStateHeading(
+                        stringResource(R.string.ticket_wallet_history_heading),
+                        stringResource(R.string.ticket_wallet_history_intro),
+                        Modifier.padding(
+                            start = BrandSpacing.CardPadding, end = BrandSpacing.CardPadding,
+                            top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.CardPadding,
+                        ),
+                    )
+                }
+                val filterHighlights: @Composable () -> Unit = {
+                    FilterHighlightsBanner(
+                        filterState = filters.filterState,
+                        searchQuery = if (searching) "" else searchQuery,
+                        onClearStore = { store ->
+                            viewModel.updateFilterState { it.copy(selectedStores = it.selectedStores - store) }
+                        },
+                        onClearCategory = { category ->
+                            viewModel.updateFilterState { it.copy(selectedCategories = it.selectedCategories - category) }
+                        },
+                        onClearStatus = {
+                            viewModel.updateFilterState { it.copy(status = CouponStatusFilter.ALL) }
+                        },
+                        onClearValueRange = {
+                            viewModel.updateFilterState { it.copy(minValue = null, maxValue = null) }
+                        },
+                        onClearExpiry = {
+                            viewModel.updateFilterState { it.copy(expiryRange = ExpiryRange.ALL) }
+                        },
+                        onClearSearch = { viewModel.updateSearchQuery("") },
+                        onClearAll = { viewModel.setFilterState(FilterState()) },
+                    )
+                }
+                if (showActive) filterHighlights()
+
+                if (coupons.isEmpty()) {
+                    val emptyContent: @Composable () -> Unit = {
+                        VaultEmptyState(
+                            scope = searchScope,
+                            available = if (searchScope == HomeLifecycleTab.EXPIRED) homeUiState.tabCounts.expired else homeUiState.tabCounts.active,
+                            query = searchQuery,
+                            filtered = hasActiveFilters,
+                            searching = searching,
+                            clearQuery = { viewModel.updateSearchQuery("") },
+                            clearFilters = { viewModel.setFilterState(FilterState()) },
+                            closeSearch = search.close,
                         )
-                        coupon.toCouponCardModel(
-                            now = now,
-                            verificationQueueState = homeUiState.verificationQueueStates[coupon.id]
-                                ?: CouponVerificationQueueState.IDLE
-                        ).copy(
-                            canMarkUsed = eligibility.canMarkUsed,
-                            canRestore = eligibility.canRestore,
-                            canDelete = eligibility.canDelete
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 20.dp),
-                    ticketWallet = true,
-                    couponKey = { coupons[it].id },
-                    beforeCoupons = when {
-                        showActive && coupons.size > 1 -> ({
-                            VaultCouponHeading(
-                                stringResource(R.string.ticket_wallet_saved_coupons), filters.sortOrder.displayName,
-                                onSort = ::openFilters,
-                            )
-                        })
-                        !showActive && hasActiveFilters -> filterHighlights
-                        else -> null
-                    },
-                    afterCoupons = if (showActive) null else statusCards,
-                    onCouponTap = { index ->
-                        coupons.getOrNull(index)?.let { coupon ->
-                            if (searching) focusManager.clearFocus()
-                            navController.navigate(Screen.CouponDetail.createRoute(coupon.id))
-                        }
-                    },
-                    onMarkUsed = if (searchScope == HomeLifecycleTab.ACTIVE) {
-                        { index -> coupons.getOrNull(index)?.let { pendingAction = HomeCouponAction.MarkUsed(it) } }
-                    } else null,
-                    onRestore = if (searchScope == HomeLifecycleTab.EXPIRED) {
-                        { index ->
-                            coupons.getOrNull(index)
-                                ?.takeIf { it.status.equals(Coupon.Status.USED, ignoreCase = true) }
-                                ?.let { viewModel.restoreCoupon(it.id) }
-                        }
-                    } else null,
-                    onDelete = { index ->
-                        coupons.getOrNull(index)?.let { pendingAction = HomeCouponAction.Delete(it) }
                     }
-                )
+                    if (showActive) {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            emptyContent()
+                        }
+                    } else {
+                        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                            if (hasActiveFilters) item(key = "saved-filters") { filterHighlights() }
+                            item(key = "saved-empty") { emptyContent() }
+                            item(key = "saved-notices") { statusCards() }
+                        }
+                    }
+                } else {
+                    val now = java.util.Date()
+                    WalletStack(
+                        coupons = coupons.map { coupon ->
+                            val eligibility = HomeCouponLifecyclePolicy.actionEligibility(
+                                coupon,
+                                now.time
+                            )
+                            coupon.toCouponCardModel(
+                                now = now,
+                                verificationQueueState = homeUiState.verificationQueueStates[coupon.id]
+                                    ?: CouponVerificationQueueState.IDLE
+                            ).copy(
+                                canMarkUsed = eligibility.canMarkUsed,
+                                canRestore = eligibility.canRestore,
+                                canDelete = eligibility.canDelete
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(horizontal = 20.dp),
+                        ticketWallet = true,
+                        couponKey = { coupons[it].id },
+                        beforeCoupons = when {
+                            showActive && coupons.size > 1 -> ({
+                                VaultCouponHeading(
+                                    stringResource(R.string.ticket_wallet_saved_coupons), filters.sortOrder.displayName,
+                                    onSort = ::openFilters,
+                                )
+                            })
+                            !showActive && hasActiveFilters -> filterHighlights
+                            else -> null
+                        },
+                        afterCoupons = if (showActive) null else statusCards,
+                        onCouponTap = { index ->
+                            coupons.getOrNull(index)?.let { coupon ->
+                                if (searching) focusManager.clearFocus()
+                                navController.navigate(Screen.CouponDetail.createRoute(coupon.id))
+                            }
+                        },
+                        onMarkUsed = if (searchScope == HomeLifecycleTab.ACTIVE) {
+                            { index -> coupons.getOrNull(index)?.let { pendingAction = HomeCouponAction.MarkUsed(it) } }
+                        } else null,
+                        onRestore = if (searchScope == HomeLifecycleTab.EXPIRED) {
+                            { index ->
+                                coupons.getOrNull(index)
+                                    ?.takeIf { it.status.equals(Coupon.Status.USED, ignoreCase = true) }
+                                    ?.let { viewModel.restoreCoupon(it.id) }
+                            }
+                        } else null,
+                        onDelete = { index ->
+                            coupons.getOrNull(index)?.let { pendingAction = HomeCouponAction.Delete(it) }
+                        }
+                    )
+                }
             }
         }
         }
