@@ -65,6 +65,7 @@ fun BatchScannerScreen(
         if (granted) navController.navigate(Screen.UnifiedCamera.route)
     }
     val choice = remember { FileChoice() }
+    var chosePdf by remember { mutableStateOf(false) }
     val shared by viewModel.shared.collectAsState()
     val busy = uiState.isProcessing || uiState.isSaving || uiState.saveFailed || uiState.saved
     val canScan = !busy && shared != SharedRead.Reading && uiState.selectedImages.isNotEmpty() && uiState.processedCoupons.isEmpty() &&
@@ -74,7 +75,8 @@ fun BatchScannerScreen(
     val multipleImagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        choice.receive(uris) {
+        chosePdf = false
+        choice.receiveBatch(uris) {
             uris.forEach { uri ->
                 try {
                     context.contentResolver.takePersistableUriPermission(
@@ -93,7 +95,8 @@ fun BatchScannerScreen(
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        choice.receive(uri, viewModel::addPdf)
+        chosePdf = true
+        choice.receiveBatch(uri, viewModel::addPdf)
     }
 
     // Navigation and rotation can dispose this composition while the batch is still active.
@@ -147,7 +150,12 @@ fun BatchScannerScreen(
             }
             Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
                 SharedFeedback(shared)
-                FileFeedback(choice)
+                FileFeedback(choice) {
+                    choice.open {
+                        if (chosePdf) pdfPickerLauncher.launch("application/pdf")
+                        else multipleImagePickerLauncher.launch(arrayOf("image/*"))
+                    }
+                }
                 if (denied && !cameraPermissionState.status.isGranted) {
                     PermissionHelp("Allow camera access or choose a file") { cameraPermissionState.launchPermissionRequest() }
                 }

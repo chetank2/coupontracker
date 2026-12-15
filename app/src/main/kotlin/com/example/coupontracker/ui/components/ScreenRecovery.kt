@@ -117,6 +117,8 @@ internal class FileChoice {
     var dismissed by mutableStateOf(false)
         private set
     val unavailable get() = retry != null
+    var readFailed by mutableStateOf(false)
+        private set
 
     fun open(chooser: () -> Unit) {
         clear()
@@ -129,7 +131,19 @@ internal class FileChoice {
         else consume(value)
     }
 
+    // Batch metadata is read before the view model replaces its selection. Never replay the returned URIs.
+    fun <T> receiveBatch(value: T?, consume: (T) -> Unit) {
+        try {
+            receive(value, consume)
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
+            readFailed = true
+        }
+    }
+
     fun clear() {
+        readFailed = false
         retry = null
         dismissed = false
     }
@@ -138,8 +152,13 @@ internal class FileChoice {
 }
 
 @Composable
-internal fun FileFeedback(choice: FileChoice) {
+internal fun FileFeedback(choice: FileChoice, chooseAgain: (() -> Unit)? = null) {
     when {
+        choice.readFailed -> ScreenMessage(
+            "Couldn’t read the selected files",
+            "Check file access or choose a different copy. Your previous selection is unchanged.",
+            "Choose again", chooseAgain, onSecondary = choice::clear,
+        )
         choice.dismissed -> ScreenMessage("No file selected", "You can choose one later.", onSecondary = choice::clear)
         choice.unavailable -> ScreenMessage(
             "Files couldn’t open", "Check your file picker or choose another option.",

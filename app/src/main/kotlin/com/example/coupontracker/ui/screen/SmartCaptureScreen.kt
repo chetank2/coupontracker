@@ -1,7 +1,7 @@
 package com.example.coupontracker.ui.screen
 
+import androidx.activity.compose.BackHandler
 import com.example.coupontracker.ui.components.*
-import android.util.Log
 import android.annotation.SuppressLint
 import androidx.camera.core.ImageAnalysis
 import androidx.compose.foundation.background
@@ -90,51 +90,16 @@ fun SmartCaptureScreen(
         }
     }
 
-    // Handle detected mode changes
-    LaunchedEffect(uiState.detectedMode, uiState.detectedBarcode) {
-        uiState.detectedMode?.let { mode ->
-            when (mode) {
-                CaptureMode.QR_CODE -> {
-                    if (uiState.detectedBarcode != null) {
-                        viewModel.resetState()
-                        navController.navigate(Screen.QRScanner.route)
-                    }
-                }
-                CaptureMode.MULTIPLE_COUPONS -> {
-                    // Navigate to unified camera in batch mode
-                    Log.d("SmartCaptureScreen", "Navigating to unified camera in batch mode")
-                    viewModel.resetState()
-                    navController.navigate(Screen.UnifiedCamera.route)
-                }
-                CaptureMode.MANUAL -> {
-                    // Navigate to manual entry
-                    Log.d("SmartCaptureScreen", "Navigating to manual entry")
-                    viewModel.resetState()
-                    navController.navigate(Screen.ManualEntry.route)
-                }
-                CaptureMode.SINGLE_COUPON -> Unit
-            }
-        }
-    }
-
-    LaunchedEffect(uiState.capturedImageUri) {
-        uiState.capturedImageUri?.let { uri ->
-            navController.navigate(
-                Screen.CouponForm.createRoute(
-                    imageUri = uri.toString(),
-                    sourceType = com.example.coupontracker.domain.processing.SourceType.SMART_CAPTURE
-                )
-            )
-            viewModel.resetState()
-        }
-    }
+    val destination = remember { CameraDestination() }
+    fun back() = destination.leave { navController.popBackStack() }
+    BackHandler(onBack = ::back)
 
     Scaffold(
         topBar = {
             BrandTopBar(
                 title = "Capture coupon",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    IconButton(onClick = ::back) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
@@ -148,11 +113,11 @@ fun SmartCaptureScreen(
         ) {
             CameraSurface(
                 alternative = "Enter manually",
-                onAlternative = { navController.navigate(Screen.ManualEntry.route) },
-                onRetry = viewModel::clearError,
+                onAlternative = { destination.leave { navController.navigate(Screen.ManualEntry.route) } },
+                destination = destination,
+                onRetry = { viewModel.resetState() },
                 analyzer = { attempt ->
                     viewModel.attachAnalysis(attempt)
-                    attempt.release = { viewModel.detachAnalysis(attempt) }
                     val main = ContextCompat.getMainExecutor(context)
                     ImageAnalysis.Analyzer { proxy ->
                         main.execute {
@@ -162,8 +127,22 @@ fun SmartCaptureScreen(
                     }
                 },
             ) { attempt, imageCapture ->
-                LaunchedEffect(uiState.errorMessage) {
-                    if (uiState.errorMessage != null) attempt.fail(CameraIssue.DECODE)
+                fun open(route: String) = destination.leave(attempt) { navController.navigate(route) }
+
+                LaunchedEffect(attempt, uiState) {
+                    val observed = uiState
+                    if (!viewModel.owns(attempt) || observed !== viewModel.uiState.value) return@LaunchedEffect
+                    when {
+                        observed.errorMessage != null -> attempt.fail(CameraIssue.DECODE)
+                        observed.capturedImageUri != null -> open(
+                            Screen.CouponForm.createRoute(
+                                imageUri = observed.capturedImageUri.toString(),
+                                sourceType = com.example.coupontracker.domain.processing.SourceType.SMART_CAPTURE,
+                            )
+                        )
+                        observed.detectedMode == CaptureMode.QR_CODE && observed.detectedBarcode != null ->
+                            open(Screen.QRScanner.route)
+                    }
                 }
                 if (showQrHint) {
                     ScreenMessage("Point the camera at a QR code", "Keep the code inside the frame.", onSecondary = { showQrHint = false })
@@ -207,7 +186,7 @@ fun SmartCaptureScreen(
                         icon = Icons.Default.Collections,
                         label = "Batch",
                         onClick = {
-                            viewModel.setDetectedMode(CaptureMode.MULTIPLE_COUPONS)
+                            open(Screen.UnifiedCamera.route)
                         }
                     )
 
@@ -225,12 +204,11 @@ fun SmartCaptureScreen(
                                 if (!uiState.isProcessing) attempt.take {
                                     // Capture image
                                     viewModel.captureImage(
+                                        owner = attempt,
                                         imageCapture = requireNotNull(imageCapture),
                                         executor = ContextCompat.getMainExecutor(context),
                                         onImageSaved = {
                                             if (!attempt.current) return@captureImage
-                                            // The ViewModel will handle processing
-
                                             // Dismiss tooltips when user captures an image
                                             if (showCaptureTooltip) {
                                                 showCaptureTooltip = false
@@ -254,7 +232,7 @@ fun SmartCaptureScreen(
                         icon = Icons.Default.QrCode,
                         label = "QR",
                         onClick = {
-                            if (uiState.detectedBarcode != null) viewModel.setDetectedMode(CaptureMode.QR_CODE)
+                            if (viewModel.owns(attempt) && viewModel.uiState.value.detectedBarcode != null) open(Screen.QRScanner.route)
                             else showQrHint = true
                         }
                     )
@@ -270,7 +248,7 @@ fun SmartCaptureScreen(
                         icon = Icons.Default.Edit,
                         label = "Manual",
                         onClick = {
-                            viewModel.setDetectedMode(CaptureMode.MANUAL)
+                            open(Screen.ManualEntry.route)
                         }
                     )
                 }

@@ -8413,3 +8413,37 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
   every camera or provider combination. Upstream failures returned as
   consistent empty data remain indistinguishable from genuinely empty reads.
   Keep real restores and uncertain writes out of recovery testing.
+
+### Recovery callback corrections, December 15, 2026
+
+[Product brief, revision 2](../superpowers/specs/2026-12-15-screen-state-recovery.md) · [Screen inventory](ui-state-matrix.md#android-screen-inventory-december-15-2026)
+
+- **Incident/failure.** Independent review found delayed smart camera results,
+  empty Android shares and unreadable batch metadata could still bypass the
+  intended feedback. All 22 phone checks on the preceding commit passed.
+- **First loss.** The two smart camera view models accepted results after
+  a preview had ended. MainActivity lost the share action when the owner
+  returned None. The batch picker guarded launch but missed provider errors
+  while reading the selected files.
+- **Root cause.** The active preview did not own every photo, crop and text
+  observation. The delivery and picker boundaries did not carry enough
+  context to distinguish missing input from an ordinary launch or dismissal.
+- **Why previous process missed it.** The earlier checks used simulated
+  frame disposal and chooser launch failures. They did not delay the actual
+  saved-photo callbacks, replace an analyzer during a crop, distinguish an
+  empty share or inject a failure halfway through reading a batch.
+- **Prevention added.** SmartCamera and SmartCapture invalidate pending work
+  before navigation. Each preview owns its analyzer observations, and a
+  replacement drops stale callbacks, crop fallbacks and errors. MainActivity
+  retains the share kind while awaiting the existing owner. Batch selection
+  propagates provider failures and cancellation. Only a fresh picker result
+  can replace the selection after an access error.
+- **Tests and evidence.** Java 17 passed 22 focused tests and 1,529 full-suite
+  tests with six skips. Debug and instrumentation builds, candidate invariants
+  and diff checks passed. CameraOwnershipTest delays actual camera callbacks
+  and crop completions. BatchSelectedImageManagerTest uses a provider that
+  denies, rejects or cancels metadata access. ScreenRecoveryTest checks
+  empty shares and ordinary launches separately.
+- **Remaining prevention gap.** Quality is good at the tested boundaries.
+  Independent phone verification of this correction remains pending.
+  Synthetic delays and provider failures cannot cover all device timing.

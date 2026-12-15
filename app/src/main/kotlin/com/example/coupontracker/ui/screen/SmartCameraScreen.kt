@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import androidx.activity.compose.BackHandler
 import com.example.coupontracker.ui.components.*
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -23,7 +24,6 @@ import com.example.coupontracker.camera.CaptureReadiness
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.viewmodel.CameraUiState
 import com.example.coupontracker.ui.viewmodel.SmartCameraViewModel
-import kotlinx.coroutines.launch
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.MediaOverlay
@@ -50,26 +50,21 @@ fun SmartCameraScreen(
     val captureReadiness by viewModel.captureReadiness.collectAsState()
     val detectedText by viewModel.detectedText.collectAsState()
     
+    val destination = remember { CameraDestination() }
+    fun back() = destination.leave(navigate = onBackPressed)
+    BackHandler(onBack = ::back)
     var smartCropEnabled by remember { mutableStateOf(true) }
     val choice = remember { FileChoice() }
     val gallery = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) {
-        choice.receive(it, onGallery)
+        choice.receive(it) { uri -> destination.leave { onGallery(uri) } }
     }
 
-    // Handle successful capture
-    LaunchedEffect(uiState) {
-        if (uiState is CameraUiState.Success) {
-            onPhotoTaken((uiState as CameraUiState.Success).uri)
-            viewModel.resetState()
-        }
-    }
-    
     Scaffold(
         topBar = {
             BrandTopBar(
                 title = "Smart capture",
                 navigationIcon = {
-                    IconButton(onClick = onBackPressed) {
+                    IconButton(onClick = ::back) {
                         Icon(Icons.Default.ArrowBack, "Back")
                     }
                 },
@@ -96,11 +91,17 @@ fun SmartCameraScreen(
                     alternative = "Choose from Gallery",
                     onAlternative = { choice.open { gallery.launch("image/*") } },
                     captureMode = ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY,
-                    onRetry = viewModel::resetState,
-                    analyzer = { viewModel.liveTextAnalyzer ?: viewModel.initializeAnalyzer() },
+                    destination = destination,
+                    analyzer = { viewModel.attach(it) },
                 ) { attempt, imageCapture ->
-                    LaunchedEffect(uiState) {
-                        if (uiState is CameraUiState.Error) attempt.fail(CameraIssue.PHOTO)
+                    LaunchedEffect(attempt, uiState) {
+                        val observed = uiState
+                        if (!viewModel.owns(attempt) || observed !== viewModel.uiState.value) return@LaunchedEffect
+                        when (observed) {
+                            is CameraUiState.Error -> attempt.fail(CameraIssue.PHOTO)
+                            is CameraUiState.Success -> destination.leave(attempt) { onPhotoTaken(observed.uri) }
+                            else -> Unit
+                        }
                     }
                     // Text detection overlays
                     TextDetectionOverlay(
@@ -127,12 +128,7 @@ fun SmartCameraScreen(
                             onClick = {
                                 val capture = imageCapture ?: return@Button
                                 attempt.take {
-                                    viewModel.capturePhoto(
-                                        imageCapture = capture,
-                                        shouldSmartCrop = smartCropEnabled,
-                                        onSuccess = { /* Handled by LaunchedEffect */ },
-                                        onError = { attempt.fail(CameraIssue.PHOTO) }
-                                    )
+                                    viewModel.capturePhoto(attempt, capture, smartCropEnabled)
                                 }
                             },
                             modifier = Modifier.size(72.dp),

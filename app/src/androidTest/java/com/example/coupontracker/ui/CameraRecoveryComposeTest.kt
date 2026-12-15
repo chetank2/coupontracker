@@ -6,6 +6,9 @@ import androidx.compose.ui.test.*
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.test.filters.SdkSuppress
 import com.example.coupontracker.ui.components.CameraAttempt
+import com.example.coupontracker.ui.components.CameraDestination
+import com.example.coupontracker.ui.components.FileChoice
+import com.example.coupontracker.ui.components.FileFeedback
 import com.example.coupontracker.ui.components.CameraIssue
 import com.example.coupontracker.ui.components.CameraRecovery
 import com.example.coupontracker.ui.components.FrameLease
@@ -74,5 +77,48 @@ class CameraRecoveryComposeTest {
             assertEquals(0, accepted)
             assertEquals(1, closed)
         }
+    }
+
+    @Test fun switchingModeInvalidatesCaptureBeforeNavigation() {
+        val attempt = CameraAttempt()
+        val destination = CameraDestination()
+        destination.attach(attempt)
+        var actions = 0
+        attempt.take {}
+        compose.setContent {
+            RecoverySample(dark = false) {
+                CameraRecovery(false, null, {}, {}, "Enter manually", {
+                    destination.leave {
+                        check(!attempt.current)
+                        actions++
+                    }
+                }) { error("No preview") }
+            }
+        }
+        compose.onNodeWithText("Enter manually").performClick()
+        compose.runOnIdle {
+            attempt.complete { actions++ }
+            destination.leave(attempt) { actions++ }
+            assertEquals(1, actions)
+        }
+    }
+
+    @Test fun metadataFailureOffersFreshChoiceWithoutReplayingTheSelection() {
+        val choice = FileChoice()
+        var reads = 0
+        var opens = 0
+        choice.receiveBatch("private") { reads++; throw SecurityException("content://private") }
+        compose.setContent {
+            RecoverySample(dark = true) {
+                FileFeedback(choice) { choice.open { opens++ } }
+            }
+        }
+        compose.onNodeWithText("Couldn’t read the selected files").assertIsDisplayed()
+        compose.onNodeWithText("private", substring = true).assertDoesNotExist()
+        compose.recordState("batch-unreadable-large")
+        compose.onNodeWithText("Choose again").performClick()
+        compose.onNodeWithText("Choose again").assertDoesNotExist()
+        assertEquals(1, reads)
+        assertEquals(1, opens)
     }
 }

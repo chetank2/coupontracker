@@ -87,6 +87,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun handleSharedContent(intent: Intent) {
+        val isShare = intent.action == Intent.ACTION_SEND || intent.action == Intent.ACTION_SEND_MULTIPLE
         shareFailed = false
         val submission = try {
             externalIntentOwner.submit(intent)
@@ -112,7 +113,7 @@ class MainActivity : ComponentActivity() {
                     }
                     navigateWhenReady(route, singleTop = true)
                 }
-                is ExternalCouponIntent.Failed, ExternalCouponIntent.None -> shareFailed = showShareFailure(accepted)
+                is ExternalCouponIntent.Failed, ExternalCouponIntent.None -> shareFailed = showShareFailure(accepted, isShare)
             }
         }
     }
@@ -129,7 +130,8 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-internal fun showShareFailure(delivery: ExternalCouponIntent) = delivery is ExternalCouponIntent.Failed
+internal fun showShareFailure(delivery: ExternalCouponIntent, isShare: Boolean) =
+    delivery is ExternalCouponIntent.Failed || (isShare && delivery == ExternalCouponIntent.None)
 
 @Composable
 internal fun ShareFailureDialog(dismiss: () -> Unit) {

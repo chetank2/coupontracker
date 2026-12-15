@@ -1,6 +1,6 @@
 # Android screen recovery
 
-Revision 1 · December 15, 2026 · CouponTracker team
+Revision 2 · December 15, 2026 · CouponTracker team
 
 ## Product decision
 
@@ -17,3 +17,13 @@ The user asked to fix the remaining gaps in the [Android inventory](../../knowle
 ## Delivery
 
 HIGH risk because retrying an operation can duplicate a capture, claim or write. Limit changes to the affected Android presentation and transient states, tests and audit notes. Scope starts on chetank2/coupontracker, origin branch codex/vault-ticket-states at e211a41bb23de7c94b5d663ae9bd3cccaf630fa1. The target is a local commit on that branch. No publication, PR, CI, merge, release or cleanup is authorized. Preserve all branches. Contain regressions by reverting only the scoped change if authorized. No material intake gaps.
+
+
+## Independent review correction
+
+The previous phone run passed 22 checks. Review of the actual callbacks found additional failure paths. Starting from local commit 0a9411ff722d7057cee98a6bdb2f438af159cb1b on the same branch, keep HIGH risk and the existing delivery limits.
+
+- Own photo, crop, fallback and error callbacks and analyzer observations per preview. Replacing a preview, choosing another mode, leaving or retrying must invalidate pending work before navigation. Delayed results from the old preview must neither change the new screen nor trigger a second action.
+- A share with no usable content needs the same guidance as a failed share. Ordinary launches remain silent. Retain only the delivery kind while awaiting the existing owner.
+- If a provider denies or rejects metadata for any selected batch file, retain the previous selection as a unit. Explain the access problem and reopen a fresh chooser only on request. Never infer the type of an inaccessible file, reuse a failed selection or swallow cancellation.
+- Exercise delayed camera results, owner replacement, mode changes, empty shares, mixed selections and fresh recovery at production callback boundaries. Repeat the full checks and independent phone verification. Revert only this corrective commit if authorized.

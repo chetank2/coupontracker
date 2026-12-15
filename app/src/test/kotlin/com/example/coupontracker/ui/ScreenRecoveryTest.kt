@@ -82,9 +82,11 @@ class ScreenRecoveryTest {
     }
 
     @Test fun failedShareShowsNoticeButOrdinaryLaunchAndAcceptedIntakeDoNot() {
-        assertFalse(showShareFailure(ExternalCouponIntent.None))
-        assertFalse(showShareFailure(ExternalCouponIntent.MediaBatch("id", 1)))
-        assertTrue(showShareFailure(ExternalCouponIntent.Failed("private")))
+        assertFalse(showShareFailure(ExternalCouponIntent.None, isShare = false))
+        assertTrue(showShareFailure(ExternalCouponIntent.None, isShare = true))
+        assertFalse(showShareFailure(ExternalCouponIntent.SharedText("coupon"), isShare = true))
+        assertFalse(showShareFailure(ExternalCouponIntent.MediaBatch("id", 1), isShare = true))
+        assertTrue(showShareFailure(ExternalCouponIntent.Failed("private"), isShare = false))
     }
 
     @Test fun sharedFilesDistinguishStagingFailurePartialAndConsumedWithoutClaiming() {

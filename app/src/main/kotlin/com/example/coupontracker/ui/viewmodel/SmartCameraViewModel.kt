@@ -1,9 +1,14 @@
 package com.example.coupontracker.ui.viewmodel
 
+import com.example.coupontracker.ui.components.CameraAttempt
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.ensureActive
 import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.util.Log
 import androidx.camera.core.ImageCapture
 import androidx.camera.core.ImageCaptureException
 import androidx.core.content.ContextCompat
@@ -42,7 +47,6 @@ class SmartCameraViewModel @Inject constructor(
 ) : ViewModel() {
     
     companion object {
-        private const val TAG = "SmartCameraVM"
         private const val FILENAME_FORMAT = "yyyy-MM-dd-HH-mm-ss-SSS"
     }
     
@@ -55,144 +59,116 @@ class SmartCameraViewModel @Inject constructor(
     private val _captureReadiness = MutableStateFlow(CaptureReadiness.NOT_READY)
     val captureReadiness: StateFlow<CaptureReadiness> = _captureReadiness.asStateFlow()
     
-    var liveTextAnalyzer: LiveTextDetectionAnalyzer? = null
-        private set
-    
-    /**
-     * Initialize live text detection analyzer
-     */
-    fun initializeAnalyzer(): LiveTextDetectionAnalyzer {
-        val analyzer = LiveTextDetectionAnalyzer()
+    private var preview: CameraAttempt? = null
+    private var collectors: Job? = null
+    private var cropJob: Job? = null
+    private var liveTextAnalyzer: LiveTextDetectionAnalyzer? = null
+
+    internal fun owns(owner: CameraAttempt) = owner.current && preview === owner
+
+    internal fun attach(
+        owner: CameraAttempt,
+        analyzer: LiveTextDetectionAnalyzer = LiveTextDetectionAnalyzer(),
+    ): LiveTextDetectionAnalyzer {
+        if (!owner.current) {
+            analyzer.close()
+            return analyzer
+        }
+        preview?.dispose()
+        preview = owner
+        owner.release = { detach(owner) }
         liveTextAnalyzer = analyzer
-        
-        // Observe analyzer state
-        viewModelScope.launch {
-            analyzer.detectedText.collect { blocks ->
-                _detectedText.value = blocks
+        collectors = viewModelScope.launch {
+            launch {
+                analyzer.detectedText.collect { if (owns(owner)) _detectedText.value = it }
+            }
+            launch {
+                analyzer.captureReadiness.collect { if (owns(owner)) _captureReadiness.value = it }
             }
         }
-        
-        viewModelScope.launch {
-            analyzer.captureReadiness.collect { readiness ->
-                _captureReadiness.value = readiness
-            }
-        }
-        
         return analyzer
     }
-    
-    /**
-     * Capture photo with optional smart crop
-     */
-    fun capturePhoto(
-        imageCapture: ImageCapture,
-        shouldSmartCrop: Boolean,
-        onSuccess: (Uri) -> Unit,
-        onError: (String) -> Unit
-    ) {
-        _uiState.value = CameraUiState.Capturing
-        
-        // Create output file
-        val photoFile = File(
-            context.cacheDir,
-            SimpleDateFormat(FILENAME_FORMAT, Locale.US)
-                .format(Date()) + ".jpg"
-        )
-        
-        val outputOptions = ImageCapture.OutputFileOptions.Builder(photoFile).build()
-        
+
+    internal fun detach(owner: CameraAttempt) {
+        if (preview !== owner) return
+        preview = null
+        cropJob?.cancel()
+        collectors?.cancel()
+        liveTextAnalyzer?.close()
+        liveTextAnalyzer = null
+        _uiState.value = CameraUiState.Idle
+        _detectedText.value = emptyList()
+        _captureReadiness.value = CaptureReadiness.NOT_READY
+    }
+
+    internal fun capturePhoto(owner: CameraAttempt, imageCapture: ImageCapture, shouldSmartCrop: Boolean) {
+        if (!owns(owner) || _uiState.value != CameraUiState.Idle) return
+        val file = File(context.cacheDir, SimpleDateFormat(FILENAME_FORMAT, Locale.US).format(Date()) + ".jpg")
+        val uri = Uri.fromFile(file)
+        val callback = photoCallback(owner, uri, shouldSmartCrop, ::crop) ?: return
         imageCapture.takePicture(
-            outputOptions,
+            ImageCapture.OutputFileOptions.Builder(file).build(),
             ContextCompat.getMainExecutor(context),
-            object : ImageCapture.OnImageSavedCallback {
-                override fun onImageSaved(output: ImageCapture.OutputFileResults) {
-                    val uri = Uri.fromFile(photoFile)
-                    
-                    if (shouldSmartCrop && _detectedText.value.isNotEmpty()) {
-                        processWithSmartCrop(uri, onSuccess, onError)
-                    } else {
-                        _uiState.value = CameraUiState.Success(uri)
-                        onSuccess(uri)
-                    }
-                }
-                
-                override fun onError(exception: ImageCaptureException) {
-                    Log.e(TAG, "Photo capture failed", exception)
-                    _uiState.value = CameraUiState.Error(exception.message ?: "Capture failed")
-                    onError(exception.message ?: "Capture failed")
-                }
-            }
+            callback,
         )
     }
-    
-    /**
-     * Apply smart crop to captured image
-     */
-    private fun processWithSmartCrop(
-        uri: Uri,
-        onSuccess: (Uri) -> Unit,
-        onError: (String) -> Unit
-    ) {
-        viewModelScope.launch {
-            try {
+
+    internal fun photoCallback(
+        owner: CameraAttempt,
+        original: Uri,
+        shouldCrop: Boolean,
+        cropPhoto: suspend (Uri, List<DetectedTextBlock>) -> Uri?,
+    ): ImageCapture.OnImageSavedCallback? {
+        if (!owns(owner) || _uiState.value != CameraUiState.Idle) return null
+        _uiState.value = CameraUiState.Capturing
+        return object : ImageCapture.OnImageSavedCallback {
+            override fun onImageSaved(output: ImageCapture.OutputFileResults) {
+                if (!owns(owner) || _uiState.value != CameraUiState.Capturing) return
+                val blocks = _detectedText.value
+                if (!shouldCrop || blocks.isEmpty()) {
+                    _uiState.value = CameraUiState.Success(original)
+                    return
+                }
                 _uiState.value = CameraUiState.Processing
-                
-                // Load bitmap
-                val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
-                    android.graphics.BitmapFactory.decodeStream(stream)
-                } ?: throw IllegalStateException("Failed to load image")
-                
-                // Apply smart crop
-                val cropResult = smartCropProcessor.cropToTextRegion(
-                    bitmap,
-                    _detectedText.value
-                )
-                
-                when (cropResult) {
-                    is CropResult.Success -> {
-                        // Save cropped image
-                        val croppedFile = File(
-                            context.cacheDir,
-                            "cropped_${System.currentTimeMillis()}.jpg"
-                        )
-                        
-                        croppedFile.outputStream().use { out ->
-                            cropResult.bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out)
-                        }
-                        
-                        val croppedUri = Uri.fromFile(croppedFile)
-                        _uiState.value = CameraUiState.Success(croppedUri)
-                        onSuccess(croppedUri)
-                        
-                        Log.d(TAG, "Smart crop applied: ${cropResult.originalSize} -> ${cropResult.croppedSize}")
-                    }
-                    else -> {
-                        // Use original if crop failed
-                        _uiState.value = CameraUiState.Success(uri)
-                        onSuccess(uri)
+                cropJob = viewModelScope.launch {
+                    if (!owns(owner)) return@launch
+                    try {
+                        val result = cropPhoto(original, blocks) ?: original
+                        if (owns(owner)) _uiState.value = CameraUiState.Success(result)
+                    } catch (cancelled: CancellationException) {
+                        throw cancelled
+                    } catch (_: Exception) {
+                        if (owns(owner)) _uiState.value = CameraUiState.Error("Processing failed")
                     }
                 }
-            } catch (e: Exception) {
-                Log.e(TAG, "Smart crop failed", e)
-                _uiState.value = CameraUiState.Error(e.message ?: "Processing failed")
-                onError(e.message ?: "Processing failed")
+            }
+
+            override fun onError(exception: ImageCaptureException) {
+                if (owns(owner) && _uiState.value == CameraUiState.Capturing) {
+                    _uiState.value = CameraUiState.Error("Capture failed")
+                }
             }
         }
     }
-    
-    /**
-     * Reset UI state
-     */
-    fun resetState() {
-        _uiState.value = CameraUiState.Idle
+
+    private suspend fun crop(uri: Uri, blocks: List<DetectedTextBlock>): Uri? = withContext(Dispatchers.IO) {
+        val bitmap = context.contentResolver.openInputStream(uri)?.use { stream ->
+            android.graphics.BitmapFactory.decodeStream(stream)
+        } ?: throw IllegalStateException("Failed to load image")
+        ensureActive()
+        val result = smartCropProcessor.cropToTextRegion(bitmap, blocks)
+        if (result !is CropResult.Success) return@withContext null
+        ensureActive()
+        val croppedFile = File(context.cacheDir, "cropped_${System.currentTimeMillis()}.jpg")
+        croppedFile.outputStream().use { out ->
+            check(result.bitmap.compress(Bitmap.CompressFormat.JPEG, 90, out))
+        }
+        Uri.fromFile(croppedFile)
     }
-    
-    /**
-     * Clean up resources
-     */
+
     override fun onCleared() {
+        preview?.dispose()
         super.onCleared()
-        liveTextAnalyzer?.close()
     }
 }
 

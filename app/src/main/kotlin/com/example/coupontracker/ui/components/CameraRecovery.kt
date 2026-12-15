@@ -86,6 +86,29 @@ internal class CameraAttempt {
     }
 }
 
+/** Invalidate pending binds and camera work immediately, including during a navigation transition. */
+internal class CameraDestination {
+    private var active: CameraAttempt? = null
+    private var leaving = false
+
+    fun attach(attempt: CameraAttempt) {
+        if (leaving) {
+            attempt.dispose()
+            return
+        }
+        if (active !== attempt) active?.dispose()
+        active = attempt
+    }
+
+    fun leave(expected: CameraAttempt? = null, navigate: () -> Unit) {
+        if (leaving || (expected != null && (active !== expected || !expected.current))) return
+        leaving = true
+        active?.dispose()
+        active = null
+        navigate()
+    }
+}
+
 @Composable
 internal fun CameraRecovery(
     granted: Boolean,
@@ -117,6 +140,7 @@ internal fun CameraSurface(
     onAlternative: () -> Unit,
     captureMode: Int? = ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY,
     onRetry: () -> Unit = {},
+    destination: CameraDestination? = null,
     analyzer: ((CameraAttempt) -> ImageAnalysis.Analyzer)? = null,
     controls: @Composable BoxScope.(CameraAttempt, ImageCapture?) -> Unit,
 ) {
@@ -142,7 +166,11 @@ internal fun CameraSurface(
     }
     var generation by remember { mutableStateOf(0) }
     val attempt = remember(owner, granted, generation) { CameraAttempt() }
-    CameraRecovery(granted, attempt.issue, ::request, { onRetry(); generation++ }, alternative, onAlternative) {
+    CameraRecovery(granted, attempt.issue, ::request, {
+        attempt.dispose()
+        onRetry()
+        generation++
+    }, alternative, onAlternative) {
         val view = remember(attempt) {
             PreviewView(context).apply { implementationMode = PreviewView.ImplementationMode.COMPATIBLE }
         }
@@ -154,6 +182,7 @@ internal fun CameraSurface(
             else CircularProgressIndicator(Modifier.align(Alignment.Center))
         }
         DisposableEffect(attempt) {
+            destination?.attach(attempt)
             val main = ContextCompat.getMainExecutor(context)
             val executor = analyzer?.let { Executors.newSingleThreadExecutor() }
             var provider: ProcessCameraProvider? = null
