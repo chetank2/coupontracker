@@ -8155,3 +8155,27 @@ Tests/evidence:
   hashes do not detect all visual variants. Previous training included
   21 of 22 hashes, so these are not unseen examples for historical models.
   Use fresh independent data for claims about those models.
+
+## 2026-12-15 — Keep desktop conversion inputs out of Android assets
+
+- Files changed and why — Android packaged `models/india_coupon_model.onnx`
+  and `test_images/{README.md,test_coupon.jpg}` from `app/src/main/assets`.
+  The optimizer consumes ONNX on the desktop. Android references TFLite and
+  its JSON config. The MiniCPM example JPG contained placeholder instructions.
+- What changed — Preserve all three files byte for byte in
+  `coupon-training/archive/india_coupon_model.onnx` and
+  `archive/minicpm/test_images/`. In `coupon-training/scripts/optimize_model.py`
+  resolve the default input relative to the script. Explicit input, output
+  and quantization options stay unchanged. Keep native backend dependencies,
+  Tesseract data, model metadata and runtime bindings.
+- Quality and proof — Good for ARM64 debug packaging. Comparing freshly
+  packaged APKs showed 119,096,811 bytes before and 94,878,998 after. Only
+  these three assets disappeared (28,554,589 raw bytes, 24,217,381 compressed).
+  All 45 other asset hashes matched. Incremental packaging left a large gap
+  in the ZIP, so use fresh packages for size comparisons.
+- Tests — Six CLI checks across three working directories with conversion
+  stubbed, Python syntax, candidate invariants, Java 17 debug assembly and
+  debug unit tests (1,503 passed, 6 skipped).
+- Remaining risk and follow-up — External callers hardcoding the old path
+  must switch to the archive. Check actual model conversion before retraining.
+  Release size and device behavior were outside this packaging check.

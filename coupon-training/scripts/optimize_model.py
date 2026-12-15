@@ -106,7 +106,8 @@ def convert_onnx_to_tflite(onnx_model_path, output_dir, quantize=True):
 def main():
     """Main function"""
     parser = argparse.ArgumentParser(description="Optimize ONNX model by converting to TFLite format")
-    parser.add_argument("--input-model", default="../app/src/main/assets/models/india_coupon_model.onnx", 
+    training_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    parser.add_argument("--input-model", default=os.path.join(training_dir, "archive", "india_coupon_model.onnx"),
                        help="Path to the input ONNX model")
     parser.add_argument("--output-dir", default="../app/src/main/assets/models", 
                        help="Directory to save the optimized model")
