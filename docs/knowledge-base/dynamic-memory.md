@@ -8340,3 +8340,35 @@ Tests/evidence:
   A parsed box is still only a hint and cannot replace measured closure.
   Native reliability, useful fallback recovery and timing on independent
   examples remain unproven. Automatic saving remains closed.
+
+## 2026-12-15 — Ground rough coupon hints in the current screenshot
+
+- Incident — All five development diagnostics returned the same
+  10–90 percent rectangle. None produced a measured coupon. The
+  26.869 second mean describes those earlier calls only.
+- First loss — The response already ignored changes in coupon position
+  before the original-pixel detector ran.
+- Root cause — The request permitted arbitrary coordinates and offered
+  no visible edge references specific to the current image. The model's
+  internal reason for repeating a box remains unknown.
+- Why previous checks missed it — Parsing a valid response and refining
+  supplied coordinates exercised separate steps. Both could pass without
+  the model choosing a visible edge.
+- Prevention — Sample at most 120 original strips per axis, rank contrast
+  peaks and place up to eight labels per axis outside the screenshot.
+  The marked request only accepts its own printed integer choices on the
+  correct axes. Sparse inputs keep the earlier unframed request. There
+  is no second attempt. Pixel closure and ownership still decide admission.
+- Evidence — Native graphics host replay generated frames before scoring.
+  All 40 rounded reference sides were available across ten cards. The old
+  repeated answer failed on all eight frames. Simulated nearest choices
+  refined five individual cards and the popup within two pixels per side.
+  The same tolerance held for all 35 synthetic geometry controls. All four
+  grid cells failed rough closure with RECTANGLE_ONLY. An empty simulated
+  form response gave no proposals. The grid normally follows measured
+  classification and the popup normally skips inference.
+- Remaining prevention gap — A real model can still choose unsuitable
+  edges, and small or faint edges may be absent. The smaller image inside
+  the frame may affect readability. Host simulation establishes neither
+  model recovery nor latency. Independent unseen recovery and safety
+  evidence are still needed before enabling automatic saving.

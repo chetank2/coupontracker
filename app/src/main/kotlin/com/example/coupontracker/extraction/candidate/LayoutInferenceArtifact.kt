@@ -9,33 +9,39 @@ data class LayoutInferenceTransform(
     val sourceWidth: Int,
     val sourceHeight: Int,
     val inferenceWidth: Int,
-    val inferenceHeight: Int
+    val inferenceHeight: Int,
+    val content: PixelBounds = PixelBounds(0, 0, inferenceWidth, inferenceHeight)
 ) {
     init {
         require(sourceWidth > 0 && sourceHeight > 0)
-        require(inferenceWidth > 0 && inferenceHeight > 0)
+        require(content.right <= inferenceWidth && content.bottom <= inferenceHeight)
     }
 
     fun sourceToInference(bounds: PixelBounds): PixelBounds {
         require(bounds.right <= sourceWidth && bounds.bottom <= sourceHeight)
-        return mapBounds(bounds, sourceWidth, sourceHeight, inferenceWidth, inferenceHeight)
+        return mapBounds(bounds, sourceWidth, sourceHeight, content.width, content.height)
+            .translate(content.left, content.top)
     }
 
     fun inferenceToSource(bounds: PixelBounds): PixelBounds {
-        require(bounds.right <= inferenceWidth && bounds.bottom <= inferenceHeight)
-        return mapBounds(bounds, inferenceWidth, inferenceHeight, sourceWidth, sourceHeight)
+        require(content.contains(bounds))
+        return mapBounds(bounds.translate(-content.left, -content.top),
+            content.width, content.height, sourceWidth, sourceHeight)
     }
 
     fun normalizedInferenceToSource(bounds: NormalizedBounds): PixelBounds {
         requireNormalized(bounds)
         val inferenceBounds = PixelBounds(
-            left = floor(bounds.left * inferenceWidth).toInt().coerceIn(0, inferenceWidth - 1),
-            top = floor(bounds.top * inferenceHeight).toInt().coerceIn(0, inferenceHeight - 1),
-            right = ceil(bounds.right * inferenceWidth).toInt().coerceIn(1, inferenceWidth),
-            bottom = ceil(bounds.bottom * inferenceHeight).toInt().coerceIn(1, inferenceHeight)
+            left = floor(bounds.left * content.width).toInt().coerceIn(0, content.width - 1),
+            top = floor(bounds.top * content.height).toInt().coerceIn(0, content.height - 1),
+            right = ceil(bounds.right * content.width).toInt().coerceIn(1, content.width),
+            bottom = ceil(bounds.bottom * content.height).toInt().coerceIn(1, content.height)
         )
-        return inferenceToSource(inferenceBounds)
+        return mapBounds(inferenceBounds, content.width, content.height, sourceWidth, sourceHeight)
     }
+
+    private fun PixelBounds.translate(x: Int, y: Int) =
+        PixelBounds(left + x, top + y, right + x, bottom + y)
 
     private fun mapBounds(
         bounds: PixelBounds,
@@ -71,7 +77,8 @@ data class LayoutInferenceTransform(
 class LayoutInferenceArtifact private constructor(
     val bitmap: Bitmap,
     val transform: LayoutInferenceTransform,
-    private val ownsBitmap: Boolean
+    private val ownsBitmap: Boolean,
+    internal val markers: RoughLayoutEdgeMarkers? = null
 ) : Closeable {
     val maxImageEdge: Int = maxOf(bitmap.width, bitmap.height)
 
@@ -80,6 +87,16 @@ class LayoutInferenceArtifact private constructor(
     }
 
     companion object {
+        internal fun framed(
+            source: Bitmap,
+            frame: Bitmap,
+            content: PixelBounds,
+            markers: RoughLayoutEdgeMarkers
+        ) = LayoutInferenceArtifact(
+            frame, LayoutInferenceTransform(source.width, source.height, frame.width, frame.height, content),
+            ownsBitmap = true, markers = markers
+        )
+
         fun create(source: Bitmap, maxImageEdge: Int): LayoutInferenceArtifact {
             require(!source.isRecycled) { "Source bitmap is recycled" }
             require(maxImageEdge > 0) { "maxImageEdge must be positive" }

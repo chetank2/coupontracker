@@ -16,6 +16,9 @@ class LayoutAdjudicationTest {
     fun `layout prompts do not contain copyable example decisions`() {
         assertFalse(Regex("""\[\d+,\d+,\d+,\d+]""")
             .containsMatchIn(GemmaVisionPrompts.roughLayoutSeeds(8)))
+        val marked = GemmaVisionPrompts.roughLayoutSeeds(8, RoughLayoutEdgeMarkers(listOf(11, 87), listOf(32, 60)))
+        assertFalse(Regex("""\[\d+,\d+,\d+,\d+]""").containsMatchIn(marked))
+        assertTrue(marked.contains("empty s array"))
         assertFalse(GemmaVisionPrompts.layoutAdjudication(listOf("R1", "R2")).contains("\"r\":\"COUPON\""))
     }
 

@@ -79,3 +79,24 @@ produced zero refined proposals. Count actual fallback recovery only
 after a real request produces a newly usable measured crop. Independent
 unseen screenshots remain necessary for any future rollout. Revert
 this local revision alone if it regresses from f8e89f2fa.
+
+## Revision 5 · 2026-12-15 · HIGH risk
+
+The five development diagnostics returned the same box despite different
+coupon positions. Give the rough request a choice of visible screenshot
+edges. Derive axis labels from the original pixels, draw readable ticks
+outside the complete screenshot, and accept only the current request's
+integer choices on the proper axis. Keep the unframed request when there
+are too few labels. Preserve the image limit, ownership, admission,
+one-call budget, strict v2 envelope and original-pixel closure checks.
+Labels are search hints only. No field or save authority changes.
+
+Check layout shifts, nearby grid edges, sparse input, bitmap lifecycle,
+content mapping, cancellation, malformed and stale choices, and unchanged
+measured classification. In host replay, produce the frames before
+consulting the references. Score marker availability, simulated nearest
+choices and refined geometry separately. Compare the repeated prior
+answer and retain the synthetic geometry controls. Use only the five
+known images, grid, popup and form for this development replay. Model
+behavior, latency and unseen recovery require later independent evidence.
+Local only. Revert this revision independently to return to 88c4dabda.

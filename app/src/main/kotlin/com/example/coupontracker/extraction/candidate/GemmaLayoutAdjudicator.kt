@@ -34,7 +34,8 @@ class GemmaLayoutAdjudicator @Inject constructor(
         gemmaVisionControl.prepareSessionInference()
 
     fun createLayoutInferenceArtifact(source: android.graphics.Bitmap): LayoutInferenceArtifact =
-        LayoutInferenceArtifact.create(source, runtimePolicy.layoutMaxImageEdge)
+        RoughLayoutFrame.create(source, runtimePolicy.layoutMaxImageEdge)
+            ?: LayoutInferenceArtifact.create(source, runtimePolicy.layoutMaxImageEdge)
 
     suspend fun classifyMeasuredIds(
         request: LayoutAdjudicationRequest,
@@ -112,17 +113,18 @@ class GemmaLayoutAdjudicator @Inject constructor(
         val adapter = modelSelector.select(ModelRole.LOW_CONFIDENCE_RETRY)
         val gemmaAdapter = adapter as? GemmaVisionCouponModel
             ?: error("Rough layout seeds require the configured Gemma vision adapter")
+        val markers = request.inferenceArtifact.markers
         val budget = GemmaVisionGenerationBudgetPolicy.roughLayout(MAX_ROUGH_SEEDS)
         gemmaAdapter.prepareVisionRuntime("layout", budget)
         val result = rawLayoutInference(
             gemmaAdapter,
             request.inferenceArtifact,
-            GemmaVisionPrompts.roughLayoutSeeds(MAX_ROUGH_SEEDS),
+            GemmaVisionPrompts.roughLayoutSeeds(MAX_ROUGH_SEEDS, markers),
             budget,
             onInferenceAdmitted
         )
         val parsed = try {
-            roughSeedParser.parse(result.canonicalJson)
+            roughSeedParser.parse(result.canonicalJson, markers)
         } catch (error: IllegalArgumentException) {
             val failure = error as? RoughLayoutSeedParseException
             Log.w(
