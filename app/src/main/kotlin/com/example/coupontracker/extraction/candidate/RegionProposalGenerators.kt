@@ -1380,7 +1380,8 @@ object VisualSurfaceBoundaryDetector {
                         width,
                         height,
                         bounds,
-                        searchWindow
+                        searchWindow,
+                        requireConnectedEnds = approximateOuterBounds
                     )
                 ) {
                     FullSurfaceClosure.FULL_SURFACE -> true

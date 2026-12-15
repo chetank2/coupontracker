@@ -203,9 +203,14 @@ class PhoneVisionIsolationTest {
                         checkpoint("DIAGNOSTIC")
                         try {
                             vision.createLayoutInferenceArtifact(layout.bitmap).use { artifact ->
-                                val generation = vision.generateRoughSeedsAfterGate(
-                                    RoughLayoutSeedRequest(session, artifact)
-                                ) { admit() }.generation
+                                val attemptStart = SystemClock.elapsedRealtime()
+                                val generation = try {
+                                    vision.generateRoughSeedsAfterGate(
+                                        RoughLayoutSeedRequest(session, artifact)
+                                    ) { admit() }.generation
+                                } finally {
+                                    row.put("diagnosticAttemptMs", SystemClock.elapsedRealtime() - attemptStart)
+                                }
                                 val refinementStart = SystemClock.elapsedRealtime()
                                 val refined = RoughSeedSurfaceRefiner.refine(
                                     layout.bitmap, artifact.transform, generation.seeds, layout.globalOcrSpans
@@ -224,7 +229,18 @@ class PhoneVisionIsolationTest {
                         } catch (failure: Exception) {
                             row.put("diagnosticError", failure.javaClass.simpleName)
                             if (failure is GemmaVisionGenerationException) row.put("generationCode", failure.code.name)
-                            if (failure is RoughLayoutSeedParseException) row.put("parseCode", failure.code.name)
+                            if (failure is RoughLayoutSeedParseException) {
+                                val reason = when (failure.reason) {
+                                    "ROOT_KEYS", "VERSION", "SEED_LIST_TYPE", "SEED_LIMIT", "SEED_ROW_TYPE",
+                                    "COORDINATE_COUNT", "COORDINATE_TYPE", "COORDINATE_RANGE_OR_ORDER",
+                                    "TOO_SMALL", "NEAR_FULL_IMAGE", "ASPECT", "DUPLICATE" -> failure.reason
+                                    else -> "OTHER"
+                                }
+                                row.put("parseCode", failure.code.name)
+                                    .put("parseStage", failure.stage.name)
+                                    .put("parseEnvelope", failure.envelope.name)
+                                    .put("parseReason", reason)
+                            }
                         }
                     }
                     checkpoint("CASE_DONE")

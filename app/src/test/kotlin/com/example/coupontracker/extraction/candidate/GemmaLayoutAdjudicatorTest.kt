@@ -131,7 +131,9 @@ class GemmaLayoutAdjudicatorTest {
         } coAnswers {
             receivedBitmap = firstArg()
             val prompt = arg<String>(2)
-            assertTrue(prompt.contains("""{"v":2,"s":[[left,top,right,bottom]]}"""))
+            assertTrue(prompt.contains("""{"v":2,"s":[[null,null,null,null]]}"""))
+            assertTrue(prompt.contains("Replace nulls"))
+            assertTrue(prompt.contains("left, top, right, bottom"))
             assertTrue(prompt.contains("integer image percentages"))
             assertTrue(prompt.contains("s=[]"))
             receivedMaxEdge = arg<VisionRequestOptions>(3).maxImageEdge

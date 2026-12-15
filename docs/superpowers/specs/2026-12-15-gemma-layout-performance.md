@@ -26,3 +26,23 @@ future rollout. Keep all automatic-save flags closed.
 Local commit only on codex/gemma-layout-performance from 3f0e569ff33c9337aef9d1f6febe186ea9f56fbf.
 Revert this isolated commit if pipeline safety or performance regresses.
 No changes to owner data, model, budgets, Room, OCR behavior or release gates.
+
+## Revision 2 · 2026-12-15 · HIGH risk
+
+On f1a0de85f the device reported malformed output and then a timeout.
+No diagnostic seed coordinates were available for replay. The prompt
+example used invalid JSON. Restore valid JSON with replaceable nulls,
+preserve integer percentage semantics, and record elapsed attempt time
+even for failure. Limit parser diagnostics to enums and allowlisted reasons.
+Keep generation count, transport, timeout and strict parser unchanged.
+
+On the same five original images, simulated percentage perturbations
+showed that proximity can still select a control or a neighboring panel.
+Require both ends of all four measured sides to have direct pixel support
+and reject paired rails that continue immediately beyond a proposed edge.
+Apply this only to rough hints before ranking. Keep OCR behavior unchanged.
+Recover both regressions, retain the 19 previous matches and add no new
+incorrect proposals across the 35 simulated hints (two pixels per side).
+Measure actual phone results separately from simulations. No release,
+device-data change or automatic saving is authorized by this revision.
+Revert this second local commit independently if regressions appear.

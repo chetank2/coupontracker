@@ -151,6 +151,23 @@ class RoughSeedSurfaceRefinerTest {
         bitmap.recycle()
     }
 
+    @Test
+    fun `rough refinement cannot close a card at an inset button edge`() {
+        val bitmap = surfaceBitmap(360, 360, PixelBounds(30, 30, 330, 330))
+        val pixels = IntArray(360 * 360)
+        bitmap.getPixels(pixels, 0, 360, 0, 0, 360, 360)
+        for (y in 300 until 318) for (x in 54 until 306) pixels[y * 360 + x] = Color.DKGRAY
+        bitmap.setPixels(pixels, 0, 360, 0, 0, 360, 360)
+        val result = RoughSeedSurfaceRefiner.refine(
+            bitmap, LayoutInferenceTransform(360, 360, 360, 360),
+            listOf(RoughLayoutSeed("G1", NormalizedBounds(0.08, 0.08, 0.92, 0.88))),
+            emptyList()
+        ) { "span-$it" }
+        val card = result.proposals.single().bounds
+        assertTrue(card.toString(), card.bottom in 328..332)
+        bitmap.recycle()
+    }
+
     private fun surfaceBitmap(width: Int, height: Int, surface: PixelBounds): Bitmap {
         val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
         val pixels = IntArray(width * height) { 0xff101010.toInt() }

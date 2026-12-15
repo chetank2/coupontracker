@@ -8250,3 +8250,41 @@ Tests/evidence:
   Count recovery only when the resolver actually requests assistance and a
   new measured owned crop survives validation. Unseen evidence and rollout
   approval remain outstanding.
+
+## 2026-12-15 — Rough-hint endpoint and response postmortem
+
+- Incident and first loss — The first five-case Moto attempt at f1a0de85f
+  stopped early. The first diagnostic response failed strict parsing and
+  the second timed out. No generated hint coordinates were captured.
+  In a separate geometry replay, the new ranking passed 19 of 35
+  simulated hints but selected 16 incorrect rectangles, including two
+  regressions where a horizontal control closed the box 37 pixels early.
+- Root cause — Unquoted axis labels made the example invalid JSON. We do
+  not know what the model generated or what caused the timeout. The
+  independent pixel defect is reproducible. The side test skipped the
+  corners and the long continuation probe diluted short rail extensions.
+  Consequently disconnected button edges or nearby panels could qualify
+  as a closed surface before the distance comparison.
+- Why previous checks missed it — The test pinned the invalid prompt
+  literally. Timing was recorded only after successful generation.
+  Nested panels without internal controls did not exercise near-corner
+  continuity. The earlier device diagnostics omitted coordinates.
+- Prevention — Use a valid v2 shape with explicit null replacement. Time
+  the generation attempt in a finally block and limit parser details to
+  known categories. For rough hints only, check direct endpoint support
+  on each side and reject paired rail continuation immediately beyond a
+  closing edge before ranking. Preserve the existing pixel thresholds,
+  OCR path, strict parser, one-call budget and closed save gates.
+- Quality and evidence — In an external Robolectric replay on the five
+  hash-checked original images, reference bounds were rounded to integer
+  percentages and moved inward and outward by one, two and three points.
+  All 35 simulated hints produced one proposal within two pixels of each
+  reference side. The original outward-first search matched 18 and the
+  previous joint search matched 19. The revised checks retained all 19
+  and restored both regressions. Synthetic tests cover an inset button,
+  short continuation, a disconnected gutter in both orientations and a
+  true, low-contrast gradient. The default OCR behavior is unchanged.
+- Remaining prevention gap — These five images share a layout family.
+  Simulated hints measure boundary selection only. Matched native timings
+  on valid generated responses, real fallback recovery, safety on unseen
+  layouts and separate approval are still needed before rollout.
