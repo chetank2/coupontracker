@@ -64,24 +64,32 @@ class VisionVerificationPromptsTest {
     }
 
     @Test
-    fun singleMeasuredIdKeepsTheStrictContractInAShorterRequest() {
+    fun sharedLayoutRequestMatchesTheOriginalWithAndWithoutOfferHints() {
+        val first = """{"id":"R1","r":ROLE,"c":EDGES,"f":false,"m":false}"""
+        val second = """{"id":"R2","r":ROLE,"c":EDGES,"f":false,"m":false}"""
+        val hint = "Local OCR confirmed an offer in R1. Use that text evidence when small print is hard to read. "
+        fun original(rows: String, evidence: String = "") =
+            """Return JSON only. Replace uppercase placeholders in {"v":3,"p":[$rows]}. """ +
+                "Inspect each crop. Use SCREEN for clipping and foreground. " +
+                "r is a JSON boolean: true for discounts, cashback, vouchers or special-price rewards. " +
+                "Use false for menus, unrelated dialogs, ordinary listings or artwork/controls alone. " +
+                "An offer card can lead to details or redemption elsewhere. " +
+                "Use JSON null only for unclear roles. " + evidence +
+                "Judge c independently of r from visible edges: COMPLETE, PARTIAL_TOP, PARTIAL_BOTTOM or OCCLUDED. " +
+                "f and m are booleans for foreground and modal. " +
+                "Keep each ID once. Never create IDs or return coordinates, text, or prose."
+
+        val one = listOf("R1")
+        val both = listOf("R1", "R2")
+        assertEquals(original(first), GemmaVisionPrompts.layoutAdjudication(one))
+        assertEquals(original(first, hint), GemmaVisionPrompts.layoutAdjudication(one, setOf("R1")))
+        assertEquals(original("$first,$second"), GemmaVisionPrompts.layoutAdjudication(both))
+        assertEquals(original("$first,$second", hint), GemmaVisionPrompts.layoutAdjudication(both, setOf("R1")))
+    }
+
+    @Test
+    fun singleMeasuredIdStillRequiresAValidResponse() {
         val ids = listOf("R1234")
-        for (hints in listOf(emptySet(), ids.toSet())) {
-            val prompt = GemmaVisionPrompts.layoutAdjudication(ids, hints)
-            assertTrue(prompt.length < if (hints.isEmpty()) 520 else 570)
-            assertEquals(1, Regex("R1234").findAll(prompt).count())
-            assertEquals(hints.isNotEmpty(), "Local OCR confirmed an offer" in prompt)
-            assertTrue("""{"v":3,"p":[{"id":"R1234","r":ROLE,"c":"EDGES","f":FG,"m":MODAL}]}""" in prompt)
-            for (term in listOf("Replace uppercase placeholders", "Require id,r,c,f,m", "Keep ID unchanged once",
-                "r JSON boolean", "c independent edges, quote", "booleans even if false", "used elsewhere",
-                "menus", "listings", "unrelated dialogs", "artwork/controls alone")) {
-                assertTrue(term, term in prompt)
-            }
-            for (term in listOf("crop", "SCREEN", "true", "false", "null if unclear", "COMPLETE",
-                "PARTIAL_TOP", "PARTIAL_BOTTOM", "OCCLUDED", "foreground", "modal", "No coordinates, text or prose")) {
-                assertTrue(term, term in prompt)
-            }
-        }
         val parser = LayoutAdjudicationJsonParser()
         val valid = """{"v":3,"p":[{"id":"R1234","r":true,"c":"COMPLETE","f":false,"m":false}]}"""
         assertEquals("R1234", parser.parse(valid, ids.toSet()).proposals.single().proposalId)

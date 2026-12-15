@@ -195,3 +195,11 @@ Require Room refusal, replay and edit-preservation tests, queue policy and Compo
 State every mandatory v3 key and type in the single-ID request. Preserve the unchanged ID, uncertain role, visible edge choices, foreground and modal booleans, conditional OCR hint and output restrictions. Preserve the multi-ID request exactly. Distinguish existing schema rejections with bounded reason codes. Keep generated content private, one leased request, safe fallback and every geometry, review and save guard. No change to accepted values, budgets, runtime or automatic saving.
 
 Verify prompt size and meaning, strict parsing and typed refusals through reservation settlement, Java 17 host tests, both debug assemblies and invariants. Tester separately checks the isolated pair on the same five known inputs. No device or publishing by Developer. Revert this local change if it regresses routing. A response length alone cannot identify a failed field.
+
+## Revision 15 — Restore the shared measured layout request
+
+**HIGH, local development only.** Base 0829f9b28d8ab3d74956c4eaa17e39b2f1fc7dc1. R14 phone evidence recorded one invalid edge value and two invalid role types on three known single-crop layouts. Each stopped before gallery review.
+
+Restore the shared single- and multi-crop Gemma request from 27b22de7b1f8b8520236cbd144cf4fb6daf47788, including the conditional OCR hint. Preserve the R11 scan improvements, R13 queue action, R14 typed failures and every ownership, review, retry and automatic-save guard. No parser, runtime or budget changes. Pin exact outputs and verify the original file blob, malformed responses, Java 17 unit suite, both debug assemblies and candidate invariants.
+
+Independent Tester verification on the isolated build remains necessary. No phone or publishing by Developer. Contain any regression by reverting this change alone. A known-input success cannot establish reliable recovery or unseen accuracy.

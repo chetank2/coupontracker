@@ -25,16 +25,6 @@ object GemmaVisionPrompts {
     fun layoutAdjudication(proposalIds: List<String>, offerEvidenceIds: Set<String> = emptySet()): String {
         require(proposalIds.isNotEmpty())
         require(proposalIds.containsAll(offerEvidenceIds))
-        if (proposalIds.size == 1) {
-            val hint = if (offerEvidenceIds.isEmpty()) "" else "Local OCR confirmed an offer in this crop. "
-            val row = """{"id":"${proposalIds.single()}","r":ROLE,"c":"EDGES","f":FG,"m":MODAL}"""
-            return """JSON only. Replace uppercase placeholders in {"v":3,"p":[$row]}. """ +
-                "Require id,r,c,f,m. Keep ID unchanged once. Check crop and SCREEN. " +
-                hint + "r JSON boolean: true for discount, voucher, cashback or special price even if used elsewhere, " +
-                "false for menus, listings, unrelated dialogs or artwork/controls alone, null if unclear. " +
-                "c independent edges, quote: COMPLETE, PARTIAL_TOP, PARTIAL_BOTTOM or OCCLUDED. " +
-                "f foreground, m modal: booleans even if false. No coordinates, text or prose."
-        }
         val rows = proposalIds.joinToString(",") { id ->
             """{"id":"$id","r":ROLE,"c":EDGES,"f":false,"m":false}"""
         }

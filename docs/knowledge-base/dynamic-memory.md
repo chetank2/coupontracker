@@ -8919,3 +8919,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added — Require the five keys explicitly, keep the ID once, and describe the tri-state role, independent quoted edges and both boolean flags. Existing v3 checks report bounded enum reasons through the failed reservation and inference diagnostic. Negative tests cover each missing key, extra keys, wrong types, unknown or duplicate IDs and restoration of the previous unowned regions. The multi-ID prompt stays unchanged.
 - Remaining prevention gap — The prompt cannot guarantee model compliance or establish better latency. Keep the same one-shot request, existing refusal behavior and closed automatic-save gates. Independent phone verification remains necessary.
 - Evidence — The compiled single-ID request measured 516 characters and 559 with the local OCR hint. Java 17 passed 65 focused tests and 1,595 full-suite debug unit tests with seven skips. Both debug assemblies, candidate invariants and whitespace passed locally.
+
+### Restore the shared Gemma layout request — R15
+
+- Incident / failure — All three single-crop model calls on the R14 phone run failed before review on previously accepted development layouts.
+- First loss — The strict v3 boundary refused one invalid completeness value and two invalid role types. No inferred ownership or fallback save was permitted.
+- Root cause — The specialized single-crop request changed the instructions and placeholders sent to the model. The resulting values violated the existing response contract. The evidence cannot isolate which wording affected generation.
+- Why previous checks missed it — Host checks covered prompt contents and parsed controlled responses. They could not establish model compliance or repeatability on Android.
+- Prevention added — Restore the shared request byte for byte from 27b22de7b and pin the full single- and multi-ID outputs with and without OCR hints. Preserve R11 scan improvements, R13 explicit queue confirmation and R14 schema diagnostics.
+- Remaining prevention gap — The shared request is longer. Prior development results cannot establish repeatability, latency or unseen recovery on the integrated build. Keep all automatic-save gates closed pending separate evidence.
+- Evidence — 66 focused tests passed. The Java 17 suite passed 1,596 tests with seven skips. Both debug assemblies, candidate invariants, whitespace and prompt blob equality passed in the implementation worktree. Independent device verification is separate.
