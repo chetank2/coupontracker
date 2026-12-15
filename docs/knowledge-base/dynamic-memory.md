@@ -8130,3 +8130,28 @@ Tests/evidence:
   and outputs. Baseline comparisons normalized only generated timestamps.
   No real training or app assets were used. Keep wrappers and shared
   scripts together when packaging tools and test any new public helpers.
+
+## 2026-12-15 — Separate identical India images across dataset splits
+
+- Incident/failure: Fourteen SHA-256 image groups crossed split boundaries
+  among 79 image-label pairs. Evaluation could include the same pixels
+  used for training.
+- First loss: india_model_training.py shuffled individual annotation rows
+  before choosing split boundaries.
+- Root cause: Different filenames can represent identical image bytes.
+  Row identity alone could not keep those copies together.
+- Why previous process missed it: Row counts and matching labels looked
+  correct. They did not measure intersections of image hashes.
+- Prevention added: Group by image bytes, allocate complete groups in
+  deterministic order and seed training with source coverage where possible.
+  Reject missing inputs, duplicate names and stale outputs before writing.
+  Keep original and YOLO labels supported and the YAML paths portable.
+- Tests/evidence: tests/test_india_training_split.py exercises both formats,
+  traversal order, repeat runs and conflicts. Isolated regeneration matched
+  all 79 pairs after relocating 37 pairs under reddit_india/training.
+  Train, validation and test retain 55, 11 and 13 rows with 11, 5 and 6
+  distinct image hashes, zero shared hashes and all seven sources in train.
+- Remaining prevention gap: Good protection against identical files. Byte
+  hashes do not detect all visual variants. Previous training included
+  21 of 22 hashes, so these are not unseen examples for historical models.
+  Use fresh independent data for claims about those models.
