@@ -258,9 +258,12 @@
     <string name="ticket_wallet_active_count">Active %1$d</string>
     <string name="ticket_wallet_queue_count">In queue %1$d</string>
     <string name="ticket_wallet_history_count">History %1$d</string>
-    <string name="ticket_wallet_more_coupons">More saved coupons</string>
+    <string name="ticket_wallet_saved_coupons">Saved coupons</string>
     <string name="ticket_wallet_coupon">Coupon</string>
-    <string name="ticket_wallet_featured_offer">Featured offer</string>
+    <string name="ticket_wallet_today">Expires today</string>
+    <string name="ticket_wallet_tomorrow">Expires tomorrow</string>
+    <string name="ticket_wallet_in_days">Expires in %1$d days</string>
+    <string name="ticket_wallet_minimum">Minimum order %1$s</string>
     <string name="ticket_wallet_view_coupon">View coupon</string>
     <string name="ticket_wallet_code_value">Code %1$s</string>
     <string name="ticket_wallet_close_add">Close Add Coupon</string>

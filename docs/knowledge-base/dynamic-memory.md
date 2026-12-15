@@ -8155,3 +8155,32 @@ Tests/evidence:
   hashes do not detect all visual variants. Previous training included
   21 of 22 hashes, so these are not unseen examples for historical models.
   Use fresh independent data for claims about those models.
+
+## Vault lifecycle tickets
+
+December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** A later Active coupon or a result in Search or History
+  lost the full ticket layout. Live uploads used an unrelated status card.
+- **First loss.** HomeScreen selected index zero for Active and no featured
+  index for other lists, before WalletStack rendered any coupons.
+- **Root cause.** CouponCard tied its Vault layout to that position and a
+  compact flag. CouponUiMapper also rejected short offers by length.
+- **Why previous process missed it.** Queue tests covered counts and recovery
+  callbacks. Mapper tests covered long offers. Neither exercised the same
+  ticket at different list positions with a short offer and a masked code.
+- **Prevention added.** HomeScreen and WalletStack now keep sort controls
+  ahead of the list. CouponCard delegates all Vault rows to VaultTicket.
+  CouponCardModel, CouponUiMapper and strings.xml carry real terms, local
+  calendar expiry and lifecycle labels. Used takes precedence over expiry.
+  There is no time of use. Weak codes direct users to check the details.
+  Only live sessions receive the empty ticket. The queue policy still
+  determines Open and Retry. No save, extraction or eligibility rules changed.
+- **Tests and evidence.** CouponUiMapperTest covers date and offer boundaries.
+  Java 17 passed 17 focused tests, 1,506 full-suite tests with six skips and
+  both debug assemblies. HomeRecoveryComposeTest and VaultTicketComposeTest
+  cover live status, recovery, second and filtered rows, menu actions, timed
+  reveal and synthetic screenshots for light, dark and enlarged type.
+- **Remaining prevention gap.** Good source coverage. The Developer compiled
+  the Android tests. Tester still needs to run them independently, inspect
+  the captures and check real scrolling, search, sorting and navigation.

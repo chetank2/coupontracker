@@ -9,7 +9,6 @@ import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,10 +26,8 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -48,18 +45,14 @@ import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandAnimationDuration
 import com.example.coupontracker.ui.theme.BrandColors
@@ -83,7 +76,6 @@ fun CouponCard(
     modifier: Modifier = Modifier,
     headerAction: (@Composable () -> Unit)? = null,
     ticketWallet: Boolean = false,
-    compactVaultRow: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
     val interactionSource = remember { MutableInteractionSource() }
@@ -104,8 +96,8 @@ fun CouponCard(
 
     if (ticketWallet) {
         VaultCouponCard(
-            model, state, isHero, revealed, { revealed = true }, onTap, headerAction,
-            interactionSource, modifier.scale(scale), compactVaultRow,
+            model, state, revealed, { revealed = true }, onTap, headerAction,
+            interactionSource, modifier.scale(scale),
         )
         return
     }
@@ -170,175 +162,6 @@ fun CouponCard(
                     style = Stroke(width = strokeWidth),
                 )
             }
-        }
-    }
-}
-
-@Composable
-private fun VaultCouponCard(
-    model: CouponCardModel,
-    state: CouponCardState,
-    featured: Boolean,
-    revealed: Boolean,
-    onReveal: () -> Unit,
-    onTap: () -> Unit,
-    headerAction: (@Composable () -> Unit)?,
-    interactionSource: MutableInteractionSource,
-    modifier: Modifier,
-    compact: Boolean,
-) {
-    val colors = MaterialTheme.colorScheme
-    val brand = model.brandName.ifBlank { stringResource(R.string.ticket_wallet_coupon) }
-    val offer = model.valueLabel.ifBlank { stringResource(R.string.coupon_saved_offer) }
-    val expiry = model.expiresAt.ifBlank { stringResource(R.string.coupon_no_expiry) }
-    val viewLabel = stringResource(R.string.ticket_wallet_view_coupon)
-    val cardTap = Modifier.clickable(
-        interactionSource = interactionSource,
-        indication = null,
-        role = Role.Button,
-        onClickLabel = viewLabel,
-        onClick = onTap,
-    )
-    val code: @Composable () -> Unit = {
-        val canReveal = model.codeIsActionable && model.code.isNotBlank()
-        val displayCode = if (canReveal && !revealed) "••••••" else model.code.ifBlank {
-            stringResource(R.string.coupon_no_code)
-        }
-        val revealTap = if (canReveal && !revealed) {
-            Modifier.clickable(
-                role = Role.Button,
-                onClickLabel = stringResource(R.string.ticket_wallet_reveal_code),
-                onClick = onReveal,
-            )
-        } else Modifier
-        Box(Modifier.heightIn(min = 48.dp).then(revealTap), contentAlignment = Alignment.CenterStart) {
-            Text(
-                stringResource(R.string.ticket_wallet_code_value, displayCode),
-                style = BrandTypography.BodySmall.tabularNumerals(),
-                color = colors.onSecondaryContainer,
-                modifier = Modifier.background(colors.secondaryContainer, BrandShapes.Small)
-                    .padding(horizontal = BrandSpacing.ExtraSmall, vertical = BrandSpacing.Tiny),
-            )
-        }
-    }
-
-    if (featured) {
-        Box(
-            modifier = modifier.fillMaxWidth().clip(BrandShapes.Large)
-                .background(Brush.linearGradient(listOf(colors.surfaceContainerHighest, colors.surface)))
-                .border(BrandSpacing.Hairline, colors.outlineVariant, BrandShapes.Large)
-                .then(cardTap),
-        ) {
-            Image(
-                painter = painterResource(R.drawable.ticket_wallet_contour),
-                contentDescription = null,
-                modifier = Modifier.align(Alignment.CenterEnd).size(350.dp, 194.dp),
-            )
-            if (state == CouponCardState.Loading) {
-                Box(Modifier.padding(BrandSpacing.Medium)) { CouponCardSkeleton(headerAction) }
-            } else {
-                Column(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 194.dp).padding(BrandSpacing.Medium),
-                    verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny),
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
-                    ) {
-                        Text(brand, Modifier.weight(1f), style = BrandTypography.TitleMedium)
-                        Text(
-                            expiry,
-                            style = BrandTypography.BodySmall,
-                            color = colors.onPrimaryContainer,
-                            modifier = Modifier.widthIn(max = 104.dp).background(colors.primaryContainer, BrandShapes.PillShape)
-                                .padding(horizontal = BrandSpacing.ExtraSmall, vertical = BrandSpacing.Tiny),
-                        )
-                        headerAction?.invoke()
-                    }
-                    Text(
-                        offer,
-                        style = BrandTypography.DisplayHero.copy(fontSize = 34.sp, lineHeight = 39.sp, letterSpacing = 0.sp),
-                        maxLines = 3,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    VaultCouponStatus(model, state)
-                    code()
-                    HorizontalDivider(color = colors.outlineVariant)
-                    Row(
-                        Modifier.fillMaxWidth().padding(top = BrandSpacing.Tiny),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
-                    ) {
-                        Text(stringResource(R.string.ticket_wallet_featured_offer), Modifier.weight(1f), style = BrandTypography.BodySmall)
-                        Text(viewLabel, style = BrandTypography.LabelLarge)
-                        Icon(painterResource(R.drawable.ticket_wallet_vault_arrow), null, Modifier.size(16.dp))
-                    }
-                }
-            }
-        }
-    } else {
-        val lifecycleLabel = if (compact) when (state) {
-            CouponCardState.Expired -> stringResource(R.string.ticket_wallet_vault_expired)
-            CouponCardState.Redeemed -> stringResource(R.string.ticket_wallet_vault_used)
-            else -> null
-        } else null
-        Column(modifier.fillMaxWidth()) {
-            Column(Modifier.fillMaxWidth().then(cardTap).padding(vertical = BrandSpacing.ExtraSmall)) {
-                Row(
-                    modifier = if (compact) Modifier.heightIn(min = 68.dp) else Modifier,
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
-                ) {
-                    if (state == CouponCardState.Loading) {
-                        CircularProgressIndicator(Modifier.size(BrandSpacing.Large))
-                        Spacer(Modifier.weight(1f))
-                    } else {
-                        Box(
-                            Modifier.size(42.dp).background(colors.surfaceVariant, BrandShapes.Small),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            Text(model.brandInitial.uppercaseChar().toString(), style = BrandTypography.TitleMedium)
-                        }
-                        Column(Modifier.weight(1f)) {
-                            Text(brand, style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
-                            Text(offer, style = BrandTypography.TitleMedium, maxLines = 2, overflow = TextOverflow.Ellipsis)
-                            if (!compact || state != CouponCardState.Redeemed) {
-                                VaultCouponStatus(model, state, includeLifecycle = lifecycleLabel == null)
-                            }
-                        }
-                        Text(
-                            lifecycleLabel ?: expiry,
-                            Modifier.widthIn(max = 84.dp),
-                            style = BrandTypography.BodySmall,
-                            color = colors.onSurfaceVariant,
-                        )
-                    }
-                    Icon(painterResource(R.drawable.ticket_wallet_vault_right_secondary), null, Modifier.size(16.dp))
-                    headerAction?.invoke()
-                }
-                if (!compact && state != CouponCardState.Loading) code()
-            }
-            HorizontalDivider(color = colors.outlineVariant)
-        }
-    }
-}
-
-@Composable
-private fun VaultCouponStatus(
-    model: CouponCardModel,
-    state: CouponCardState,
-    includeLifecycle: Boolean = true,
-) {
-    val lifecycle = if (includeLifecycle) when (state) {
-        CouponCardState.Expired -> stringResource(R.string.coupon_status_expired)
-        CouponCardState.Redeemed -> model.statusLabel ?: stringResource(R.string.coupon_status_redeemed)
-        else -> null
-    } else null
-    val status = listOfNotNull(lifecycle, model.statusLabel).distinct().joinToString(" · ")
-    if (status.isNotBlank()) {
-        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
-            if (model.statusInProgress) CircularProgressIndicator(Modifier.size(BrandSpacing.Small), strokeWidth = BrandSpacing.Hairline2)
-            Text(status, style = BrandTypography.BodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

@@ -77,9 +77,11 @@ import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
@@ -97,6 +99,8 @@ import com.example.coupontracker.ui.components.FilterSortBottomSheet
 import com.example.coupontracker.ui.components.MarkCouponUsedSheet
 import com.example.coupontracker.ui.components.SectionHeader
 import com.example.coupontracker.ui.components.SimplifiedCaptureBottomSheet
+import com.example.coupontracker.ui.components.CouponCardState
+import com.example.coupontracker.ui.components.VaultTicket
 import com.example.coupontracker.ui.components.WalletStack
 import com.example.coupontracker.ui.model.CouponStatusFilter
 import com.example.coupontracker.ui.model.ExpiryRange
@@ -434,13 +438,15 @@ fun HomeScreen(
                     }
                 }
             } else {
+                val now = java.util.Date()
                 WalletStack(
                     coupons = coupons.map { coupon ->
                         val eligibility = HomeCouponLifecyclePolicy.actionEligibility(
                             coupon,
-                            System.currentTimeMillis()
+                            now.time
                         )
                         coupon.toCouponCardModel(
+                            now = now,
                             verificationQueueState = homeUiState.verificationQueueStates[coupon.id]
                                 ?: CouponVerificationQueueState.IDLE
                         ).copy(
@@ -452,18 +458,17 @@ fun HomeScreen(
                     modifier = Modifier
                         .weight(1f)
                         .padding(horizontal = 20.dp),
-                    activeIndex = if (showActive) 0 else -1,
                     ticketWallet = true,
-                    compactVaultRows = !showActive,
                     couponKey = { coupons[it].id },
-                    beforeCoupons = if (!showActive && hasActiveFilters) filterHighlights else null,
-                    afterFeatured = {
-                        if (coupons.size > 1) {
+                    beforeCoupons = when {
+                        showActive && coupons.size > 1 -> ({
                             VaultCouponHeading(
-                                stringResource(R.string.ticket_wallet_more_coupons), filters.sortOrder.displayName,
+                                stringResource(R.string.ticket_wallet_saved_coupons), filters.sortOrder.displayName,
                                 onSort = ::openFilters,
                             )
-                        }
+                        })
+                        !showActive && hasActiveFilters -> filterHighlights
+                        else -> null
                     },
                     afterCoupons = if (showActive) null else statusCards,
                     onCouponTap = { index ->
@@ -659,6 +664,16 @@ internal fun CandidateSessionCard(
             R.string.ticket_wallet_queue_review to R.string.ticket_wallet_queue_review_hint
         }
         else -> R.string.ticket_wallet_queue_failed to R.string.ticket_wallet_queue_recovery_hint
+    }
+    if (session.status in ProcessingHomePolicy.liveStatuses) {
+        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+            VaultTicket(state = CouponCardState.Loading)
+            Text(
+                stringResource(title), style = BrandTypography.TitleSmall,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        return
     }
     val colors = MaterialTheme.colorScheme
     val actions = ProcessingHomePolicy.actions(
