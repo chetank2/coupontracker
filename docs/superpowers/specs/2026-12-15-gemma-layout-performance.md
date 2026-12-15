@@ -63,3 +63,19 @@ and grids. Keep geometry, prompts, model runtime, authority and saving
 unchanged. Measure avoided requests separately from native latency.
 Record this as a local change on 3f49c5f4df8d37b502bc901c09e3ddce5f0fb24d.
 Revert this commit alone if a viable request is lost.
+
+## Revision 4 · 2026-12-15 · HIGH risk
+
+Restore the exact rough layout wording of the five previously parseable
+diagnostics at 3f0e569ff33c9337aef9d1f6febe186ea9f56fbf. The latest
+attempt timed out before refinement. Native timings varied and cannot
+isolate the effect of wording. Keep the stricter measured boundaries,
+request admission, OCR, parser, model budgets and closed save gates.
+
+Verify byte equality of the prompt file and the full text sent by the
+adapter with the configured maximum. Check layout, grid and closure
+regressions, both APK pairs and the host suite. The five previous calls
+produced zero refined proposals. Count actual fallback recovery only
+after a real request produces a newly usable measured crop. Independent
+unseen screenshots remain necessary for any future rollout. Revert
+this local revision alone if it regresses from f8e89f2fa.

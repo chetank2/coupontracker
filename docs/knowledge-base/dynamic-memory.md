@@ -8315,3 +8315,28 @@ Tests/evidence:
   independent checks. An avoided call says nothing about the speed of a
   request that still runs. Revisit this guard if ownership rules change.
   No save gate was opened.
+
+## 2026-12-15 — Restore the last parseable rough layout request
+
+- Incident — The revised request timed out after 150,284 ms in the
+  first diagnostic. It supplied no usable seed coordinates. Earlier
+  wording had parsed on five of five images but refined zero proposals.
+- First loss — The native request returned no usable response before
+  the deadline. Pixel refinement never received a hint.
+- Root cause — Prompt wording had changed without matched native evidence
+  of a benefit. The cause of the timeout is unproven. Health-check timing
+  varied from 16,897 to 53,660 ms, and the queue measured zero waiting.
+  The isolated skips of two uncorroborated requests are a routing gain
+  and give no evidence of faster native generation.
+- Why previous checks missed it — Tests checked fragments of the new text
+  and used a supplied model response. Simulated boxes could exercise
+  boundary selection even if the model never produced valid coordinates.
+- Prevention — Restore the prompt file byte for byte from 3f0e569ff.
+  Assert the exact rendered request, including the eight-array limit,
+  at the adapter boundary. Retain the newer timing and geometry checks.
+- Evidence — The adapter assertion reproduced a mismatch before the
+  restoration. File comparison confirms only the rough wording changed.
+- Remaining prevention gap — Ignoring artwork can yield an interior box.
+  A parsed box is still only a hint and cannot replace measured closure.
+  Native reliability, useful fallback recovery and timing on independent
+  examples remain unproven. Automatic saving remains closed.

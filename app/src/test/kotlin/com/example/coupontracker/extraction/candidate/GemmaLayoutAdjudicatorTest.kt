@@ -130,12 +130,14 @@ class GemmaLayoutAdjudicatorTest {
             fixture.model.extractRawFromImage(any(), null, any(), any<VisionRequestOptions>())
         } coAnswers {
             receivedBitmap = firstArg()
-            val prompt = arg<String>(2)
-            assertTrue(prompt.contains("""{"v":2,"s":[[null,null,null,null]]}"""))
-            assertTrue(prompt.contains("Replace nulls"))
-            assertTrue(prompt.contains("left, top, right, bottom"))
-            assertTrue(prompt.contains("integer image percentages"))
-            assertTrue(prompt.contains("s=[]"))
+            assertEquals(
+                """JSON only. Use {"v":2,"s":[[null,null,null,null]]} as the shape. Replace the four """ +
+                    "nulls with left, top, right, bottom integer percentages of the image (0 to 100). " +
+                    "Use up to 8 arrays, one per coupon offer and redemption area. Box rows are arrays, not objects. " +
+                    "Use the visible outer edges in reading order. Ignore artwork, chrome and dialog background. " +
+                    "Do not box the whole screen. Leave s empty if no coupon is visible.",
+                arg<String>(2)
+            )
             receivedMaxEdge = arg<VisionRequestOptions>(3).maxImageEdge
             ModelExtractionResult(
                 canonicalJson = fixture.response,
