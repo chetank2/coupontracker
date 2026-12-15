@@ -8290,3 +8290,27 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
   inspect the 1.6× type sample, fallback glyphs and bright and dark
   overlays. Synthetic images cannot prove live camera visibility on
   every scene or glyph coverage on older Android releases.
+
+### Android typography checks on the phone, December 15, 2026
+
+[Design system brief, revision 1](../superpowers/specs/2026-12-15-design-system-audit.md)
+
+- **Incident/failure.** The first independent phone pass succeeded on
+  10 of 11 checks. DesignSystemAuditComposeTest rejected “Active 4”.
+- **First loss.** The layout assertion used hasVisualOverflow on the
+  semantics result of a horizontally scrolling tab.
+- **Root cause.** The reported paragraph used an unbounded width of
+  2,147,483,648 px. The actual line occupied 120.15 of 122 px and all
+  39 px of measured height. At 1.6× the line occupied 190.25 of 192 px.
+  Both images showed the complete label.
+- **Why previous process missed it.** JVM and build checks cannot measure
+  real Android text. The test stopped before writing the first capture.
+- **Prevention added.** Save captures before assertions. Verify complete
+  content, no ellipses, no line limit overflow and every line's positive
+  width and height within the measured box. Allow no pixel tolerance.
+- **Tests and evidence.** Both isolated phone tests passed with 18
+  synthetic captures across light and dark. Java 17 passed 17 focused
+  tests and 1,506 full-suite tests with six skips. Both debug assemblies
+  and whitespace checks passed. Production rendering stayed unchanged.
+- **Remaining prevention gap.** This checks the sampled labels at two
+  sizes on one phone. Other scripts and devices can differ.

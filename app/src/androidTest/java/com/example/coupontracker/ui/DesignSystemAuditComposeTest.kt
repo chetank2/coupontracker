@@ -117,28 +117,28 @@ class DesignSystemAuditComposeTest {
             compose.runOnIdle { night = dark }
             for (enlarged in listOf(false, true)) {
                 compose.runOnIdle { page = "type"; large = enlarged }
+                save("$theme-type-${if (enlarged) "large" else "standard"}", fixture())
                 val tab = layout("Active 4")
                 assertEquals(0.1.sp, tab.layoutInput.style.letterSpacing)
                 val mode = layout("Light")
                 assertEquals(0.2.sp, mode.layoutInput.style.letterSpacing)
                 layout(code)
                 layout("₹300 off")
-                save("$theme-type-${if (enlarged) "large" else "standard"}", fixture())
             }
             compose.runOnIdle { page = "onboarding"; large = false }
-            layout("₹300 off")
             save("$theme-onboarding", fixture())
+            layout("₹300 off")
             compose.runOnIdle { page = "status" }
+            save("$theme-status", fixture())
             assertInk("Ready — verification enabled", palette.Success)
             assertInk("Installed — runtime unavailable", palette.OnSurfaceVariant)
             assertInk("Add date", palette.Warning)
             compose.onNodeWithText("Ready to capture").assertIsDisplayed()
             compose.onNodeWithText("No text detected").assertIsDisplayed()
-            save("$theme-status", fixture())
             compose.runOnIdle { page = "dashboard" }
+            save("$theme-dashboard", fixture())
             assertInk("81%", palette.Success)
             assertInk("80%", palette.Warning)
-            save("$theme-dashboard", fixture())
         }
     }
 
@@ -173,16 +173,16 @@ class DesignSystemAuditComposeTest {
                     crop.getPixel(crop.width / 2, crop.height / 2) == expected
                 }
                 val crop = fixture()
-                assertTrue(crop.hasColor(Color.Black) && crop.hasColor(Color.White))
                 save("$sample-crop", crop)
+                assertTrue(crop.hasColor(Color.Black) && crop.hasColor(Color.White))
                 compose.runOnIdle { open = true }
                 compose.onNodeWithText("Double-tap to zoom").assertIsDisplayed()
                 compose.waitUntil(8_000) {
                     val preview = dialog()
                     preview.getPixel(preview.width / 2, preview.height / 3) == expected
                 }
-                assertInk("Double-tap to zoom", Color.White)
                 save("$sample-preview", dialog())
+                assertInk("Double-tap to zoom", Color.White)
                 compose.onNodeWithContentDescription("Zoom in").performClick()
                 compose.onNodeWithText("Double-tap to zoom").assertDoesNotExist()
                 compose.onNodeWithContentDescription("Reset zoom").performClick()
@@ -198,7 +198,21 @@ class DesignSystemAuditComposeTest {
             .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
         return results.single().also {
             assertEquals(text, BodyFamily, it.layoutInput.style.fontFamily)
-            assertFalse(text, it.hasVisualOverflow)
+            // Semantics can return a paragraph as wide as the incoming constraints
+            // (unbounded for scrolling tabs). Check each rendered line against its own box.
+            assertFalse(text, it.multiParagraph.didExceedMaxLines)
+            assertTrue(text, it.lineCount > 0)
+            assertEquals(text, text.length, it.getLineEnd(it.lineCount - 1))
+            for (line in 0 until it.lineCount) {
+                val left = it.getLineLeft(line)
+                val right = it.getLineRight(line)
+                val top = it.getLineTop(line)
+                val bottom = it.getLineBottom(line)
+                val bounds = "$text line $line ($left, $top)–($right, $bottom) in ${it.size}"
+                assertFalse(bounds, it.isLineEllipsized(line))
+                assertTrue(bounds, left >= 0 && right > left && right <= it.size.width)
+                assertTrue(bounds, top >= 0 && bottom > top && bottom <= it.size.height)
+            }
         }
     }
 
