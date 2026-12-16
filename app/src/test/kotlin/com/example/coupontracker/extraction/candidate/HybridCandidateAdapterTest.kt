@@ -296,7 +296,7 @@ class HybridCandidateAdapterTest {
             unknown.copy(failure = FieldFailureReason.CODE_UNREADABLE), FieldParseResult()
         )
     )
-    private val valid = """{"valid":true}"""
+    private val valid = """{"store":["A"],"description":["B","C"]}"""
     private val both = """{"store":["test:0"],"description":["test:1","test:2"]}"""
 
     @Test fun oneOwnedUnfamiliarCardGetsEditableReadingsOnly() = runTest {
@@ -378,7 +378,7 @@ class HybridCandidateAdapterTest {
             line("TRAVEL88", 200), line("Redeem now", 300))))
         val result = HybridCandidateAdapter.project(input, session, "scope", singleCard = true) { request ->
             assertFalse(request.prompt.contains("Expires"))
-            valid
+            """{"store":["A"],"description":["B"]}"""
         } as CandidateCropReadyAnalysis
         assertEquals(listOf("Oak House", "Complimentary breakfast"), result.reviewReadings.map { it.text })
         assertFalse(result.expirySupported)
@@ -438,7 +438,10 @@ class HybridCandidateAdapterTest {
         assertEquals(pair.take(1), hints(invalid) { error("Unavailable") })
         val cancelled = runCatching { hints(invalid) { throw java.util.concurrent.CancellationException() } }
         assertTrue(cancelled.exceptionOrNull() is java.util.concurrent.CancellationException)
-        assertTrue(HybridCandidateAdapter.project(input, session, "scope", singleCard = true,
-            reviewWord = { fail("Unverified"); null }) { """{"valid":false}""" } is CandidateCropReviewAnalysis)
+        for (answer in listOf("""{"valid":true}""", """{"store":["A"],"description":["B"]}""",
+            """{"store":["B"],"description":["A","C"]}""", both, null)) {
+            assertTrue(HybridCandidateAdapter.project(input, session, "scope", singleCard = true,
+                reviewWord = { fail("Unverified"); null }) { answer } is CandidateCropReviewAnalysis)
+        }
     }
 }

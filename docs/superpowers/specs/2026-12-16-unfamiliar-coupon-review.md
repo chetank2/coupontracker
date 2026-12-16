@@ -29,3 +29,17 @@
 **Risk and delivery.** HIGH because OCR disagreements reach the review UI. Revert this scoped change for containment. Local commit only on codex/gemma-layout-performance from 2711d2c2602d2a3c65436e8655f60085d282ebe2 in chetank2/coupontracker. No publication, release or broad corpus run.
 
 **Open questions.** Actual alternative availability and model response time require device evidence.
+
+## Revision 3 · 16 December 2026
+
+**Intake and workflow.** The user wants a generic improvement to Gallery coupon review and inference time through an explicit save. The orchestrator accepted this HIGH recovery after the phone completed a Boolean request in 25.779 seconds but never reached code review. The report cannot distinguish a negative reply from a schema mismatch.
+
+**Scope.** Restore the previous single request for ordered store and description arrays. For default Gemma on a unique owned identity block only, name the offered rows with short, distinct, request-local letters. Translate back to the original indices, including gaps. Fall back to the original names before the request if there are too many rows or a letter collides with OCR. Preserve the prior whole-line echo rule and require the complete partition.
+
+**Safety and non-goals.** No second grammar or retry. Preserve ordinary and custom requests, strict parsing, budget, leases, code readings, editing, persistence authority and automatic-save gates. Never infer content from a completion length.
+
+**Acceptance.** Exercise compact, original, echoed and fenced answers, wrong keys, invalid roles, mixed identifiers, collisions, missing or duplicate rows, cancellation and later code options. Compare prompt sizes. Run Java 17 unit checks, both debug assemblies, candidate invariants and whitespace checks. Independent device validation uses only the reported case, the existing negative and the grid. Compare end-to-end reviewed saves, replay, alternatives and timing after freezing raw results.
+
+**Risk and delivery.** HIGH because a valid identity response controls whether a user can review the coupon. Local-only change in chetank2/coupontracker on codex/gemma-layout-performance from 692016d142fab04158d2b5b2e6699a5879bc872b. Contain by reverting this scoped change. No publication, release or broad corpus run.
+
+**Open questions.** Device usability and timing remain unverified for this naming change.

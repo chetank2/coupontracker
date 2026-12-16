@@ -234,27 +234,60 @@ class CouponFieldHarnessTest {
         assertTrue(runCatching { ask { throw CancellationException() } }.exceptionOrNull() is CancellationException)
     }
 
-    @Test fun defaultIdentityVerifiesOneExactPartitionWithOneStrictBoolean() = runTest {
-        val read = OcrRead("mlkit", row.mlkit.lines + OcrLine("Free shipping", Rect(1, 60, 100, 90)))
-        val input = row.copy(mlkit = read, diagnostics = row.diagnostics.copy(description = open))
+    @Test fun shortIdentityNamesPreserveTheCompleteOriginalPartition() = runTest {
+        val lines = listOf(OcrLine("Shop", bounds), OcrLine("Metadata", bounds),
+            OcrLine("Travel set", Rect(1, 50, 90, 75)), OcrLine("Free shipping", Rect(1, 80, 100, 100)))
+        val input = row.copy(mlkit = OcrRead("mlkit", lines), diagnostics = row.diagnostics.copy(description = open))
+        val indices = listOf(0, 2, 3)
+        val expected = mapOf("store" to listOf(0), "description" to listOf(2, 3))
+        val short = """{"store":["A"],"description":["B","C"]}"""
+        val original = """{"store":["a:0"],"description":["a:2","a:3"]}"""
+        val echo = """{"store":["Shop"],"description":["Travel set","Free shipping"]}"""
+        var fullPrompt = ""
+        assertEquals(expected, CouponFieldHarness.identity(input, indices, CouponFieldProvider {
+            fullPrompt = it.prompt
+            original
+        }))
         suspend fun ask(provider: CouponFieldProvider) =
-            CouponFieldHarness.identity(input, listOf(0, 1, 2), provider, verifyOnly = true)
-        var oldLength = 0
-        CouponFieldHarness.identity(input, listOf(0, 1, 2), CouponFieldProvider { oldLength = it.prompt.length; null })
-        assertEquals(mapOf("store" to listOf(0), "description" to listOf(1, 2)), ask {
-            assertTrue(it.prompt.contains("Shop") && it.prompt.contains("Offer Free shipping"))
-            assertFalse(it.prompt.contains("a:") || it.prompt.contains("true"))
-            assertTrue(it.prompt.length < oldLength)
-            """{"valid":true}"""
-        })
-        for (answer in listOf(null, "{}", "true", """{"valid":"true"}""", """{"valid":false}""",
-            """{"valid":1}""", """{"valid":true,"more":true}""", """{"valid":false,"valid":true}""",
-            """{"valid":true} OK""", """{"valid":true,}""")) {
-            assertTrue(ask { answer }.isEmpty())
+            CouponFieldHarness.identity(input, indices, provider, shortIds = true)
+        for (answer in listOf(short, "```json\n$short\n```", echo)) {
+            assertEquals(expected, ask {
+                assertEquals(fullPrompt.replace("a:0", "A").replace("a:2", "B").replace("a:3", "C"), it.prompt)
+                assertTrue(it.prompt.length < fullPrompt.length)
+                assertFalse(it.prompt.contains("Metadata"))
+                answer
+            })
         }
-        for (bad in listOf(listOf(1,0), listOf(0,0), listOf(0,3))) {
+        for (bad in listOf(null, "{}", original, """{"valid":true}""", """{"store":[],"description":[]}""",
+            short.replace("\"B\",\"C\"", "\"C\",\"B\""), short.replace("\"B\",", ""),
+            short.replace("\"C\"", "\"B\""), short.replace("\"B\"", "\"A\""),
+            short.replace("\"B\"", "\"a:2\""), short.replace("\"C\"", "\"D\""),
+            short.replace("\"A\"", "\"Shop\""), short.replace("\"B\"", "true"),
+            short.replace("[\"A\"]", "\"A\""), short.replace("{", "{\"store\":[],"),
+            short.replace("{", "{\"code\":[],"), short + " done", "```json\n$short", " ".repeat(513))) {
+            var calls = 0
+            assertTrue(ask { calls++; bad }.isEmpty())
+            assertEquals(1, calls)
+        }
+        for (bad in listOf(listOf(1,0), listOf(0,0), listOf(0,4))) {
             assertTrue(CouponFieldHarness.identity(input, bad, CouponFieldProvider { fail(); null }, true).isEmpty())
         }
         assertTrue(runCatching { ask { throw CancellationException() } }.exceptionOrNull() is CancellationException)
+    }
+
+    @Test fun identityLetterCollisionsAndExhaustionChooseOriginalIdsBeforeTheOnlyCall() = runTest {
+        for (names in listOf(listOf("Shop", "A"), List(27) { "Row $it" })) {
+            val read = OcrRead("mlkit", names.map { OcrLine(it, bounds) })
+            val input = row.copy(mlkit = read, diagnostics = row.diagnostics.copy(description = open))
+            var calls = 0
+            val selected = CouponFieldHarness.identity(input, names.indices.toList(), CouponFieldProvider {
+                calls++
+                assertTrue(it.prompt.contains("\"a:0\"") && it.prompt.contains("\"a:" + names.lastIndex + "\""))
+                val offer = names.indices.drop(1).joinToString(",") { i -> "\"a:$i\"" }
+                """{"store":["a:0"],"description":[$offer]}"""
+            }, shortIds = true)
+            assertEquals(1, calls)
+            assertEquals(names.indices.drop(1), selected["description"])
+        }
     }
 }

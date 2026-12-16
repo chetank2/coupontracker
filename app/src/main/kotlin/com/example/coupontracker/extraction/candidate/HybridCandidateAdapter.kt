@@ -401,7 +401,7 @@ class HybridCandidateAdapter @Inject constructor(
                 ) return unavailable()
                 val block = identityBlock(result) ?: return unavailable()
                 val picks = CouponFieldHarness.identity(result, block.rows, provider,
-                    verifyOnly = reader == FieldReader.GEMMA_VISION)
+                    shortIds = reader == FieldReader.GEMMA_VISION)
                 if (picks.isEmpty()) return unavailable()
                 val hints = picks.map { (role, indices) ->
                     val selected = indices.map { byIndex.getValue(it) }
