@@ -254,7 +254,7 @@ class VaultTicketComposeTest {
                 val gap = if (used) 2.dp.roundToPx() else 0
                 val drop = ceil(width * sin(angle)).toInt()
                 val stub = image.height - 2 * inset - body - gap - drop
-                assertEquals(name, (body / 1.61803399).roundToInt(), stub)
+                assertEquals(name, (body * 72.0 / 146.0).roundToInt(), stub)
 
                 // Sample in each piece's local coordinates, including the detached edge.
                 fun checkPixel(x: Float, lower: Boolean, opening: Boolean) {
@@ -290,7 +290,7 @@ class VaultTicketComposeTest {
                 }
                 val ticket = compose.onNodeWithTag("sample").fetchSemanticsNode().boundsInRoot
                 val stub = ticket.height.roundToInt() - 2 * inset - height.roundToPx()
-                assertEquals((minOf(height, 200.dp).roundToPx() / 1.61803399).roundToInt(), stub)
+                assertEquals((minOf(height, 200.dp).roundToPx() * 72.0 / 146.0).roundToInt(), stub)
             }
         }
     }
@@ -326,7 +326,7 @@ class VaultTicketComposeTest {
         val ticket = compose.onNodeWithTag("ticket")
         val frame = ticket.fetchSemanticsNode().boundsInRoot
         val seam = with(compose.density) { 146.dp.roundToPx() }
-        val stub = (seam / 1.61803399).roundToInt()
+        val stub = (seam * 72.0 / 146.0).roundToInt()
         assertEquals(seam + stub, frame.height.roundToInt())
         fun assertCentered(label: String) {
             val text = compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot

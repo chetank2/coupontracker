@@ -9029,3 +9029,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added — Restore the production field harness byte for byte from revision 3, check the full instruction string with only the row aliases changed and retain the full-ID fallback check. Keep the independent returning-session optimization, owner checks, parser and save gates unchanged.
 - Remaining prevention gap — The warm regression prevented the revision 4 returning-process check. Repeated model output and actual cold startup cost still need independent device proof.
 - Evidence — Production blob a40251768eca96bb24d7a7d3105427174b47b151 matches revision 3. Java 17 passed 128 focused and 1,657 full-suite tests with seven skips. Both debug assemblies, candidate invariants and whitespace checks passed.
+
+### 16 December 2026 · Preserve compact Vault code sections during the Gallery update
+
+- Incident — Installing the Gallery build as originally prepared would have enlarged the code section on an ordinary ticket from 72 dp to about 90 dp.
+- First loss — VaultTicket measured the minimum code height by dividing the capped body height by the artwork ratio.
+- Root cause — The latest Gallery branch and the installed Vault layout had diverged before the code section acquired its own ratio.
+- Why previous checks missed it — Separate UI and Gallery checks covered their respective branches. Neither compared the prospective update against the installed UI source.
+- Prevention added — On 84be10422dd0e00ee647df5d38e0afffeffd33d9 use the renderer and renderer test from ca095a9d0350bd68c2eb4579b62d0934bd95762a. Use 72/146 of the capped body height and preserve natural text growth, tilt and artwork. Shift only the loading sample band in the extraction UI test, retaining all 57 newer lines.
+- Remaining prevention gap — Host checks cannot confirm the installed package, data retention or physical rendering. Independently verify compatibility before an in-place update. Do not clear data or uninstall.
+- Evidence — Java 17, 17 focused passes, 1,657 full-suite passes and seven skips. The ordinary arm64 debug and Android test APKs built and passed signature checks. All three generated automatic-save switches are off. Source parity, candidate invariants and whitespace checks passed.
