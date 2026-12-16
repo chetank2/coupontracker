@@ -9079,3 +9079,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added — Both renderers wrap the full offer at 26/32 sp and show the mapped code or absence or trust label directly. Vault centers the code in an independent 52 dp minimum band. A subtle exterior shadow and themed edge preserve open perforations. Compose tests cover sizing, wrapping, visibility beyond four seconds, taps, tilted stubs, edges and loading motion.
 - Remaining prevention gap — Visible codes can be seen by nearby people, a tradeoff of the requested at-a-glance display. No storage, trust, logging, copying or extraction changes. Independent emulator checks remain separate.
 - Evidence — Java 17 passed six focused mapper tests and 1,676 full-suite tests with seven skipped. Both debug assemblies, candidate invariants and whitespace checks passed. All three automatic-save flags remained off.
+
+### 2026-12-16 · Verify complete text in narrow Vault tickets
+
+- Incident — The 268 dp Compose test reported overflow on the short offer in both renderers.
+- First loss — The assertion interpreted the paragraph width returned by GetTextLayoutResult as the visible extent of the text.
+- Root cause — On the disposable emulator the short line ended at 136.75 px within a 138 px node. Semantics reported 610 or 620 px of available paragraph width. The extra blank width set the overflow flag.
+- Why previous checks missed it — Host builds compiled this Android test but could not exercise its text layout. The original failure gave no axis or line dimensions.
+- Prevention added — Check the actual node, full input text, both axes of every line, contiguous character coverage, final character, no ellipsis and no vertical overflow. Keep the original wrapping and typography checks. No production behavior changed.
+- Remaining prevention gap — Other font engines and scripts need their own rendering evidence. Visible-code privacy remains unchanged.
+- Evidence — The targeted emulator rerun and all 12 ticket and extraction Compose tests passed. Java 17 confirmed the unchanged unit suite and both assemblies up to date or built successfully. Candidate invariants and whitespace passed.

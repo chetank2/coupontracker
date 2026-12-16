@@ -411,9 +411,31 @@ class VaultTicketComposeTest {
         }
         fun layout(label: String): TextLayoutResult {
             val results = mutableListOf<TextLayoutResult>()
-            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
-                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
-            return results.single().also { assertTrue(!it.hasVisualOverflow) }
+            val node = compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            val result = results.single()
+            val bounds = node.fetchSemanticsNode().boundsInRoot
+            val info = "vault=${vault.value} length=${label.length} node=$bounds text=${result.size}"
+            assertEquals(info, label, result.layoutInput.text.text)
+            assertTrue(info, bounds.width >= result.size.width && bounds.height >= result.size.height)
+            assertTrue(info, !result.didOverflowHeight)
+            // Semantics can return a paragraph wider than a short wrap-content Text.
+            // Check the actual lines, including the last character, inside the visible node.
+            var end = 0
+            for (i in 0 until result.lineCount) {
+                val left = result.getLineLeft(i)
+                val right = result.getLineRight(i)
+                val top = result.getLineTop(i)
+                val bottom = result.getLineBottom(i)
+                val line = "$info line=$i x=$left..$right y=$top..$bottom"
+                assertEquals(line, end, result.getLineStart(i))
+                assertTrue(line, !result.isLineEllipsized(i))
+                assertTrue(line, left >= 0 && right <= result.size.width && right > left)
+                assertTrue(line, top >= 0 && bottom <= result.size.height && bottom > top)
+                end = result.getLineEnd(i)
+            }
+            assertEquals(info, label.length, end)
+            return result
         }
         for (wallet in listOf(true, false)) {
             for (text in listOf("Free", "Save on essentials", "Complimentary membership with every qualifying purchase")) {
