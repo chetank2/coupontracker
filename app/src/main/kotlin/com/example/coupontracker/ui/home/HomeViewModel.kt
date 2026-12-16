@@ -1,6 +1,11 @@
 package com.example.coupontracker.ui.home
 
+import com.example.coupontracker.data.local.CouponProcessingCandidateDao
+import com.example.coupontracker.domain.usecase.FailedUploadKey
+import com.example.coupontracker.domain.usecase.FailedUploadPreview
+import com.example.coupontracker.domain.usecase.RemoveFailedUploadUseCase
 import com.example.coupontracker.domain.usecase.RemainingArea
+import kotlinx.coroutines.CancellationException
 import com.example.coupontracker.domain.usecase.UnresolvedGalleryArea
 import com.example.coupontracker.ui.components.*
 import kotlinx.coroutines.flow.flatMapLatest
@@ -72,14 +77,24 @@ data class HomeUiState(
     val banner: HomeBanner? = null
 )
 
-internal data class QueueReview(val editable: Int = 0, val area: RemainingArea? = null)
+internal data class QueueReview(val editable: Int = 0, val area: RemainingArea? = null, val removable: Boolean = false)
+
+internal sealed interface UploadRemoval {
+    data object Pending : UploadRemoval
+    sealed interface Action : UploadRemoval { val preview: FailedUploadPreview }
+    data class Confirm(override val preview: FailedUploadPreview) : Action
+    data class Cleanup(override val preview: FailedUploadPreview) : Action
+    data object Changed : UploadRemoval
+    data object Unavailable : UploadRemoval
+}
 
 data class CandidateSessionUiModel(
     val sessionId: String,
     val sourceUri: String?,
     val status: String,
     val layoutRevision: Int,
-    val readyCandidateCount: Int
+    val readyCandidateCount: Int,
+    val updatedAt: Long = 0L,
 )
 
 internal fun CouponProcessingSession.toHomeQueueItem(): CandidateSessionUiModel {
@@ -91,7 +106,8 @@ internal fun CouponProcessingSession.toHomeQueueItem(): CandidateSessionUiModel 
         sourceUri = sourceUri,
         status = status,
         layoutRevision = layoutRevision,
-        readyCandidateCount = readyCandidateCount
+        readyCandidateCount = readyCandidateCount,
+        updatedAt = updatedAt,
     )
 }
 
@@ -111,6 +127,8 @@ class HomeViewModel @Inject constructor(
     sessionDao: CouponProcessingSessionDao,
     private val coordinator: CouponProcessingCoordinator,
     private val presentation: IntakePresentationAdapter,
+    private val removeFailedUpload: RemoveFailedUploadUseCase,
+    private val candidates: CouponProcessingCandidateDao,
     private val unresolvedArea: UnresolvedGalleryArea,
     private val retryCandidateLayout: RetryCandidateLayoutUseCase,
     private val lifecycleActions: CouponLifecycleActions,
@@ -247,20 +265,71 @@ class HomeViewModel @Inject constructor(
     }
 
     // Observe only the queue cards currently on screen. A complete boundary can still lack usable fields.
-    internal fun queueReview(sessionId: String, revision: Int) = coordinator.observe(sessionId).map { snapshot ->
+    internal fun queueReview(sessionId: String, revision: Int) = combine(
+        coordinator.observe(sessionId), candidates.observeForSession(sessionId)
+    ) { snapshot, all ->
         val session = snapshot.session
-        if (session.layoutRevision != revision || session.status != "REVIEW_REQUIRED") return@map QueueReview()
+        if (session.layoutRevision != revision || session.status !in ProcessingHomePolicy.actionRequiredStatuses) {
+            return@combine QueueReview()
+        }
         val count = presentation.editableCount(snapshot)
-        val area = if (count == 0 && session.persistedCouponCount > 0) unresolvedArea.find(sessionId, revision) else null
-        QueueReview(count, area)
+        val area = if (count == 0 && session.status == "REVIEW_REQUIRED" && session.persistedCouponCount > 0) {
+            unresolvedArea.find(sessionId, revision)
+        } else null
+        QueueReview(count, area, count == 0 && session.persistedCouponCount == 0 &&
+            all.none { it.selectedCouponId != null || it.status in setOf("AUTO_SAVED", "COMMITTED") })
     }.distinctUntilChanged()
+
+    private val removal = MutableStateFlow<UploadRemoval?>(null)
+    internal val uploadRemoval = removal.asStateFlow()
+
+    internal fun requestRemoval(item: CandidateSessionUiModel) {
+        if (!removal.compareAndSet(null, UploadRemoval.Pending)) return
+        runRemoval {
+            val key = FailedUploadKey(item.sessionId, item.status, item.layoutRevision, item.updatedAt)
+            removeFailedUpload.prepare(key, presentation::editableCount)?.let(UploadRemoval::Confirm)
+                ?: UploadRemoval.Changed
+        }
+    }
+
+    internal fun dismissRemoval() {
+        if (removal.value != UploadRemoval.Pending) removal.value = null
+    }
+
+    internal fun confirmRemoval(displayed: UploadRemoval) {
+        if (displayed !is UploadRemoval.Action) return
+        if (!removal.compareAndSet(displayed, UploadRemoval.Pending)) return
+        runRemoval {
+            val preview = displayed.preview
+            val result = if (displayed is UploadRemoval.Confirm) {
+                removeFailedUpload.confirm(preview, presentation::editableCount)
+            } else removeFailedUpload.finishCleanup(preview)
+            when (result) {
+                RemoveFailedUploadUseCase.Outcome.REMOVED -> null
+                RemoveFailedUploadUseCase.Outcome.CHANGED -> UploadRemoval.Changed
+                RemoveFailedUploadUseCase.Outcome.CLEANUP_PENDING -> UploadRemoval.Cleanup(preview)
+            }
+        }
+    }
+
+    private fun runRemoval(action: suspend () -> UploadRemoval?) {
+        viewModelScope.launch {
+            removal.value = try {
+                action()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                UploadRemoval.Unavailable
+            }
+        }
+    }
 
     internal fun skipArea(area: RemainingArea) {
         viewModelScope.launch { unresolvedArea.confirm(area) }
     }
 
     fun retryCandidateSession(sessionId: String, expectedRevision: Int) {
-        viewModelScope.launch { retryCandidateLayout(sessionId, expectedRevision) }
+        if (removal.value == null) viewModelScope.launch { retryCandidateLayout(sessionId, expectedRevision) }
     }
 
     fun dismissHomeBanner() {

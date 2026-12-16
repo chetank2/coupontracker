@@ -142,6 +142,8 @@ fun HomeScreen(
         }
     }
 
+    val removal by viewModel.uploadRemoval.collectAsState()
+    UploadRemovalDialog(removal, viewModel::dismissRemoval, viewModel::confirmRemoval)
     val filters by viewModel.filters.collectAsState()
     val selectedTab = homeUiState.selectedTab
     val searchQuery = filters.searchQuery
@@ -298,8 +300,8 @@ fun HomeScreen(
                         }
                     }
                     items(homeUiState.candidateSessions, key = { it.sessionId }) { session ->
-                        val review = if (session.status == "REVIEW_REQUIRED") {
-                            val state by remember(session.sessionId, session.layoutRevision) {
+                        val review = if (session.status in ProcessingHomePolicy.actionRequiredStatuses) {
+                            val state by remember(session.sessionId, session.layoutRevision, session.updatedAt) {
                                 viewModel.queueReview(session.sessionId, session.layoutRevision)
                             }.collectAsState(initial = null)
                             state
@@ -309,6 +311,8 @@ fun HomeScreen(
                             loading = review == null,
                             area = review?.area,
                             onSkip = viewModel::skipArea,
+                            pending = removal != null,
+                            onRemove = if (review?.removable == true) ({ viewModel.requestRemoval(session) }) else null,
                             onOpen = { navController.navigate(Screen.CandidateSession.createRoute(session.sessionId)) },
                             onRetry = { viewModel.retryCandidateSession(session.sessionId, session.layoutRevision) },
                         )
@@ -616,6 +620,51 @@ private fun RemainingAreaDialog(area: RemainingArea, onDismiss: () -> Unit, onCo
 }
 
 @Composable
+internal fun UploadRemovalDialog(
+    state: UploadRemoval?,
+    onDismiss: () -> Unit,
+    onConfirm: (UploadRemoval) -> Unit,
+) {
+    val message = when (state) {
+        null, UploadRemoval.Pending -> return
+        is UploadRemoval.Confirm -> R.string.queue_remove_body
+        is UploadRemoval.Cleanup -> R.string.queue_remove_partial
+        UploadRemoval.Changed -> R.string.queue_remove_changed
+        UploadRemoval.Unavailable -> R.string.queue_remove_unavailable
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = if (state is UploadRemoval.Confirm) ({ Text(stringResource(R.string.queue_remove_title)) }) else null,
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+                Text(stringResource(message))
+                if (state is UploadRemoval.Confirm && state.preview.sameSourceRetained) {
+                    Text(stringResource(R.string.queue_remove_retained))
+                }
+            }
+        },
+        confirmButton = {
+            when (state) {
+                is UploadRemoval.Confirm -> TextButton(onClick = { onConfirm(state) }) {
+                    Text(stringResource(R.string.queue_remove), color = MaterialTheme.colorScheme.error)
+                }
+                is UploadRemoval.Cleanup -> TextButton(onClick = { onConfirm(state) }) {
+                    Text(stringResource(R.string.queue_cleanup_retry))
+                }
+                else -> TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+            }
+        },
+        dismissButton = {
+            if (state is UploadRemoval.Confirm || state is UploadRemoval.Cleanup) {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(if (state is UploadRemoval.Confirm) R.string.cancel else R.string.common_close))
+                }
+            }
+        },
+    )
+}
+
+@Composable
 internal fun CandidateSessionCard(
     session: CandidateSessionUiModel,
     loading: Boolean = false,
@@ -623,12 +672,16 @@ internal fun CandidateSessionCard(
     onRetry: () -> Unit,
     area: RemainingArea? = null,
     onSkip: ((RemainingArea) -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
+    pending: Boolean = false,
 ) {
     val available = area?.takeIf {
         !loading && onSkip != null && it.sessionId == session.sessionId && it.revision == session.layoutRevision &&
             it.source.normalizedUri == session.sourceUri
     }
-    val actions = ProcessingHomePolicy.actions(session.status, session.readyCandidateCount, available != null)
+    val actions = ProcessingHomePolicy.actions(
+        session.status, session.readyCandidateCount, available != null, removable = !loading && onRemove != null,
+    )
     var checking by remember(available) { mutableStateOf(false) }
     if (checking && available != null && ProcessingHomeAction.CHECK_AREA in actions) {
         RemainingAreaDialog(available, onDismiss = { checking = false }) {
@@ -664,6 +717,47 @@ internal fun CandidateSessionCard(
         return
     }
     val colors = MaterialTheme.colorScheme
+    if (!loading && ProcessingHomeAction.RETRY in actions) {
+        VaultTicket(
+            state = CouponCardState.Default,
+            body = {
+                Row(
+                    Modifier.fillMaxWidth().padding(BrandSpacing.CardPadding),
+                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+                        Text(stringResource(title), style = BrandTypography.TitleMedium, color = colors.onSurface)
+                        hint?.let {
+                            Text(stringResource(it), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
+                        }
+                    }
+                    session.sourceUri?.takeIf(String::isNotBlank)?.let { source ->
+                        AsyncImage(
+                            model = source, contentDescription = null,
+                            modifier = Modifier.size(60.dp).clip(BrandShapes.Small), contentScale = ContentScale.Fit,
+                        )
+                    }
+                }
+            },
+            stub = {
+                Row(
+                    Modifier.padding(horizontal = BrandSpacing.Small),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(onClick = onRetry, enabled = !pending, modifier = Modifier.weight(1f)) {
+                        Text(stringResource(R.string.ticket_wallet_queue_retry))
+                    }
+                    if (ProcessingHomeAction.REMOVE in actions && onRemove != null) {
+                        TextButton(onClick = onRemove, enabled = !pending, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.queue_remove), color = if (pending) colors.outline else colors.error)
+                        }
+                    }
+                }
+            },
+        )
+        return
+    }
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = BrandShapes.InputShape,
@@ -708,9 +802,6 @@ internal fun CandidateSessionCard(
                     }
                     if (ProcessingHomeAction.CHECK_AREA in actions) {
                         TextButton(onClick = { checking = true }) { Text(stringResource(R.string.queue_check_area)) }
-                    }
-                    if (ProcessingHomeAction.RETRY in actions) {
-                        TextButton(onClick = onRetry) { Text(stringResource(R.string.ticket_wallet_queue_retry)) }
                     }
                 }
             }

@@ -240,6 +240,14 @@
     <string name="ticket_wallet_queue_review_hint">Open the coupon to check the details.</string>
     <string name="ticket_wallet_queue_failed_hint">Open to see what happened.</string>
     <string name="ticket_wallet_queue_retry">Retry</string>
+    <string name="queue_remove">Remove</string>
+    <string name="queue_remove_title">Remove this upload?</string>
+    <string name="queue_remove_body">This permanently deletes this upload’s details and private copies. Your original image and saved coupons stay untouched.</string>
+    <string name="queue_remove_retained">Other uploads of this image will remain and may appear in the queue.</string>
+    <string name="queue_remove_changed">This upload changed or is still in use. Check the queue and try again.</string>
+    <string name="queue_remove_unavailable">Couldn’t remove this upload. Try again later.</string>
+    <string name="queue_remove_partial">Upload removed. Some private files couldn’t be deleted.</string>
+    <string name="queue_cleanup_retry">Retry cleanup</string>
     <string name="queue_area_title">One area left to check</string>
     <string name="queue_area_hint">We couldn’t tell whether another area contains a coupon.</string>
     <string name="queue_check_area">Check remaining area</string>

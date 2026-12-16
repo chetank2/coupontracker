@@ -845,6 +845,35 @@ interface CouponProcessingSessionDao {
     )
     suspend fun artifactReferenceOwners(uri: String): List<String>
 
+    @Query("""
+        SELECT EXISTS(SELECT 1 FROM coupon_processing_stage_leases
+            WHERE sessionId=:id AND state='ACTIVE' AND leaseExpiresAt > :now)
+    """)
+    suspend fun hasLiveUploadLease(id: String, now: Long): Boolean
+
+    @Query("SELECT EXISTS(SELECT 1 FROM coupon_processing_sessions WHERE sessionId<>:id AND sourceContentHash=:hash)")
+    suspend fun hasOtherUpload(id: String, hash: String): Boolean
+
+    @Query("""
+        DELETE FROM coupon_processing_sessions
+        WHERE sessionId=:id AND layoutRevision=:revision AND updatedAt=:updatedAt AND status=:status
+          AND persistedCouponCount=0 AND homeDismissedAt IS NULL
+          AND effectiveMode IN ('AUTHORITATIVE_SINGLE','AUTHORITATIVE_MULTI','AUTHORITATIVE_REVIEW_ONLY')
+    """)
+    suspend fun deleteFailedUpload(id: String, revision: Int, updatedAt: Long, status: String): Int
+
+    // Compare canonical file identities as well as URI strings during post-commit cleanup.
+    @Query("""
+        SELECT sourceUri FROM coupon_processing_sessions WHERE sourceUri IS NOT NULL
+        UNION SELECT originalSourceUri FROM coupon_processing_sessions WHERE originalSourceUri IS NOT NULL
+        UNION SELECT normalizedSourceUri FROM coupon_processing_sessions WHERE normalizedSourceUri IS NOT NULL
+        UNION SELECT cropArtifactUri FROM coupon_processing_candidates WHERE cropArtifactUri IS NOT NULL
+        UNION SELECT imageUri FROM coupons WHERE imageUri IS NOT NULL
+        UNION SELECT originalUri FROM coupon_intake_items
+        UNION SELECT durableUri FROM coupon_intake_items WHERE durableUri IS NOT NULL
+    """)
+    suspend fun retainedUploadUris(): List<String>
+
     @Query("DELETE FROM coupon_candidate_field_evidence WHERE sessionId=:sessionId")
     suspend fun deleteShadowFieldEvidence(sessionId: String): Int
 
