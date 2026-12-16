@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandElevation
+import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
 import androidx.compose.animation.core.Spring
@@ -33,7 +35,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.IntOffset
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import com.example.coupontracker.ui.theme.BrandSpacing
 import kotlinx.coroutines.delay
@@ -72,7 +73,7 @@ fun TooltipOverlay(
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(MediaOverlay.Backdrop.copy(alpha = alpha * 0.5f))
+            .background(MediaOverlay.Backdrop.copy(alpha = alpha * BrandOpacity.Backdrop))
             .zIndex(10f)
     ) {
         AnimatedVisibility(
@@ -94,7 +95,7 @@ fun TooltipOverlay(
                     containerColor = MaterialTheme.colorScheme.surface
                 ),
                 elevation = CardDefaults.cardElevation(
-                    defaultElevation = 8.dp
+                    defaultElevation = BrandElevation.Large
                 )
             ) {
                 Column(
@@ -152,7 +153,7 @@ fun PulsatingHighlight(
             modifier = modifier
                 .clip(BrandShapes.PillShape)
                 .background(
-                    MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
+                    MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.Muted)
                 )
                 .padding(BrandSpacing.Related * scale)
         )

@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -20,7 +22,6 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.util.*
 import kotlin.math.max
@@ -246,13 +247,13 @@ private fun PerformanceTrendChart(trends: List<TrendPoint>) {
                     labels = trends.map { it.date.takeLast(5) }, // Show MM-DD
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp)
+                        .height(BrandDimensions.ChartHeight)
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp),
+                        .height(BrandDimensions.ChartHeight),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -397,7 +398,7 @@ private fun MethodDetailCard(
                     labels = performance.learningTrend.map { it.date.takeLast(5) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(80.dp)
+                        .height(BrandDimensions.ChartCompactHeight)
                 )
             }
         }
@@ -413,7 +414,7 @@ private fun OptimizationControls(
         shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = BrandOpacity.Muted)
         )
     ) {
         Column(
@@ -497,7 +498,7 @@ private fun MetricCard(
                 icon,
                 contentDescription = null,
                 tint = color,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(BrandDimensions.Icon)
             )
             Spacer(modifier = Modifier.height(BrandSpacing.Related))
             Text(
@@ -530,7 +531,7 @@ private fun LearningMetric(
             icon,
             contentDescription = null,
             tint = color,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(BrandDimensions.IconToolbar)
         )
         Spacer(modifier = Modifier.height(BrandSpacing.Related))
         Text(
@@ -610,7 +611,7 @@ private fun SimpleLineChart(
         
         val canvasWidth = size.width
         val canvasHeight = size.height
-        val padding = 40.dp.toPx()
+        val padding = BrandDimensions.ChartInset.toPx()
         
         val chartWidth = canvasWidth - padding * 2
         val chartHeight = canvasHeight - padding * 2
@@ -632,7 +633,7 @@ private fun SimpleLineChart(
                 color = primaryColor,
                 start = points[i],
                 end = points[i + 1],
-                strokeWidth = 3.dp.toPx()
+                strokeWidth = BrandDimensions.ChartStroke.toPx()
             )
         }
         
@@ -640,7 +641,7 @@ private fun SimpleLineChart(
         points.forEach { point ->
             drawCircle(
                 color = primaryColor,
-                radius = 4.dp.toPx(),
+                radius = BrandDimensions.ChartPointRadius.toPx(),
                 center = point
             )
         }

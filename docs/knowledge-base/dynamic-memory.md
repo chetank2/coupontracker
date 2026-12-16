@@ -9109,3 +9109,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added — BrandSpacing defines a four-dp scale with 4 dp label, 8 dp inline, 12 dp sibling, 16 dp inset, 20 dp gutter, 24 dp section and 32 dp major-group defaults. The Vault list owns its gaps. Loading and populated tickets share an inset. BrandStroke preserves thin widths. Run python3 scripts/check_compose_spacing.py to catch off-grid tokens and direct literal spacing, including multiline and conditional arguments.
 - Remaining prevention gap — A source check cannot infer grouping or catch every indirectly computed gap. Inspect nested surfaces, narrow layouts, large type and both themes on-device. No changes to extraction, persistence or automatic saving.
 - Evidence — Seven synthetic spacing probes, spacing and candidate invariant checks and whitespace checks passed. After a heap failure in OriginalCorpusMetamorphicTest, a Java 17 rerun with a temporary 2 GB test heap and one fork passed 1,679 tests with seven skipped and built both debug assemblies. Device acceptance remains separate.
+
+## 2026-12-16 · Compose design ownership, revision 2
+
+- Incident. CouponTracker screens could look inconsistent despite shared spacing.
+- First loss. Rendering code chose private dimensions, opacity and control variants after reading the Brand theme.
+- Root cause. Shared components lacked a surface navigation variant and a wrapping control group. Screen authors independently supplied presentation defaults.
+- Why missed. The original guard recognized fixed padding and gaps only. It ignored size, type, color, opacity and control ownership.
+- Prevention added. Brand dimensions and artwork roles now own geometry, with shared gutters, wrapping controls, button and chip reuse. The source guard checks literal styles, repeated controls and unused new roles. The Compose audit pins the content gutter, target, ticket stub and offer typography.
+- Evidence. Java 17 debug unit tests recorded 1686 tests, 7 skipped, zero failed. Both debug APK builds, the guard over 61 Compose files, candidate invariants and whitespace checks passed locally.
+- Remaining prevention gap. The scanner is lexical. It cannot prove visual consistency or understand every Kotlin expression. Independent rendered checks of narrow layouts, large text and both themes are still needed. Legacy XML and platform views are outside this revision. No extraction or save behavior changed.

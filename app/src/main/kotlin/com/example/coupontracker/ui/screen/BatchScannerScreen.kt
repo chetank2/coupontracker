@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.components.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -26,7 +27,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.rememberAsyncImagePainter
@@ -148,7 +148,7 @@ fun BatchScannerScreen(
             if (uiState.isSaving || uiState.saveFailed || uiState.saved) {
                 BatchSaveFeedback(uiState.isSaving, uiState.saveFailed) { navController.popBackStack() }
             } else {
-                Column(Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(rememberScrollState())) {
+                Column(Modifier.fillMaxWidth().heightIn(max = BrandDimensions.ListLimit).verticalScroll(rememberScrollState())) {
                     SharedFeedback(shared)
                     FileFeedback(choice) {
                         choice.open {
@@ -380,7 +380,7 @@ fun BatchScanningUnavailableWarning(
         Icon(
             imageVector = Icons.Default.Warning,
             contentDescription = null,
-            modifier = Modifier.size(80.dp),
+            modifier = Modifier.size(BrandDimensions.EmptyIllustration),
             tint = MaterialTheme.colorScheme.error
         )
         
@@ -473,7 +473,7 @@ fun EmptyBatchScannerView(
         Icon(
             imageVector = Icons.Default.Collections,
             contentDescription = null,
-            modifier = Modifier.size(100.dp),
+            modifier = Modifier.size(BrandDimensions.LargeIllustration),
             tint = MaterialTheme.colorScheme.primary
         )
 
@@ -591,7 +591,7 @@ fun ImageItem(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .height(120.dp),
+            .height(BrandDimensions.ThumbnailHeight),
         shape = BrandShapes.CardShape
     ) {
         Box(
@@ -632,7 +632,7 @@ fun ImageItem(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(BrandSpacing.Related)
-                    .size(32.dp)
+                    .size(BrandDimensions.IconTile)
                     .background(
                         color = MaterialTheme.colorScheme.surface,
                         shape = BrandShapes.PillShape
@@ -642,7 +642,7 @@ fun ImageItem(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Remove",
                     tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(16.dp)
+                    modifier = Modifier.size(BrandDimensions.IconSmall)
                 )
             }
 
@@ -757,7 +757,7 @@ fun CouponItem(
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
+                    .size(BrandDimensions.Shutter)
                     .clip(BrandShapes.Small)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
@@ -774,7 +774,7 @@ fun CouponItem(
                         contentDescription = null,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(32.dp),
+                            .size(BrandDimensions.IconTile),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
@@ -798,25 +798,25 @@ fun CouponItem(
                     Row {
                         IconButton(
                             onClick = onEdit,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(BrandDimensions.IconTile)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = "Edit",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(BrandDimensions.IconToolbar)
                             )
                         }
 
                         IconButton(
                             onClick = onRemove,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(BrandDimensions.IconTile)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "Remove",
                                 tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(BrandDimensions.IconToolbar)
                             )
                         }
                     }

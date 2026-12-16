@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.runtime.remember
 import com.example.coupontracker.ui.components.*
 import androidx.compose.foundation.rememberScrollState
@@ -38,7 +39,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
@@ -155,7 +155,7 @@ fun UnifiedUploadScreen(
             Icon(
                 imageVector = Icons.Default.Upload,
                 contentDescription = null,
-                modifier = Modifier.size(100.dp),
+                modifier = Modifier.size(BrandDimensions.LargeIllustration),
                 tint = MaterialTheme.colorScheme.primary
             )
             

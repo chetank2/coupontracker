@@ -1,5 +1,8 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandElevation
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.BrandStroke
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -15,7 +18,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.debug.ExtractionDebugSnapshot
 import com.example.coupontracker.debug.StageStatus
 import com.example.coupontracker.ui.theme.BrandColors
@@ -34,8 +36,8 @@ fun ExtractionDebugPanel(
         modifier = modifier.fillMaxWidth(),
         shape = BrandShapes.CardShape,
         color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 0.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+        tonalElevation = BrandElevation.None,
+        border = BorderStroke(BrandStroke.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = BrandOpacity.Muted))
     ) {
         Column(modifier = Modifier.padding(BrandSpacing.Sibling)) {
             val overallStatus = statusForScore(snapshot.overallScore)

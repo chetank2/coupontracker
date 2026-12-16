@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.MediaOverlay
+import com.example.coupontracker.ui.theme.PreviewSwatches
 import android.content.res.Configuration
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
@@ -49,7 +53,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandAnimationDuration
 import com.example.coupontracker.ui.theme.BrandColors
@@ -92,7 +95,7 @@ fun CouponCard(
     }
 
     Box(
-        modifier = modifier.fillMaxWidth().heightIn(min = 150.dp).scale(scale),
+        modifier = modifier.fillMaxWidth().heightIn(min = BrandDimensions.CardMinimum).scale(scale),
         propagateMinConstraints = true,
     ) {
         Box(
@@ -145,7 +148,7 @@ fun CouponCard(
                 drawRoundRect(
                     brush = BrandColors.SunsetGradient,
                     size = size,
-                    cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                    cornerRadius = CornerRadius(BrandDimensions.CardRadius.toPx(), BrandDimensions.CardRadius.toPx()),
                     style = Stroke(width = strokeWidth),
                 )
             }
@@ -179,7 +182,7 @@ private fun CouponCardContent(
                 Text(
                     text = model.brandInitial.uppercaseChar().toString(),
                     style = BrandTypography.LabelLarge,
-                    color = if (model.brandColor == null) colors.onSecondaryContainer else Color.White,
+                    color = if (model.brandColor == null) colors.onSecondaryContainer else MediaOverlay.OnScrim,
                 )
             }
             Column(modifier = Modifier.weight(1f)) {
@@ -291,13 +294,13 @@ private fun CouponCardSkeleton(headerAction: (@Composable () -> Unit)?) {
         ) {
             Box(
                 Modifier
-                    .size(width = 40.dp, height = 24.dp)
+                    .size(width = BrandDimensions.PlaceholderChipWidth, height = BrandDimensions.PlaceholderChipHeight)
                     .clip(BrandShapes.ExtraSmall)
                     .background(colors.surfaceVariant.copy(alpha = alpha)),
             )
             Box(
                 Modifier
-                    .height(18.dp)
+                    .height(BrandDimensions.LabelHeight)
                     .weight(1f)
                     .clip(BrandShapes.Small)
                     .background(colors.surfaceVariant.copy(alpha = alpha)),
@@ -307,7 +310,7 @@ private fun CouponCardSkeleton(headerAction: (@Composable () -> Unit)?) {
         Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)) {
             Box(
                 Modifier
-                    .height(58.dp)
+                    .height(BrandDimensions.PlaceholderOfferHeight)
                     .fillMaxWidth(0.56f)
                     .clip(BrandShapes.Small)
                     .background(colors.surfaceVariant.copy(alpha = alpha)),
@@ -315,15 +318,15 @@ private fun CouponCardSkeleton(headerAction: (@Composable () -> Unit)?) {
             Row(horizontalArrangement = Arrangement.SpaceBetween, modifier = Modifier.fillMaxWidth()) {
                 Box(
                     Modifier
-                        .height(34.dp)
+                        .height(BrandDimensions.PlaceholderRow)
                         .fillMaxWidth(0.38f)
                         .clip(BrandShapes.Small)
                         .background(colors.surfaceVariant.copy(alpha = alpha)),
                 )
                 Box(
                     Modifier
-                        .height(34.dp)
-                        .width(96.dp)
+                        .height(BrandDimensions.PlaceholderRow)
+                        .width(BrandDimensions.PlaceholderLabel)
                         .clip(BrandShapes.Small)
                         .background(colors.surfaceVariant.copy(alpha = alpha)),
                 )
@@ -337,11 +340,11 @@ private fun BoxScope.CouponWatermark(text: String, color: Color) {
     Text(
         text = text,
         style = BrandTypography.HeadlineLarge,
-        color = color.copy(alpha = 0.32f),
+        color = color.copy(alpha = BrandOpacity.CardOutline),
         modifier = Modifier
             .align(Alignment.Center)
             .rotate(-18f)
-            .alpha(0.78f),
+            .alpha(BrandOpacity.InactiveCard),
     )
 }
 
@@ -370,7 +373,7 @@ private fun Modifier.drawWithCacheCompat(color: Color): Modifier =
                 color = color,
                 topLeft = Offset.Zero,
                 size = size,
-                cornerRadius = CornerRadius(14.dp.toPx(), 14.dp.toPx()),
+                cornerRadius = CornerRadius(BrandDimensions.CardRadius.toPx(), BrandDimensions.CardRadius.toPx()),
                 style = stroke,
             )
         }
@@ -390,7 +393,7 @@ private fun CouponCardPreview() {
                 model = CouponCardModel(
                     brandName = "Domino's",
                     brandInitial = 'D',
-                    brandColor = Color(0xFF00D69E),
+                    brandColor = PreviewSwatches.Mint,
                     valueLabel = "50% OFF",
                     code = "PIZZA50",
                     expiresAt = "Jun 30",

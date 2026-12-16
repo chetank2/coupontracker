@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.expandVertically
@@ -45,7 +46,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.ui.theme.BrandSpacing
 import kotlinx.coroutines.launch
 
@@ -105,7 +105,7 @@ fun UnifiedCaptureBottomSheet(
                 Icon(
                     imageVector = Icons.Default.Camera,
                     contentDescription = null,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(BrandDimensions.Icon)
                 )
                 Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text(
@@ -247,7 +247,7 @@ private fun QuickOptionButton(
     ) {
         Box(
             modifier = Modifier
-                .size(48.dp)
+                .size(BrandDimensions.TouchTarget)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.secondary)
                 .padding(BrandSpacing.Sibling),

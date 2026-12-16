@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.material3.IconButtonDefaults
 import com.example.coupontracker.ui.components.*
 import android.content.Context
@@ -60,7 +61,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -273,7 +273,7 @@ fun ScannerScreen(
                                     Box(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(200.dp)
+                                            .height(BrandDimensions.Preview)
                                             .clip(BrandShapes.CouponCard)
                                     ) {
                                         AsyncImage(
@@ -536,7 +536,7 @@ private fun CameraView(onImageCaptured: (Uri) -> Unit, onCancel: () -> Unit) {
                     )
                 }
             },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(BrandSpacing.SurfaceInset).size(72.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(BrandSpacing.SurfaceInset).size(BrandDimensions.Shutter),
             containerColor = MaterialTheme.colorScheme.primary,
         ) {
             Icon(Icons.Default.Camera, "Take Photo", tint = MaterialTheme.colorScheme.onPrimary)

@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.modelsettings
 
+import com.example.coupontracker.ui.components.brandGutter
 import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.layout.*
@@ -104,7 +105,7 @@ fun LicenseGateScreen(
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BrandSpacing.ContentEdge),
+                .brandGutter(),
             shape = BrandShapes.Large,
             border = decorativeCardBorder(),
             color = MaterialTheme.colorScheme.surface
@@ -142,7 +143,7 @@ fun LicenseGateScreen(
             leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BrandSpacing.ContentEdge)
+                .brandGutter()
         )
 
         pageNotice?.let {
@@ -154,7 +155,7 @@ fun LicenseGateScreen(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BrandSpacing.ContentEdge),
+                .brandGutter(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(
@@ -186,7 +187,7 @@ fun LicenseGateScreen(
             leadingIcon = Icons.Default.Check,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BrandSpacing.ContentEdge)
+                .brandGutter()
         )
 
         persistenceError?.let { message ->
@@ -196,7 +197,7 @@ fun LicenseGateScreen(
                 style = BrandTypography.BodySmall,
                 color = MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = BrandSpacing.ContentEdge)
+                modifier = Modifier.brandGutter()
             )
         }
 
@@ -207,7 +208,7 @@ fun LicenseGateScreen(
             style = BrandTypography.BodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = BrandSpacing.ContentEdge)
+            modifier = Modifier.brandGutter()
         )
     }
 }

@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.details
 
+import com.example.coupontracker.ui.components.brandGutter
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.components.*
 import android.content.ClipData
 import android.content.ClipboardManager
@@ -31,7 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.example.coupontracker.ui.components.CouponSourcePreview
 import com.example.coupontracker.ui.components.ImagePreviewDialog
@@ -167,7 +170,7 @@ fun CouponDetailScreen(
                         modifier = Modifier.fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline)
-                            .heightIn(min = 52.dp),
+                            .heightIn(min = BrandDimensions.PrimaryAction),
                     )
                 }
             }
@@ -255,7 +258,7 @@ private fun CouponDetailContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = BrandSpacing.ContentEdge)
+            .brandGutter()
     ) {
         val discountText = remember(coupon.description) {
             coupon.getCashbackDisplayText().takeIf { it.isNotBlank() }
@@ -324,7 +327,7 @@ private fun CouponDetailContent(
         }
 
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.CompactRow),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
@@ -463,11 +466,11 @@ internal fun CouponOfferTicket(coupon: Coupon, offer: String, discount: String?,
                 contentDescription = null,
                 modifier = Modifier.align(Alignment.TopEnd)
                     .wrapContentSize(Alignment.TopEnd, unbounded = true)
-                    .size(350.dp, 194.dp),
+                    .size(BrandDimensions.ArtworkWidth, BrandDimensions.DetailArtworkHeight),
             )
         }
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 166.dp).padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.SurfaceInset),
+            modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.DetailBody).padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.SurfaceInset),
             verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             Row(
@@ -563,14 +566,14 @@ private fun ReviewInfoRow(
         Icon(
             imageVector = icon,
             contentDescription = null,
-            modifier = Modifier.size(18.dp),
+            modifier = Modifier.size(BrandDimensions.IconAction),
             tint = MaterialTheme.colorScheme.onSurfaceVariant
         )
         Text(
             text = label,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(104.dp)
+            modifier = Modifier.width(BrandDimensions.DetailActionWidth)
         )
         Text(
             text = value,
@@ -592,7 +595,7 @@ private fun CouponReminderControls(
     } == true
 
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.TouchTarget),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
@@ -676,8 +679,8 @@ private fun CleanupStatusCard(
         ) {
             if (isRunning) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp
+                    modifier = Modifier.size(BrandDimensions.IconToolbar),
+                    strokeWidth = BrandStroke.Selected
                 )
             } else {
                 Icon(
@@ -894,7 +897,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                 imageVector = statusIcon,
                                 contentDescription = null,
                                 tint = statusColor,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(BrandDimensions.IconAction)
                             )
 
                             Spacer(modifier = Modifier.width(BrandSpacing.Related))
@@ -920,7 +923,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                 Column(
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+                    Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = BrandOpacity.Subtle))
 
                     Column(
                         modifier = Modifier
@@ -944,10 +947,10 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                     progress = progress,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
+                                        .height(BrandDimensions.ProgressHeight)
                                         .clip(BrandShapes.PillShape),
                                     color = statusColor,
-                                    trackColor = statusColor.copy(alpha = 0.16f)
+                                    trackColor = statusColor.copy(alpha = BrandOpacity.Track)
                                 )
 
                                 Spacer(modifier = Modifier.height(BrandSpacing.Related))
@@ -973,7 +976,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                         if (!insights.telemetryAvailable) {
                             Surface(
                                 shape = BrandShapes.CardShape,
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = BrandOpacity.MetricBackground)
                             ) {
                                 Text(
                                     text = "Telemetry hasn't been reported yet. Showing an estimated score based on the captured fields.",
@@ -1010,11 +1013,11 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                 Surface(
                                     shape = CircleShape,
                                     color = if (metric.isAchieved) {
-                                        metricColor.copy(alpha = 0.15f)
+                                        metricColor.copy(alpha = BrandOpacity.Subtle)
                                     } else {
                                         MaterialTheme.colorScheme.surface
                                     },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.size(BrandDimensions.IconLarge)
                                 ) {
                                     Icon(
                                         imageVector = metric.icon,

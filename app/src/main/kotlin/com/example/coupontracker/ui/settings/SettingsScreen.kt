@@ -1,5 +1,10 @@
 package com.example.coupontracker.ui.settings
 
+import com.example.coupontracker.ui.components.BrandButtonTier
+import com.example.coupontracker.ui.components.BrandButton
+import com.example.coupontracker.ui.components.BrandIconButton
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
 import com.example.coupontracker.ui.components.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
@@ -31,7 +36,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavController
@@ -111,7 +115,7 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
             SettingsPanel {
                 val checked = settings.notificationsEnabled && permissionGranted
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
+                    modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.SettingsRow)
                         .toggleable(checked, role = Role.Switch, onValueChange = { enabled ->
                             permissionGranted = hasNotificationPermission(context)
                             if (enabled && !permissionGranted) {
@@ -284,21 +288,13 @@ internal fun SettingsPage(
                     )
                 },
                 navigationIcon = {
-                    FilledTonalIconButton(
+                    BrandIconButton(
+                        painter = painterResource(R.drawable.ticket_wallet_back),
+                        contentDescription = stringResource(R.string.content_back),
                         onClick = onBack,
                         modifier = Modifier.padding(start = BrandSpacing.Medium),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = colors.surface,
-                            contentColor = colors.onSurface,
-                        ),
-                        shape = BrandShapes.PillShape,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ticket_wallet_back),
-                            contentDescription = stringResource(R.string.content_back),
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
+                        onSurface = true,
+                    )
                 },
                 actions = actions,
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -348,22 +344,22 @@ private fun SettingsPanel(content: @Composable ColumnScope.() -> Unit) {
 private fun SettingsLinkRow(title: String, subtitle: String, icon: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick)
+        modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.SettingsLink).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
         horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size(32.dp).background(colors.secondaryContainer, BrandShapes.Small),
+            modifier = Modifier.size(BrandDimensions.IconTile).background(colors.secondaryContainer, BrandShapes.Small),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(icon), null, Modifier.size(19.dp), tint = colors.onSecondaryContainer)
+            Icon(painterResource(icon), null, Modifier.size(BrandDimensions.IconNavigation), tint = colors.onSecondaryContainer)
         }
         SettingsRowText(title, subtitle, Modifier.weight(1f))
         Icon(
             painterResource(R.drawable.ticket_wallet_settings_right),
             contentDescription = null,
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier.size(BrandDimensions.IconChevron),
             tint = colors.onSurfaceVariant,
         )
     }
@@ -426,7 +422,7 @@ private fun SettingsRow(
 private fun SettingsDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(start = BrandSpacing.Medium),
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
+        color = MaterialTheme.colorScheme.outline.copy(alpha = BrandOpacity.Secondary),
         thickness = BrandStroke.Hairline,
     )
 }
@@ -554,21 +550,21 @@ internal fun VisionModelPanel(
                     role = Role.Switch,
                     enabled = idle && status.ready,
                     onValueChange = onEnabled,
-                ).heightIn(min = 48.dp),
+                ).heightIn(min = BrandDimensions.TouchTarget),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Use Gemma for image checks", Modifier.weight(1f), style = BrandTypography.BodyMedium)
                 Switch(checked = status == VisionStatus.ENABLED, onCheckedChange = null, enabled = idle && status.ready)
             }
-            OutlinedButton(onClick = onCheck, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Check") }
+            BrandButton("Check", onClick = onCheck, enabled = idle, modifier = Modifier.fillMaxWidth(), tier = BrandButtonTier.Secondary)
             TextButton(
                 onClick = onRemove, enabled = idle,
                 colors = ButtonDefaults.textButtonColors(contentColor = BrandColors.Error),
             ) { Text("Remove") }
         } else {
             Text("The download is about 3.1 GB. Check the provider’s terms before downloading.", style = BrandTypography.BodySmall)
-            Button(onClick = onDownload, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Download Gemma Vision") }
-            OutlinedButton(onClick = onFiles, enabled = idle, modifier = Modifier.fillMaxWidth()) { Text("Import .task or setup zip") }
+            BrandButton("Download Gemma Vision", onClick = onDownload, enabled = idle, modifier = Modifier.fillMaxWidth())
+            BrandButton("Import .task or setup zip", onClick = onFiles, enabled = idle, modifier = Modifier.fillMaxWidth(), tier = BrandButtonTier.Secondary)
             TextButton(onClick = onPage, enabled = idle) { Text("Open Gemma model page") }
         }
     }
@@ -659,14 +655,14 @@ private fun BackupRestoreCard(
                 ) {
                     if (backupState is SettingsViewModel.BackupState.Exporting) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
+                            modifier = Modifier.size(BrandDimensions.IconSmall),
+                            strokeWidth = BrandStroke.Selected
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.FileUpload,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(BrandDimensions.IconAction)
                         )
                     }
                     Spacer(modifier = Modifier.width(BrandSpacing.Related))
@@ -683,15 +679,15 @@ private fun BackupRestoreCard(
                 ) {
                     if (backupState is SettingsViewModel.BackupState.Importing) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(BrandDimensions.IconSmall),
+                            strokeWidth = BrandStroke.Selected,
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.FileDownload,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(BrandDimensions.IconAction)
                         )
                     }
                     Spacer(modifier = Modifier.width(BrandSpacing.Related))
@@ -713,7 +709,7 @@ private fun BackupRestoreCard(
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(BrandDimensions.IconAction)
                 )
                 Spacer(modifier = Modifier.width(BrandSpacing.Related))
                 Text("Create encrypted backup")
@@ -729,7 +725,7 @@ private fun BackupRestoreCard(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(BrandDimensions.IconTiny)
                 )
                 Spacer(modifier = Modifier.width(BrandSpacing.Related))
                 Text(

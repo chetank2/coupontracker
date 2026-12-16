@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
@@ -18,7 +19,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -39,7 +39,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.coupontracker.R
@@ -128,7 +127,7 @@ fun UnifiedCouponForm(
                 label = if (stackedFields && (reviewContent != null || beforeFields == null)) stringResource(R.string.ticket_wallet_form_offer)
                     else "Description",
                 placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_offer_placeholder) else null,
-                modifier = Modifier.fillMaxWidth().heightIn(min = if (reviewContent != null) 102.dp else 0.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = if (reviewContent != null) BrandDimensions.OfferField else BrandDimensions.None),
                 singleLine = false,
                 contained = stackedFields,
             )
@@ -216,7 +215,7 @@ fun UnifiedCouponForm(
                 onClick = { showOptions = !showOptions },
                 compact = true,
                 tier = BrandButtonTier.Tertiary,
-                modifier = Modifier.heightIn(min = 48.dp),
+                modifier = Modifier.heightIn(min = BrandDimensions.TouchTarget),
             )
             if (showOptions) {
                 if (reviewContent != null) categoryField()
@@ -307,7 +306,7 @@ internal fun CouponTaskFormSaveBar(text: String, isSaving: Boolean, enabled: Boo
             leadingPainter = painterResource(R.drawable.ticket_wallet_check),
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
                 .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.ExtraSmall)
-                .heightIn(min = 52.dp),
+                .heightIn(min = BrandDimensions.PrimaryAction),
         )
     }
 }
@@ -326,7 +325,7 @@ internal fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean
     val colors = MaterialTheme.colorScheme
     Surface(
         onClick = onClick,
-        modifier = modifier.heightIn(min = 62.dp),
+        modifier = modifier.heightIn(min = BrandDimensions.FormField),
         shape = BrandShapes.InputShape,
         color = colors.surface,
         contentColor = colors.onSurface,
@@ -358,7 +357,7 @@ internal fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean
 @Composable
 private fun CouponFormImage(uri: Uri) {
     Card(
-        modifier = Modifier.fillMaxWidth().height(200.dp),
+        modifier = Modifier.fillMaxWidth().height(BrandDimensions.Preview),
         shape = BrandShapes.CardShapeSmall,
     ) {
         AsyncImage(
@@ -402,9 +401,9 @@ private fun CouponFormSection(title: String, panel: Boolean, content: @Composabl
 private fun ReadingAction(field: CandidateFieldReview?, text: String, saving: Boolean, use: ((String) -> Unit)?) {
     if (field?.label != FieldReviewLabel.CHECK_THIS || text.isNotEmpty() || saving || use == null) return
     val reading = field.suggestion?.takeIf { it.isNotBlank() } ?: return
-    FilterChip(
+    BrandFilterChip(
         selected = false,
         onClick = { use(reading) },
-        label = { Text("Use reading · $reading") }
+        label = "Use reading · $reading"
     )
 }

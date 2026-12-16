@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.home
 
+import com.example.coupontracker.ui.components.brandGutter
+import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.domain.usecase.RemainingArea
 import com.example.coupontracker.ui.components.CouponCropSelection
 import com.example.coupontracker.ui.components.FittedCouponSourceImage
@@ -44,7 +46,6 @@ import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -87,7 +88,6 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -185,7 +185,7 @@ fun HomeScreen(
                         modifier = Modifier.fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline)
-                            .heightIn(min = 52.dp),
+                            .heightIn(min = BrandDimensions.PrimaryAction),
                     )
                 }
             }
@@ -333,7 +333,7 @@ fun HomeScreen(
                 val filterHighlights: @Composable () -> Unit = {
                     FilterHighlightsBanner(
                         modifier = if (!showActive && coupons.isNotEmpty()) Modifier else
-                            Modifier.padding(horizontal = BrandSpacing.ContentEdge).padding(bottom = BrandSpacing.Sibling),
+                            Modifier.brandGutter().padding(bottom = BrandSpacing.Sibling),
                         filterState = filters.filterState,
                         searchQuery = if (searching) "" else searchQuery,
                         onClearStore = { store ->
@@ -401,7 +401,7 @@ fun HomeScreen(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = BrandSpacing.ContentEdge),
+                            .brandGutter(),
                         ticketWallet = true,
                         couponKey = { coupons[it].id },
                         beforeCoupons = when {
@@ -540,7 +540,7 @@ internal fun HomeLifecycleTabs(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = BrandSpacing.ContentEdge)
+            .brandGutter()
             .selectableGroup(),
         horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
@@ -548,7 +548,7 @@ internal fun HomeLifecycleTabs(
             val isSelected = selected == tab
             Box(
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
+                    .heightIn(min = BrandDimensions.TouchTarget)
                     .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelected(tab) }),
                 contentAlignment = Alignment.Center,
             ) {
@@ -607,7 +607,7 @@ private fun RemainingAreaDialog(area: RemainingArea, onDismiss: () -> Unit, onCo
                 Text(stringResource(R.string.queue_area_explanation))
                 FittedCouponSourceImage(
                     area.source.normalizedUri, stringResource(R.string.queue_area_title), selection,
-                    modifier = Modifier.fillMaxWidth().height(240.dp),
+                    modifier = Modifier.fillMaxWidth().height(BrandDimensions.ExpandedPreview),
                     onHighlightReady = { ready = it }
                 )
             }
@@ -737,7 +737,7 @@ internal fun CandidateSessionCard(
                     session.sourceUri?.takeIf(String::isNotBlank)?.let { source ->
                         AsyncImage(
                             model = source, contentDescription = null,
-                            modifier = Modifier.size(60.dp).clip(BrandShapes.Small), contentScale = ContentScale.Fit,
+                            modifier = Modifier.size(BrandDimensions.Thumbnail).clip(BrandShapes.Small), contentScale = ContentScale.Fit,
                         )
                     }
                 }
@@ -771,18 +771,18 @@ internal fun CandidateSessionCard(
             verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related),
         ) {
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.FilterHeight),
                 horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(32.dp).background(colors.secondaryContainer, CircleShape),
+                    Modifier.size(BrandDimensions.IconTile).background(colors.secondaryContainer, CircleShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         painterResource(R.drawable.ticket_wallet_vault_clock),
                         contentDescription = null,
-                        modifier = Modifier.size(19.dp),
+                        modifier = Modifier.size(BrandDimensions.IconNavigation),
                         tint = colors.onSecondaryContainer,
                     )
                 }
@@ -791,7 +791,7 @@ internal fun CandidateSessionCard(
                     AsyncImage(
                         model = source,
                         contentDescription = null,
-                        modifier = Modifier.size(34.dp).clip(BrandShapes.Small),
+                        modifier = Modifier.size(BrandDimensions.BrandMark).clip(BrandShapes.Small),
                         contentScale = ContentScale.Fit,
                     )
                 }
@@ -878,7 +878,7 @@ internal fun VaultHeader(
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
                     if (LocalDensity.current.fontScale <= 1.2f) {
-                        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(34.dp).clip(CircleShape))
+                        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(BrandDimensions.BrandMark).clip(CircleShape))
                     }
                     Text(stringResource(R.string.ticket_wallet_vault), style = title)
                 }
@@ -898,13 +898,13 @@ internal fun VaultHeader(
                     imageVector = Icons.Default.Search,
                     contentDescription = stringResource(R.string.ticket_wallet_search),
                     onClick = search.open,
-                    modifier = Modifier.size(48.dp),
+                    modifier = Modifier.size(BrandDimensions.TouchTarget),
                 )
                 if (selected != HomeLifecycleTab.IN_QUEUE) {
-                    IconButton(onClick = onFilters, modifier = Modifier.size(48.dp)) {
+                    IconButton(onClick = onFilters, modifier = Modifier.size(BrandDimensions.TouchTarget)) {
                         Icon(
                             painterResource(R.drawable.ticket_wallet_vault_filter),
-                            stringResource(R.string.ticket_wallet_filters), Modifier.size(20.dp),
+                            stringResource(R.string.ticket_wallet_filters), Modifier.size(BrandDimensions.IconToolbar),
                             tint = if (filtered) colors.primary else colors.onSurfaceVariant,
                         )
                     }
@@ -955,18 +955,18 @@ private fun VaultSearchField(
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth().padding(horizontal = BrandSpacing.ContentEdge),
+        modifier = modifier.fillMaxWidth().brandGutter(),
         singleLine = true,
         shape = BrandShapes.InputShape,
         placeholder = { Text(stringResource(R.string.ticket_wallet_search), style = BrandTypography.BodyMedium) },
-        leadingIcon = { Icon(painterResource(R.drawable.ticket_wallet_vault_search), null, Modifier.size(17.dp)) },
+        leadingIcon = { Icon(painterResource(R.drawable.ticket_wallet_vault_search), null, Modifier.size(BrandDimensions.IconInline)) },
         trailingIcon = {
             if (query.isNotEmpty()) {
                 IconButton(onClick = { onQueryChange("") }) {
                     Icon(
                         painterResource(R.drawable.ticket_wallet_vault_search_clear),
                         stringResource(R.string.ticket_wallet_clear_search),
-                        Modifier.size(17.dp),
+                        Modifier.size(BrandDimensions.IconInline),
                     )
                 }
             }
@@ -984,7 +984,7 @@ private fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFi
     val colors = MaterialTheme.colorScheme
     val filterColor = if (hasActiveFilters) colors.primary else colors.onSurfaceVariant
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = BrandSpacing.ContentEdge),
+        modifier = Modifier.fillMaxWidth().brandGutter(),
         horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -997,7 +997,7 @@ private fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFi
             Icon(
                 painterResource(R.drawable.ticket_wallet_vault_search_filter),
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(BrandDimensions.IconSmall),
                 tint = filterColor,
             )
             Spacer(Modifier.width(BrandSpacing.Inline))
@@ -1053,35 +1053,35 @@ private fun FilterHighlightsBanner(
 
         Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
             if (searchQuery.isNotBlank()) {
-                FilterChip(label = "Search: $searchQuery", onClear = onClearSearch)
+                AppliedFilterChip(label = "Search: $searchQuery", onClear = onClearSearch)
             }
 
             filterState.selectedStores.forEach { store ->
-                FilterChip(label = store, onClear = { onClearStore(store) })
+                AppliedFilterChip(label = store, onClear = { onClearStore(store) })
             }
 
             filterState.selectedCategories.forEach { category ->
-                FilterChip(label = category, onClear = { onClearCategory(category) })
+                AppliedFilterChip(label = category, onClear = { onClearCategory(category) })
             }
 
             if (filterState.status != CouponStatusFilter.ALL) {
-                FilterChip(label = "Status: ${filterState.status.displayName}", onClear = onClearStatus)
+                AppliedFilterChip(label = "Status: ${filterState.status.displayName}", onClear = onClearStatus)
             }
 
             if (filterState.minValue != null || filterState.maxValue != null) {
                 val label = "Value: ${filterState.minValue?.toString() ?: "0"} – ${filterState.maxValue?.toString() ?: "∞"}"
-                FilterChip(label = label, onClear = onClearValueRange)
+                AppliedFilterChip(label = label, onClear = onClearValueRange)
             }
 
             if (filterState.expiryRange != ExpiryRange.ALL) {
-                FilterChip(label = "Expiry: ${filterState.expiryRange.displayName}", onClear = onClearExpiry)
+                AppliedFilterChip(label = "Expiry: ${filterState.expiryRange.displayName}", onClear = onClearExpiry)
             }
         }
     }
 }
 
 @Composable
-private fun FilterChip(
+private fun AppliedFilterChip(
     label: String,
     onClear: () -> Unit
 ) {
@@ -1257,7 +1257,7 @@ internal fun VaultEmptyState(
             stringResource(help), style = BrandTypography.BodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
         )
-        if (hasQuery) Button(onClick = clearQuery) { Text(stringResource(R.string.ticket_wallet_clear_search)) }
+        if (hasQuery) BrandButton(stringResource(R.string.ticket_wallet_clear_search), onClick = clearQuery)
         if (filtered) TextButton(onClick = clearFilters) { Text(stringResource(R.string.filter_clear)) }
     }
 }

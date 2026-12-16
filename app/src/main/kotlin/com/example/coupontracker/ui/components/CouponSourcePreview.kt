@@ -1,5 +1,8 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.MediaOverlay
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.aspectRatio
@@ -48,7 +51,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.example.coupontracker.R
@@ -132,15 +134,15 @@ fun CouponSourcePreview(
             Box {
                 FittedCouponSourceImage(imageUri, label, selection, Modifier.fillMaxSize(), fitWidth = width)
                 Row(Modifier.align(Alignment.TopEnd).padding(BrandSpacing.Related)) {
-                    val buttons = IconButtonDefaults.iconButtonColors(containerColor = colors.surface.copy(alpha = 0.94f))
+                    val buttons = IconButtonDefaults.iconButtonColors(containerColor = colors.surface.copy(alpha = BrandOpacity.ImageControl))
                     IconButton(onClick = { showViewer = true }, colors = buttons) {
-                        Icon(Icons.Outlined.OpenInFull, openImage, Modifier.size(18.dp))
+                        Icon(Icons.Outlined.OpenInFull, openImage, Modifier.size(BrandDimensions.IconAction))
                     }
                     IconButton(onClick = { width = !width }, colors = buttons) {
                         Icon(
                             if (width) Icons.Outlined.FitScreen else Icons.Outlined.SwapHoriz,
                             stringResource(if (width) R.string.review_fit_height else R.string.review_fit_width),
-                            Modifier.size(22.dp)
+                            Modifier.size(BrandDimensions.IconFit)
                         )
                     }
                 }
@@ -163,7 +165,7 @@ fun CouponSourcePreview(
                 Text(label, modifier = Modifier.weight(1f).clearAndSetSemantics {}, style = BrandTypography.LabelLarge)
                 Icon(Icons.Outlined.OpenInFull, null, Modifier.size(BrandSpacing.Medium), tint = colors.onSurfaceVariant)
             }
-            FittedCouponSourceImage(imageUri, label, selection, Modifier.fillMaxWidth().height(192.dp))
+            FittedCouponSourceImage(imageUri, label, selection, Modifier.fillMaxWidth().height(BrandDimensions.SourcePreview))
         }
     }
     if (showViewer) {
@@ -232,8 +234,8 @@ internal fun FittedCouponSourceImage(
                     if (selection != null) {
                         Canvas(Modifier.fillMaxSize()) {
                             val bounds = selection.fit(imageSize, size, layoutDirection) ?: return@Canvas
-                            drawRect(Color.Black, bounds.topLeft, bounds.size, style = Stroke(4.dp.toPx()))
-                            drawRect(Color.White, bounds.topLeft, bounds.size, style = Stroke(2.dp.toPx()))
+                            drawRect(MediaOverlay.Backdrop, bounds.topLeft, bounds.size, style = Stroke(BrandDimensions.GuideStroke.toPx()))
+                            drawRect(MediaOverlay.OnScrim, bounds.topLeft, bounds.size, style = Stroke(BrandStroke.Selected.toPx()))
                         }
                     }
                 }

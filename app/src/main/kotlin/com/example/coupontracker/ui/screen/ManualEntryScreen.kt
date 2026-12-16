@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.brandGutter
 import android.widget.Toast
 import androidx.compose.foundation.layout.*
 import androidx.compose.material3.LinearProgressIndicator
@@ -115,7 +116,7 @@ fun ManualEntryScreen(
             isSaving = uiState.isSaving,
             error = uiState.error,
             modifier = Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(paddingValues)
-                .padding(horizontal = BrandSpacing.ContentEdge)
+                .brandGutter()
                 .padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Small),
             stackedFields = true,
             introText = stringResource(R.string.ticket_wallet_form_manual_intro),

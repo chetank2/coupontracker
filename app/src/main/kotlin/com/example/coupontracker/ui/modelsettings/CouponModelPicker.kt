@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.modelsettings
 
+import com.example.coupontracker.ui.components.BrandButton
+import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Switch
@@ -9,7 +11,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.model.VisionCapability
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -115,9 +116,7 @@ internal fun TextModelPanel(
                     label = { Text("SHA-256 (optional)") },
                     shape = BrandShapes.InputShape, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                Button(onClick = onFiles, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
-                    Text("Import from Files")
-                }
+                BrandButton("Import from Files", onClick = onFiles, enabled = enabled, modifier = Modifier.fillMaxWidth())
                 OutlinedTextField(
                     value = address, onValueChange = { address = it }, enabled = enabled,
                     label = { Text("Public model link") },
@@ -211,7 +210,7 @@ internal fun VisionModelPicker(viewModel: ModelImportViewModel) {
                 Column(full.selectableGroup()) {
                     VisionCapability.entries.forEach { option ->
                         Row(
-                            full.heightIn(min = 48.dp).selectable(role == option, enabled = idle, role = Role.RadioButton,
+                            full.heightIn(min = BrandDimensions.TouchTarget).selectable(role == option, enabled = idle, role = Role.RadioButton,
                                 onClick = { role = option }),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)

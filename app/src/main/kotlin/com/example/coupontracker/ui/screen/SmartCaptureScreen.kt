@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandStroke
 import androidx.activity.compose.BackHandler
 import com.example.coupontracker.ui.components.*
 import android.annotation.SuppressLint
@@ -45,7 +47,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -195,7 +196,7 @@ fun SmartCaptureScreen(
                     Box(contentAlignment = Alignment.Center) {
                         if (showCaptureTooltip) {
                             PulsatingHighlight(
-                                modifier = Modifier.size(90.dp),
+                                modifier = Modifier.size(BrandDimensions.ScanIndicator),
                                 visible = true
                             )
                         }
@@ -264,9 +265,9 @@ fun SmartCaptureScreen(
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(250.dp)
+                                .size(BrandDimensions.ScanFrame)
                                 .border(
-                                    width = 2.dp,
+                                    width = BrandStroke.Selected,
                                     color = when (uiState.detectedMode) {
                                         CaptureMode.QR_CODE -> BrandColors.Success
                                         CaptureMode.MULTIPLE_COUPONS -> BrandColors.Warning
@@ -274,7 +275,7 @@ fun SmartCaptureScreen(
                                     },
                                     shape = BrandShapes.CardShape
                                 )
-                                .border(4.dp, BrandColors.Surface, BrandShapes.CardShape)
+                                .border(BrandDimensions.GuideStroke, BrandColors.Surface, BrandShapes.CardShape)
                         )
                     }
                 }
@@ -295,7 +296,7 @@ private fun QuickModeButton(
         IconButton(
             onClick = onClick,
             modifier = Modifier
-                .size(48.dp)
+                .size(BrandDimensions.TouchTarget)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.secondaryContainer)
         ) {
@@ -331,7 +332,7 @@ private fun CaptureButton(
             onClick = onClick,
             enabled = !isProcessing,
             modifier = Modifier
-                .size(72.dp)
+                .size(BrandDimensions.Shutter)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary)
                 .padding(BrandSpacing.SurfaceInset)
@@ -339,14 +340,14 @@ private fun CaptureButton(
             if (isProcessing) {
                 CircularProgressIndicator(
                     color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(BrandDimensions.IconLarge)
                 )
             } else {
                 Icon(
                     imageVector = Icons.Default.Camera,
                     contentDescription = "Capture",
                     tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(36.dp)
+                    modifier = Modifier.size(BrandDimensions.IconLarge)
                 )
             }
         }

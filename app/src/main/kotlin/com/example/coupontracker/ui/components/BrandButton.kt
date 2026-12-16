@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandOpacity
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -59,8 +60,8 @@ fun BrandButton(
             colors = ButtonDefaults.buttonColors(
                 containerColor = colors.primary,
                 contentColor = colors.onPrimary,
-                disabledContainerColor = colors.onSurface.copy(alpha = 0.12f),
-                disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
+                disabledContainerColor = colors.onSurface.copy(alpha = BrandOpacity.DisabledContainer),
+                disabledContentColor = colors.onSurface.copy(alpha = BrandOpacity.DisabledContent),
             ),
             contentPadding = padding,
         ) { BrandButtonContent(text, leadingIcon, leadingPainter) }
@@ -71,11 +72,11 @@ fun BrandButton(
             shape = BrandShapes.ButtonShape,
             border = BorderStroke(
                 BrandStroke.Hairline,
-                if (enabled) colors.outline else colors.onSurface.copy(alpha = 0.12f),
+                if (enabled) colors.outline else colors.onSurface.copy(alpha = BrandOpacity.DisabledContainer),
             ),
             colors = ButtonDefaults.outlinedButtonColors(
                 contentColor = colors.onSurface,
-                disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
+                disabledContentColor = colors.onSurface.copy(alpha = BrandOpacity.DisabledContent),
             ),
             contentPadding = padding,
         ) { BrandButtonContent(text, leadingIcon, leadingPainter) }
@@ -86,7 +87,7 @@ fun BrandButton(
             shape = BrandShapes.ButtonShape,
             colors = ButtonDefaults.textButtonColors(
                 contentColor = colors.primary,
-                disabledContentColor = colors.onSurface.copy(alpha = 0.38f),
+                disabledContentColor = colors.onSurface.copy(alpha = BrandOpacity.DisabledContent),
             ),
             contentPadding = padding,
         ) { BrandButtonContent(text, leadingIcon, leadingPainter) }

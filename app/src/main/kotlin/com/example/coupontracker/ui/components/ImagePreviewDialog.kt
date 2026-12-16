@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandStroke
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
@@ -52,7 +54,6 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
@@ -182,7 +183,7 @@ fun ImagePreviewDialog(
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
-                        .size(48.dp)
+                        .size(BrandDimensions.TouchTarget)
                         .background(MediaOverlay.Scrim, shape = CircleShape)
                 ) {
                     Icon(
@@ -197,7 +198,7 @@ fun ImagePreviewDialog(
                     IconButton(
                         onClick = onShare,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(BrandDimensions.TouchTarget)
                             .background(MediaOverlay.Scrim, shape = CircleShape)
                     ) {
                         Icon(
@@ -221,7 +222,7 @@ fun ImagePreviewDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = BrandSpacing.Major, vertical = BrandSpacing.Inline)
-                        .height(2.dp),
+                        .height(BrandStroke.Selected),
                     color = MediaOverlay.OnScrim,
                     trackColor = BrandColors.Dark.Divider
                 )
@@ -244,7 +245,7 @@ fun ImagePreviewDialog(
                             }
                         },
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(BrandDimensions.TouchTarget)
                             .background(MediaOverlay.Scrim, shape = CircleShape)
                     ) {
                         Icon(
@@ -263,7 +264,7 @@ fun ImagePreviewDialog(
                             doubleTapScale = false
                         },
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(BrandDimensions.TouchTarget)
                             .background(MediaOverlay.Scrim, shape = CircleShape)
                     ) {
                         Icon(
@@ -282,7 +283,7 @@ fun ImagePreviewDialog(
                             }
                         },
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(BrandDimensions.TouchTarget)
                             .background(MediaOverlay.Scrim, shape = CircleShape)
                     ) {
                         Icon(

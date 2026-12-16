@@ -1,5 +1,8 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.BrandButtonTier
+import com.example.coupontracker.ui.components.brandGutter
+import com.example.coupontracker.ui.theme.BrandDimensions
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -18,12 +21,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.TextButton
@@ -52,7 +53,6 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -303,7 +303,7 @@ fun CouponFormScreen(
                             leadingPainter = painterResource(R.drawable.ticket_wallet_check),
                             modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
                                 .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.ExtraSmall)
-                                .heightIn(min = 52.dp),
+                                .heightIn(min = BrandDimensions.PrimaryAction),
                         )
                     }
                 }
@@ -439,7 +439,7 @@ fun CouponFormScreen(
                     stackedFields = isEditing || savedUpload || ticketWalletReview,
                     modifier = Modifier.fillMaxSize().padding(paddingValues)
                         .then(if (ticketWalletReview || isEditing) Modifier.consumeWindowInsets(paddingValues) else Modifier)
-                        .padding(horizontal = BrandSpacing.ContentEdge)
+                        .brandGutter()
                         .then(
                             when {
                                 ticketWalletReview -> Modifier.padding(top = BrandSpacing.Small)
@@ -518,7 +518,7 @@ private fun CandidateStatusPanel(
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(240.dp)
+                    .height(BrandDimensions.ExpandedPreview)
             )
         }
         Spacer(modifier = Modifier.height(BrandSpacing.Section))
@@ -526,12 +526,8 @@ private fun CandidateStatusPanel(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
         ) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
-                Text("Back")
-            }
-            Button(onClick = onAction, modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.gallery_enter_manually))
-            }
+            BrandButton("Back", onClick = onBack, modifier = Modifier.weight(1f), tier = BrandButtonTier.Secondary)
+            BrandButton(stringResource(R.string.gallery_enter_manually), onClick = onAction, modifier = Modifier.weight(1f))
         }
     }
 }

@@ -61,7 +61,7 @@ internal fun ScreenMessage(
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium)
-            if (onAction != null) Button(onClick = onAction) { Text(action) }
+            if (onAction != null) BrandButton(action, onClick = onAction)
             if (onSecondary != null) TextButton(onClick = onSecondary) { Text(secondary) }
         }
     }

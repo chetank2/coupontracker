@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.brandGutter
 import com.example.coupontracker.ui.components.*
 import kotlinx.coroutines.flow.flow
 import androidx.compose.foundation.layout.Arrangement
@@ -95,7 +96,7 @@ fun AnalyticsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .padding(horizontal = BrandSpacing.ContentEdge),
+                    .brandGutter(),
                 verticalArrangement = Arrangement.spacedBy(BrandSpacing.Section)
             ) {
                 item {

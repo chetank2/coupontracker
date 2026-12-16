@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
 import android.content.res.Configuration
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -27,7 +29,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandStroke
@@ -58,10 +59,10 @@ fun BrandTextField(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val colors = MaterialTheme.colorScheme
     val focused = enabled && isFocused
-    val disabledContent = colors.onSurface.copy(alpha = 0.38f)
+    val disabledContent = colors.onSurface.copy(alpha = BrandOpacity.DisabledContent)
     val labelColor = if (enabled) colors.onSurfaceVariant else disabledContent
     val borderColor = when {
-        !enabled -> colors.onSurface.copy(alpha = 0.12f)
+        !enabled -> colors.onSurface.copy(alpha = BrandOpacity.DisabledContainer)
         focused -> colors.primary
         contained -> colors.outlineVariant
         else -> colors.outline
@@ -79,7 +80,7 @@ fun BrandTextField(
                 vertical = if (contained) BrandSpacing.ExtraSmall else BrandSpacing.Small,
             )
         )
-    Column(modifier = if (contained) modifier.heightIn(min = 62.dp).then(panel) else modifier) {
+    Column(modifier = if (contained) modifier.heightIn(min = BrandDimensions.FormField).then(panel) else modifier) {
         Text(
             text = if (contained) visibleLabel else label.uppercase(),
             maxLines = if (labelHint == null) Int.MAX_VALUE else 1,
@@ -101,7 +102,7 @@ fun BrandTextField(
             interactionSource = interactionSource,
             cursorBrush = SolidColor(colors.primary),
             textStyle = BrandTypography.BodyLarge.copy(color = if (enabled) colors.onSurface else disabledContent),
-            modifier = inputModifier.fillMaxWidth().then(if (contained) Modifier.heightIn(min = 32.dp) else panel),
+            modifier = inputModifier.fillMaxWidth().then(if (contained) Modifier.heightIn(min = BrandDimensions.InputLine) else panel),
             decorationBox = { innerTextField ->
                 val content: @Composable () -> Unit = {
                     if (value.isEmpty() && placeholder != null) {

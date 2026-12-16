@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -76,12 +78,12 @@ fun MarkCouponUsedSheet(
                     text = stringResource(R.string.cancel),
                     onClick = onDismiss,
                     tier = BrandButtonTier.Secondary,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = BrandDimensions.TouchTarget),
                 )
                 Button(
                     onClick = onConfirm,
                     enabled = enabled,
-                    modifier = Modifier.weight(1.65f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1.65f).heightIn(min = BrandDimensions.TouchTarget),
                     shape = BrandShapes.ButtonShape,
                     contentPadding = PaddingValues(
                         horizontal = BrandSpacing.Small,
@@ -92,7 +94,7 @@ fun MarkCouponUsedSheet(
                         horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(painterResource(R.drawable.ticket_wallet_action_mark_check), null, Modifier.size(17.dp))
+                        Icon(painterResource(R.drawable.ticket_wallet_action_mark_check), null, Modifier.size(BrandDimensions.IconInline))
                         Text(
                             stringResource(if (recordingAnotherUse) R.string.coupon_used_again else R.string.coupon_mark_used),
                             style = BrandTypography.LabelLarge,
@@ -153,7 +155,7 @@ fun CouponExpiryReminderSheet(
                 },
                 leadingPainter = painterResource(R.drawable.ticket_wallet_reminder_calendar),
                 enabled = selectedLead?.let { dateForLead(it).after(now) } == true,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.PrimaryAction),
             )
         },
     ) {
@@ -206,7 +208,7 @@ private fun ReminderLeadRow(
         7 * DAY_MINUTES -> stringResource(R.string.ticket_wallet_reminder_seven_days)
         else -> stringResource(R.string.ticket_wallet_reminder_minutes, lead)
     }
-    val color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)
+    val color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = BrandOpacity.DisabledContent)
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = BrandShapes.ButtonShape,
@@ -216,7 +218,7 @@ private fun ReminderLeadRow(
         Row(
             modifier = Modifier
                 .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
-                .heightIn(min = 54.dp)
+                .heightIn(min = BrandDimensions.ChoiceRow)
                 .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
             horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             verticalAlignment = Alignment.CenterVertically,
@@ -232,7 +234,7 @@ private fun ReminderLeadRow(
             Icon(
                 painterResource(if (selected) R.drawable.ticket_wallet_reminder_check else R.drawable.ticket_wallet_add_right),
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(BrandDimensions.IconSmall),
                 tint = color,
             )
         }
@@ -256,10 +258,10 @@ private fun CouponActionSheet(
         contentColor = colors.onSurface,
         tonalElevation = BrandElevation.None,
     ) {
-        val height = (LocalConfiguration.current.screenHeightDp.dp * heightFraction).coerceAtLeast(240.dp)
+        val height = (LocalConfiguration.current.screenHeightDp.dp * heightFraction).coerceAtLeast(BrandDimensions.SheetMinimum)
         Column(
             modifier = Modifier.fillMaxWidth().height(height)
-                .padding(horizontal = BrandSpacing.ContentEdge)
+                .brandGutter()
                 .padding(bottom = BrandSpacing.Small),
         ) {
             Row(

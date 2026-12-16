@@ -62,6 +62,8 @@ import com.example.coupontracker.ui.settings.VerifierStatus
 import com.example.coupontracker.ui.theme.BodyFamily
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandTypography
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import com.example.coupontracker.ui.viewmodel.CandidateFormStage
 import com.example.coupontracker.ui.viewmodel.CouponFormUiState
@@ -162,6 +164,11 @@ class DesignSystemAuditComposeTest {
                 }
             }
         }
+        assertEquals(20.dp, BrandSpacing.ContentEdge)
+        assertEquals(48.dp, BrandDimensions.TouchTarget)
+        assertEquals(52.dp, BrandDimensions.TicketCode)
+        assertEquals(26.sp, BrandTypography.HeadlineMedium.fontSize)
+        assertEquals(32.sp, BrandTypography.HeadlineMedium.lineHeight)
         assertEquals(BodyFamily, BrandTypography.DisplayHero.fontFamily)
         for (dark in listOf(false, true)) {
             val theme = if (dark) "dark" else "light"

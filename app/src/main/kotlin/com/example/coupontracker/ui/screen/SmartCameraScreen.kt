@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.BrandFilterChip
+import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.activity.compose.BackHandler
 import com.example.coupontracker.ui.components.*
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -18,7 +20,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.coupontracker.camera.CaptureReadiness
 import com.example.coupontracker.ui.components.BrandTopBar
@@ -71,10 +72,10 @@ fun SmartCameraScreen(
                 },
                 actions = {
                     // Smart crop toggle
-                    FilterChip(
+                    BrandFilterChip(
                         selected = smartCropEnabled,
                         onClick = { smartCropEnabled = !smartCropEnabled },
-                        label = { Text("Smart Crop") },
+                        label = "Smart Crop",
                         modifier = Modifier.padding(end = BrandSpacing.Inline)
                     )
                 }
@@ -132,7 +133,7 @@ fun SmartCameraScreen(
                                     viewModel.capturePhoto(attempt, capture, smartCropEnabled)
                                 }
                             },
-                            modifier = Modifier.size(72.dp),
+                            modifier = Modifier.size(BrandDimensions.Shutter),
                             shape = CircleShape,
                             colors = ButtonDefaults.buttonColors(
                                 contentColor = if (captureReadiness == CaptureReadiness.READY) {
@@ -152,14 +153,14 @@ fun SmartCameraScreen(
                             if (uiState is CameraUiState.Capturing ||
                                 uiState is CameraUiState.Processing) {
                                 CircularProgressIndicator(
-                                    modifier = Modifier.size(24.dp),
+                                    modifier = Modifier.size(BrandDimensions.Icon),
                                     color = MaterialTheme.colorScheme.onPrimary
                                 )
                             } else {
                                 Icon(
                                     imageVector = Icons.Default.Camera,
                                     contentDescription = "Capture",
-                                    modifier = Modifier.size(32.dp)
+                                    modifier = Modifier.size(BrandDimensions.IconTile)
                                 )
                             }
                         }
@@ -208,7 +209,7 @@ fun ReadinessIndicator(readiness: CaptureReadiness) {
     ) {
         Box(
             modifier = Modifier
-                .size(12.dp)
+                .size(BrandDimensions.Indicator)
                 .background(color, CircleShape)
         )
         Spacer(modifier = Modifier.width(BrandSpacing.Inline))

@@ -1,5 +1,8 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.BrandStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -31,13 +34,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.model.CouponFieldKey
@@ -106,9 +107,9 @@ fun CouponItem(
                     // Store icon placeholder
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(BrandDimensions.IconTile)
                             .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)),
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.Tint)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -131,7 +132,7 @@ fun CouponItem(
                 // Status chip
                 Surface(
                     shape = BrandShapes.PillShape,
-                    color = statusColor.copy(alpha = 0.1f)
+                    color = statusColor.copy(alpha = BrandOpacity.Tint)
                 ) {
                     Text(
                         text = statusText,
@@ -162,7 +163,7 @@ fun CouponItem(
 
                 IconButton(
                     onClick = { descriptionExpanded.value = !descriptionExpanded.value },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(BrandDimensions.IconTile)
                 ) {
                     Icon(
                         imageVector = if (descriptionExpanded.value) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -194,7 +195,7 @@ fun CouponItem(
                         modifier = Modifier
                             .clip(BrandShapes.PillShape)
                             .border(
-                                width = 1.dp,
+                                width = BrandStroke.Hairline,
                                 color = MaterialTheme.colorScheme.outline,
                                 shape = BrandShapes.PillShape
                             )
@@ -208,13 +209,13 @@ fun CouponItem(
                         if (actionableCode != null) {
                             IconButton(
                                 onClick = { clipboardManager.setText(AnnotatedString(actionableCode)) },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(BrandDimensions.Icon)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
                                     contentDescription = "Copy code",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(BrandDimensions.IconTiny)
                                 )
                             }
                         }
@@ -226,7 +227,7 @@ fun CouponItem(
                 if (cashbackDisplayText.isNotBlank()) {
                     Surface(
                         shape = BrandShapes.MediumCornerShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.Tint)
                     ) {
                         Text(
                             text = cashbackDisplayText, // Shows "75%" or "₹500" correctly

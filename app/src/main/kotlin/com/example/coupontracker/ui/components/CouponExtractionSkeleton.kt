@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.SkeletonGeometry
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
@@ -24,7 +26,6 @@ import androidx.compose.ui.graphics.drawscope.clipPath
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandSpacing
@@ -49,10 +50,10 @@ internal fun rememberExtractionPhase(active: Boolean): State<Float>? {
 internal fun BoxScope.CouponExtractionSkeleton(stub: Boolean, phase: State<Float>?) {
     val ink = BrandColors.OnSurface
     val surface = BrandColors.Surface
-    val base = ink.copy(alpha = 0.12f).compositeOver(surface)
+    val base = ink.copy(alpha = BrandOpacity.DisabledContainer).compositeOver(surface)
     val highlight = if (surface.luminance() < ink.luminance()) {
-        ink.copy(alpha = 0.11f)
-    } else surface.copy(alpha = 0.74f)
+        ink.copy(alpha = BrandOpacity.SkeletonBase)
+    } else surface.copy(alpha = BrandOpacity.SkeletonHighlight)
     Spacer(Modifier.matchParentSize().drawWithCache {
         val inset = minOf(BrandSpacing.SurfaceInset.toPx(), size.width / 4)
         val width = size.width - 2 * inset
@@ -65,15 +66,15 @@ internal fun BoxScope.CouponExtractionSkeleton(stub: Boolean, phase: State<Float
             ))
         }
         if (stub) {
-            field(0.28f, 0.72f, size.height / 2, 18.dp.toPx(), 6.dp.toPx())
+            field(0.28f, 0.72f, size.height / 2, SkeletonGeometry.LabelHeight.toPx(), SkeletonGeometry.LabelRadius.toPx())
         } else {
-            field(0f, 0.38f, 29.dp.toPx(), 16.dp.toPx(), 5.dp.toPx())
-            field(0.73f, 1f, 29.dp.toPx(), 28.dp.toPx(), 14.dp.toPx())
-            field(0f, 0.61f, 73.dp.toPx(), 30.dp.toPx(), 7.dp.toPx())
-            field(0f, 0.76f, 115.dp.toPx(), 14.dp.toPx(), 5.dp.toPx())
+            field(0f, 0.38f, SkeletonGeometry.HeaderTop.toPx(), SkeletonGeometry.MerchantHeight.toPx(), SkeletonGeometry.RowRadius.toPx())
+            field(0.73f, 1f, SkeletonGeometry.HeaderTop.toPx(), SkeletonGeometry.BadgeHeight.toPx(), SkeletonGeometry.BadgeRadius.toPx())
+            field(0f, 0.61f, SkeletonGeometry.OfferTop.toPx(), SkeletonGeometry.OfferHeight.toPx(), SkeletonGeometry.OfferRadius.toPx())
+            field(0f, 0.76f, SkeletonGeometry.FooterTop.toPx(), SkeletonGeometry.FooterHeight.toPx(), SkeletonGeometry.RowRadius.toPx())
         }
         val spread = size.width * 0.24f
-        val clear = highlight.copy(alpha = 0f)
+        val clear = highlight.copy(alpha = BrandOpacity.Clear)
         val light = Brush.linearGradient(
             listOf(clear, highlight, clear),
             start = Offset(-spread, 0f),

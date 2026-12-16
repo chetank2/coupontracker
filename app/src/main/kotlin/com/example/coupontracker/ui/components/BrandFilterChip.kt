@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Check
@@ -23,8 +24,8 @@ fun BrandFilterChip(
     enabled: Boolean = true,
 ) {
     val colors = MaterialTheme.colorScheme
-    val disabledContainer = colors.onSurface.copy(alpha = 0.12f)
-    val disabledContent = colors.onSurface.copy(alpha = 0.38f)
+    val disabledContainer = colors.onSurface.copy(alpha = BrandOpacity.DisabledContainer)
+    val disabledContent = colors.onSurface.copy(alpha = BrandOpacity.DisabledContent)
     FilterChip(
         selected = selected,
         onClick = onClick,

@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandElevation
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.BrandStroke
 import android.content.pm.ApplicationInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -32,7 +36,6 @@ import coil.request.ImageRequest
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.debug.ExtractionDebugSnapshot
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
@@ -59,25 +62,25 @@ fun OutlinedBrandButton(
         shape = BrandShapes.ButtonShape,
         colors = ButtonDefaults.outlinedButtonColors(
             contentColor = MaterialTheme.colorScheme.primary,
-            disabledContentColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+            disabledContentColor = MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.DisabledContent)
         ),
         border = BorderStroke(
-            width = 1.dp,
-            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+            width = BrandStroke.Hairline,
+            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.DisabledContainer)
         )
     ) {
         if (loading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(BrandDimensions.Icon),
                 color = MaterialTheme.colorScheme.primary,
-                strokeWidth = 2.dp
+                strokeWidth = BrandStroke.Selected
             )
         } else {
             leadingIcon?.let {
                 Icon(
                     imageVector = it,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(BrandDimensions.IconAction)
                 )
                 Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             }
@@ -106,21 +109,21 @@ fun TextBrandButton(
         shape = BrandShapes.ButtonShape,
         colors = ButtonDefaults.textButtonColors(
             contentColor = contentColor,
-            disabledContentColor = contentColor.copy(alpha = 0.38f)
+            disabledContentColor = contentColor.copy(alpha = BrandOpacity.DisabledContent)
         )
     ) {
         if (loading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(BrandDimensions.Icon),
                 color = contentColor,
-                strokeWidth = 2.dp
+                strokeWidth = BrandStroke.Selected
             )
         } else {
             leadingIcon?.let {
                 Icon(
                     imageVector = it,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(BrandDimensions.IconAction)
                 )
                 Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             }
@@ -136,7 +139,7 @@ fun TextBrandButton(
 fun BrandCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    elevation: CardElevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    elevation: CardElevation = CardDefaults.cardElevation(defaultElevation = BrandElevation.RaisedCard),
     shape: Shape = BrandShapes.CardShape,
     colors: CardColors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surface,
@@ -207,9 +210,9 @@ fun EmptyState(
             imageVector = icon,
             contentDescription = null,
             modifier = Modifier
-                .size(80.dp)
+                .size(BrandDimensions.EmptyIllustration)
                 .padding(bottom = BrandSpacing.SurfaceInset),
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.Illustration)
         )
 
         Text(
@@ -250,7 +253,7 @@ fun LoadingIndicator(
     ) {
         CircularProgressIndicator(
             color = MaterialTheme.colorScheme.primary,
-            strokeWidth = 3.dp
+            strokeWidth = BrandDimensions.ProgressStroke
         )
 
         message?.let {
@@ -371,8 +374,8 @@ fun EnhancedCouponCard(
             .fillMaxWidth()
             .clickable(onClick = onClick),
         shape = BrandShapes.CouponCard,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+        elevation = CardDefaults.cardElevation(defaultElevation = BrandElevation.None),
+        border = BorderStroke(BrandStroke.Hairline, MaterialTheme.colorScheme.outline),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         )
@@ -384,8 +387,8 @@ fun EnhancedCouponCard(
             if (!imageUri.isNullOrEmpty()) {
                 Box(
                     modifier = Modifier
-                        .width(80.dp)
-                        .height(120.dp)
+                        .width(BrandDimensions.EmptyIllustration)
+                        .height(BrandDimensions.ThumbnailHeight)
                 ) {
                     AsyncImage(
                         model = ImageRequest.Builder(context)
@@ -458,7 +461,7 @@ fun EnhancedCouponCard(
                             modifier = Modifier
                                 .clip(BrandShapes.PillShape)
                                 .border(
-                                    width = 1.dp,
+                                    width = BrandStroke.Hairline,
                                     color = MaterialTheme.colorScheme.outline,
                                     shape = BrandShapes.PillShape
                                 )
@@ -472,13 +475,13 @@ fun EnhancedCouponCard(
 
                             IconButton(
                                 onClick = { onCopyCode(code) },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(BrandDimensions.IconLeading)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
                                     contentDescription = "Copy code",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(BrandDimensions.IconSmall)
                                 )
                             }
                         }

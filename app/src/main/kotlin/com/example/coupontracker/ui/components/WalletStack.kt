@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.PreviewSwatches
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -22,7 +23,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandSpacing
@@ -119,9 +119,9 @@ private fun WalletStackPreview() {
     CouponTrackerTheme {
         WalletStack(
             coupons = listOf(
-                CouponCardModel("Domino's", 'D', Color(0xFF00D69E), "50% OFF", "PIZZA50", "Jun 30"),
-                CouponCardModel("CRED", 'C', Color(0xFF0D0C10), "₹250", "CRED250", "Jul 11"),
-                CouponCardModel("TrueBasics", 'T', Color(0xFF00A86B), "20% OFF", "TRUE20", "Aug 4"),
+                CouponCardModel("Domino's", 'D', PreviewSwatches.Mint, "50% OFF", "PIZZA50", "Jun 30"),
+                CouponCardModel("CRED", 'C', PreviewSwatches.Ink, "₹250", "CRED250", "Jul 11"),
+                CouponCardModel("TrueBasics", 'T', PreviewSwatches.Green, "20% OFF", "TRUE20", "Aug 4"),
             ),
             modifier = Modifier
                 .background(MaterialTheme.colorScheme.background)

@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.QRScannerUiState
 import com.example.coupontracker.ui.components.*
@@ -17,7 +19,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
@@ -144,13 +145,13 @@ fun QRScannerScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(250.dp)
+                            .size(BrandDimensions.ScanFrame)
                             .border(
-                                width = 2.dp,
+                                width = BrandStroke.Selected,
                                 color = MaterialTheme.colorScheme.primary,
                                 shape = BrandShapes.CardShape
                             )
-                            .border(4.dp, BrandColors.Surface, BrandShapes.CardShape)
+                            .border(BrandDimensions.GuideStroke, BrandColors.Surface, BrandShapes.CardShape)
                     )
                 }
 

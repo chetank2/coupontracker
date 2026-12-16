@@ -1,9 +1,9 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -81,7 +81,7 @@ fun FilterSortBottomSheet(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight).imePadding()
-                .padding(horizontal = BrandSpacing.ContentEdge),
+                .brandGutter(),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -208,28 +208,23 @@ fun FilterSortBottomSheet(
                     onClick = onReset,
                     tier = BrandButtonTier.Secondary,
                     enabled = canReset,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = BrandDimensions.TouchTarget),
                 )
                 BrandButton(
                     text = stringResource(R.string.ticket_wallet_filter_apply),
                     onClick = { onApply(selectedSortOrder, selectedFilterState.normalizeRange()) },
-                    modifier = Modifier.weight(1.65f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1.65f).heightIn(min = BrandDimensions.TouchTarget),
                 )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterChoices(title: String, content: @Composable () -> Unit) {
     Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
         Text(title, style = BrandTypography.TitleSmall, modifier = Modifier.semantics { heading() })
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related),
-        ) { content() }
+        BrandChipGroup(content = content)
     }
 }
 

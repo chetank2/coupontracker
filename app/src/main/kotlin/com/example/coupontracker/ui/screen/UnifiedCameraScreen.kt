@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.components.*
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -27,7 +28,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -145,7 +145,7 @@ fun UnifiedCameraScreen(
                             }
                         },
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(BrandDimensions.Shutter)
                             .background(
                                 color = MaterialTheme.colorScheme.primary,
                                 shape = CircleShape
@@ -156,7 +156,7 @@ fun UnifiedCameraScreen(
                             imageVector = Icons.Default.Camera,
                             contentDescription = "Capture",
                             tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(36.dp)
+                            modifier = Modifier.size(BrandDimensions.IconLarge)
                         )
                     }
                 }
@@ -167,7 +167,7 @@ fun UnifiedCameraScreen(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
                             .padding(BrandSpacing.SurfaceInset)
-                            .size(48.dp)
+                            .size(BrandDimensions.TouchTarget)
                             .background(
                                 color = MaterialTheme.colorScheme.primary,
                                 shape = CircleShape
