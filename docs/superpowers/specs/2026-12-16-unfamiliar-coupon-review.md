@@ -57,3 +57,17 @@
 **Risk and delivery.** HIGH. A scoped revert restores the ordinary synthetic preflight and prior instructions. Local work on chetank2/coupontracker branch codex/gemma-layout-performance from 1066a4cb8d4d462598c64778fe83af3556a754e1. No publication, broad corpus or release.
 
 **Open questions.** Actual warm and cold latency, activation reliability and model responses require separate device evidence.
+
+## Revision 5 · 16 December 2026
+
+**Intake and value.** The user needs reliable review through saving and lower Gemma startup time. The orchestrator accepted this HIGH restoration because the shortened instructions failed to produce review hints for a complete owned card on the phone.
+
+**Evidence and scope.** The warm run generated 42 output tokens from 60 input tokens in 39.053 seconds. No usable identity partition reached code review. Restore the entire revision 3 field harness, including the exact merchant and offer wording, short names and strict ordered selection. Retain revision 4 preparation, admission checks and fallback test coverage.
+
+**Safety.** No further prompt variants or second request. Preserve user choice, cold preparation safeguards, original OCR and review ownership, field authority, lease limits, strict parsing and disabled automatic saves. Neither payload nor exact failure type is known from the native completion.
+
+**Acceptance.** Verify byte equality with the revision 3 production file. Run Java 17 focused and full unit suites, debug and instrumentation assemblies, candidate invariants and whitespace checks. Independent testing uses the unchanged revision 4 private overlay on the reported upload, a negative and the grid. Require successful warm review, saves and replay before returning on a cold process. Measure setup and inference separately.
+
+**Risk and delivery.** HIGH because failure prevents review. Contain via scoped revert. Local only on chetank2/coupontracker branch codex/gemma-layout-performance from 5491f6bebef2b8fa3ed59a15d09c0bbd53f1870f. No publication, release or broad corpus run.
+
+**Open questions.** Real model repeatability and returning-process timing remain unknown.

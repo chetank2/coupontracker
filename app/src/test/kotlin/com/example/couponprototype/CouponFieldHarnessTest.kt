@@ -252,12 +252,8 @@ class CouponFieldHarnessTest {
             CouponFieldHarness.identity(input, indices, provider, shortIds = true)
         for (answer in listOf(short, "```json\n$short\n```", echo)) {
             assertEquals(expected, ask {
-                val before = fullPrompt.replace("a:0", "A").replace("a:2", "B").replace("a:3", "C")
-                assertEquals(before.substringAfterLast("{"), it.prompt.substringAfterLast("{"))
-                assertTrue(it.prompt.length < before.length)
-                assertTrue(it.prompt.contains("Minified JSON") && it.prompt.contains("quoted letter IDs"))
-                assertTrue(it.prompt.contains("every product and benefit in order"))
-                assertTrue(it.prompt.contains("No Markdown") && it.prompt.contains("[] if unsure"))
+                assertEquals(fullPrompt.replace("a:0", "A").replace("a:2", "B").replace("a:3", "C"), it.prompt)
+                assertTrue(it.prompt.length < fullPrompt.length)
                 assertFalse(it.prompt.contains("Metadata"))
                 answer
             })
