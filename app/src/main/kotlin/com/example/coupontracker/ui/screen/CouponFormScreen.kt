@@ -236,22 +236,20 @@ fun CouponFormScreen(
 
     val reading = !isEditing && (uiState.isProcessing ||
         uiState.candidateStage == CandidateFormStage.PROCESSING_CONTINUES)
-    UploadTaskTheme(ticketWalletReview || reading) {
-        if (reading) {
-            CouponReadingScreen(
-                canLeave = uiState.candidateSessionId != null,
-                active = uiState.isProcessing && uiState.candidateStage == CandidateFormStage.PROCESSING &&
-                    uiState.error == null,
-                screenshot = sourceType == SourceType.GALLERY,
-                onBack = { navController.popBackStack() },
-                onVault = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Home.route) { inclusive = true }
-                    }
-                },
-            )
-            return@UploadTaskTheme
-        }
+    if (reading) {
+        CouponReadingScreen(
+            canLeave = uiState.candidateSessionId != null,
+            active = uiState.isProcessing && uiState.candidateStage == CandidateFormStage.PROCESSING &&
+                uiState.error == null,
+            screenshot = sourceType == SourceType.GALLERY,
+            onBack = { navController.popBackStack() },
+            onVault = {
+                navController.navigate(Screen.Home.route) {
+                    popUpTo(Screen.Home.route) { inclusive = true }
+                }
+            },
+        )
+    } else {
         if (askAbsence && ticketWalletReview) {
             CodeAbsenceDialog(
                 onDismiss = { askAbsence = false },

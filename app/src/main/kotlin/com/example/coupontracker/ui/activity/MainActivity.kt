@@ -24,7 +24,6 @@ import com.example.coupontracker.ui.navigation.AppNavigation
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import com.example.coupontracker.util.ThemeManager
-import com.example.coupontracker.util.ThemeMode
 import dagger.hilt.android.AndroidEntryPoint
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.flow.first
@@ -52,8 +51,7 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Log.d(TAG, "MainActivity onCreate started")
         setContent {
-            // Collect the current theme mode
-            val themeMode by themeManager.themeMode.collectAsState(initial = ThemeMode.SYSTEM)
+            val themeMode by themeManager.themeMode.collectAsState()
 
             CouponTrackerTheme(themeMode = themeMode) {
                 Surface(

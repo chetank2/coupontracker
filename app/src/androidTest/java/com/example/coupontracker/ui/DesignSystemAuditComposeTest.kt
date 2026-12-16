@@ -1,9 +1,12 @@
 package com.example.coupontracker.ui
 
+import android.app.Activity
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -19,6 +22,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsDisplayed
@@ -34,6 +38,9 @@ import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.navigation.compose.rememberNavController
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.coupontracker.camera.CaptureReadiness
@@ -48,6 +55,7 @@ import com.example.coupontracker.ui.home.HomeLifecycleTabs
 import com.example.coupontracker.ui.home.HomeTabCounts
 import com.example.coupontracker.ui.review.CropPreview
 import com.example.coupontracker.ui.review.UserCropUiState
+import com.example.coupontracker.ui.screen.CouponFormScreen
 import com.example.coupontracker.ui.screen.ReadinessIndicator
 import com.example.coupontracker.ui.screen.UseCouponExample
 import com.example.coupontracker.ui.settings.VerifierStatus
@@ -55,10 +63,16 @@ import com.example.coupontracker.ui.theme.BodyFamily
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
+import com.example.coupontracker.ui.viewmodel.CandidateFormStage
+import com.example.coupontracker.ui.viewmodel.CouponFormUiState
+import com.example.coupontracker.ui.viewmodel.CouponFormViewModel
 import com.example.coupontracker.util.LearningProgress
 import com.example.coupontracker.util.SystemPerformance
 import com.example.coupontracker.util.ThemeMode
+import io.mockk.every
+import io.mockk.mockk
 import java.io.File
+import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -69,6 +83,44 @@ import org.junit.Test
 class DesignSystemAuditComposeTest {
     @get:Rule val compose = createComposeRule()
     private val cache = InstrumentationRegistry.getInstrumentation().targetContext.cacheDir
+
+    @Test
+    fun uploadReadingAndReviewInheritSelectedAppearance() {
+        val reading = CouponFormUiState(isProcessing = true, candidateStage = CandidateFormStage.PROCESSING)
+        val review = CouponFormUiState(candidateId = "candidate", candidateStage = CandidateFormStage.REVIEW)
+        val state = MutableStateFlow(reading)
+        val model = mockk<CouponFormViewModel> { every { uiState } returns state }
+        var systemDark by mutableStateOf(false)
+        var selection by mutableStateOf(ThemeMode.DARK)
+        lateinit var bars: WindowInsetsControllerCompat
+        compose.setContent {
+            val view = LocalView.current
+            bars = WindowCompat.getInsetsController((view.context as Activity).window, view)
+            CouponTrackerTheme(darkTheme = systemDark, themeMode = selection) {
+                Box(Modifier.fillMaxSize().testTag("fixture")) {
+                    CouponFormScreen(rememberNavController(), imageUri = null, viewModel = model)
+                }
+            }
+        }
+        for ((mode, system, dark) in listOf(
+            Triple(ThemeMode.DARK, false, true),
+            Triple(ThemeMode.LIGHT, true, false),
+            Triple(ThemeMode.SYSTEM, true, true),
+            Triple(ThemeMode.SYSTEM, false, false),
+        )) {
+            val palette = if (dark) BrandColors.Dark else BrandColors.Light
+            compose.runOnIdle { selection = mode; systemDark = system }
+            for ((page, title) in listOf(reading to "Reading coupon", review to "Review coupon")) {
+                compose.runOnIdle { state.value = page }
+                compose.onNodeWithText(title).assertIsDisplayed()
+                val image = fixture()
+                val label = "$mode (system dark=$system) $title"
+                assertEquals(label, palette.Background.toArgb(), image.getPixel(2, image.height / 2))
+                assertInk(title, palette.OnSurface)
+                compose.runOnIdle { assertEquals(label, !dark, bars.isAppearanceLightStatusBars) }
+            }
+        }
+    }
 
     @Test
     fun sharedTypeAndStatusRolesAcrossThemes() {

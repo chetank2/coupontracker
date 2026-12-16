@@ -9049,3 +9049,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added — Use the neutral Vault ticket and offer Remove after Retry. After confirmation repeat the exact visible revision, editable draft, saved links, lease and intake checks in Room. Delete that session’s eight child sets and submitted links together. Preserve historical counts on surviving batches. Recheck original and shared files before cleaning generated private paths, and let the user retry incomplete cleanup.
 - Remaining prevention gap — Cleanup retry lives in the current screen’s ViewModel. A process death after database commit or abandoning the retry can leave private files. Deletion is irreversible and a scoped source revert only withdraws the action. Independent device UI verification remains separate.
 - Evidence — Java 17 passed 22 focused tests, including nine real Room tests, and 1,667 full-suite tests with seven skips. Both debug APKs, candidate invariants and whitespace checks passed. The first 2 GB build failed in APK packaging. A fresh Gradle daemon with a 4 GB heap completed the checks. No device data, extraction or saving behavior changed.
+
+### 16 December 2026 · Uploads inherit the selected appearance
+
+- Incident — People who selected Dark could still see a light reading screen and light uploaded coupon review.
+- First loss — CouponFormScreen entered UploadTaskTheme for reading or review, which supplied a second, always-light palette. MainActivity also initially supplied System despite a current stored mode.
+- Root cause — Revision 12 of the Gallery specification required a light task and status bar restoration. The user's current preference request supersedes that requirement in appearance-inheritance revision 1.
+- Why previous checks missed it — Isolated light screen checks bypassed the form wrapper and did not compare a selected mode with an opposite system preference.
+- Prevention added — Collect the initialized theme StateFlow and keep the existing root theme responsible for colors and status icons. The route regression renders processing and review through CouponFormScreen with synthetic state and checks both overrides and both System appearances.
+- Remaining prevention gap — Host checks compile the visual regression. Independent API 36 execution and actual Settings changes remain separate. Other screens and OS-owned dialogs are outside the synthetic route test.
+- Evidence — Java 17 passed 1,667 full-suite tests with seven skips. Both debug assemblies, candidate invariants and whitespace checks passed. No extraction or saving changes.

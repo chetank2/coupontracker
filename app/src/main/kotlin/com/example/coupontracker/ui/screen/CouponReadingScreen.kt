@@ -5,12 +5,8 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.luminance
-import androidx.compose.ui.graphics.toArgb
-import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
@@ -18,30 +14,12 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.core.view.WindowCompat
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.CouponCardState
 import com.example.coupontracker.ui.components.VaultTicket
 import com.example.coupontracker.ui.theme.BrandTypography
-import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import com.example.coupontracker.ui.theme.BrandShapes
-
-@Composable
-internal fun UploadTaskTheme(enabled: Boolean, content: @Composable () -> Unit) {
-    if (!enabled) return content()
-    val view = LocalView.current
-    val parentBackground = MaterialTheme.colorScheme.background
-    DisposableEffect(view, parentBackground) {
-        val window = (view.context as android.app.Activity).window
-        val controller = WindowCompat.getInsetsController(window, view)
-        onDispose {
-            window.statusBarColor = parentBackground.toArgb()
-            controller.isAppearanceLightStatusBars = parentBackground.luminance() > 0.5f
-        }
-    }
-    CouponTrackerTheme(darkTheme = false, content = content)
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
