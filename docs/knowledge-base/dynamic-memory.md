@@ -8,6 +8,19 @@ here. Dynamic memory should capture dated fixes, commit summaries, device/logcat
 observations, failed approaches, regression tests added, installed APK evidence,
 known current bugs, and open follow-ups.
 
+## 2026-12-16 · Grounded offer review in Gallery
+
+- Files changed — CouponFieldHarness, HybridCandidateAdapter, CropOcr, OfferCompletenessPolicy, CandidateCropExtractionService, CandidateCropVisualStateVerifier, the adapter and policy tests, and unfamiliar-coupon-review revision 10.
+- Why and incident/failure — Thirteen offers required editing in prior development runs. A visible discount could be missing its conditions or include edge artifacts, badge counts or duplicate digits. Some unresolved prices never reached the selected reader.
+- First loss — The hybrid adapter ended model routing after finding a merchant caption, while the crop service could accept a parser fragment without reconstructing the rest of its block.
+- Root cause — Role selection, complete line coverage and independent price proof were treated as the same decision.
+- What it solves and how it works — Route a witnessed block and other unresolved roles together. Check ordered crop references and preserve locked values. Use a bounded symbol and digit reread for a single suspected price. Prefer complete contiguous OCR rows near a caption or before a code. Require two independent focused readings before suggesting a changed repeated digit. Retain printed ellipses as hints only.
+- Why the previous process missed it — Counting review rows and accepted offers missed partial text, wrong role boundaries and differences between raw and displayed price notation.
+- Prevention added — Tests cover nested discounts, footer and code exclusion, caption separation, repeated digits, adjacent rows, incomplete labels, joint role routing and wrong digit rejection.
+- How good it is — Bounded review recovery only. No model-generated value is accepted. Automatic-save policy, layout, schema and UI are unchanged.
+- Tests/evidence — The four focused host suites passed 68 tests. Java 17 full host tests passed 1,693 with 7 skipped. Both debug assemblies, candidate invariants, spacing audit and whitespace checks passed on the development tree.
+- Remaining risk and prevention gap — A missing symbol, poor image, mismatched reread, ambiguous line order or unsupported layout can still require editing. The same 23 development screenshots can measure regression on a phone. Fresh layout generalization requires separate data.
+
 ## 2026-12-16 · Ownership parity during Gallery verification
 
 - Files changed — HybridCandidateAdapter, CandidateCropExtractionService analysis DTO, CandidateVerificationWorker, HybridCandidateAdapterTest and unfamiliar-coupon-review revision 9.

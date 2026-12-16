@@ -96,6 +96,26 @@ internal object CouponFieldHarness {
         return request(candidate, format, requested, provider)
     }
 
+    /** One request for the complete offer and any other unresolved roles. The
+     * description selection is only a pointer for local proof, never price evidence. */
+    suspend fun reviewRoles(
+        candidate: CandidateResult, rows: List<Int>, available: List<Int>, provider: CouponFieldProvider
+    ): Map<String, List<Int>> {
+        if (candidate.proposal.fieldAdmission != FieldAdmission.TRUSTED || rows.isEmpty() ||
+            candidate.reviewCandidate()?.outcome != CandidateReviewOutcome.NEEDS_REVIEW ||
+            !available.containsAll(rows)
+        ) return emptyMap()
+        val fields = requireNotNull(candidate.reviewCandidate()).fields
+        val requested = linkedMapOf(
+            "store" to fields.store, "description" to fields.description,
+            "expiry" to fields.expiry, "redeem_code" to fields.redeemCode
+        ).filter { (key, field) ->
+            key == "description" || field.state !in setOf(ReviewFieldState.VERIFIED, ReviewFieldState.NOT_PRESENT)
+        }.keys
+        return request(candidate, FieldReply.JSON, requested, provider, identityRows = available, shortIds = true)
+            .filter { (key, ids) -> if (key == "description") ids == rows else ids.none { it in rows } }
+    }
+
     /** Only the measured single-card adapter may nominate a complete block for identity review. */
     suspend fun identity(
         candidate: CandidateResult, indices: List<Int>, provider: CouponFieldProvider, shortIds: Boolean = false
@@ -185,7 +205,9 @@ internal object CouponFieldHarness {
             return picks.filterValues { pick -> picks.values.count { it == pick } == 1 }
                 .mapValues { listOf(it.value) }
         }
-        val instructions = if (identityRows == null) "" else
+        val instructions = if (identityRows == null) "" else if ("store" !in requested)
+            "Select the entire offer including conditions in reading order. Keep buttons and codes out of description. "
+        else
             "Identify the merchant logo and the complete offer. Include every product and benefit line in description. "
         val reply = withTimeoutOrNull(budget) { ask(instructions + prompt(requested, offered)) } ?: return emptyMap()
         val raw = reply.trim(' ', '\t', '\r', '\n')

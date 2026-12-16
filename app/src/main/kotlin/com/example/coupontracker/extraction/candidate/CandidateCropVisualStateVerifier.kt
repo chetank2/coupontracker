@@ -43,7 +43,8 @@ data class CandidateCropOcrAuthority(
     val groundedStore: String? = null,
     val groundedOffer: String? = null,
     val merchantCaptionBounds: PixelBounds? = null,
-    val vision: VisionSelection? = null
+    val vision: VisionSelection? = null,
+    val reviewOfferRows: List<CandidateOcrSpanRef> = emptyList()
 ) {
     fun roleRequest(preferred: List<CandidateOcrSpanRef> = emptyList()): CandidateOcrRoleRequest? = spanRefs
         .takeIf { it.isNotEmpty() }
@@ -287,7 +288,9 @@ class CandidateCropVisualStateVerifier internal constructor(
             ocr.spanRefs.singleOrNull { it.text.trim().equals(name, ignoreCase = true) }
         } ?: CandidateCropFieldResolver.isolatedMerchant(ocr.spanRefs, ocr.exactCode)
         val spatialDiscount = CandidateCropFieldResolver.discountRows(ocr.spanRefs)
-        val offerRows = spatialDiscount.ifEmpty {
+        val offerRows = ocr.reviewOfferRows.takeIf { rows ->
+            rows.isNotEmpty() && rows.all { it in ocr.spanRefs }
+        } ?: spatialDiscount.ifEmpty {
             (ocr.groundedOffer ?: cropFields.offer)?.let { offer ->
                 BoundedOcrTextReconstructor.lines(ocr.spanRefs.map(CandidateOcrSpanRef::toBoxedSpan))
                     .singleOrNull { it.text.equals(offer, ignoreCase = true) }

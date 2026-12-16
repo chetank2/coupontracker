@@ -123,3 +123,9 @@ On a trusted isolated crop, require a single offer and merchant cluster before a
 Carry only the review-specific input references alongside the original crop evidence. Reconstruct and check the identity and partition against the same source prefix, crop geometry, revision, raw lines and role references before rerunning ownership. A rating caption remains a hint. A logo remains in raw OCR. Never apply a corrected partition to a mixed crop, another revision or a different candidate. Fail closed on stale inputs. Keep automatic saves disabled, and leave UI, persistence and layout behavior unchanged.
 
 Verify both corrected partitions, mismatched references, stale or mixed crops, full host checks and the six focused phone examples. Keep device evidence separate. Local branch codex/gemma-layout-performance from 1b52539e435e69ee5577bfd94b08f0e4a2651213. Revert this scoped commit for containment.
+
+## Revision 10 · Offer review routing · 16 December 2026
+
+**HIGH risk.** Gallery users need complete coupon wording before saving. Thirteen development offers needed edits despite available crop evidence. Review missing, contradictory and partial offers through the selected field reader, including expiry-only identity recovery. Require contained evidence, role separation and independent price proof. Preserve primary OCR, locked fields, mixed-crop refusal and automatic-save gates. No provider-specific recovery, UI, database or save-policy changes.
+
+Measure on the same 23 Moto screenshots with isolated Gallery intake. Freeze before comparing answers. Distinguish untouched, confirmations, typed edits and misses across 24 targets. Verify persisted records, duplicate handling and both zero-write controls. Local codex/gemma-layout-performance from d23720ce7 only. Roll back by scoped revert.

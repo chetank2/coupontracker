@@ -173,6 +173,19 @@ internal class CropOcr(private val context: Context) {
         }
     }
 
+    /** Require both fresh engines to see the same full row and the same boxed digit. */
+    fun reviewOfferLine(bitmap: Bitmap, bounds: Rect, digit: String): String? =
+        withOwnedBand(bitmap, bounds) { band ->
+            val line = mlkit(band).lines.singleOrNull() ?: return@withOwnedBand null
+            val token = line.tokens.singleOrNull { it.text == digit } ?: return@withOwnedBand null
+            val alternate = recognizeTesseract(band, TessBaseAPI.PageSegMode.PSM_SINGLE_LINE, 2f)
+            val other = alternate.lines.singleOrNull { it.text == digit } ?: return@withOwnedBand null
+            line.text.takeIf {
+                it == alternate.fullText.trim() && token.bounds.fitsInside(band.width, band.height) &&
+                    other.bounds.fitsInside(band.width, band.height) && Rect.intersects(token.bounds, other.bounds)
+            }
+        }
+
     private inline fun <T> withOwnedBand(bitmap: Bitmap, bounds: Rect, read: (Bitmap) -> T?): T? {
         if (!bounds.fitsInside(bitmap.width, bitmap.height)) return null
         val band = Bitmap.createBitmap(bitmap, bounds.left, bounds.top, bounds.width(), bounds.height())

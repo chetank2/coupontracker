@@ -6,6 +6,7 @@ import com.example.coupontracker.model.VisionSelection
 import android.content.Context
 import com.example.couponprototype.CandidateReviewOutcome
 import com.example.couponprototype.FieldDiagnosticState
+import com.example.couponprototype.FieldFailureReason
 import com.example.couponprototype.CandidateCropFieldParser
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -109,6 +110,9 @@ class HybridCandidateAdapter @Inject constructor(
         val analysis = try {
             project(result, session, prefix, reader, singleCard = singleCard, separatePeers = separatePeers, provePrice = { slot ->
                 CropOcr(context).confirmedAmount(crop.bitmap, slot)
+            }, readAmount = { box, digits ->
+                if (currentReader() && leases.stillOwns(verification, owner))
+                    CropOcr(context).reviewAmount(crop.bitmap, box, digits) else null
             }, reviewWord = { cell ->
                 if (currentReader() && leases.stillOwns(verification, owner)) pipeline.reviewWord(bitmap, cell) else null
             }) { request ->
@@ -392,6 +396,7 @@ class HybridCandidateAdapter @Inject constructor(
             separatePeers: Boolean = false,
             reviewWord: suspend (Rect) -> String? = { null },
             provePrice: suspend (DisputedAmount) -> OcrEvidenceRef? = { null },
+            readAmount: suspend (Rect, String) -> String? = { _, _ -> null },
             provider: CouponFieldProvider
         ): CandidateCropAnalysis {
             val w = result.proposal.bounds.width()
@@ -456,8 +461,9 @@ class HybridCandidateAdapter @Inject constructor(
             val offer = fields.description.rawValue?.takeIf { "OFFER" in ids }
             val code = fields.redeemCode.rawValue?.takeIf { "CODE" in ids }
             val printed = fields.expiry.rawValue?.takeIf { "EXPIRY" in ids }
-            val identity = if (isolatedReview && printed != null && store == null && offer == null && code == null)
+            val witnessed = if (isolatedReview && printed != null && offer == null)
                 ReviewIdentityEvidence.find(spans) else null
+            val identity = witnessed?.takeIf { store == null && code == null }
             val anchors = identity?.let { listOf(spans[it.caption].text) } ?: listOfNotNull(store, offer)
             val ownership = CandidateFieldOwnershipPolicy.evaluate(anchorsForValidation, anchors, code, printed != null)
             if (!ownership.primaryFieldsOwned || identity != null && !ownership.expiryOwned) return refuse(CandidateCropBoundaryValidator.MIXED_CANDIDATE_CROP, count)
@@ -474,7 +480,8 @@ class HybridCandidateAdapter @Inject constructor(
                 notes += ReviewReading("STORE", identity.merchant, listOf(refs[identity.caption].id))
                 notes += ReviewReading("OFFER", identity.offer.joinToString(" ") { refs[it].text },
                     identity.offer.map { refs[it].id })
-            } else if (ownership.codeOwned && ownership.expiryOwned) {
+            }
+            if (ownership.codeOwned && ownership.expiryOwned) {
                 val names = mapOf("store" to "STORE", "description" to "OFFER", "expiry" to "EXPIRY", "redeem_code" to "CODE")
                 val format = when (reader) {
                     FieldReader.GEMMA_VISION, FieldReader.SELECTED_VISION -> FieldReply.JSON
@@ -488,16 +495,56 @@ class HybridCandidateAdapter @Inject constructor(
                     "CODE".takeIf { code != null || d.redeemCodeState != null }
                 ).flatMap { ids[it].orEmpty() }.toSet()
                 val offerIds = ids["OFFER"].orEmpty().takeIf { CouponFieldHarness.disputedPrice(d.description) }.orEmpty()
-                if (offer == null && offerIds.isNotEmpty() && offerIds.none { it in locked } &&
+                if (identity == null && offer == null && offerIds.isNotEmpty() && offerIds.none { it in locked } &&
                     offerIds.size == d.description.evidence.count { it.kind == OcrEvidenceKind.MLKIT_LINE }) {
                     CouponFieldHarness.visualOffer(result, provePrice)?.let { verified ->
+                        notes += ReviewReading("OFFER", refs.filter { it.id in offerIds }.joinToString(" ") { it.text }, offerIds)
                         notes += ReviewReading("OFFER", verified, offerIds, visualAmount = true)
                     }
                 }
-                val hasEligibleLine = refs.any { it.text.isNotBlank() && it.id !in locked && it.id !in offerIds }
-                if (format != null && hasEligibleLine) CouponFieldHarness.suggest(result, format, provider).forEach { (name, indices) ->
+                val available = byIndex.filterValues { it.text.isNotBlank() && it.id !in locked }.keys.toList()
+                val focus = witnessed?.offer?.takeIf { rows ->
+                    rows.all { it in available } && notes.none { it.visualAmount } &&
+                        (offerIds.isEmpty() || rows.map { refs[it].id } == offerIds)
+                }
+                val picks = when {
+                    focus != null && format == FieldReply.JSON ->
+                        CouponFieldHarness.reviewRoles(result, focus, available, provider)
+                    identity == null && format != null && available.any { byIndex.getValue(it).id !in offerIds } ->
+                        CouponFieldHarness.suggest(result, format, provider)
+                    else -> emptyMap()
+                }
+                // The model may locate the complete offer but cannot settle any price.
+                val priceRows = when {
+                    focus != null && d.description.amountDispute == null &&
+                        d.description.failure != FieldFailureReason.DESCRIPTION_AMOUNT_DISAGREEMENT &&
+                        (identity != null || picks["description"] == focus ||
+                            store?.equals(witnessed.merchant, ignoreCase = true) == true) -> focus
+                    isolatedReview && offer != null && '₹' in offer &&
+                        ids.getValue("OFFER").none { id -> '₹' in refs.single { it.id == id }.text } ->
+                        byIndex.keys.filter { byIndex.getValue(it).id in ids.getValue("OFFER") }
+                    else -> emptyList()
+                }
+                if (priceRows.isNotEmpty()) {
+                    val verified = OfferCompletenessPolicy.reread(result.mlkit.lines, priceRows, w, h, readAmount)
+                    if (verified != null && (offer == null || verified == offer)) {
+                        val rawIds = priceRows.map { byIndex.getValue(it).id }
+                        if (identity == null && offer == null) notes += ReviewReading("OFFER",
+                            priceRows.joinToString(" ") { result.mlkit.lines[it].text }, rawIds)
+                        notes += ReviewReading("OFFER", verified, rawIds, visualAmount = true)
+                    }
+                }
+                picks.forEach { (name, indices) ->
+                    if (identity != null && name in setOf("store", "description") ||
+                        name == "description" && notes.any { it.visualAmount }) return@forEach
                     val selected = indices.map { byIndex.getValue(it) }
                     if (selected.any { it.id in locked || it.id in offerIds }) return@forEach
+                    // A newly routed caption cannot double as an editable code or a CTA.
+                    if (focus != null && name == "redeem_code") {
+                        val line = selected.single().text
+                        if (CouponOcrRoleClassifier.Role.CODE !in CouponOcrRoleClassifier.roles(line) &&
+                            !CouponOcrRoleClassifier.isStandaloneCodeToken(line)) return@forEach
+                    }
                     notes += ReviewReading(names.getValue(name), selected.joinToString(" ") { it.text }, selected.map { it.id }, reader)
                 }
             }

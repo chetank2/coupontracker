@@ -2,6 +2,7 @@ package com.example.coupontracker.worker
 
 import com.example.coupontracker.extraction.model.SelectedCouponVision
 import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
+import com.example.coupontracker.extraction.candidate.OfferCompletenessPolicy
 import com.example.coupontracker.extraction.candidate.ReviewReading
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -274,13 +275,16 @@ class CandidateCropExtractionService @Inject constructor(
                 )
             )
         )
+        val block = if (reviewContext != null && boundaryValidated && !ownershipAmbiguous) {
+            OfferCompletenessPolicy.find(spanRefs, bitmap.width, exactCropOwnedCode, caption?.bounds?.bottom, reviewGrid)
+        } else null
         val offerDecision = CandidateOfferProposalPolicy.select(
             listOf(
                 CandidateFieldProposal(
                     fieldType = "OFFER",
                     value = parsedOffer,
                     source = CandidateFieldProposalSource.PARSER,
-                    supported = (roleFields.offer == null ||
+                    supported = (block == null || parsedOffer == block.text) && (roleFields.offer == null ||
                         !CandidateCropFieldResolver.hasExpiryLine(parsedOffer) &&
                             (roleFields.store == null || !parsedOffer.contains('|'))) &&
                         (parsedOffer == spatialDiscount || textSupported(cropOcr, parsedOffer)) &&
@@ -288,9 +292,9 @@ class CandidateCropExtractionService @Inject constructor(
                 ),
                 CandidateFieldProposal(
                     fieldType = "OFFER",
-                    value = roleFields.offer,
+                    value = block?.text ?: roleFields.offer,
                     source = CandidateFieldProposalSource.ROLE_RESOLVER,
-                    supported = roleFields.offer?.let {
+                    supported = block != null || roleFields.offer?.let {
                         textSupported(cropOcr, it) && CandidateCropFieldResolver.isCompleteOffer(it, cropOcr, discountRows)
                     } == true
                 )
@@ -319,7 +323,8 @@ class CandidateCropExtractionService @Inject constructor(
         val offerText = deterministicInfo.description.ifBlank { deterministicInfo.cashbackDetail.orEmpty() }
         val offerSupported = offerText.isNotBlank() && textSupported(cropOcr, offerText)
         val expirySupported = deterministicInfo.expiryDate != null
-        val roleAdjudicationRequired = storeArbitration.conflictReason != null ||
+        val incompleteOffer = block != null && (parsedOffer != block.text || roleFields.offer != block.text)
+        val roleAdjudicationRequired = incompleteOffer || storeArbitration.conflictReason != null ||
             offerArbitration.conflictReason != null || !storeSupported || !offerSupported ||
             labeledCodeCandidates(cropOcr).size > 1 || expirySignalCount(cropOcr) > 1 ||
             codeQuality.reviewReason != null ||
@@ -342,6 +347,7 @@ class CandidateCropExtractionService @Inject constructor(
                 ocr = CandidateCropOcrAuthority(
                     vision = choice,
                     rawText = cropOcr,
+                    reviewOfferRows = block?.refs.orEmpty(),
                     exactCode = code.takeIf { codeSupported },
                     noCodeGrounded = noCodeGrounded,
                     expiryGrounded = expirySupported,
@@ -478,7 +484,8 @@ class CandidateCropExtractionService @Inject constructor(
         }
         val roleProjectionDisjoint = roleProjection?.takeIf {
             val roleOffer = it.offer ?: return@takeIf false
-            roleOffer.isNotBlank() &&
+            (block == null || effectiveSpanRefs != spanRefs || roleOffer == block.text) &&
+                roleOffer.isNotBlank() &&
                 (roleOffer.equals(spatialDiscount, ignoreCase = true) || textSupported(effectiveCropOcr, roleOffer)) &&
                 (finalCode == null ||
                     (textSupported(effectiveCropOcr, finalCode) &&
@@ -487,15 +494,27 @@ class CandidateCropExtractionService @Inject constructor(
         val finalOffer = roleProjectionDisjoint?.offer ?: if (
             offerDecision.allSupportedProposalsContaminated
         ) "" else deterministicInfo.description
+        val reviewHint = if (block?.truncated == true && effectiveSpanRefs == spanRefs && finalOffer == block.text) {
+            ReviewReading("OFFER", block.text, block.refs.map { it.id })
+        } else if (block != null && reviewContext != null && effectiveSpanRefs == spanRefs &&
+            finalOffer == block.text && !offerDecision.allSupportedProposalsContaminated
+        ) {
+            OfferCompletenessPolicy.repeatedDigitHint(block, spanRefs, bitmap.width, bitmap.height) { box, digit ->
+                optionalRead { CropOcr(reviewContext).reviewOfferLine(bitmap, box, digit) }
+            }
+        } else null
+        // Never carry a primary block into an alternate pass with unrelated references.
+        val withholdOffer = reviewHint != null || (block != null && effectiveSpanRefs != spanRefs &&
+            roleProjectionDisjoint == null)
         val info = deterministicInfo.copy(
             storeName = roleProjection?.store ?: deterministicInfo.storeName,
-            description = finalOffer,
+            description = if (withholdOffer) "" else finalOffer,
             redeemCode = finalCode,
             expiryDate = finalExpiry.date
         )
         val finalStoreSupported = info.storeName.isNotBlank() &&
             textSupported(effectiveCropOcr, info.storeName)
-        val finalOfferText = info.description.ifBlank { info.cashbackDetail.orEmpty() }
+        val finalOfferText = if (withholdOffer) "" else info.description.ifBlank { info.cashbackDetail.orEmpty() }
         val finalOfferSupported = finalOfferText.isNotBlank() &&
             (finalOfferText.equals(spatialDiscount, ignoreCase = true) || textSupported(effectiveCropOcr, finalOfferText))
         val offerRoleInseparable =
@@ -523,7 +542,9 @@ class CandidateCropExtractionService @Inject constructor(
                 )
             )
         } ?: storeArbitration.proposals
-        val finalOfferProposals = roleProjectionDisjoint?.offer?.let { selectedOffer ->
+        val finalOfferProposals = if (withholdOffer) {
+            offerArbitration.proposals.map { it.copy(supported = false, status = "REJECTED", reason = "CONFIRM_CROP_READING") }
+        } else roleProjectionDisjoint?.offer?.let { selectedOffer ->
             listOf(
                 CandidateFieldProposal(
                     fieldType = "OFFER",
@@ -571,7 +592,9 @@ class CandidateCropExtractionService @Inject constructor(
             ),
             ocrSpanIdPrefix = effectiveSpanPrefix,
             acceptedSpanIdsByField = roleProjection?.spanIdsByField.orEmpty().let { selected ->
-                if (finalOffer == spatialDiscount && effectiveSpanRefs == spanRefs && discountRows.isNotEmpty()) {
+                if (block != null && effectiveSpanRefs == spanRefs && finalOffer == block.text) {
+                    selected + ("OFFER" to block.refs.map { it.id })
+                } else if (finalOffer == spatialDiscount && effectiveSpanRefs == spanRefs && discountRows.isNotEmpty()) {
                     selected + ("OFFER" to discountRows.map { it.id })
                 } else selected
             }.let { selected ->
@@ -596,7 +619,9 @@ class CandidateCropExtractionService @Inject constructor(
                         it.source == CandidateFieldProposalSource.ROLE_RESOLVER && it.supported
                     }?.value ?: finalOfferText.takeIf { finalOfferSupported }
                 } else null
-                focusedReview(bitmap, CropOcr(reviewContext), spans, spanRefs, reviewOffer, currencyConflict, finalCode)
+                listOfNotNull(reviewHint) + focusedReview(
+                    bitmap, CropOcr(reviewContext), spans, spanRefs, reviewOffer, currencyConflict, finalCode
+                )
             } else emptyList()
         )
         } catch (error: CancellationException) {

@@ -175,6 +175,38 @@ class HybridCandidateAdapterTest {
         }
     }
 
+    @Test fun offerReviewLabelsUnresolvedRolesTogetherAndNeverAcceptsModelDigits() = runTest {
+        val text = "You won Bright bonus worth 250"
+        val raw = line(text, 100).copy(tokens = listOf(OcrToken("250", Rect(360, 100, 440, 135))))
+        val caption = line("Bright 4.5", 155)
+        val rows = listOf(raw, caption, lines[2], line("Code: SAMPLE", 300))
+        val store = FieldDiagnostic(FieldDiagnosticState.SUPPORTED, "Bright", evidence = listOf(
+            OcrEvidenceRef(OcrEvidenceKind.MLKIT_LINE, caption.text, caption.bounds, 1)))
+        val description = unknown.copy(failure = FieldFailureReason.DESCRIPTION_CURRENCY_UNREAD,
+            evidence = listOf(OcrEvidenceRef(OcrEvidenceKind.MLKIT_LINE, text, raw.bounds, 0)))
+        val candidate = row.copy(mlkit = OcrRead("mlkit", rows), tesseract = OcrRead("tess", rows),
+            diagnostics = row.diagnostics.copy(store = store, description = description, redeemCode = unknown,
+                redeemCodeState = null, redeemCodeEvidenceText = null))
+        for (proof in listOf(null, "₹250", "₹275")) {
+            var calls = 0
+            val analysis = HybridCandidateAdapter.project(candidate, session, "review", singleCard = true,
+                readAmount = { _, _ -> proof }) {
+                calls++
+                assertFalse(it.prompt.contains("Expires in"))
+                assertTrue(it.prompt.contains("description, redeem_code"))
+                """{"description":["A"],"redeem_code":["B"]}"""
+            } as CandidateCropReadyAnalysis
+            assertEquals(1, calls)
+            assertFalse(analysis.offerSupported)
+            assertEquals("Code: SAMPLE", analysis.reviewReadings.single { it.field == "CODE" }.text)
+            val offer = analysis.reviewReadings.singleOrNull { it.visualAmount }
+            if (proof == "₹250") {
+                assertEquals("You won Bright bonus worth ₹250", offer?.text)
+                assertEquals(listOf(analysis.ocrSpanIds.first()), offer?.spanIds)
+            } else assertTrue(analysis.reviewReadings.none { it.field == "OFFER" })
+        }
+    }
+
     @Test fun onlySideBySideControlsCanBeDropped() {
         val bounds = Rect(0, 0, 850, 300)
         val controls = listOf(
