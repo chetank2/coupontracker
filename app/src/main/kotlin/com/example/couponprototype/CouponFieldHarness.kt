@@ -129,11 +129,12 @@ internal object CouponFieldHarness {
         if (originalIds.isEmpty() || identityRows != null && originalIds.values.toList() != identityRows) return emptyMap()
 
         // Short names apply to this request only. Whole-line echoes must remain unambiguous.
-        val ids = if (shortIds && identityRows != null) {
+        val localIds = if (shortIds && identityRows != null) {
             val aliases = ('A'..'Z').take(identityRows.size).map { it.toString() }
-            if (aliases.size != identityRows.size || lines.any { it.text in aliases }) originalIds
+            if (aliases.size != identityRows.size || lines.any { it.text in aliases }) null
             else aliases.zip(identityRows).toMap()
-        } else originalIds
+        } else null
+        val ids = localIds ?: originalIds
         val offered = ids.mapValues { (_, i) -> lines[i].text }
         if (requested.isEmpty()) return emptyMap()
         suspend fun ask(prompt: String): String? {
@@ -185,9 +186,17 @@ internal object CouponFieldHarness {
             return picks.filterValues { pick -> picks.values.count { it == pick } == 1 }
                 .mapValues { listOf(it.value) }
         }
-        val instructions = if (identityRows == null) "" else
-            "Identify the merchant logo and the complete offer. Include every product and benefit line in description. "
-        val reply = withTimeoutOrNull(budget) { ask(instructions + prompt(requested, offered)) } ?: return emptyMap()
+        val instructions = when {
+            localIds != null ->
+                "Minified JSON only. Keys: store (merchant), description (every product and benefit in order). " +
+                    "Arrays of quoted letter IDs only, [] if unsure. No Markdown or row text. OCR data: " +
+                    JSONObject(offered)
+            identityRows != null ->
+                "Identify the merchant logo and the complete offer. Include every product and benefit line in description. " +
+                    prompt(requested, offered)
+            else -> prompt(requested, offered)
+        }
+        val reply = withTimeoutOrNull(budget) { ask(instructions) } ?: return emptyMap()
         val raw = reply.trim(' ', '\t', '\r', '\n')
         val body = if ((raw.startsWith("```json\n") || raw.startsWith("```json\r\n")) && raw.endsWith("\n```")) {
             raw.substringAfter('\n').removeSuffix("```").trim(' ', '\t', '\r', '\n')

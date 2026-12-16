@@ -169,6 +169,14 @@ class GemmaVisionRuntime internal constructor(
             }
         }
 
+    /** Only for an already leased real field request. Preparing an endpoint proves no inference. */
+    internal suspend fun prepareOwnedField() = readinessMutex.withLock {
+        if (currentHealth().state == GemmaVisionRuntimeState.READY && !gateway.isReady) {
+            currentProcessVerified = false
+            prepare("field_labels_prepare")
+        }
+    }
+
     suspend fun runHealthCheck(): GemmaVisionRuntimeHealth = withContext(Dispatchers.IO) {
         if (!modelBundleExists()) return@withContext currentHealth()
         readinessMutex.withLock {

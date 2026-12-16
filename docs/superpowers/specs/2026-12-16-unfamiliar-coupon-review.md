@@ -43,3 +43,17 @@
 **Risk and delivery.** HIGH because a valid identity response controls whether a user can review the coupon. Local-only change in chetank2/coupontracker on codex/gemma-layout-performance from 692016d142fab04158d2b5b2e6699a5879bc872b. Contain by reverting this scoped change. No publication, release or broad corpus run.
 
 **Open questions.** Device usability and timing remain unverified for this naming change.
+
+## Revision 4 · 16 December 2026
+
+**Intake and value.** The user wants lower generic startup and inference latency without losing the existing Gallery review and save flow. The orchestrator accepted this HIGH change to the default Gemma hybrid field path only. A returning user with a verified installation should spend the first inference on the owned coupon.
+
+**First loss and scope.** A cold session currently prepares the engine and generates a synthetic image response before a leased field request. Only when a real owned request is already due, the user has enabled verification and the matching installed signature is READY, permit serialized engine preparation without that synthetic generation. This supersedes the cold probe requirement only for this route. Preparation never proves readiness. Success of real gated inference remains necessary. Keep the role arrays and use shorter instructions only when the identity request actually uses local letter names.
+
+**Safety and exclusions.** Preserve fresh installation and recovery checks, passive Settings, explicit health checks, other preflights, layout, custom readers, field and crop authority, the strict parser, leases and automatic-save gates. Recheck user intent, backend, owner and health on admission. No retry, reduced image, generation budget change, schema or inference cache. Fail closed on denial, death or cancellation.
+
+**Acceptance.** Check concurrent cold preparation, absence of synthetic generation, real success, failure, stale state, opt-out, model replacement, ordinary preflight, prompt cost, role integrity and cancellation. Run Java 17 unit tests, debug app and instrumentation assemblies, invariants and whitespace checks. Independent phone proof uses only the reported example and two controls. Compare fresh explicit activation followed by warm extraction with a new process returning on genuine persisted health and fresh private Room storage. Record setup separately. Verify reviewed saves, settlement and replay.
+
+**Risk and delivery.** HIGH. A scoped revert restores the ordinary synthetic preflight and prior instructions. Local work on chetank2/coupontracker branch codex/gemma-layout-performance from 1066a4cb8d4d462598c64778fe83af3556a754e1. No publication, broad corpus or release.
+
+**Open questions.** Actual warm and cold latency, activation reliability and model responses require separate device evidence.

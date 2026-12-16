@@ -51,6 +51,7 @@ import com.example.coupontracker.util.StoreCandidateValidator
 import com.example.coupontracker.extraction.rules.CouponInfo
 import com.example.coupontracker.extraction.rules.TextExtractor
 import com.example.coupontracker.llm.gemma.GemmaVisionControl
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeRecoveryPendingException
 import com.example.coupontracker.llm.gemma.GemmaVisionGenerationBudgetPolicy
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
 import com.example.coupontracker.ocr.OcrAttempt
@@ -135,19 +136,20 @@ class HybridCandidateAdapter @Inject constructor(
                         )
                     )
                 } else {
-                    if (choice != vision?.selection || !control.prepareSessionInference().allowed) return@project null
+                    if (!currentReader() || !control.prepareOwnedField().allowed) return@project null
                     runtime.runVisionInferenceOrThrow(bitmap, request.prompt,
                         GemmaVisionRuntime.VisionRequestOptions(
                             stage = "field_labels",
                             generationBudget = GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(result.mlkit.lines.size),
                             onAdmitted = {
-                                check(currentReader())
-                                onAdmitted()
+                                admitOwnedField(::ownsBatch, ::currentReader, onAdmitted)
                             }
                         )
                     )
                 }
-                if (ownsBatch() && currentReader()) reply else null
+                if (ownsBatch() && currentReader() &&
+                    (reader != FieldReader.GEMMA_VISION || control.gate().allowed)
+                ) reply else null
             }.also { projected ->
                 if (projected is CandidateCropReadyAnalysis && projected.reviewReadings.any { it.reader != null } &&
                     ownsBatch()) outcome = CandidateStageTerminalOutcome.SUCCEEDED
@@ -167,6 +169,18 @@ class HybridCandidateAdapter @Inject constructor(
             reviewReadings = if (keep) analysis.reviewReadings else analysis.reviewReadings.filter { it.reader == null },
             customVision = custom == null && choice?.custom == true && reserved == true
         )
+    }
+
+    /** Check again after any native queue wait, before the crop leaves this process. */
+    internal suspend fun admitOwnedField(
+        ownsBatch: suspend () -> Boolean,
+        currentReader: () -> Boolean,
+        onAdmitted: suspend () -> Unit
+    ) {
+        if (!ownsBatch() || !currentReader() || !control.gate().allowed || !runtime.isReady()) {
+            throw GemmaVisionRuntimeRecoveryPendingException()
+        }
+        onAdmitted()
     }
 
     companion object {

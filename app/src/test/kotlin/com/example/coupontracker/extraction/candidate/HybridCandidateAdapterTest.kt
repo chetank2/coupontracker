@@ -1,6 +1,12 @@
 package com.example.coupontracker.extraction.candidate
 
 import android.graphics.Rect
+import com.example.coupontracker.llm.gemma.GemmaVisionControl
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
+import com.example.coupontracker.llm.gemma.GemmaVisionGateDecision
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeRecoveryPendingException
+import io.mockk.every
+import io.mockk.mockk
 import com.example.couponprototype.*
 import com.example.coupontracker.data.local.CouponCandidateBoundaryEvidence
 import com.example.coupontracker.data.local.CouponProcessingCandidate
@@ -443,5 +449,22 @@ class HybridCandidateAdapterTest {
             assertTrue(HybridCandidateAdapter.project(input, session, "scope", singleCard = true,
                 reviewWord = { fail("Unverified"); null }) { answer } is CandidateCropReviewAnalysis)
         }
+    }
+
+    @Test fun queuedDefaultFieldChecksUserChoiceOwnerAndEndpointBeforeDispatch() = runTest {
+        val control = mockk<GemmaVisionControl>()
+        val runtime = mockk<GemmaVisionRuntime>()
+        val adapter = HybridCandidateAdapter(mockk(), control, runtime, mockk(), mockk())
+        var admitted = 0
+        for (lost in listOf("owner", "selection", "toggle", "endpoint", "none")) {
+            every { control.gate() } returns GemmaVisionGateDecision(true, lost != "toggle")
+            every { runtime.isReady() } returns (lost != "endpoint")
+            val error = runCatching {
+                adapter.admitOwnedField({ lost != "owner" }, { lost != "selection" }) { admitted++ }
+            }.exceptionOrNull()
+            if (lost == "none") assertNull(error)
+            else assertTrue(error is GemmaVisionRuntimeRecoveryPendingException)
+        }
+        assertEquals(1, admitted)
     }
 }

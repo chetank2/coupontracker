@@ -642,4 +642,66 @@ class GemmaVisionRuntimeTest {
     private companion object {
         const val HEALTH_PREFERENCES = "gemma_vision_runtime_health"
     }
+
+    @Test fun returningFieldsSharePreparationAndOnlyTheRealCropVerifiesThisProcess() = runBlocking {
+        val gateway = readyGateway()
+        var ready = false
+        every { gateway.isReady } answers { ready }
+        coEvery { gateway.prepare(any(), any(), any(), any()) } answers { ready = true }
+        markReady()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        List(12) { async { runtime.prepareOwnedField() } }.forEach { it.await() }
+        coVerify(exactly = 1) { gateway.prepare("field_labels_prepare", any(), any(), false) }
+        coVerify(exactly = 0) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+        val bitmap = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888)
+        try {
+            runtime.runVisionInferenceOrThrow(bitmap, "real request")
+            runtime.ensureCurrentProcessReady()
+            coVerify(exactly = 1) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+            coVerify { gateway.infer(bitmap, "real request", any(), any(), any(), any()) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test fun preparingAloneNeverSatisfiesTheOrdinaryProcessProbeEvenAfterAnEndpointChange() = runBlocking {
+        markReady()
+        var ready = true
+        val gateway = readyGateway()
+        every { gateway.isReady } answers { ready }
+        coEvery { gateway.prepare(any(), any(), any(), any()) } answers { ready = true }
+        val runtime = GemmaVisionRuntime(context, gateway)
+        runtime.ensureCurrentProcessReady()
+        ready = false
+        runtime.prepareOwnedField()
+        coVerify(exactly = 1) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+        runtime.ensureCurrentProcessReady()
+        coVerify(exactly = 2) { gateway.infer(any(), "Reply with exactly READY.", any(), any(), any(), any()) }
+    }
+
+    @Test fun leasedPreparationRequiresAnUnchangedVerifiedFileAndDoesNotRetryDeath() = runBlocking {
+        val gateway = readyGateway(isReady = false)
+        val runtime = GemmaVisionRuntime(context, gateway)
+        markReady()
+        model.appendText("replacement")
+        runtime.prepareOwnedField()
+        assertEquals(GemmaVisionRuntimeState.NOT_TESTED, runtime.currentHealth().state)
+        coVerify(exactly = 0) { gateway.prepare(any(), any(), any(), any()) }
+        markReady()
+        coEvery { gateway.prepare(any(), any(), any(), any()) } throws GemmaVisionServiceDiedException()
+        assertTrue(runCatching { runtime.prepareOwnedField() }.exceptionOrNull() is GemmaVisionServiceDiedException)
+        assertEquals(GemmaVisionRuntimeState.RECOVERY_REQUIRED, runtime.currentHealth().state)
+        coVerify(exactly = 1) { gateway.prepare(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test fun cancelledPreparePropagatesWithoutDispatchOrRetry() = runBlocking {
+        markReady()
+        val gateway = readyGateway(isReady = false)
+        coEvery { gateway.prepare(any(), any(), any(), any()) } throws kotlinx.coroutines.CancellationException()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        assertTrue(runCatching { runtime.prepareOwnedField() }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        coVerify(exactly = 1) { gateway.prepare(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+    }
 }
