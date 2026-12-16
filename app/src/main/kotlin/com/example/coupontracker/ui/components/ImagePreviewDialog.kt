@@ -60,6 +60,7 @@ import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.MediaOverlay
 
 /**
@@ -173,7 +174,7 @@ fun ImagePreviewDialog(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (reviewLayout) Modifier else Modifier.statusBarsPadding())
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Inline),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -212,14 +213,14 @@ fun ImagePreviewDialog(
         val zoomControls: @Composable (Modifier) -> Unit = { controlsModifier ->
             // Bottom control bar
             Column(
-                modifier = controlsModifier.fillMaxWidth().padding(bottom = if (reviewLayout) 8.dp else 16.dp)
+                modifier = controlsModifier.fillMaxWidth().padding(bottom = if (reviewLayout) BrandSpacing.Inline else BrandSpacing.SurfaceInset)
             ) {
                 // Zoom indicator
                 LinearProgressIndicator(
                     progress = (scale - 1f) / 4f, // Scale range is 1f to 5f
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 32.dp, vertical = 8.dp)
+                        .padding(horizontal = BrandSpacing.Major, vertical = BrandSpacing.Inline)
                         .height(2.dp),
                     color = MediaOverlay.OnScrim,
                     trackColor = BrandColors.Dark.Divider
@@ -229,7 +230,7 @@ fun ImagePreviewDialog(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     // Zoom out button
@@ -307,7 +308,7 @@ fun ImagePreviewDialog(
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
                         .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline)
                 )
             }
         }

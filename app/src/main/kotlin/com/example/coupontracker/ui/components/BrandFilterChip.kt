@@ -12,7 +12,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.example.coupontracker.ui.theme.BrandShapes
-import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 
 @Composable
 fun BrandFilterChip(
@@ -58,7 +58,7 @@ fun BrandFilterChip(
             selectedBorderColor = Color.Transparent,
             disabledBorderColor = disabledContainer,
             disabledSelectedBorderColor = Color.Transparent,
-            borderWidth = BrandSpacing.Hairline,
+            borderWidth = BrandStroke.Hairline,
         ),
     )
 }

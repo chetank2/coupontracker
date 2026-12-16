@@ -49,6 +49,7 @@ import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.LocalBrandPalette
 import kotlin.math.ceil
@@ -102,22 +103,22 @@ internal fun VaultCouponCard(
             onClick = onTap,
         ),
         body = {
-            Column(Modifier.fillMaxWidth().padding(start = 18.dp, top = 6.dp, bottom = 16.dp)) {
+            Column(Modifier.fillMaxWidth().padding(start = BrandSpacing.SurfaceInset, top = BrandSpacing.Inline, bottom = BrandSpacing.SurfaceInset)) {
                 TicketHeader(model.brandName.ifBlank { stringResource(R.string.ticket_wallet_coupon) }, label, state, headerAction)
                 val offer = model.valueLabel.ifBlank { stringResource(R.string.coupon_saved_offer) }
                 Text(
-                    offer, Modifier.padding(end = 18.dp, top = 2.dp),
+                    offer, Modifier.padding(end = BrandSpacing.SurfaceInset, top = BrandSpacing.Related),
                     style = BrandTypography.HeadlineMedium,
                     color = BrandColors.OnSurface,
                 )
                 model.condition?.let {
-                    Text(it, Modifier.padding(top = 6.dp, end = 18.dp), style = BrandTypography.BodyMedium, color = BrandColors.OnSurfaceVariant)
+                    Text(it, Modifier.padding(top = BrandSpacing.Related, end = BrandSpacing.SurfaceInset), style = BrandTypography.BodyMedium, color = BrandColors.OnSurfaceVariant)
                 }
                 model.statusLabel?.takeIf { it != label }?.let {
                     Row(
-                        Modifier.padding(top = 6.dp, end = 18.dp),
+                        Modifier.padding(top = BrandSpacing.Related, end = BrandSpacing.SurfaceInset),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                     ) {
                         if (model.statusInProgress) {
                             CircularProgressIndicator(Modifier.size(14.dp), color = BrandColors.OnSurfaceVariant, strokeWidth = 2.dp)
@@ -129,7 +130,7 @@ internal fun VaultCouponCard(
         },
         stub = {
             Box(
-                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
@@ -150,23 +151,23 @@ private fun TicketHeader(brand: String, label: String, state: CouponCardState, a
     }
     val badge: @Composable () -> Unit = {
         Text(
-            label, Modifier.background(background, BrandShapes.PillShape).padding(horizontal = 11.dp, vertical = 5.dp),
+            label, Modifier.background(background, BrandShapes.PillShape).padding(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Related),
             style = BrandTypography.BodySmall, fontWeight = FontWeight.SemiBold, color = foreground,
         )
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(end = if (action == null) 18.dp else 2.dp)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(end = if (action == null) BrandSpacing.SurfaceInset else BrandSpacing.Related)) {
         val stacked = maxWidth < 250.dp * LocalDensity.current.fontScale
         Column {
             Row(
                 Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             ) {
                 Text(brand, Modifier.weight(1f), style = BrandTypography.TitleMedium, color = BrandColors.OnSurface, fontWeight = FontWeight.Bold)
                 if (!stacked) badge()
                 action?.invoke()
             }
-            if (stacked) Box(Modifier.padding(end = 16.dp, bottom = 6.dp)) { badge() }
+            if (stacked) Box(Modifier.padding(end = BrandSpacing.Sibling, bottom = BrandSpacing.Inline)) { badge() }
         }
     }
 }

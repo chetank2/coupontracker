@@ -14,7 +14,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.BrandButtonTier
 import com.example.coupontracker.ui.components.BrandTopBar
@@ -90,7 +89,7 @@ fun LicenseGateScreen(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Text(
                 text = "Complete the model provider steps once before downloading offline scanning files.",
@@ -100,7 +99,7 @@ fun LicenseGateScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Large))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
 
         Surface(
             modifier = Modifier
@@ -111,8 +110,8 @@ fun LicenseGateScreen(
             color = MaterialTheme.colorScheme.surface
         ) {
             Column(
-                modifier = Modifier.padding(BrandSpacing.Medium),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
+                modifier = Modifier.padding(BrandSpacing.SurfaceInset),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
             ) {
                 Text(
                     text = config.checklistTitle,
@@ -150,7 +149,7 @@ fun LicenseGateScreen(
             SetupMessage(it, Modifier.padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.ExtraSmall))
         }
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Large))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
 
         Row(
             modifier = Modifier
@@ -162,7 +161,7 @@ fun LicenseGateScreen(
                 checked = agreedToTerms,
                 onCheckedChange = { agreedToTerms = it }
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text(
                 text = "I agree to the model provider terms",
                 style = BrandTypography.BodyMedium,
@@ -170,7 +169,7 @@ fun LicenseGateScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Large))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
 
         BrandButton(
             text = "Accept and continue",
@@ -191,7 +190,7 @@ fun LicenseGateScreen(
         )
 
         persistenceError?.let { message ->
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
             Text(
                 text = message,
                 style = BrandTypography.BodySmall,

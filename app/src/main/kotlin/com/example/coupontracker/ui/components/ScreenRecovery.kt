@@ -15,7 +15,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.data.local.ClaimedCouponIntakeBatch
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
@@ -57,8 +56,8 @@ internal fun ScreenMessage(
         contentColor = MaterialTheme.colorScheme.onSurfaceVariant,
     ) {
         Column(
-            Modifier.padding(BrandSpacing.Medium).semantics { liveRegion = LiveRegionMode.Polite },
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            Modifier.padding(BrandSpacing.SurfaceInset).semantics { liveRegion = LiveRegionMode.Polite },
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             Text(title, style = MaterialTheme.typography.titleMedium, color = MaterialTheme.colorScheme.onSurface)
             if (detail.isNotBlank()) Text(detail, style = MaterialTheme.typography.bodyMedium)
@@ -71,7 +70,7 @@ internal fun ScreenMessage(
 @Composable
 internal fun ReadingScreen(label: String, failed: Boolean, retry: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(BrandSpacing.Medium),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(BrandSpacing.SurfaceInset),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
@@ -79,7 +78,7 @@ internal fun ReadingScreen(label: String, failed: Boolean, retry: () -> Unit) {
             ScreenMessage("Couldn’t load $label", "Try loading this screen again.", onAction = retry)
         } else {
             CircularProgressIndicator()
-            Spacer(Modifier.height(12.dp))
+            Spacer(Modifier.height(BrandSpacing.Sibling))
             Text("Loading $label…", style = MaterialTheme.typography.bodyLarge)
         }
     }

@@ -33,6 +33,7 @@ import androidx.compose.ui.semantics.semantics
 import com.example.coupontracker.ui.theme.BrandElevation
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.BrandTypography
 import kotlinx.coroutines.launch
 
@@ -108,7 +109,7 @@ fun SimplifiedCaptureBottomSheet(
             )
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             ) {
                 Icon(painterResource(R.drawable.ticket_wallet_add_shield), null, Modifier.size(16.dp), tint = colors.onSurfaceVariant)
                 Text(stringResource(R.string.ticket_wallet_capture_on_device), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
@@ -132,12 +133,12 @@ private fun CaptureMethodRow(
         shape = BrandShapes.CardShape,
         color = if (emphasized) colors.secondaryContainer else colors.surface,
         contentColor = if (emphasized) colors.onSecondaryContainer else colors.onSurface,
-        border = if (emphasized) null else BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+        border = if (emphasized) null else BorderStroke(BrandStroke.Hairline, colors.outlineVariant),
     ) {
         Row(
             modifier = Modifier.heightIn(min = BrandSpacing.Giant).padding(BrandSpacing.Small),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             Box(
                 modifier = Modifier.size(BrandSpacing.ExtraLarge).background(
@@ -155,7 +156,7 @@ private fun CaptureMethodRow(
             }
             Column(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related),
             ) {
                 Text(text = title, style = BrandTypography.TitleMedium)
                 if (subtitle != null) {

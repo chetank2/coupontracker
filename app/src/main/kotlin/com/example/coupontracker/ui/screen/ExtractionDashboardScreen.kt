@@ -9,11 +9,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.components.ExtractionDashboard
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.ExtractionDashboardViewModel
 import android.widget.Toast
 
@@ -73,7 +73,7 @@ fun ExtractionDashboardScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             CircularProgressIndicator()
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                             Text(
                                 text = "Loading performance data...",
                                 style = MaterialTheme.typography.bodyMedium
@@ -105,13 +105,13 @@ fun ExtractionDashboardScreen(
                                 text = "Unable to load performance data",
                                 style = MaterialTheme.typography.headlineSmall
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                             Text(
                                 text = "Please try refreshing or check back later",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                             Button(
                                 onClick = { viewModel.refreshData() }
                             ) {
@@ -127,7 +127,7 @@ fun ExtractionDashboardScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
+                        .padding(BrandSpacing.SurfaceInset),
                     contentAlignment = Alignment.Center
                 ) {
                     Card(
@@ -136,11 +136,11 @@ fun ExtractionDashboardScreen(
                         )
                     ) {
                         Column(
-                            modifier = Modifier.padding(24.dp),
+                            modifier = Modifier.padding(BrandSpacing.Section),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             CircularProgressIndicator()
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                             Text(
                                 text = uiState.optimizationStatus ?: "Optimizing system...",
                                 style = MaterialTheme.typography.bodyMedium,

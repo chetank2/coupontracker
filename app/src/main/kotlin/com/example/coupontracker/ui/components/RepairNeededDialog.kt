@@ -11,8 +11,8 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.ui.theme.BrandSpacing
 
 @Composable
 fun RepairNeededDialog(
@@ -53,18 +53,18 @@ fun RepairNeededDialog(
                     text = "Detected value: ${coupon.storeName}",
                     style = MaterialTheme.typography.bodyMedium,
                     fontWeight = FontWeight.SemiBold,
-                    modifier = Modifier.padding(top = 8.dp)
+                    modifier = Modifier.padding(top = BrandSpacing.Inline)
                 )
 
                 if (coupon.storeNameSource != null) {
                     Text(
                         text = "Primary source: ${coupon.storeNameSource}",
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 4.dp)
+                        modifier = Modifier.padding(top = BrandSpacing.Related)
                     )
                 }
 
-                Divider(modifier = Modifier.padding(vertical = 8.dp))
+                Divider(modifier = Modifier.padding(vertical = BrandSpacing.Inline))
 
                 if (evidence.isEmpty()) {
                     Text(
@@ -76,7 +76,7 @@ fun RepairNeededDialog(
                         Text(
                             text = "${index + 1}. $item",
                             style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier.padding(vertical = 2.dp)
+                            modifier = Modifier.padding(vertical = BrandSpacing.Related)
                         )
                     }
                 }

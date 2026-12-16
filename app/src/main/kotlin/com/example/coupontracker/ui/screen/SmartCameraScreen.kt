@@ -22,6 +22,7 @@ import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.coupontracker.camera.CaptureReadiness
 import com.example.coupontracker.ui.components.BrandTopBar
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.CameraUiState
 import com.example.coupontracker.ui.viewmodel.SmartCameraViewModel
 import com.example.coupontracker.ui.theme.BrandShapes
@@ -74,7 +75,7 @@ fun SmartCameraScreen(
                         selected = smartCropEnabled,
                         onClick = { smartCropEnabled = !smartCropEnabled },
                         label = { Text("Smart Crop") },
-                        modifier = Modifier.padding(end = 8.dp)
+                        modifier = Modifier.padding(end = BrandSpacing.Inline)
                     )
                 }
             )
@@ -115,13 +116,13 @@ fun SmartCameraScreen(
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth()
                             .background(MediaOverlay.Scrim)
-                            .padding(24.dp),
+                            .padding(BrandSpacing.Section),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
                         // Readiness indicator
                         ReadinessIndicator(captureReadiness)
 
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
                         // Capture button
                         Button(
@@ -201,7 +202,7 @@ fun ReadinessIndicator(readiness: CaptureReadiness) {
     Row(
         modifier = Modifier
             .background(BrandColors.Surface, BrandShapes.PillShape)
-            .padding(horizontal = 12.dp, vertical = 6.dp),
+            .padding(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center
     ) {
@@ -210,7 +211,7 @@ fun ReadinessIndicator(readiness: CaptureReadiness) {
                 .size(12.dp)
                 .background(color, CircleShape)
         )
-        Spacer(modifier = Modifier.width(8.dp))
+        Spacer(modifier = Modifier.width(BrandSpacing.Inline))
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,

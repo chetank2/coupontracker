@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 
 /**
@@ -64,7 +65,7 @@ fun GlassSurface(
         Box(
             Modifier
                 .fillMaxSize()
-                .border(BorderStroke(BrandSpacing.Hairline, stroke), shape)
+                .border(BorderStroke(BrandStroke.Hairline, stroke), shape)
         )
         content()
     }
@@ -76,7 +77,7 @@ fun GlassSurface(
 private fun GlassSurfacePreview() {
     CouponTrackerTheme {
         GlassSurface(Modifier.size(240.dp, 120.dp)) {
-            Text("Glass", Modifier.padding(16.dp))
+            Text("Glass", Modifier.padding(BrandSpacing.SurfaceInset))
         }
     }
 }

@@ -7,7 +7,6 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
@@ -45,15 +44,11 @@ fun WalletStack(
 ) {
     LazyColumn(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(if (ticketWallet) BrandSpacing.Small else BrandSpacing.Medium),
+        verticalArrangement = Arrangement.spacedBy(if (ticketWallet) BrandSpacing.Sibling else BrandSpacing.Medium),
         contentPadding = PaddingValues(bottom = if (ticketWallet) BrandSpacing.Small else BrandSpacing.Giant + BrandSpacing.Large),
     ) {
         if (beforeCoupons != null) item(key = "wallet-header") {
-            if (ticketWallet) {
-                Column(Modifier.padding(bottom = BrandSpacing.ExtraSmall)) { beforeCoupons() }
-            } else {
-                beforeCoupons()
-            }
+            beforeCoupons()
         }
         itemsIndexed(coupons, key = { index, _ -> couponKey(index) }) { index, model ->
             var menuExpanded by remember(index, model) { mutableStateOf(false) }
@@ -112,11 +107,7 @@ fun WalletStack(
             )
         }
         if (afterCoupons != null) item(key = "wallet-footer") {
-            if (ticketWallet) {
-                Column(Modifier.padding(top = BrandSpacing.Small)) { afterCoupons() }
-            } else {
-                afterCoupons()
-            }
+            afterCoupons()
         }
     }
 }

@@ -81,11 +81,11 @@ fun FilterSortBottomSheet(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight).imePadding()
-                .padding(horizontal = BrandSpacing.CardPadding),
+                .padding(horizontal = BrandSpacing.ContentEdge),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -108,7 +108,7 @@ fun FilterSortBottomSheet(
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Medium),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
             ) {
                 FilterChoices(stringResource(R.string.ticket_wallet_filter_sort_by)) {
                     SortOrder.values().forEach { sortOrder ->
@@ -201,7 +201,7 @@ fun FilterSortBottomSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = BrandSpacing.ExtraSmall),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             ) {
                 BrandButton(
                     text = stringResource(R.string.ticket_wallet_filter_reset),
@@ -223,12 +223,12 @@ fun FilterSortBottomSheet(
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterChoices(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
+    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
         Text(title, style = BrandTypography.TitleSmall, modifier = Modifier.semantics { heading() })
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related),
         ) { content() }
     }
 }
@@ -240,7 +240,7 @@ private fun ValueRangeSection(
     onMinChange: (String) -> Unit,
     onMaxChange: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
         Text(
             stringResource(R.string.ticket_wallet_filter_range),
             style = BrandTypography.TitleSmall,
@@ -248,7 +248,7 @@ private fun ValueRangeSection(
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             OutlinedTextField(
                 value = minValueText,

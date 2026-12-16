@@ -34,6 +34,7 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.navigation.Screen
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.BatchScannerViewModel
 import com.example.coupontracker.ui.viewmodel.ImageProcessingStatus
 import com.example.coupontracker.ui.viewmodel.SelectedImage
@@ -172,7 +173,7 @@ fun BatchScannerScreen(
                         BatchScanningFallbackBanner(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 8.dp)
+                                .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline)
                         )
                     }
 
@@ -206,7 +207,7 @@ fun BatchScannerScreen(
                                         verticalArrangement = Arrangement.Center
                                     ) {
                                         CircularProgressIndicator()
-                                        Spacer(modifier = Modifier.height(16.dp))
+                                        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                                         val currentLabel = uiState.currentlyProcessingImage?.displayName
                                         Text(
                                             text = buildString {
@@ -227,8 +228,8 @@ fun BatchScannerScreen(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .verticalScroll(rememberScrollState())
-                                        .padding(24.dp),
-                                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        .padding(BrandSpacing.Section),
+                                    verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
                                 ) {
                                     Text(
                                         text = "Batch accepted",
@@ -330,7 +331,7 @@ fun BatchScanningFallbackBanner(modifier: Modifier = Modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(BrandSpacing.SurfaceInset),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -339,7 +340,7 @@ fun BatchScanningFallbackBanner(modifier: Modifier = Modifier) {
                 tint = MaterialTheme.colorScheme.secondary
             )
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Sibling))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -347,13 +348,13 @@ fun BatchScanningFallbackBanner(modifier: Modifier = Modifier) {
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Related))
                 Text(
                     text = "Multi-coupon scanning is using the basic reader in this build. For best results, scan one coupon at a time.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Related))
                 Text(
                     text = "You can edit missing details before saving.",
                     style = MaterialTheme.typography.bodySmall,
@@ -372,7 +373,7 @@ fun BatchScanningUnavailableWarning(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(BrandSpacing.Section),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -383,7 +384,7 @@ fun BatchScanningUnavailableWarning(
             tint = MaterialTheme.colorScheme.error
         )
         
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         
         Text(
             text = "Batch Scanning Unavailable",
@@ -392,7 +393,7 @@ fun BatchScanningUnavailableWarning(
             color = MaterialTheme.colorScheme.error
         )
         
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         
         Card(
             modifier = Modifier.fillMaxWidth(),
@@ -401,18 +402,18 @@ fun BatchScanningUnavailableWarning(
             )
         ) {
             Column(
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier.padding(BrandSpacing.SurfaceInset)
             ) {
                 Text(
                     text = "Multi-coupon scanning is limited",
                     style = MaterialTheme.typography.titleMedium
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                 Text(
                     text = "This build checks one coupon most reliably. Use a clear single-coupon screenshot for best results.",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                 Text(
                     text = "Please use:",
                     style = MaterialTheme.typography.bodyMedium,
@@ -425,18 +426,18 @@ fun BatchScanningUnavailableWarning(
             }
         }
         
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
         
         Button(
             onClick = onUseSingleScan,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.CameraAlt, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text("Use Single Scan Mode")
         }
         
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         
         OutlinedButton(
             onClick = onClearImages,
@@ -445,7 +446,7 @@ fun BatchScanningUnavailableWarning(
             Text("Clear Images")
         }
         
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         
         Text(
             text = "See CRITICAL_PRODUCTION_BLOCKERS.md for details",
@@ -465,7 +466,7 @@ fun EmptyBatchScannerView(
     Column(
         modifier = Modifier
             .fillMaxSize().verticalScroll(rememberScrollState())
-            .padding(16.dp),
+            .padding(BrandSpacing.SurfaceInset),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -476,7 +477,7 @@ fun EmptyBatchScannerView(
             tint = MaterialTheme.colorScheme.primary
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         Text(
             text = "No Images Selected",
@@ -484,7 +485,7 @@ fun EmptyBatchScannerView(
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
         Text(
             text = "Add images to scan multiple coupons at once",
@@ -493,7 +494,7 @@ fun EmptyBatchScannerView(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Major))
 
         // Option buttons
         Button(
@@ -501,29 +502,29 @@ fun EmptyBatchScannerView(
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text("Select from Gallery")
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         Button(
             onClick = onAddFromCamera,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.Camera, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text("Take Photo")
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         Button(
             onClick = onAddFromPdf,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text("Import from PDF")
         }
     }
@@ -538,7 +539,7 @@ fun SelectedImagesView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .padding(BrandSpacing.SurfaceInset)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -558,16 +559,16 @@ fun SelectedImagesView(
                 )
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Related))
                 Text("Add More")
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
         ) {
             itemsIndexed(
                 items = images,
@@ -616,7 +617,7 @@ fun ImageItem(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                     Text(
                         text = image.displayName,
                         style = MaterialTheme.typography.bodyMedium,
@@ -630,7 +631,7 @@ fun ImageItem(
                 onClick = onRemove,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(4.dp)
+                    .padding(BrandSpacing.Related)
                     .size(32.dp)
                     .background(
                         color = MaterialTheme.colorScheme.surface,
@@ -652,7 +653,7 @@ fun ImageItem(
                         color = MaterialTheme.colorScheme.surface,
                         shape = BrandShapes.Sharp.copy(topEnd = BrandShapes.Small.topEnd)
                     )
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related)
             ) {
                 Text(
                     text = image.displayName,
@@ -677,7 +678,7 @@ fun ProcessedCouponsView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .padding(BrandSpacing.SurfaceInset)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -697,23 +698,23 @@ fun ProcessedCouponsView(
                 )
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Related))
                 Text("Scan More")
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         if (imageStatuses.isNotEmpty()) {
             ProcessingSummary(statuses = imageStatuses)
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         }
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
         ) {
             items(coupons.size) { index ->
                 CouponItem(
@@ -724,14 +725,14 @@ fun ProcessedCouponsView(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         Button(
             onClick = onSaveAll,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.Save, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text("Save All Coupons")
         }
     }
@@ -746,13 +747,13 @@ fun CouponItem(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
+            .padding(vertical = BrandSpacing.Related),
         shape = BrandShapes.CouponCard
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(BrandSpacing.SurfaceInset)
         ) {
             Box(
                 modifier = Modifier
@@ -779,7 +780,7 @@ fun CouponItem(
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Sibling))
 
             Column(
                 modifier = Modifier.weight(1f)
@@ -821,7 +822,7 @@ fun CouponItem(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Related))
 
                 Text(
                     text = coupon.description,
@@ -829,7 +830,7 @@ fun CouponItem(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
                 val expiryText = remember(coupon.expiryDate) {
                     coupon.expiryDate?.let {
@@ -846,7 +847,7 @@ fun CouponItem(
                     }
 
                     coupon.redeemCode?.let {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(BrandSpacing.Related))
                         Text(
                             text = "Code: $it",
                             style = MaterialTheme.typography.bodySmall,
@@ -855,7 +856,7 @@ fun CouponItem(
                     }
 
                     expiryText?.let { formattedDate ->
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(BrandSpacing.Related))
                         Text(
                             text = "Expiry: $formattedDate",
                             style = MaterialTheme.typography.bodySmall,
@@ -879,8 +880,8 @@ fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(BrandSpacing.SurfaceInset),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
         ) {
             Text(
                 text = "Processing Summary",
@@ -891,7 +892,7 @@ fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
                 ) {
                     val icon = if (status.success) Icons.Default.Check else Icons.Default.Error
                     val iconTint = if (status.success) {

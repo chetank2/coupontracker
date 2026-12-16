@@ -273,30 +273,34 @@ object BrandShapes {
     val DialogShape           = Large
 }
 
+/** One grid. Use relationship tokens for layouts and let the parent own each gap. */
 object BrandSpacing {
-    val Micro      = 2.dp
-    val Tiny       = 4.dp
+    val Tiny = 4.dp
     val ExtraSmall = 8.dp
-    val Small      = 12.dp
-    val Medium     = 16.dp
-    val Large      = 24.dp
+    val Small = 12.dp
+    val Medium = 16.dp
+    val Gutter = 20.dp
+    val Large = 24.dp
     val ExtraLarge = 32.dp
-    val Huge       = 48.dp
-    val Giant      = 64.dp
+    val Huge = 48.dp
+    val Giant = 64.dp
 
-    val Hairline           = 1.dp
-    val Hairline2          = 1.5.dp
-    val ContentEdge        = 24.dp
-    val WalletCardOverlap  = (-16).dp
-    val WalletCardSpacing  = 24.dp
-    val HeroSpacing        = 48.dp
+    val Related = Tiny
+    val Inline = ExtraSmall
+    val Sibling = Small
+    val SurfaceInset = Medium
+    val Section = Large
+    val Major = ExtraLarge
+    val ButtonPadding = Small
+    val ContentEdge = Gutter
+    val ButtonHorizontal = Gutter
+    val CameraTrayClearance = 96.dp
+}
 
-    val ContentPadding   = Large
-    val CardPadding      = 20.dp
-    val ButtonPadding    = Small
-    val ListItemSpacing  = ExtraSmall
-    val SectionSpacing   = ExtraLarge
-    val GridSpacing      = ExtraSmall
+object BrandStroke {
+    val Hairline = 1.dp
+    val Focused = 1.5.dp
+    val Selected = 2.dp
 }
 
 object BrandElevation {

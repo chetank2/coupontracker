@@ -18,6 +18,7 @@ import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.CouponCardState
 import com.example.coupontracker.ui.components.VaultTicket
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.BrandShapes
 
@@ -30,7 +31,7 @@ internal fun UploadTaskHeader(title: String, onBack: () -> Unit) {
         navigationIcon = {
             IconButton(
                 onClick = onBack,
-                modifier = Modifier.padding(start = 12.dp),
+                modifier = Modifier.padding(start = BrandSpacing.Sibling),
                 colors = IconButtonDefaults.iconButtonColors(containerColor = colors.surface),
             ) {
                 Icon(painterResource(R.drawable.ticket_wallet_back), stringResource(R.string.content_back), Modifier.size(20.dp))
@@ -57,15 +58,15 @@ internal fun CouponReadingScreen(
                     BrandButton(
                         text = stringResource(R.string.back_to_vault),
                         onClick = onVault,
-                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = 20.dp, vertical = 10.dp)
+                        modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline)
                     )
                 }
             }
         }
     ) { insets ->
         Column(
-            Modifier.padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp, vertical = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+            Modifier.padding(insets).verticalScroll(rememberScrollState()).padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Section),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
         ) {
             val continuing = !active && canLeave
             val status = when {
@@ -85,8 +86,8 @@ internal fun CouponReadingScreen(
             VaultTicket(state = CouponCardState.Loading, animateLoading = active)
             if (active && canLeave) {
                 Surface(color = colors.surfaceVariant, shape = BrandShapes.CardShape) {
-                    Column(Modifier.fillMaxWidth().padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Column(Modifier.fillMaxWidth().padding(BrandSpacing.SurfaceInset), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
                             Icon(painterResource(R.drawable.ticket_wallet_clock), null, Modifier.size(18.dp))
                             Text(stringResource(R.string.reading_leave), style = BrandTypography.LabelLarge, fontWeight = FontWeight.Bold)
                         }

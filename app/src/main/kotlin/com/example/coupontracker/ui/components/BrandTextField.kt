@@ -30,6 +30,7 @@ import androidx.compose.ui.tooling.preview.Preview
 import androidx.compose.ui.unit.dp
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 
@@ -69,7 +70,7 @@ fun BrandTextField(
         .clip(BrandShapes.InputShape)
         .background(if (enabled) colors.surface else colors.surfaceVariant)
         .border(
-            BorderStroke(if (focused) BrandSpacing.Hairline2 else BrandSpacing.Hairline, borderColor),
+            BorderStroke(if (focused) BrandStroke.Focused else BrandStroke.Hairline, borderColor),
             BrandShapes.InputShape,
         )
         .padding(
@@ -86,7 +87,7 @@ fun BrandTextField(
             style = if (contained) BrandTypography.BodySmall else BrandTypography.LabelMedium,
             color = labelColor,
             modifier = Modifier
-                .padding(bottom = if (contained) BrandSpacing.Micro else BrandSpacing.ExtraSmall)
+                .padding(bottom = if (contained) BrandSpacing.Related else BrandSpacing.ExtraSmall)
                 .semantics { contentDescription = sanitisedLabel },
         )
         BasicTextField(

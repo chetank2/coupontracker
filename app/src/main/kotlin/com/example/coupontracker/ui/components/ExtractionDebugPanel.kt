@@ -20,6 +20,7 @@ import com.example.coupontracker.debug.ExtractionDebugSnapshot
 import com.example.coupontracker.debug.StageStatus
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandSpacing
 
 private const val HEALTHY_THRESHOLD = 75
 private const val DEGRADED_THRESHOLD = 45
@@ -36,7 +37,7 @@ fun ExtractionDebugPanel(
         tonalElevation = 0.dp,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(BrandSpacing.Sibling)) {
             val overallStatus = statusForScore(snapshot.overallScore)
             Text(
                 text = "Debug score: ${snapshot.overallScore}",
@@ -49,12 +50,12 @@ fun ExtractionDebugPanel(
                     text = "Primary culprit: ${cause.displayName}",
                     style = MaterialTheme.typography.labelSmall,
                     color = BrandColors.Error,
-                    modifier = Modifier.padding(top = 4.dp)
+                    modifier = Modifier.padding(top = BrandSpacing.Related)
                 )
             }
 
             snapshot.stageScores.forEach { stage ->
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -81,7 +82,7 @@ fun ExtractionDebugPanel(
             }
 
             if (snapshot.notes.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                 Text(
                     text = snapshot.notes.joinToString(separator = " • "),
                     style = MaterialTheme.typography.labelSmall,

@@ -56,6 +56,7 @@ import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandSpring
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import com.example.coupontracker.ui.theme.tabularNumerals
@@ -107,7 +108,7 @@ fun CouponCard(
                     } else {
                         Modifier.border(
                             BorderStroke(
-                                if (state is CouponCardState.Selected) BrandSpacing.Micro else BrandSpacing.Hairline,
+                                if (state is CouponCardState.Selected) BrandStroke.Selected else BrandStroke.Hairline,
                                 if (state is CouponCardState.Selected) colors.primary else colors.outlineVariant,
                             ),
                             BrandShapes.CouponCard,
@@ -119,7 +120,7 @@ fun CouponCard(
                     indication = null,
                     onClick = onTap,
                 )
-                .padding(BrandSpacing.Medium),
+                .padding(BrandSpacing.SurfaceInset),
         ) {
             if (state is CouponCardState.Loading) {
                 CouponCardSkeleton(headerAction)
@@ -140,7 +141,7 @@ fun CouponCard(
 
         if (isHero && showBorder) {
             Canvas(modifier = Modifier.matchParentSize()) {
-                val strokeWidth = BrandSpacing.Hairline2.toPx()
+                val strokeWidth = BrandStroke.Focused.toPx()
                 drawRoundRect(
                     brush = BrandColors.SunsetGradient,
                     size = size,
@@ -161,11 +162,11 @@ private fun CouponCardContent(
     val colors = MaterialTheme.colorScheme
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Box(
@@ -192,12 +193,12 @@ private fun CouponCardContent(
                 model.statusLabel?.let { status ->
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny),
+                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Related),
                     ) {
                         if (model.statusInProgress) {
                             CircularProgressIndicator(
                                 modifier = Modifier.size(BrandSpacing.Small),
-                                strokeWidth = BrandSpacing.Hairline2,
+                                strokeWidth = BrandStroke.Focused,
                                 color = colors.primary,
                             )
                         }
@@ -226,7 +227,7 @@ private fun CouponCardContent(
 
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(
@@ -282,11 +283,11 @@ private fun CouponCardSkeleton(headerAction: (@Composable () -> Unit)?) {
     )
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             Box(
                 Modifier
@@ -303,7 +304,7 @@ private fun CouponCardSkeleton(headerAction: (@Composable () -> Unit)?) {
             )
             headerAction?.invoke()
         }
-        Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)) {
             Box(
                 Modifier
                     .height(58.dp)
@@ -360,7 +361,7 @@ private fun Modifier.drawDashedBorder(color: Color): Modifier = this.then(
 private fun Modifier.drawWithCacheCompat(color: Color): Modifier =
     drawWithCache {
         val stroke = Stroke(
-            width = BrandSpacing.Hairline.toPx(),
+            width = BrandStroke.Hairline.toPx(),
             pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
         )
         onDrawWithContent {
@@ -383,7 +384,7 @@ private fun CouponCardPreview() {
         Box(
             Modifier
                 .background(MaterialTheme.colorScheme.background)
-                .padding(24.dp),
+                .padding(BrandSpacing.Section),
         ) {
             CouponCard(
                 model = CouponCardModel(

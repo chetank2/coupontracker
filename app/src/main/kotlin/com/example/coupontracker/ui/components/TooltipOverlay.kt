@@ -87,7 +87,7 @@ fun TooltipOverlay(
         ) {
             Card(
                 modifier = Modifier
-                    .padding(16.dp)
+                    .padding(BrandSpacing.SurfaceInset)
                     .fillMaxWidth(0.8f),
                 shape = BrandShapes.CardShape,
                 colors = CardDefaults.cardColors(
@@ -98,7 +98,7 @@ fun TooltipOverlay(
                 )
             ) {
                 Column(
-                    modifier = Modifier.padding(BrandSpacing.Medium),
+                    modifier = Modifier.padding(BrandSpacing.SurfaceInset),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     Text(
@@ -154,7 +154,7 @@ fun PulsatingHighlight(
                 .background(
                     MaterialTheme.colorScheme.primary.copy(alpha = 0.3f)
                 )
-                .padding(4.dp * scale)
+                .padding(BrandSpacing.Related * scale)
         )
     }
 }

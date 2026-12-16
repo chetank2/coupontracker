@@ -43,6 +43,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.navigation.Screen
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.UnifiedUploadViewModel
 
 /**
@@ -147,7 +148,7 @@ fun UnifiedUploadScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
                 .verticalScroll(rememberScrollState())
-                .padding(16.dp),
+                .padding(BrandSpacing.SurfaceInset),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -158,7 +159,7 @@ fun UnifiedUploadScreen(
                 tint = MaterialTheme.colorScheme.primary
             )
             
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
             
             Text(
                 text = "Upload Coupon",
@@ -166,7 +167,7 @@ fun UnifiedUploadScreen(
                 textAlign = TextAlign.Center
             )
             
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Inline))
             
             Text(
                 text = "Choose a file to upload",
@@ -175,7 +176,7 @@ fun UnifiedUploadScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             
-            Spacer(modifier = Modifier.height(32.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Major))
             
             FileFeedback(choice)
             if (uiState.error != null && !choice.dismissed && !choice.unavailable) {
@@ -188,11 +189,11 @@ fun UnifiedUploadScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.Image, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text("Upload Single Image")
             }
             
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
             
             // Multiple images upload button
             Button(
@@ -201,11 +202,11 @@ fun UnifiedUploadScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text("Upload Multiple Images")
             }
             
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
             
             // PDF upload button
             Button(
@@ -214,15 +215,15 @@ fun UnifiedUploadScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text("Upload PDF")
             }
             
             // Show loading indicator if processing
             if (uiState.isProcessing) {
-                Spacer(modifier = Modifier.height(32.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Major))
                 CircularProgressIndicator()
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                 Text(
                     text = "Processing...",
                     style = MaterialTheme.typography.bodyMedium

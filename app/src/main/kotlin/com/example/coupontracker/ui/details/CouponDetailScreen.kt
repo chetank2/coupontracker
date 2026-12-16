@@ -166,7 +166,7 @@ fun CouponDetailScreen(
                         leadingPainter = painterResource(R.drawable.ticket_wallet_check),
                         modifier = Modifier.fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(horizontal = 20.dp, vertical = 9.dp)
+                            .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline)
                             .heightIn(min = 52.dp),
                     )
                 }
@@ -255,7 +255,7 @@ private fun CouponDetailContent(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = BrandSpacing.ContentEdge)
     ) {
         val discountText = remember(coupon.description) {
             coupon.getCashbackDisplayText().takeIf { it.isNotBlank() }
@@ -279,7 +279,7 @@ private fun CouponDetailContent(
                     containerColor = MaterialTheme.colorScheme.surface
                 )
             ) {
-                Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
+                Column(Modifier.padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline)) {
                     Text(
                         text = stringResource(R.string.redeem_code),
                         style = MaterialTheme.typography.bodySmall,
@@ -288,7 +288,7 @@ private fun CouponDetailContent(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                     ) {
                         Text(
                             text = coupon.redeemCode ?: codeStateText.orEmpty(),
@@ -303,7 +303,7 @@ private fun CouponDetailContent(
                                     clipboard.setPrimaryClip(clip)
                                     Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
                                 },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
+                                contentPadding = PaddingValues(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Inline),
                             ) {
                                 Text(stringResource(R.string.ticket_wallet_copy_code))
                             }
@@ -312,7 +312,7 @@ private fun CouponDetailContent(
                 }
             }
             if (codeIsOcrGuess) {
-                Spacer(modifier = Modifier.height(BrandSpacing.Tiny))
+                Spacer(modifier = Modifier.height(BrandSpacing.Related))
                 Text(
                     text = "Scanned from image. Check code first.",
                     style = MaterialTheme.typography.bodySmall,
@@ -326,7 +326,7 @@ private fun CouponDetailContent(
         Row(
             modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             Text(
                 text = stringResource(R.string.expiry_date),
@@ -345,7 +345,7 @@ private fun CouponDetailContent(
         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
         if (isDerivedRelativeExpiry(coupon.rawOcrText)) {
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
             Text(
                 text = "Expiry derived from relative OCR text like \"expires in N days\".",
                 style = MaterialTheme.typography.bodySmall,
@@ -362,7 +362,7 @@ private fun CouponDetailContent(
         )
 
         coupon.imageUri?.takeIf(String::isNotBlank)?.let { savedImageUri ->
-            Spacer(Modifier.height(BrandSpacing.Large))
+            Spacer(Modifier.height(BrandSpacing.Section))
             if (originalScreenshot == null) {
                 CircularProgressIndicator(modifier = Modifier.padding(bottom = BrandSpacing.Medium))
                 return@let
@@ -392,7 +392,7 @@ private fun CouponDetailContent(
                     label = stringResource(R.string.coupon_saved_image),
                     onShare = shareSavedImage
                 )
-                Spacer(Modifier.height(BrandSpacing.ExtraSmall))
+                Spacer(Modifier.height(BrandSpacing.Inline))
                 Text(
                     stringResource(R.string.coupon_original_unavailable),
                     style = MaterialTheme.typography.bodySmall
@@ -431,7 +431,7 @@ private fun CouponDetailContent(
                     contentDescription = null
                 )
 
-                Spacer(modifier = Modifier.width(BrandSpacing.Small))
+                Spacer(modifier = Modifier.width(BrandSpacing.Sibling))
 
                 Text(
                     text = coupon.category,
@@ -442,7 +442,7 @@ private fun CouponDetailContent(
             Spacer(modifier = Modifier.height(BrandSpacing.Medium))
         }
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Large))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
     }
 }
 
@@ -467,12 +467,12 @@ internal fun CouponOfferTicket(coupon: Coupon, offer: String, discount: String?,
             )
         }
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 166.dp).padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = 166.dp).padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.SurfaceInset),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             Row(
                 Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -491,7 +491,7 @@ internal fun CouponOfferTicket(coupon: Coupon, offer: String, discount: String?,
                         Text(
                             text = DateFormatter.getExpiryText(expiry),
                             style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related),
                         )
                     }
                 }
@@ -523,8 +523,8 @@ private fun CouponStructuredFieldsCard(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
     ) {
         Column(
-            modifier = Modifier.padding(BrandSpacing.Medium),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
         ) {
             Text(
                 text = "Extracted values",
@@ -558,7 +558,7 @@ private fun ReviewInfoRow(
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
     ) {
         Icon(
             imageVector = icon,
@@ -594,7 +594,7 @@ private fun CouponReminderControls(
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
         Text(
             text = stringResource(R.string.coupon_reminder),
@@ -670,7 +670,7 @@ private fun CleanupStatusCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BrandSpacing.Medium),
+                .padding(BrandSpacing.SurfaceInset),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Medium)
         ) {
@@ -765,7 +765,7 @@ private fun CleanupStatusCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (isRunning) {
-                    Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -865,7 +865,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold
                     )
-                    Spacer(modifier = Modifier.height(BrandSpacing.Tiny))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Related))
                     Text(
                         text = if (expanded) {
                             "Hide quality score details"
@@ -879,7 +879,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
+                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
                 ) {
                     Surface(
                         shape = BrandShapes.PillShape,
@@ -887,7 +887,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                     ) {
                         Row(
                             modifier = Modifier
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Inline),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
@@ -897,7 +897,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                 modifier = Modifier.size(18.dp)
                             )
 
-                            Spacer(modifier = Modifier.width(BrandSpacing.Tiny))
+                            Spacer(modifier = Modifier.width(BrandSpacing.Related))
 
                             Text(
                                 text = insights.status.label,
@@ -925,7 +925,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(BrandSpacing.Medium)
+                            .padding(BrandSpacing.SurfaceInset)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -950,7 +950,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                     trackColor = statusColor.copy(alpha = 0.16f)
                                 )
 
-                                Spacer(modifier = Modifier.height(BrandSpacing.Tiny))
+                                Spacer(modifier = Modifier.height(BrandSpacing.Related))
 
                                 Text(
                                     text = insights.scoreLabel,
@@ -958,7 +958,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 insights.secondaryLabel?.let { secondary ->
-                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Spacer(modifier = Modifier.height(BrandSpacing.Related))
                                     Text(
                                         text = secondary,
                                         style = MaterialTheme.typography.bodySmall,
@@ -968,7 +968,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
                         if (!insights.telemetryAvailable) {
                             Surface(
@@ -983,7 +983,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                         }
 
                         Text(
@@ -1004,7 +1004,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = BrandSpacing.Inline),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
@@ -1020,11 +1020,11 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                         imageVector = metric.icon,
                                         contentDescription = null,
                                         tint = metricColor,
-                                        modifier = Modifier.padding(8.dp)
+                                        modifier = Modifier.padding(BrandSpacing.Inline)
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.width(BrandSpacing.Small))
+                                Spacer(modifier = Modifier.width(BrandSpacing.Sibling))
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(

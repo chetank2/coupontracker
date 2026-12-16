@@ -45,6 +45,7 @@ import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.ui.theme.BrandElevation
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.BrandTypography
 import java.util.Date
 import java.util.concurrent.TimeUnit
@@ -69,7 +70,7 @@ fun MarkCouponUsedSheet(
         actions = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             ) {
                 BrandButton(
                     text = stringResource(R.string.cancel),
@@ -88,7 +89,7 @@ fun MarkCouponUsedSheet(
                     ),
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Icon(painterResource(R.drawable.ticket_wallet_action_mark_check), null, Modifier.size(17.dp))
@@ -163,7 +164,7 @@ fun CouponExpiryReminderSheet(
         )
         Column(
             modifier = Modifier.selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             for (lead in primaryReminderLeads) {
                 val date = dateForLead(lead)
@@ -210,14 +211,14 @@ private fun ReminderLeadRow(
         modifier = Modifier.fillMaxWidth(),
         shape = BrandShapes.ButtonShape,
         color = if (selected) colors.secondaryContainer else colors.surface,
-        border = BorderStroke(BrandSpacing.Hairline, if (selected) colors.outline else colors.outlineVariant),
+        border = BorderStroke(BrandStroke.Hairline, if (selected) colors.outline else colors.outlineVariant),
     ) {
         Row(
             modifier = Modifier
                 .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
                 .heightIn(min = 54.dp)
                 .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -258,12 +259,12 @@ private fun CouponActionSheet(
         val height = (LocalConfiguration.current.screenHeightDp.dp * heightFraction).coerceAtLeast(240.dp)
         Column(
             modifier = Modifier.fillMaxWidth().height(height)
-                .padding(horizontal = BrandSpacing.CardPadding)
+                .padding(horizontal = BrandSpacing.ContentEdge)
                 .padding(bottom = BrandSpacing.Small),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
@@ -280,7 +281,7 @@ private fun CouponActionSheet(
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Small),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
             ) {
                 content()
             }

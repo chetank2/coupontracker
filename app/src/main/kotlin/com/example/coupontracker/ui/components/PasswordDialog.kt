@@ -20,7 +20,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
-import androidx.compose.ui.unit.dp
+import com.example.coupontracker.ui.theme.BrandSpacing
 
 /**
  * A dialog for entering a password to access protected features
@@ -43,7 +43,7 @@ fun PasswordDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
                 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                 
                 OutlinedTextField(
                     value = password,
@@ -63,7 +63,7 @@ fun PasswordDialog(
                         text = it,
                         color = MaterialTheme.colorScheme.error,
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(start = 16.dp, top = 4.dp)
+                        modifier = Modifier.padding(start = BrandSpacing.SurfaceInset, top = BrandSpacing.Related)
                     )
                 }
             }

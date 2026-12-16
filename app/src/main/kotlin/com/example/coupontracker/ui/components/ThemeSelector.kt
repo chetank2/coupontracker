@@ -36,7 +36,7 @@ fun ThemeSelector(
     val colors = MaterialTheme.colorScheme
     FlowRow(
         modifier = modifier.fillMaxWidth().selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
         val options = listOf(
             ThemeMode.SYSTEM to R.string.settings_theme_system,

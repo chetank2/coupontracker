@@ -51,6 +51,7 @@ import coil.compose.AsyncImage
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.BrandIconButton
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
 import kotlin.math.roundToInt
 import com.example.coupontracker.ui.theme.BrandShapes
@@ -96,21 +97,21 @@ fun UserCropScreen(
                     leadingPainter = painterResource(R.drawable.ticket_wallet_check),
                     modifier = Modifier.fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 9.dp)
+                        .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline)
                         .heightIn(min = 52.dp),
                 )
             }
         },
     ) { padding ->
         BoxWithConstraints(
-            Modifier.fillMaxSize().padding(padding).padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+            Modifier.fillMaxSize().padding(padding).padding(start = BrandSpacing.ContentEdge, end = BrandSpacing.ContentEdge, bottom = BrandSpacing.Inline),
         ) {
             // A short window scrolls the body while keeping the header and action pinned.
             val scrollBody = maxHeight < 400.dp
             Column(
                 modifier = if (scrollBody) Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 else Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
             ) {
                 Text(
                     stringResource(R.string.ticket_wallet_crop_intro),
@@ -147,7 +148,7 @@ fun UserCropScreen(
 internal fun CropPreview(state: UserCropUiState, modifier: Modifier = Modifier) {
     Box(
         modifier = modifier.fillMaxWidth().clip(BrandShapes.CouponCard)
-            .background(BrandColors.SurfaceVariant).padding(8.dp),
+            .background(BrandColors.SurfaceVariant).padding(BrandSpacing.Inline),
         contentAlignment = Alignment.Center,
     ) {
         if (state.sourceWidth > 0 && state.sourceHeight > 0) {
@@ -178,7 +179,7 @@ private fun CropSlider(label: String, value: Float, onValueChange: (Float) -> Un
     val percentage = cropBoundaryPercentage(value)
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(

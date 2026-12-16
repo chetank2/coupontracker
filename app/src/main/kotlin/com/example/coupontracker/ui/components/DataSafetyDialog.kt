@@ -14,8 +14,8 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
+import com.example.coupontracker.ui.theme.BrandSpacing
 
 /**
  * Reusable dialog that explains how the app handles privacy and on-device processing.
@@ -49,7 +49,7 @@ fun DataSafetyDialog(
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
             ) {
                 Text(
                     text = stringResource(id = R.string.data_safety_intro),
@@ -57,7 +57,7 @@ fun DataSafetyDialog(
                 )
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
                 ) {
                     DialogBulletPoint(
                         title = stringResource(id = R.string.data_safety_bullet_ai_title),
@@ -78,7 +78,7 @@ fun DataSafetyDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Related))
 
                 Text(
                     text = stringResource(id = R.string.data_safety_footer),
@@ -105,7 +105,7 @@ private fun DialogBulletPoint(
             text = description,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp)
+            modifier = Modifier.padding(start = BrandSpacing.Related)
         )
     }
 }

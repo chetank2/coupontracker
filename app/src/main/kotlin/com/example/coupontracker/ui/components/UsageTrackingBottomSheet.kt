@@ -28,7 +28,7 @@ fun UsageTrackingBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BrandSpacing.Medium)
+                .padding(BrandSpacing.SurfaceInset)
         ) {
             Text(
                 text = "Track Coupon Usage",
@@ -66,7 +66,7 @@ fun UsageTrackingBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             )
             
-            Spacer(modifier = Modifier.height(BrandSpacing.Large))
+            Spacer(modifier = Modifier.height(BrandSpacing.Section))
             
             // Track usage button
             Button(

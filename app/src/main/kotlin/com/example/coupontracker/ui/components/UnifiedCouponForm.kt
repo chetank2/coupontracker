@@ -50,6 +50,7 @@ import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
 import com.example.coupontracker.ui.screen.hint
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.BrandTypography
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -98,7 +99,7 @@ fun UnifiedCouponForm(
         modifier = modifier
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
-        verticalArrangement = Arrangement.spacedBy(if (stackedFields) BrandSpacing.Small else BrandSpacing.Medium)
+        verticalArrangement = Arrangement.spacedBy(if (stackedFields) BrandSpacing.Sibling else BrandSpacing.Section)
     ) {
         introText?.let {
             Text(it, style = BrandTypography.BodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -136,7 +137,7 @@ fun UnifiedCouponForm(
 
         CouponFormSection(title = stringResource(R.string.ticket_wallet_form_redemption_section), panel = reviewContent == null && !stackedFields) {
             val codeField: @Composable (Modifier) -> Unit = { fieldModifier ->
-                Column(fieldModifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+                Column(fieldModifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)) {
                     BrandTextField(
                         value = suggestedCode ?: code,
                         inputModifier = codeInputModifier,
@@ -156,7 +157,7 @@ fun UnifiedCouponForm(
                 }
             }
             val expiryField: @Composable (Modifier) -> Unit = { fieldModifier ->
-                Column(fieldModifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+                Column(fieldModifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)) {
                     if (stackedFields) {
                         CouponExpiryPanel(
                             expiryDateString, Modifier.fillMaxWidth(), review = reviewContent != null,
@@ -305,7 +306,7 @@ internal fun CouponTaskFormSaveBar(text: String, isSaving: Boolean, enabled: Boo
             enabled = enabled,
             leadingPainter = painterResource(R.drawable.ticket_wallet_check),
             modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
-                .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ExtraSmall)
+                .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.ExtraSmall)
                 .heightIn(min = 52.dp),
         )
     }
@@ -329,7 +330,7 @@ internal fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean
         shape = BrandShapes.InputShape,
         color = colors.surface,
         contentColor = colors.onSurface,
-        border = BorderStroke(BrandSpacing.Hairline, if (missing) warning else colors.outlineVariant),
+        border = BorderStroke(BrandStroke.Hairline, if (missing) warning else colors.outlineVariant),
     ) {
         Column(Modifier.padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall)) {
             Text(
@@ -338,7 +339,7 @@ internal fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean
                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                 style = BrandTypography.BodySmall,
                 color = colors.onSurfaceVariant,
-                modifier = Modifier.padding(bottom = BrandSpacing.Micro),
+                modifier = Modifier.padding(bottom = BrandSpacing.Related),
             )
             Text(
                 when {
@@ -357,7 +358,7 @@ internal fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean
 @Composable
 private fun CouponFormImage(uri: Uri) {
     Card(
-        modifier = Modifier.fillMaxWidth().height(200.dp).padding(bottom = BrandSpacing.ExtraSmall),
+        modifier = Modifier.fillMaxWidth().height(200.dp),
         shape = BrandShapes.CardShapeSmall,
     ) {
         AsyncImage(
@@ -372,7 +373,7 @@ private fun CouponFormImage(uri: Uri) {
 @Composable
 private fun CouponFormSection(title: String, panel: Boolean, content: @Composable ColumnScope.() -> Unit) {
     if (!panel) {
-        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small), content = content)
+        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling), content = content)
         return
     }
     val colors = MaterialTheme.colorScheme
@@ -384,8 +385,8 @@ private fun CouponFormSection(title: String, panel: Boolean, content: @Composabl
         border = decorativeCardBorder(),
     ) {
         Column(
-            modifier = Modifier.padding(BrandSpacing.Medium),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
         ) {
             Text(
                 text = title,

@@ -37,6 +37,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavController
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
 import com.example.coupontracker.ui.navigation.Screen
+import com.example.coupontracker.ui.theme.BrandStroke
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.ui.text.style.TextOverflow
@@ -120,7 +121,7 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
                             }
                         })
                         .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
-                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SettingsRowText(
@@ -310,8 +311,8 @@ internal fun SettingsPage(
     ) { insets ->
         Column(
             modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(scrollState)
-                .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.Small),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Small),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Section),
             content = content,
         )
     }
@@ -319,7 +320,7 @@ internal fun SettingsPage(
 
 @Composable
 private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
         Text(
             title,
             style = BrandTypography.TitleSmall,
@@ -349,7 +350,7 @@ private fun SettingsLinkRow(title: String, subtitle: String, icon: Int, onClick:
     Row(
         modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
-        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
@@ -370,7 +371,7 @@ private fun SettingsLinkRow(title: String, subtitle: String, icon: Int, onClick:
 
 @Composable
 private fun SettingsRowText(title: String, subtitle: String, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Micro)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
         Text(title, style = BrandTypography.TitleSmall)
         Text(subtitle, style = BrandTypography.BodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -394,13 +395,13 @@ private fun SettingsRow(
         modifier = modifier
             .fillMaxWidth()
             .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
+            .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Sibling),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Medium),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Micro),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related),
         ) {
             Text(
                 text = title,
@@ -426,7 +427,7 @@ private fun SettingsDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(start = BrandSpacing.Medium),
         color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
-        thickness = BrandSpacing.Hairline,
+        thickness = BrandStroke.Hairline,
     )
 }
 
@@ -523,8 +524,8 @@ internal fun VisionModelPanel(
     val status = vision.status()
     val idle = !textBusy && !vision.isImporting && !vision.gemmaRuntimeCheckRunning
     Column(
-        Modifier.fillMaxWidth().padding(BrandSpacing.Medium),
-        verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+        Modifier.fillMaxWidth().padding(BrandSpacing.SurfaceInset),
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
         Text("Gemma Vision", style = BrandTypography.TitleMedium)
         Text("Optional image verification checks which details belong to each coupon.", style = BrandTypography.BodyMedium)
@@ -612,7 +613,7 @@ private fun BackupRestoreCard(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(BrandSpacing.Medium),
+            .padding(BrandSpacing.SurfaceInset),
     ) {
             FileFeedback(fileChoice)
             BackupFeedback(backupState)
@@ -622,7 +623,7 @@ private fun BackupRestoreCard(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text(
                     text = "Backup & Restore",
                     style = MaterialTheme.typography.titleMedium,
@@ -630,7 +631,7 @@ private fun BackupRestoreCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Text(
                 text = "Export readable JSON or create an encrypted backup. Importing a backup replaces the coupons in your Vault.",
@@ -638,11 +639,11 @@ private fun BackupRestoreCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
             ) {
                 OutlinedButton(
                     onClick = {
@@ -668,7 +669,7 @@ private fun BackupRestoreCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Related))
                     Text("Export JSON")
                 }
 
@@ -693,12 +694,12 @@ private fun BackupRestoreCard(
                             modifier = Modifier.size(18.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Related))
                     Text("Import")
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
             OutlinedButton(
                 onClick = {
@@ -714,11 +715,11 @@ private fun BackupRestoreCard(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Related))
                 Text("Create encrypted backup")
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             // Security note
             Row(
@@ -730,7 +731,7 @@ private fun BackupRestoreCard(
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                     modifier = Modifier.size(14.dp)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Related))
                 Text(
                     text = "Encrypted backups restore only through this app.",
                     style = MaterialTheme.typography.bodySmall,

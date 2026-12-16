@@ -39,6 +39,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import android.content.Context
+import com.example.coupontracker.ui.theme.BrandSpacing
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -177,7 +178,7 @@ fun SmartCaptureScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(BrandSpacing.SurfaceInset)
                         .align(Alignment.BottomCenter),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
@@ -242,7 +243,7 @@ fun SmartCaptureScreen(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(16.dp)
+                        .padding(BrandSpacing.SurfaceInset)
                 ) {
                     QuickModeButton(
                         icon = Icons.Default.Edit,
@@ -258,7 +259,7 @@ fun SmartCaptureScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(32.dp),
+                            .padding(BrandSpacing.Major),
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -305,13 +306,13 @@ private fun QuickModeButton(
             )
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Related))
 
         Text(
             text = label,
             modifier = Modifier
                 .background(MediaOverlay.Scrim, BrandShapes.PillShape)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related),
             style = MaterialTheme.typography.bodySmall,
             color = MediaOverlay.OnScrim
         )
@@ -333,7 +334,7 @@ private fun CaptureButton(
                 .size(72.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.primary)
-                .padding(16.dp)
+                .padding(BrandSpacing.SurfaceInset)
         ) {
             if (isProcessing) {
                 CircularProgressIndicator(
@@ -350,13 +351,13 @@ private fun CaptureButton(
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Related))
 
         Text(
             text = if (isProcessing) "Processing..." else "Capture",
             modifier = Modifier
                 .background(MediaOverlay.Scrim, BrandShapes.PillShape)
-                .padding(horizontal = 8.dp, vertical = 4.dp),
+                .padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related),
             style = MaterialTheme.typography.bodySmall,
             color = MediaOverlay.OnScrim
         )

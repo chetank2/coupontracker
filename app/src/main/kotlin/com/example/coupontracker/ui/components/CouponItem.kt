@@ -92,7 +92,7 @@ fun CouponItem(
         )
     ) {
         Column(
-            modifier = Modifier.padding(BrandSpacing.Medium)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             // Store name and status
             Row(
@@ -118,7 +118,7 @@ fun CouponItem(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(BrandSpacing.Small))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Sibling))
 
                     Text(
                         text = coupon.storeName,
@@ -137,12 +137,12 @@ fun CouponItem(
                         text = statusText,
                         style = MaterialTheme.typography.labelSmall,
                         color = statusColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             // Description
             Row(
@@ -198,7 +198,7 @@ fun CouponItem(
                                 color = MaterialTheme.colorScheme.outline,
                                 shape = BrandShapes.PillShape
                             )
-                            .padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                            .padding(start = BrandSpacing.Inline, end = BrandSpacing.Related, top = BrandSpacing.Related, bottom = BrandSpacing.Related)
                     ) {
                         Text(
                             text = code,
@@ -232,7 +232,7 @@ fun CouponItem(
                             text = cashbackDisplayText, // Shows "75%" or "₹500" correctly
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related)
                         )
                     }
                 }

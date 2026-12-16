@@ -8,12 +8,12 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
+import com.example.coupontracker.ui.theme.BrandSpacing
 
 @Composable
 internal fun CouponSelector(ids: List<String>, selected: String?, enabled: Boolean, onSelect: (String) -> Unit) {
     if (ids.size < 2) return
-    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    Row(Modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
         ids.forEachIndexed { index, id ->
             FilterChip(
                 selected = id == selected,

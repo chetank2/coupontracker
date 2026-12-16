@@ -80,8 +80,8 @@ internal fun TextModelPanel(
     var address by remember(model) { mutableStateOf("") }
     val enabled = !busy && choice.progress == null
     Column(
-        Modifier.fillMaxWidth().padding(BrandSpacing.Medium),
-        verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+        Modifier.fillMaxWidth().padding(BrandSpacing.SurfaceInset),
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
         Text("Text suggestions", style = MaterialTheme.typography.titleMedium)
         Text("An optional text model can suggest a line for an uncertain field.", style = MaterialTheme.typography.bodyMedium)
@@ -169,7 +169,7 @@ internal fun VisionModelPicker(viewModel: ModelImportViewModel) {
     }
     val idle = text.progress == null && !gemma.isImporting && !gemma.gemmaRuntimeCheckRunning && state.progress == null
     val full = Modifier.fillMaxWidth()
-    Column(full.padding(BrandSpacing.Medium), verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+    Column(full.padding(BrandSpacing.SurfaceInset), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
         Text("Image reader", style = MaterialTheme.typography.titleMedium)
         Text(when {
             selected.broken -> "Saved selection unavailable. Choose a reader again."
@@ -214,7 +214,7 @@ internal fun VisionModelPicker(viewModel: ModelImportViewModel) {
                             full.heightIn(min = 48.dp).selectable(role == option, enabled = idle, role = Role.RadioButton,
                                 onClick = { role = option }),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
+                            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
                         ) {
                             RadioButton(role == option, onClick = null, enabled = idle)
                             Text(option.label())

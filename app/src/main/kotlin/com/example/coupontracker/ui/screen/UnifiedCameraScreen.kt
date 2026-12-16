@@ -33,6 +33,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.navigation.Screen
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.UnifiedCameraViewModel
 
 /**
@@ -131,7 +132,7 @@ fun UnifiedCameraScreen(
                 Box(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
-                        .padding(bottom = if (uiState.capturedBatchImages.isEmpty()) 32.dp else 94.dp)
+                        .padding(bottom = if (uiState.capturedBatchImages.isEmpty()) BrandSpacing.Major else BrandSpacing.CameraTrayClearance)
                 ) {
                     IconButton(
                         enabled = !uiState.busy && !attempt.taking,
@@ -149,7 +150,7 @@ fun UnifiedCameraScreen(
                                 color = MaterialTheme.colorScheme.primary,
                                 shape = CircleShape
                             )
-                            .padding(16.dp)
+                            .padding(BrandSpacing.SurfaceInset)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Camera,
@@ -165,7 +166,7 @@ fun UnifiedCameraScreen(
                     Box(
                         modifier = Modifier
                             .align(Alignment.TopEnd)
-                            .padding(16.dp)
+                            .padding(BrandSpacing.SurfaceInset)
                             .size(48.dp)
                             .background(
                                 color = MaterialTheme.colorScheme.primary,

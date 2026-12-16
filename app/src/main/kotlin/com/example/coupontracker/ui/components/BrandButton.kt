@@ -25,9 +25,9 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 
@@ -47,7 +47,7 @@ fun BrandButton(
     val padding = if (compact) {
         PaddingValues(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall)
     } else {
-        PaddingValues(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ButtonPadding)
+        PaddingValues(horizontal = BrandSpacing.ButtonHorizontal, vertical = BrandSpacing.ButtonPadding)
     }
     val colors = MaterialTheme.colorScheme
     when (tier) {
@@ -70,7 +70,7 @@ fun BrandButton(
             enabled = enabled,
             shape = BrandShapes.ButtonShape,
             border = BorderStroke(
-                BrandSpacing.Hairline,
+                BrandStroke.Hairline,
                 if (enabled) colors.outline else colors.onSurface.copy(alpha = 0.12f),
             ),
             colors = ButtonDefaults.outlinedButtonColors(
@@ -102,14 +102,14 @@ private fun BrandButtonContent(
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (leadingPainter != null) {
             Icon(leadingPainter, null, Modifier.size(ButtonDefaults.IconSize))
-            Spacer(modifier = Modifier.width(BrandSpacing.ExtraSmall))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
         } else if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,
                 modifier = Modifier.size(ButtonDefaults.IconSize),
             )
-            Spacer(modifier = Modifier.width(BrandSpacing.ExtraSmall))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
         }
         Text(text, style = BrandTypography.LabelLarge)
     }
@@ -124,8 +124,8 @@ private fun BrandButtonPreview() {
             modifier = Modifier
                 .background(MaterialTheme.colorScheme.background)
                 .fillMaxWidth()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+                .padding(BrandSpacing.Section),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
         ) {
             BrandButton(
                 text = "Primary action",

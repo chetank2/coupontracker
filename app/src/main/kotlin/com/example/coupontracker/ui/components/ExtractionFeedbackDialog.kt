@@ -70,8 +70,8 @@ fun ExtractionFeedbackDialog(
                     )
                 ) {
                     Column(
-                        modifier = Modifier.padding(BrandSpacing.Medium),
-                        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
+                        modifier = Modifier.padding(BrandSpacing.SurfaceInset),
+                        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
                     ) {
                         ExtractionField("Store", coupon.storeName)
                         ExtractionField("Code", coupon.redeemCode ?: "Not found")

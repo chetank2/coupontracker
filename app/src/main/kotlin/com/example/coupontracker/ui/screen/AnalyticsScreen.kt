@@ -33,7 +33,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
@@ -96,8 +95,8 @@ fun AnalyticsScreen(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .padding(horizontal = BrandSpacing.Medium),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Medium)
+                    .padding(horizontal = BrandSpacing.ContentEdge),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Section)
             ) {
                 item {
                     Text(
@@ -106,21 +105,21 @@ fun AnalyticsScreen(
                         modifier = Modifier.padding(top = BrandSpacing.Medium)
                     )
                     
-                    Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                     
                     // Event counts
                     Card(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(BrandSpacing.Medium)
+                            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
                         ) {
                             Text(
                                 text = "Event Counts",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             
-                            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                             
                             if (eventCounts.isEmpty()) {
                                 Text("No events recorded yet")
@@ -129,7 +128,7 @@ fun AnalyticsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 4.dp),
+                                            .padding(vertical = BrandSpacing.Related),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(formatEventName(event))
@@ -150,14 +149,14 @@ fun AnalyticsScreen(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(BrandSpacing.Medium)
+                            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
                         ) {
                             Text(
                                 text = "Average Processing Times",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             
-                            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                             
                             if (processingTimes.isEmpty()) {
                                 Text("No processing time data available")
@@ -166,7 +165,7 @@ fun AnalyticsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 4.dp),
+                                            .padding(vertical = BrandSpacing.Related),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(formatOperationName(operation))
@@ -199,7 +198,7 @@ fun AnalyticsScreen(
                 }
                 
                 item {
-                    Spacer(modifier = Modifier.height(BrandSpacing.Large))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Section))
                     
                     Button(
                         onClick = ::clear,
@@ -208,7 +207,7 @@ fun AnalyticsScreen(
                         Text("Clear All Analytics Data")
                     }
                     
-                    Spacer(modifier = Modifier.height(BrandSpacing.ExtraLarge))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Major))
                 }
             }
         }
@@ -221,7 +220,7 @@ private fun EventCard(event: JSONObject) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(BrandSpacing.Medium)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -239,11 +238,11 @@ private fun EventCard(event: JSONObject) {
                 )
             }
             
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Related))
             
             Divider()
             
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Related))
             
             // Display properties
             val properties = event.getJSONObject("properties")

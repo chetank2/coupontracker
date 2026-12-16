@@ -184,7 +184,7 @@ fun HomeScreen(
                         leadingPainter = painterResource(R.drawable.ticket_wallet_vault_plus),
                         modifier = Modifier.fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(horizontal = 20.dp, vertical = 10.dp)
+                            .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline)
                             .heightIn(min = 52.dp),
                     )
                 }
@@ -280,16 +280,16 @@ fun HomeScreen(
                 )
             }
 
-            Spacer(Modifier.height(BrandSpacing.Small))
+            Spacer(Modifier.height(BrandSpacing.Sibling))
 
             if (!searching && selectedTab == HomeLifecycleTab.IN_QUEUE) {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f),
                     contentPadding = PaddingValues(
-                        horizontal = BrandSpacing.CardPadding,
-                        vertical = BrandSpacing.ExtraSmall,
+                        start = BrandSpacing.ContentEdge, end = BrandSpacing.ContentEdge,
+                        bottom = BrandSpacing.Sibling,
                     ),
-                    verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                    verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
                 ) {
                     item(key = "queue-heading") {
                         QueueHeading(homeUiState.tabCounts.inQueue)
@@ -325,13 +325,15 @@ fun HomeScreen(
                         stringResource(R.string.ticket_wallet_history_heading),
                         stringResource(R.string.ticket_wallet_history_intro),
                         Modifier.padding(
-                            start = BrandSpacing.CardPadding, end = BrandSpacing.CardPadding,
-                            top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.CardPadding,
+                            start = BrandSpacing.ContentEdge, end = BrandSpacing.ContentEdge,
+                            bottom = BrandSpacing.Sibling,
                         ),
                     )
                 }
                 val filterHighlights: @Composable () -> Unit = {
                     FilterHighlightsBanner(
+                        modifier = if (!showActive && coupons.isNotEmpty()) Modifier else
+                            Modifier.padding(horizontal = BrandSpacing.ContentEdge).padding(bottom = BrandSpacing.Sibling),
                         filterState = filters.filterState,
                         searchQuery = if (searching) "" else searchQuery,
                         onClearStore = { store ->
@@ -399,7 +401,7 @@ fun HomeScreen(
                         },
                         modifier = Modifier
                             .weight(1f)
-                            .padding(horizontal = 20.dp),
+                            .padding(horizontal = BrandSpacing.ContentEdge),
                         ticketWallet = true,
                         couponKey = { coupons[it].id },
                         beforeCoupons = when {
@@ -538,9 +540,9 @@ internal fun HomeLifecycleTabs(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
+            .padding(horizontal = BrandSpacing.ContentEdge)
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
         tabs.forEach { (tab, label) ->
             val isSelected = selected == tab
@@ -556,7 +558,7 @@ internal fun HomeLifecycleTabs(
                     style = MaterialTheme.typography.labelMedium,
                     modifier = Modifier
                         .background(if (isSelected) colors.primary else colors.surface, CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        .padding(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Inline),
                 )
             }
         }
@@ -585,7 +587,7 @@ private fun LifecycleEmptyState(tab: HomeLifecycleTab) {
 
 @Composable
 private fun VaultStateHeading(title: String, description: String, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
         Text(title, style = BrandTypography.TitleLarge, modifier = Modifier.semantics { heading() })
         Text(description, style = BrandTypography.BodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -601,7 +603,7 @@ private fun RemainingAreaDialog(area: RemainingArea, onDismiss: () -> Unit, onCo
         onDismissRequest = onDismiss,
         title = { Text(stringResource(R.string.queue_check_area)) },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+            Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)) {
                 Text(stringResource(R.string.queue_area_explanation))
                 FittedCouponSourceImage(
                     area.source.normalizedUri, stringResource(R.string.queue_area_title), selection,
@@ -636,7 +638,7 @@ internal fun UploadRemovalDialog(
         onDismissRequest = onDismiss,
         title = if (state is UploadRemoval.Confirm) ({ Text(stringResource(R.string.queue_remove_title)) }) else null,
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+            Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)) {
                 Text(stringResource(message))
                 if (state is UploadRemoval.Confirm && state.preview.sameSourceRetained) {
                     Text(stringResource(R.string.queue_remove_retained))
@@ -706,7 +708,7 @@ internal fun CandidateSessionCard(
         else -> R.string.ticket_wallet_queue_failed to R.string.ticket_wallet_queue_recovery_hint
     }
     if (session.status in ProcessingHomePolicy.liveStatuses) {
-        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
             VaultTicket(state = CouponCardState.Loading, animateLoading = true)
             Text(
                 stringResource(title), style = BrandTypography.TitleSmall,
@@ -722,11 +724,11 @@ internal fun CandidateSessionCard(
             state = CouponCardState.Default,
             body = {
                 Row(
-                    Modifier.fillMaxWidth().padding(BrandSpacing.CardPadding),
-                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                    Modifier.fillMaxWidth().padding(BrandSpacing.SurfaceInset),
+                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
                         Text(stringResource(title), style = BrandTypography.TitleMedium, color = colors.onSurface)
                         hint?.let {
                             Text(stringResource(it), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
@@ -742,7 +744,7 @@ internal fun CandidateSessionCard(
             },
             stub = {
                 Row(
-                    Modifier.padding(horizontal = BrandSpacing.Small),
+                    Modifier.padding(horizontal = BrandSpacing.SurfaceInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(onClick = onRetry, enabled = !pending, modifier = Modifier.weight(1f)) {
@@ -765,12 +767,12 @@ internal fun CandidateSessionCard(
         border = decorativeCardBorder(),
     ) {
         Column(
-            modifier = Modifier.padding(BrandSpacing.Small),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny),
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
@@ -796,7 +798,7 @@ internal fun CandidateSessionCard(
             }
             hint?.let { Text(stringResource(it), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant) }
             if (!loading && actions.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
                     if (ProcessingHomeAction.REVIEW in actions) {
                         TextButton(onClick = onOpen) { Text(stringResource(R.string.ticket_wallet_queue_review_action)) }
                     }
@@ -874,7 +876,7 @@ internal fun VaultHeader(
                     style = title,
                 )
             } else {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
                     if (LocalDensity.current.fontScale <= 1.2f) {
                         Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(34.dp).clip(CircleShape))
                     }
@@ -936,7 +938,7 @@ internal fun VaultSearchControls(
             search.focused()
         }
     }
-    Spacer(Modifier.height(BrandSpacing.ExtraSmall))
+    Spacer(Modifier.height(BrandSpacing.Inline))
     VaultSearchResultsHeading(count, query.isNotBlank(), filtered) {
         focusManager.clearFocus()
         onFilters()
@@ -953,7 +955,7 @@ private fun VaultSearchField(
     OutlinedTextField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth().padding(horizontal = BrandSpacing.CardPadding),
+        modifier = modifier.fillMaxWidth().padding(horizontal = BrandSpacing.ContentEdge),
         singleLine = true,
         shape = BrandShapes.InputShape,
         placeholder = { Text(stringResource(R.string.ticket_wallet_search), style = BrandTypography.BodyMedium) },
@@ -982,8 +984,8 @@ private fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFi
     val colors = MaterialTheme.colorScheme
     val filterColor = if (hasActiveFilters) colors.primary else colors.onSurfaceVariant
     Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = BrandSpacing.CardPadding),
-        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+        modifier = Modifier.fillMaxWidth().padding(horizontal = BrandSpacing.ContentEdge),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
@@ -998,7 +1000,7 @@ private fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFi
                 modifier = Modifier.size(16.dp),
                 tint = filterColor,
             )
-            Spacer(Modifier.width(BrandSpacing.ExtraSmall))
+            Spacer(Modifier.width(BrandSpacing.Inline))
             Text(stringResource(R.string.ticket_wallet_filters), color = filterColor)
         }
     }
@@ -1008,7 +1010,6 @@ private fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFi
 private fun VaultCouponHeading(title: String, sortLabel: String, onSort: () -> Unit) {
     SectionHeader(
         title = title,
-        modifier = Modifier.padding(top = BrandSpacing.Small),
         action = {
             TextButton(onClick = onSort) {
                 Text(sortLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
@@ -1019,6 +1020,7 @@ private fun VaultCouponHeading(title: String, sortLabel: String, onSort: () -> U
 
 @Composable
 private fun FilterHighlightsBanner(
+    modifier: Modifier,
     filterState: FilterState,
     searchQuery: String,
     onClearStore: (String) -> Unit,
@@ -1031,11 +1033,7 @@ private fun FilterHighlightsBanner(
 ) {
     if (!filterState.hasActiveFilters(includeSearchQuery = true, searchQuery = searchQuery)) return
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = BrandSpacing.Medium)
-    ) {
+    Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1051,9 +1049,9 @@ private fun FilterHighlightsBanner(
             }
         }
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Small))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
             if (searchQuery.isNotBlank()) {
                 FilterChip(label = "Search: $searchQuery", onClear = onClearSearch)
             }
@@ -1079,8 +1077,6 @@ private fun FilterHighlightsBanner(
                 FilterChip(label = "Expiry: ${filterState.expiryRange.displayName}", onClear = onClearExpiry)
             }
         }
-
-        Spacer(modifier = Modifier.height(BrandSpacing.Small))
     }
 }
 
@@ -1135,10 +1131,10 @@ private fun AppliedFiltersBar(
             }
         }
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Small))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
         ) {
             if (searchQuery.isNotBlank()) {
                 AssistChip(
@@ -1248,9 +1244,9 @@ internal fun VaultEmptyState(
         else -> R.string.filter_empty_help
     }
     Column(
-        Modifier.fillMaxWidth().padding(BrandSpacing.CardPadding),
+        Modifier.fillMaxWidth().padding(BrandSpacing.ContentEdge),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
     ) {
         Icon(
             imageVector = if (hasQuery) Icons.Default.Search else Icons.Default.FilterList,

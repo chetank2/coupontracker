@@ -54,6 +54,7 @@ import coil.compose.SubcomposeAsyncImageContent
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.BrandTypography
 import kotlin.math.roundToInt
 
@@ -126,11 +127,11 @@ fun CouponSourcePreview(
             modifier = modifier.fillMaxWidth().aspectRatio(350f / 270f),
             color = colors.surfaceVariant,
             shape = BrandShapes.InputShape,
-            border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant)
+            border = BorderStroke(BrandStroke.Hairline, colors.outlineVariant)
         ) {
             Box {
                 FittedCouponSourceImage(imageUri, label, selection, Modifier.fillMaxSize(), fitWidth = width)
-                Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
+                Row(Modifier.align(Alignment.TopEnd).padding(BrandSpacing.Related)) {
                     val buttons = IconButtonDefaults.iconButtonColors(containerColor = colors.surface.copy(alpha = 0.94f))
                     IconButton(onClick = { showViewer = true }, colors = buttons) {
                         Icon(Icons.Outlined.OpenInFull, openImage, Modifier.size(18.dp))
@@ -150,13 +151,13 @@ fun CouponSourcePreview(
         shape = BrandShapes.InputShape,
         color = colors.surface,
         contentColor = colors.onSurface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+        border = BorderStroke(BrandStroke.Hairline, colors.outlineVariant),
     ) {
         Column(
             modifier = Modifier
                 .clickable(role = Role.Button, onClickLabel = openImage) { showViewer = true }
                 .padding(BrandSpacing.Small),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, modifier = Modifier.weight(1f).clearAndSetSemantics {}, style = BrandTypography.LabelLarge)

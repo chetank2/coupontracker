@@ -79,7 +79,7 @@ fun OutlinedBrandButton(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             }
             Text(text = text)
         }
@@ -122,7 +122,7 @@ fun TextBrandButton(
                     contentDescription = null,
                     modifier = Modifier.size(18.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             }
             Text(text = text)
         }
@@ -171,7 +171,7 @@ fun SectionHeader(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
+            .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
@@ -199,7 +199,7 @@ fun EmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(32.dp),
+            .padding(BrandSpacing.Major),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -208,7 +208,7 @@ fun EmptyState(
             contentDescription = null,
             modifier = Modifier
                 .size(80.dp)
-                .padding(bottom = 16.dp),
+                .padding(bottom = BrandSpacing.SurfaceInset),
             tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
         )
 
@@ -219,7 +219,7 @@ fun EmptyState(
             color = MaterialTheme.colorScheme.onBackground
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
         Text(
             text = message,
@@ -229,7 +229,7 @@ fun EmptyState(
         )
 
         if (action != null) {
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Section))
             action()
         }
     }
@@ -254,7 +254,7 @@ fun LoadingIndicator(
         )
 
         message?.let {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Text(
                 text = it,
@@ -292,7 +292,7 @@ fun StatusChip(
             text = text,
             style = MaterialTheme.typography.labelMedium,
             color = textColor,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Inline)
         )
     }
 }
@@ -410,7 +410,7 @@ fun EnhancedCouponCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(16.dp)
+                    .padding(BrandSpacing.SurfaceInset)
             ) {
                 // Store name and expiry status
                 Row(
@@ -433,7 +433,7 @@ fun EnhancedCouponCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
                 Text(
                     text = description,
@@ -444,7 +444,7 @@ fun EnhancedCouponCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
                 // Coupon code badge with copy action
                 if (!code.isNullOrBlank() && onCopyCode != null) {
@@ -462,7 +462,7 @@ fun EnhancedCouponCard(
                                     color = MaterialTheme.colorScheme.outline,
                                     shape = BrandShapes.PillShape
                                 )
-                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                                .padding(start = BrandSpacing.Sibling, end = BrandSpacing.Related, top = BrandSpacing.Related, bottom = BrandSpacing.Related)
                         ) {
                             Text(
                                 text = code,
@@ -486,7 +486,7 @@ fun EnhancedCouponCard(
                 }
 
                 if (isDebugBuild && debugSnapshot != null) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                     ExtractionDebugPanel(snapshot = debugSnapshot)
                 }
             }

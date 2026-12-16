@@ -21,6 +21,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.util.*
 import kotlin.math.max
 import com.example.coupontracker.ui.theme.BrandShapes
@@ -43,8 +44,8 @@ fun ExtractionDashboard(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(16.dp)
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
+        contentPadding = PaddingValues(BrandSpacing.SurfaceInset)
     ) {
         // Header with refresh button
         item {
@@ -132,7 +133,7 @@ fun ExtractionDashboard(
 internal fun SystemOverviewCards(systemPerformance: SystemPerformance) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
     ) {
         // Total extractions
         MetricCard(
@@ -174,7 +175,7 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically
@@ -184,7 +185,7 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text(
                     text = "Learning Progress",
                     style = MaterialTheme.typography.titleMedium,
@@ -192,7 +193,7 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -229,7 +230,7 @@ private fun PerformanceTrendChart(trends: List<TrendPoint>) {
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Text(
                 text = "Performance Trend (Last 7 Days)",
@@ -237,7 +238,7 @@ private fun PerformanceTrendChart(trends: List<TrendPoint>) {
                 fontWeight = FontWeight.Bold
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             if (trends.isNotEmpty()) {
                 SimpleLineChart(
@@ -285,7 +286,7 @@ private fun MethodPerformanceCard(
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -316,7 +317,7 @@ private fun MethodPerformanceCard(
                             BrandColors.Success else BrandColors.Warning
                     )
                     
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                     
                     Icon(
                         if (isSelected) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -326,7 +327,7 @@ private fun MethodPerformanceCard(
             }
 
             // Quick stats row
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Inline))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -351,7 +352,7 @@ private fun MethodDetailCard(
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Text(
                 text = "${method.name.replace("_", " ")} - Detailed Stats",
@@ -359,7 +360,7 @@ private fun MethodDetailCard(
                 fontWeight = FontWeight.Bold
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             // Field accuracy breakdown
             if (performance.fieldAccuracy.isNotEmpty()) {
@@ -369,7 +370,7 @@ private fun MethodDetailCard(
                     fontWeight = FontWeight.Medium
                 )
                 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                 
                 performance.fieldAccuracy.entries.forEach { (field, accuracy) ->
                     FieldAccuracyBar(
@@ -381,7 +382,7 @@ private fun MethodDetailCard(
 
             // Learning trend mini chart
             if (performance.learningTrend.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                 
                 Text(
                     text = "Learning Trend",
@@ -389,7 +390,7 @@ private fun MethodDetailCard(
                     fontWeight = FontWeight.Medium
                 )
                 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                 
                 SimpleLineChart(
                     data = performance.learningTrend.map { it.value },
@@ -416,7 +417,7 @@ private fun OptimizationControls(
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically
@@ -426,7 +427,7 @@ private fun OptimizationControls(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text(
                     text = "System Optimization",
                     style = MaterialTheme.typography.titleMedium,
@@ -434,18 +435,18 @@ private fun OptimizationControls(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
             ) {
                 OutlinedButton(
                     onClick = onCleanupOldStats,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Default.CleaningServices, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Related))
                     Text("Cleanup Stats")
                 }
 
@@ -454,12 +455,12 @@ private fun OptimizationControls(
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Default.AutoFixHigh, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Related))
                     Text("Optimize Learning")
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
             Text(
                 text = "• Cleanup removes statistics older than 30 days\n• Optimize Learning recalibrates pattern weights",
@@ -489,7 +490,7 @@ private fun MetricCard(
         )
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(BrandSpacing.Sibling),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
@@ -498,7 +499,7 @@ private fun MetricCard(
                 tint = color,
                 modifier = Modifier.size(24.dp)
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Related))
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
@@ -531,7 +532,7 @@ private fun LearningMetric(
             tint = color,
             modifier = Modifier.size(20.dp)
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Related))
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,
@@ -584,7 +585,7 @@ private fun FieldAccuracyBar(
             )
         }
         
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Related))
         
         LinearProgressIndicator(
             progress = accuracy,
@@ -592,7 +593,7 @@ private fun FieldAccuracyBar(
             color = if (accuracy > 0.8f) BrandColors.Success else BrandColors.Warning
         )
         
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Inline))
     }
 }
 

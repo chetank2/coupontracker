@@ -66,6 +66,7 @@ import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.ui.navigation.Screen
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.ScannerUiState
 import com.example.coupontracker.ui.viewmodel.ScannerViewModel
 import java.io.File
@@ -204,7 +205,7 @@ fun ScannerScreen(
                             } else {
                                 CircularProgressIndicator()
                             }
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                             Text(
                                 text = message,
                                 style = MaterialTheme.typography.bodyMedium,
@@ -218,7 +219,7 @@ fun ScannerScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(16.dp)
+                            .padding(BrandSpacing.SurfaceInset)
                             .verticalScroll(rememberScrollState()),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
@@ -231,10 +232,10 @@ fun ScannerScreen(
                         Card(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(bottom = 16.dp)
+                                .padding(bottom = BrandSpacing.SurfaceInset)
                         ) {
                             Column(
-                                modifier = Modifier.padding(16.dp),
+                                modifier = Modifier.padding(BrandSpacing.SurfaceInset),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
                                 Text(
@@ -242,7 +243,7 @@ fun ScannerScreen(
                                     style = MaterialTheme.typography.titleMedium
                                 )
 
-                                Spacer(modifier = Modifier.height(16.dp))
+                                Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
@@ -252,7 +253,7 @@ fun ScannerScreen(
                                         onClick = { showCamera = true }
                                     ) {
                                         Icon(Icons.Default.CameraAlt, contentDescription = "Camera")
-                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Spacer(modifier = Modifier.size(BrandSpacing.Inline))
                                         Text("Camera")
                                     }
 
@@ -260,14 +261,14 @@ fun ScannerScreen(
                                         onClick = { choice.open { imagePickerLauncher.launch("image/*") } }
                                     ) {
                                         Icon(Icons.Default.Image, contentDescription = "Gallery")
-                                        Spacer(modifier = Modifier.size(8.dp))
+                                        Spacer(modifier = Modifier.size(BrandSpacing.Inline))
                                         Text("Gallery")
                                     }
                                 }
 
                                 // Show captured image
                                 capturedImageUri?.let { uri ->
-                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
                                     Box(
                                         modifier = Modifier
@@ -294,12 +295,12 @@ fun ScannerScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(16.dp)
+                                modifier = Modifier.padding(BrandSpacing.SurfaceInset)
                             ) {
                                 Text(
                                     text = "Coupon Details",
                                     style = MaterialTheme.typography.titleMedium,
-                                    modifier = Modifier.padding(bottom = 16.dp)
+                                    modifier = Modifier.padding(bottom = BrandSpacing.SurfaceInset)
                                 )
 
                                 OutlinedTextField(
@@ -312,7 +313,7 @@ fun ScannerScreen(
                                     }
                                 )
 
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
                                 OutlinedTextField(
                                     value = storeName,
@@ -324,7 +325,7 @@ fun ScannerScreen(
                                     }
                                 )
 
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
                                 OutlinedTextField(
                                     value = description,
@@ -336,7 +337,7 @@ fun ScannerScreen(
                                     }
                                 )
 
-                                Spacer(modifier = Modifier.height(8.dp))
+                                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
                                 OutlinedTextField(
                                     value = expiryDateString,
@@ -348,7 +349,7 @@ fun ScannerScreen(
                                     }
                                 )
 
-                                Spacer(modifier = Modifier.height(24.dp))
+                                Spacer(modifier = Modifier.height(BrandSpacing.Section))
 
                                 Button(
                                     onClick = {
@@ -379,13 +380,13 @@ fun ScannerScreen(
                                     enabled = code.isNotBlank() && storeName.isNotBlank()
                                 ) {
                                     Icon(Icons.Default.Check, contentDescription = null)
-                                    Spacer(modifier = Modifier.size(8.dp))
+                                    Spacer(modifier = Modifier.size(BrandSpacing.Inline))
                                     Text("Save Coupon")
                                 }
 
                                 // Show success message
                                 if (state is ScannerUiState.Saved) {
-                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                                     Text(
                                         text = "Coupon saved successfully!",
                                         color = MaterialTheme.colorScheme.primary,
@@ -402,7 +403,7 @@ fun ScannerScreen(
                                 // Show already saved message
                                 if (state is ScannerUiState.AlreadySaved) {
                                     val alreadySavedState = state as ScannerUiState.AlreadySaved
-                                    Spacer(modifier = Modifier.height(16.dp))
+                                    Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                                     Text(
                                         text = "Coupon already saved: ${alreadySavedState.existingCoupon.redeemCode ?: alreadySavedState.existingCoupon.storeName}",
                                         color = MaterialTheme.colorScheme.secondary,
@@ -513,7 +514,7 @@ private fun CameraView(onImageCaptured: (Uri) -> Unit, onCancel: () -> Unit) {
     CameraSurface("Back to image choices", onCancel) { attempt, capture ->
         IconButton(
             onClick = onCancel,
-            modifier = Modifier.align(Alignment.TopEnd).padding(16.dp),
+            modifier = Modifier.align(Alignment.TopEnd).padding(BrandSpacing.SurfaceInset),
             colors = IconButtonDefaults.filledIconButtonColors(),
         ) { Icon(Icons.Default.Close, "Cancel") }
         FloatingActionButton(
@@ -535,7 +536,7 @@ private fun CameraView(onImageCaptured: (Uri) -> Unit, onCancel: () -> Unit) {
                     )
                 }
             },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(16.dp).size(72.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(BrandSpacing.SurfaceInset).size(72.dp),
             containerColor = MaterialTheme.colorScheme.primary,
         ) {
             Icon(Icons.Default.Camera, "Take Photo", tint = MaterialTheme.colorScheme.onPrimary)

@@ -302,7 +302,7 @@ fun CouponFormScreen(
                             enabled = draft.pending == null && storeName.isNotBlank() && description.isNotBlank() && !uiState.isSaving,
                             leadingPainter = painterResource(R.drawable.ticket_wallet_check),
                             modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
-                                .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ExtraSmall)
+                                .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.ExtraSmall)
                                 .heightIn(min = 52.dp),
                         )
                     }
@@ -323,13 +323,13 @@ fun CouponFormScreen(
                         verticalArrangement = Arrangement.Center
                     ) {
                         CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                         Text(stringResource(R.string.ticket_wallet_form_loading_coupon), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             } else if (isEditing && !hasLoadedEditCoupon(uiState)) {
                 Box(
-                    modifier = Modifier.fillMaxSize().padding(paddingValues).padding(BrandSpacing.CardPadding),
+                    modifier = Modifier.fillMaxSize().padding(paddingValues).padding(BrandSpacing.ContentEdge),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -439,12 +439,12 @@ fun CouponFormScreen(
                     stackedFields = isEditing || savedUpload || ticketWalletReview,
                     modifier = Modifier.fillMaxSize().padding(paddingValues)
                         .then(if (ticketWalletReview || isEditing) Modifier.consumeWindowInsets(paddingValues) else Modifier)
-                        .padding(horizontal = if (ticketWalletReview || isEditing) BrandSpacing.CardPadding else BrandSpacing.ContentEdge)
+                        .padding(horizontal = BrandSpacing.ContentEdge)
                         .then(
                             when {
                                 ticketWalletReview -> Modifier.padding(top = BrandSpacing.Small)
                                 isEditing -> Modifier.padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Small)
-                                else -> Modifier.padding(vertical = BrandSpacing.ContentEdge)
+                                else -> Modifier.padding(vertical = BrandSpacing.Section)
                             }
                         )
                 )
@@ -504,14 +504,14 @@ private fun CandidateStatusPanel(
         verticalArrangement = Arrangement.Top
     ) {
         Text(text = title, style = MaterialTheme.typography.headlineSmall)
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         Text(
             text = message,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         imageUri?.takeIf { it.isNotBlank() }?.let { uri ->
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Section))
             AsyncImage(
                 model = ImageRequest.Builder(context).data(uri).crossfade(true).build(),
                 contentDescription = "Coupon image",
@@ -521,10 +521,10 @@ private fun CandidateStatusPanel(
                     .height(240.dp)
             )
         }
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
         ) {
             OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
                 Text("Back")

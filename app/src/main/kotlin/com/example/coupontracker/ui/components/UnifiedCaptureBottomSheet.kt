@@ -72,7 +72,7 @@ fun UnifiedCaptureBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BrandSpacing.Medium),
+                .padding(BrandSpacing.SurfaceInset),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -107,14 +107,14 @@ fun UnifiedCaptureBottomSheet(
                     contentDescription = null,
                     modifier = Modifier.size(24.dp)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text(
                     text = "Capture Coupon",
                     style = MaterialTheme.typography.titleMedium
                 )
             }
             
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
             
             // Quick options (shown after first tap)
             AnimatedVisibility(
@@ -133,7 +133,7 @@ fun UnifiedCaptureBottomSheet(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(BrandSpacing.Medium)
+                            .padding(BrandSpacing.SurfaceInset)
                     ) {
                         Text(
                             text = "Quick Options",
@@ -141,7 +141,7 @@ fun UnifiedCaptureBottomSheet(
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         
-                        Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                         
                         // Quick option buttons in a row
                         Row(
@@ -190,7 +190,7 @@ fun UnifiedCaptureBottomSheet(
             
             // Manual entry text link (always visible)
             if (!showQuickOptions) {
-                Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                 TextButton(
                     onClick = {
                         onManualEntry()
@@ -207,7 +207,7 @@ fun UnifiedCaptureBottomSheet(
                 }
             }
             
-            Spacer(modifier = Modifier.height(BrandSpacing.Large))
+            Spacer(modifier = Modifier.height(BrandSpacing.Section))
             
             // Close button
             Button(
@@ -226,7 +226,7 @@ fun UnifiedCaptureBottomSheet(
                     imageVector = Icons.Default.Close,
                     contentDescription = "Close"
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text("Close")
             }
             
@@ -243,14 +243,14 @@ private fun QuickOptionButton(
 ) {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        modifier = Modifier.padding(horizontal = 8.dp)
+        modifier = Modifier.padding(horizontal = BrandSpacing.Inline)
     ) {
         Box(
             modifier = Modifier
                 .size(48.dp)
                 .clip(CircleShape)
                 .background(MaterialTheme.colorScheme.secondary)
-                .padding(12.dp),
+                .padding(BrandSpacing.Sibling),
             contentAlignment = Alignment.Center
         ) {
             Icon(
@@ -260,7 +260,7 @@ private fun QuickOptionButton(
             )
         }
         
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Related))
         
         Text(
             text = label,

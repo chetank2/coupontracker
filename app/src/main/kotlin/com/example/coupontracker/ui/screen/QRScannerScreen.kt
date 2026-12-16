@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.QRScannerUiState
 import com.example.coupontracker.ui.components.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -138,7 +139,7 @@ fun QRScannerScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(32.dp),
+                        .padding(BrandSpacing.Major),
                     contentAlignment = Alignment.Center
                 ) {
                     Box(
@@ -158,7 +159,7 @@ fun QRScannerScreen(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(BrandSpacing.SurfaceInset)
                 ) {
                     Card(
                         shape = BrandShapes.CardShape,
@@ -171,7 +172,7 @@ fun QRScannerScreen(
                             text = "Point camera at a QR code or barcode",
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(16.dp),
+                                .padding(BrandSpacing.SurfaceInset),
                             textAlign = TextAlign.Center,
                             style = MaterialTheme.typography.bodyMedium
                         )

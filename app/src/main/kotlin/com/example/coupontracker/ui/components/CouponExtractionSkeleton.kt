@@ -27,6 +27,7 @@ import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.BrandSpacing
 
 /** Both pieces use the same clock. A static ticket has no running transition. */
 @Composable
@@ -53,7 +54,7 @@ internal fun BoxScope.CouponExtractionSkeleton(stub: Boolean, phase: State<Float
         ink.copy(alpha = 0.11f)
     } else surface.copy(alpha = 0.74f)
     Spacer(Modifier.matchParentSize().drawWithCache {
-        val inset = minOf(18.dp.toPx(), size.width / 4)
+        val inset = minOf(BrandSpacing.SurfaceInset.toPx(), size.width / 4)
         val width = size.width - 2 * inset
         val masks = Path()
         fun field(left: Float, right: Float, center: Float, height: Float, radius: Float) {

@@ -115,7 +115,7 @@ fun ManualEntryScreen(
             isSaving = uiState.isSaving,
             error = uiState.error,
             modifier = Modifier.fillMaxSize().padding(paddingValues).consumeWindowInsets(paddingValues)
-                .padding(horizontal = BrandSpacing.CardPadding)
+                .padding(horizontal = BrandSpacing.ContentEdge)
                 .padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Small),
             stackedFields = true,
             introText = stringResource(R.string.ticket_wallet_form_manual_intro),
