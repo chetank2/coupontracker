@@ -412,23 +412,23 @@ class HybridCandidateAdapter @Inject constructor(
             if (row == null) {
                 fun unavailable() = refuse("NO_CROP_IDENTITY", count)
                 if (!singleCard || session.rolloutMode != CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name ||
-                    indexed.size != result.mlkit.lines.size ||
-                    reader != FieldReader.GEMMA_VISION && reader != FieldReader.SELECTED_VISION
+                    result.proposal.fieldAdmission != FieldAdmission.TRUSTED || indexed.size != result.mlkit.lines.size
                 ) return unavailable()
                 val block = identityBlock(result) ?: return unavailable()
-                val picks = CouponFieldHarness.identity(result, block.rows, provider,
-                    shortIds = reader == FieldReader.GEMMA_VISION)
                 val code = codeHints(result, block.codeIndex, byIndex.getValue(block.codeIndex).id, reviewWord)
-                // Without a verified role selection, require a separately located and bounded code.
-                // These literal rows are options for the reviewer and never field assignments.
-                val readings = picks.ifEmpty {
-                    if (code.isEmpty()) return unavailable()
+                // A separately bounded token corroborates the only possible review partition.
+                // No model can add another role or verify the code itself.
+                val readings = if (code.isNotEmpty()) {
                     mapOf("store" to block.rows.take(1), "description" to block.rows.drop(1))
+                } else {
+                    if (reader != FieldReader.GEMMA_VISION && reader != FieldReader.SELECTED_VISION) return unavailable()
+                    CouponFieldHarness.identity(result, block.rows, provider,
+                        shortIds = reader == FieldReader.GEMMA_VISION).ifEmpty { return unavailable() }
                 }
                 val hints = readings.map { (role, indices) ->
                     val selected = indices.map { byIndex.getValue(it) }
                     ReviewReading(if (role == "store") "STORE" else "OFFER",
-                        selected.joinToString(" ") { it.text }, selected.map { it.id }, reader.takeIf { picks.isNotEmpty() })
+                        selected.joinToString(" ") { it.text }, selected.map { it.id }, reader.takeIf { code.isEmpty() })
                 } + code
                 return CandidateCropReadyAnalysis(
                     spans, text, boundary as CandidateCropBoundaryDecision.Clean, CouponInfo(),
@@ -479,7 +479,8 @@ class HybridCandidateAdapter @Inject constructor(
                         notes += ReviewReading("OFFER", verified, offerIds, visualAmount = true)
                     }
                 }
-                if (format != null) CouponFieldHarness.suggest(result, format, provider).forEach { (name, indices) ->
+                val hasEligibleLine = refs.any { it.text.isNotBlank() && it.id !in locked && it.id !in offerIds }
+                if (format != null && hasEligibleLine) CouponFieldHarness.suggest(result, format, provider).forEach { (name, indices) ->
                     val selected = indices.map { byIndex.getValue(it) }
                     if (selected.any { it.id in locked || it.id in offerIds }) return@forEach
                     notes += ReviewReading(names.getValue(name), selected.joinToString(" ") { it.text }, selected.map { it.id }, reader)

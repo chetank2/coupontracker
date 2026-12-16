@@ -82,3 +82,22 @@
 - **Acceptance and evidence.** Verify enabled and disabled behavior, stale ownership, weak peers, conflicting or missing readings, retry eligibility and no automatic writes. Run Java 17 host tests, both debug assemblies, candidate invariants and whitespace checks. Independent isolated picker and save/readback verification follow the local commit. Distinguish suggestions and user choices from accepted extraction.
 - **Release and rollback.** Local only. Revert this isolated change and use the prior signed build if necessary. Preserve user records and original images.
 - **Live OCR addendum.** The isolated picker showed duplicated status words, detached icon OCR and inconsistent price and code readings. Use original bounded detector lines for section membership and fresh local OCR for each active cell. Keep a separated compact right mark out of the token only with independent bounds. Use actual crop rereads for price or code alternatives only, maintaining uncertainty and supporting span identity.
+
+## Revision 7 · 16 December 2026 · Gallery field request policy
+
+**Intake and workflow.** The user needs predictable results and fewer unnecessary model requests across Gallery uploads and Retry. A prior phone observation spent 47.023 seconds on field labels plus 3.337 seconds preparing for the only possible merchant and offer partition. This HIGH revision supersedes revision 6 only in the order of identity review. All existing callers of the shared measured review adapter follow this rule after owned crop OCR, before explicit review and an idempotent save. No channel gains eligibility.
+
+| Evidence on the current owned crop | Decision |
+| --- | --- |
+| Invalid ownership, stale evidence, mixed crop or failed admission | Preserve rejection and do not request labels. |
+| Trusted single card under review only, no verified identity, one valid ordered identity block and independently bounded code token | Offer literal merchant, full benefit and genuine same-cell code options without calling any model. All five reader modes use the same unconfirmed readings. |
+| Same block without independent token geometry | Only an eligible field-capable vision reader may attempt the strict complete role selection once. Otherwise keep NO_CROP_IDENTITY. |
+| Ordinary review with all contained nonblank lines locked by supported evidence or reserved for disputed prices | Preserve existing local price checks. Skip model labeling. |
+| Ordinary review with a remaining nonblank contained line | Apply the current reader capability and field eligibility checks. Reject picks that reuse locked or disputed evidence. |
+| Disabled, unavailable, failed or malformed response | Keep only independent evidence. Do not guess or retry another model. Propagate cancellation. |
+
+**Safeguards.** Preserve layout and crop proof, ordered identity rules, lease ownership, OCR rereads, model prompts and budgets, field authority, validation, review, persistence and all closed automatic-save gates. No new scans, merchant rules or schema changes.
+
+**Acceptance and remaining risk.** Verify external provider call counts across modes, same-cell alternatives, missing geometry, reader failures, stale or foreign evidence, unusable lines, disputed prices and useful requests. Run focused adapter and harness checks, Java 17 full host tests, app and instrumentation assemblies, candidate invariants and whitespace. Local OCR may still be wrong. Host call counts do not measure device latency.
+
+**Delivery and containment.** Local only on codex/gemma-layout-performance from b0dea37589403ca07d10ab63536643a3d6facbd3. Revert this scoped change to restore the prior order. Independent exact-commit checks follow. No phone, broad corpus, remote or release.

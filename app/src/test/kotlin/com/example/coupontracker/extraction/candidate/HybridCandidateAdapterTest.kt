@@ -159,9 +159,11 @@ class HybridCandidateAdapterTest {
             OcrEvidenceRef(OcrEvidenceKind.TESSERACT_LINE, "200", Rect(0, 0, 45, 20))
         })
         for (reader in FieldReader.values()) {
+            var providerCalls = 0
             val result = HybridCandidateAdapter.project(input, session, "visual", reader, provePrice = { slot ->
                 OcrEvidenceRef(OcrEvidenceKind.TESSERACT_LINE, "200", slot.amountBounds)
-            }) { fail("Locked or disputed fields must not reach the model"); null } as CandidateCropReadyAnalysis
+            }) { providerCalls++; null } as CandidateCropReadyAnalysis
+            assertEquals("Locked or disputed fields must not reach the model", 0, providerCalls)
             assertFalse(result.offerSupported)
             assertTrue(result.offerText.isEmpty())
             val offer = result.reviewReadings.single { it.visualAmount }
@@ -240,6 +242,54 @@ class HybridCandidateAdapterTest {
         assertFalse(result.storeSupported)
         HybridCandidateAdapter.project(row.copy(diagnostics = row.diagnostics.copy(store = known(0))),
             session, "id", FieldReader.SELECTED_TEXT) { error("Resolved crop must skip text inference") }
+    }
+
+    @Test fun ordinaryLabelsRequireANonblankContainedUnlockedLine() = runTest {
+        val complete = row.copy(diagnostics = row.diagnostics.copy(store = known(0)))
+        val clipped = lines[0].copy(bounds = Rect(-1, 40, 440, 75))
+        val blank = lines[0].copy(text = "  ")
+        for (reader in FieldReader.values()) {
+            for (input in listOf(complete, row.copy(mlkit = OcrRead("mlkit", listOf(clipped) + lines.drop(1))),
+                row.copy(mlkit = OcrRead("mlkit", listOf(blank) + lines.drop(1))))) {
+                var calls = 0
+                val result = HybridCandidateAdapter.project(input, session, "local", reader) {
+                    calls++
+                    null
+                } as CandidateCropReadyAnalysis
+                assertEquals(reader.name, 0, calls)
+                assertTrue(result.reviewReadings.none { it.reader != null })
+                assertEquals(lines[1].text, result.offerText)
+            }
+        }
+        for (reader in listOf(FieldReader.GEMMA_VISION, FieldReader.SELECTED_VISION, FieldReader.SELECTED_TEXT)) {
+            var calls = 0
+            val result = HybridCandidateAdapter.project(row, session, "local", reader) {
+                calls++
+                if (reader == FieldReader.SELECTED_TEXT) "1" else """{"store":["test:0"]}"""
+            } as CandidateCropReadyAnalysis
+            assertEquals(1, calls)
+            val hint = result.reviewReadings.single { it.reader == reader }
+            assertEquals(listOf(result.ocrSpanIds.first()), hint.spanIds)
+            assertFalse(result.storeSupported)
+        }
+    }
+
+    @Test fun identityProviderFailureCannotInventLocalEvidenceAndCancellationPropagates() = runTest {
+        var calls = 0
+        val unavailable = HybridCandidateAdapter.project(unfamiliar, session, "local", singleCard = true) {
+            calls++
+            error("Unavailable")
+        }
+        assertEquals(1, calls)
+        assertTrue(unavailable is CandidateCropReviewAnalysis)
+        val cancelled = runCatching {
+            HybridCandidateAdapter.project(unfamiliar, session, "local", singleCard = true) {
+                calls++
+                throw java.util.concurrent.CancellationException()
+            }
+        }
+        assertTrue(cancelled.exceptionOrNull() is java.util.concurrent.CancellationException)
+        assertEquals(2, calls)
     }
 
     @Test fun lockedOfferAndExpiryCannotBeReusedAsMerchant() = runTest {
@@ -322,6 +372,7 @@ class HybridCandidateAdapterTest {
                     if (reader == FieldReader.GEMMA_VISION) valid else both
                 } as CandidateCropReadyAnalysis
                 assertEquals(1, calls)
+                assertTrue(result.reviewReadings.all { it.reader == reader })
                 assertEquals(listOf("aurora", "Studio 2 Essentials Complimentary personal styling"),
                     result.reviewReadings.map { it.text })
                 assertEquals(result.ocrSpanIds.take(3), result.reviewReadings.flatMap { it.spanIds })
@@ -420,8 +471,10 @@ class HybridCandidateAdapterTest {
             alternative.copy(engine = "model"), alternative.copy(bounds = icon.bounds))
         val invalid = input.copy(codeProbes = unrelated)
         var calls = 0
+        var modelCalls = 0
         suspend fun hints(candidate: CandidateResult, reread: suspend (Rect) -> String?) =
             (HybridCandidateAdapter.project(candidate, session, "scope", singleCard = true, reviewWord = reread) {
+                modelCalls++
                 assertFalse(it.prompt.contains("NORTH"))
                 valid
             } as CandidateCropReadyAnalysis).let { result ->
@@ -444,16 +497,40 @@ class HybridCandidateAdapterTest {
         assertEquals(pair.take(1), hints(invalid) { error("Unavailable") })
         val cancelled = runCatching { hints(invalid) { throw java.util.concurrent.CancellationException() } }
         assertTrue(cancelled.exceptionOrNull() is java.util.concurrent.CancellationException)
-        for (answer in listOf("""{"valid":true}""", """{"store":["A"],"description":["B"]}""",
-            """{"store":["B"],"description":["A","C"]}""", both, null)) {
-            val fallback = HybridCandidateAdapter.project(input, session, "scope", singleCard = true,
-                reviewWord = { "NORTHI3" }) { answer } as CandidateCropReadyAnalysis
-            assertFalse(fallback.codeSupported || fallback.storeSupported || fallback.offerSupported)
-            assertTrue(fallback.reviewReadings.all { it.reader == null })
+        assertEquals(0, modelCalls)
+        for (reader in FieldReader.values()) {
+            var rereads = 0
+            val local = HybridCandidateAdapter.project(input, session, "scope", reader, singleCard = true,
+                reviewWord = { rereads++; "NORTHI3" }) { modelCalls++; valid } as CandidateCropReadyAnalysis
+            assertEquals(reader.name, 0, modelCalls)
+            assertEquals(1, rereads)
+            assertFalse(local.codeSupported || local.storeSupported || local.offerSupported || local.completeMeasuredFields)
+            assertTrue(local.acceptedSpanIdsByField.isEmpty())
+            assertTrue(local.reviewReadings.all { it.reader == null })
             assertEquals(listOf("aurora", "Studio 2 Essentials Complimentary personal styling") + pair,
-                fallback.reviewReadings.map { it.text })
-            assertTrue(HybridCandidateAdapter.project(input.copy(mlkit = unfamiliar.mlkit), session, "scope",
-                singleCard = true) { answer } is CandidateCropReviewAnalysis)
+                local.reviewReadings.map { it.text })
+            assertEquals(listOf(0, 1, 2, 3, 3).map { local.ocrSpanIds[it] },
+                local.reviewReadings.flatMap { it.spanIds })
+        }
+        val untrusted = input.copy(proposal = proposal.copy(fieldAdmission = FieldAdmission.MEASURE_ONLY))
+        for (invalidInput in listOf(untrusted, input.copy(proposal = proposal.copy(source = "OTHER")))) {
+            assertTrue(HybridCandidateAdapter.project(invalidInput, session, "scope", singleCard = true,
+                reviewWord = { fail("Untrusted cell"); null }) { modelCalls++; valid } is CandidateCropReviewAnalysis)
+        }
+        assertEquals(0, modelCalls)
+    }
+
+    @Test fun missingTokenRequiresOneCompleteVisionPartition() = runTest {
+        for (answer in listOf("""{"valid":true}""", """{"store":["A"],"description":["B"]}""",
+            """{"store":["B"],"description":["A","C"]}""",
+            """{"store":["A"],"description":["C","B"]}""", valid.replace("C", "foreign:2"), both, "malformed", null)) {
+            var calls = 0
+            val result = HybridCandidateAdapter.project(unfamiliar, session, "scope", singleCard = true) {
+                calls++
+                answer
+            }
+            assertEquals(1, calls)
+            assertTrue(result is CandidateCropReviewAnalysis)
         }
     }
 

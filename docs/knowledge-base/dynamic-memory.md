@@ -9089,3 +9089,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added — Check the actual node, full input text, both axes of every line, contiguous character coverage, final character, no ellipsis and no vertical overflow. Keep the original wrapping and typography checks. No production behavior changed.
 - Remaining prevention gap — Other font engines and scripts need their own rendering evidence. Visible-code privacy remains unchanged.
 - Evidence — The targeted emulator rerun and all 12 ticket and extraction Compose tests passed. Java 17 confirmed the unchanged unit suite and both assemblies up to date or built successfully. Candidate invariants and whitespace passed.
+
+### 2026-12-16 · Gallery crop labels after local review evidence
+
+- Incident — A measured upload waited 47.023 seconds for model field labels plus 3.337 seconds of preparation for the only permitted identity partition. Code alternatives still needed user review.
+- First loss — HybridCandidateAdapter.project selected a vision reader and requested identity before checking the independent code token. Ordinary suggestions could also be requested when every usable line would fail the adapter's postfilter.
+- Root cause — The local identity partition was a fallback after model selection. Reader capability therefore controlled access to independent OCR evidence.
+- Why previous checks missed it — Prior cases verified resulting readings and rejection of bad replies without measuring provider calls across every reader or testing an unresolved field with no free evidence.
+- Prevention added — Require trusted field admission before any single-card identity options. Check the existing ordered block and bounded token once. All five reader modes preserve the same local readings for explicit review. Without that token, only field-capable vision can suggest identity through the existing strict selection. Ordinary labeling needs an unused, nonblank, contained OCR line and still rejects reserved picks.
+- Remaining prevention gap — Good for the measured review path. Incorrect OCR remains possible and options still require user action. No model permission, ownership, field acceptance or save authority changed. Actual latency and wider layout coverage need separate evidence.
+- Evidence — HybridCandidateAdapterTest reproduced one redundant request in each of two cases before the change. Afterwards both were zero. Useful requests still reached the provider and malformed, reordered, missing and foreign answers failed closed. Java 17 passed 33 focused tests and 1,679 full-suite tests with seven skipped, both debug assemblies, candidate invariants and whitespace checks. No device or corpus run.
