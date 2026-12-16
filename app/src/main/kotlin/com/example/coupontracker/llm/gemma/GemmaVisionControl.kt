@@ -49,6 +49,9 @@ class GemmaVisionControl @Inject constructor(
     private val runtime: GemmaVisionRuntime,
     private val preferences: SecurePreferencesManager
 ) {
+    /** Check the user's choice before a field claim, independently of cold-start readiness. */
+    internal fun enabledByUser(): Boolean = preferences.isGemmaVisionVerifierEnabled()
+
     fun current(): GemmaVisionControlSnapshot {
         val health = runtime.currentHealth()
         if (health.state != GemmaVisionRuntimeState.READY) {

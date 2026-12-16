@@ -33,6 +33,7 @@ import com.example.coupontracker.extraction.candidate.CandidateLayoutProposalEng
 import com.example.coupontracker.extraction.candidate.CandidateLayoutCancellationException
 import com.example.coupontracker.extraction.candidate.CandidateSelectionPolicy
 import com.example.coupontracker.extraction.candidate.CropPaddingPolicy
+import com.example.coupontracker.extraction.candidate.REVIEW_PADDING_PX
 import com.example.coupontracker.extraction.candidate.cropExclusionBounds
 import com.example.coupontracker.extraction.candidate.VisualDiagnostic
 import com.example.coupontracker.extraction.candidate.VisualDiagnosticOutcome
@@ -50,10 +51,18 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.NonCancellable
 
-internal fun CouponProcessingSession.allowsReviewGrid(): Boolean =
-    sourceType == SourceType.GALLERY.name && layoutRevision == 0 && persistedCouponCount == 0 &&
+private fun CouponProcessingSession.isGalleryReview(): Boolean =
+    sourceType == SourceType.GALLERY.name && persistedCouponCount == 0 &&
         configuredMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name &&
         effectiveMode == configuredMode && rolloutMode == configuredMode && !GalleryAutoSavePolicy.isGalleryAttempt(this)
+
+internal suspend fun CouponProcessingSession.allowsReviewGrid(dao: CouponProcessingSessionDao): Boolean {
+    if (!isGalleryReview()) return false
+    if (layoutRevision == 0) return true
+    val source = sourceUri?.takeIf { it.isNotBlank() && it == normalizedSourceUri } ?: return false
+    val hash = sourceContentHash?.takeIf(String::isNotBlank) ?: return false
+    return dao.hasUnownedGridBeforeRetry(sessionId, layoutRevision, source, hash)
+}
 
 /**
  * Layout work is intentionally Coupon-write-free. It persists owned crops for
@@ -161,7 +170,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                 hybridReview = session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name ||
                     GalleryAutoSavePolicy.isGalleryAttempt(session),
                 allowUnownedRecovery = session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name,
-                allowReviewGrid = session.allowsReviewGrid(),
+                allowReviewGrid = session.allowsReviewGrid(sessionDao),
                 gemmaOneShot = object : LayoutGemmaOneShot {
                     override suspend fun reserve(kind: LayoutGemmaRequestKind): Boolean =
                         stageLeaseCoordinator.claimLayoutGemmaOneShot(
@@ -224,7 +233,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                             sourceWidth = resolution.bitmap.width,
                             sourceHeight = resolution.bitmap.height,
                             exclusionZones = region.cropExclusionBounds(resolution.regions),
-                            requestedPaddingPx = if (region.measuredClosure != null) 0 else DEFAULT_PADDING_PX
+                            requestedPaddingPx = if (region.measuredClosure != null) 0 else REVIEW_PADDING_PX
                         )
                         padded?.let { isolatedBounds ->
                             persistCrop(
@@ -337,7 +346,7 @@ class LayoutResolutionWorker @AssistedInject constructor(
                         normalizedBoundsJson =
                             """{"left":${normalized.left},"top":${normalized.top},"right":${normalized.right},"bottom":${normalized.bottom}}""",
                         ownershipProofJson =
-                            """{"sources":"${region.sources.joinToString("+")}","surfaceComposition":"${region.surfaceComposition.name}","compositeGridSupported":${region.compositeGridSupported},"ambiguous":${region.ownershipAmbiguous},"boundaryValidated":${region.boundaryValidated},"ocrSpanIds":$ownedSpanIdsJson,"merchantCaptionBottom":$captionBottom,"measurement":${region.measuredClosure?.json()}}""",
+                            """{"sources":"${region.sources.joinToString("+")}","surfaceComposition":"${region.surfaceComposition.name}","compositeGridSupported":${region.compositeGridSupported},"ambiguous":${region.ownershipAmbiguous},"boundaryValidated":${region.boundaryValidated},"ocrSpanIds":$ownedSpanIdsJson,"merchantCaptionBottom":$captionBottom,"mixedReviewGrid":${resolution.mixedReviewGrid},"measurement":${region.measuredClosure?.json()}}""",
                         createdAt = now,
                         updatedAt = now
                     )
@@ -692,7 +701,6 @@ class LayoutResolutionWorker @AssistedInject constructor(
         private const val TAG = "LayoutResolutionWorker"
         const val KEY_SESSION_ID = "session_id"
         const val KEY_LAYOUT_REVISION = "layout_revision"
-        private const val DEFAULT_PADDING_PX = 8
         private const val STAGE = "LAYOUT"
         private val SAFE_ID = Regex("[A-Za-z0-9._-]+")
     }

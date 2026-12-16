@@ -23,6 +23,7 @@ import com.example.coupontracker.extraction.candidate.CandidateExpiryResolutionP
 import com.example.coupontracker.extraction.candidate.CandidateExpirySignalState
 import com.example.coupontracker.extraction.candidate.CouponOcrRoleClassifier
 import com.example.coupontracker.extraction.candidate.RepeatedGridCouponRolePolicy
+import com.example.coupontracker.extraction.candidate.MixedReviewGridPolicy
 import com.example.coupontracker.extraction.candidate.CandidateOcrRoleProjector
 import com.example.coupontracker.extraction.candidate.CandidateOcrSpanRef
 import com.example.coupontracker.extraction.candidate.CandidateOcrSpanRefFactory
@@ -82,6 +83,7 @@ class CandidateCropExtractionService @Inject constructor(
         merchantCaptionBounds: PixelBounds? = null,
         reviewContext: android.content.Context? = null,
         reviewGrid: Boolean = false,
+        mixedReviewGrid: Boolean = false,
         beforeVisualVerification: suspend () -> CandidateVisualVerification.ReviewRequired? = { null },
         onVisualInferenceAdmitted: suspend () -> Unit = {}
     ): CandidateCropAnalysis {
@@ -113,6 +115,50 @@ class CandidateCropExtractionService @Inject constructor(
             )
         }
         val cleanBoundary = boundaryDecision as CandidateCropBoundaryDecision.Clean
+        if (mixedReviewGrid) {
+            // In a mixed list the fresh crop alone supplies editable readings. No page values or inferred absence.
+            val rows = MixedReviewGridPolicy.readings(spans)
+            if (!reviewGrid || !boundaryValidated || ownershipAmbiguous || rows == null) {
+                return CandidateCropReviewAnalysis(spans, cropOcr,
+                    CandidateCropBoundaryDecision.ReviewRequired("GRID_READING_UNCONFIRMED", 1),
+                    spanRefs, boxedOcr.engineIdentity, boxedOcr.attempt)
+            }
+            val hints = listOf("STORE", "OFFER", "CODE").zip(rows) { field, line ->
+                ReviewReading(field, line.text, line.spanIndexes.map { spanRefs[it].id })
+            }.toMutableList()
+            if (reviewContext != null) {
+                val ocr = CropOcr(reviewContext)
+                val (_, offer, code) = rows
+                val price = CandidateReviewAmountResolver.resolve(
+                    spanRefs, offer.text, parserConflict = true, mixedGrid = true
+                ) { bounds, number -> optionalRead { ocr.reviewAmount(bitmap, bounds, number) } }
+                if (price != null) hints += price
+                // Reread a potentially truncated price suffix or a confusable code only in this crop.
+                if (offer.text.endsWith("/") || CandidateFieldReviewPolicy.hasLookalikes(code.text)) {
+                    val words = optionalRead { ocr.mlkit(bitmap).lines }.orEmpty()
+                    fun sameRow(line: com.example.coupontracker.ocr.BoundedOcrLine) = words.singleOrNull {
+                        it.bounds.contains(line.bounds.centerX(), line.bounds.centerY()) &&
+                            line.bounds.contains(it.bounds.centerX(), it.bounds.centerY())
+                    }?.text
+                    val full = sameRow(offer)
+                    if (offer.text.endsWith("/") && full?.removeSuffix("-") == offer.text) {
+                        hints[1] = hints[1].copy(text = full)
+                    }
+                    val alternative = sameRow(code)
+                    if (alternative != null && CandidateFieldReviewPolicy.lookalikeAlternative(code.text, alternative)) {
+                        hints += hints[2].copy(text = alternative, focusedCode = true)
+                    }
+                }
+            }
+            return CandidateCropReadyAnalysis(
+                spans, cropOcr, cleanBoundary, CouponInfo(), noCodeGrounded = false, code = null,
+                codeSupported = false, storeSupported = false, offerText = "", offerSupported = false,
+                relativeExpiry = false, expirySupported = false, visualStateRequired = false,
+                visualVerification = null, ocrSpanIdPrefix = spanIdPrefix, ocrSpanIds = spanRefs.map { it.id },
+                spanRefs = spanRefs, ocrEngineIdentity = boxedOcr.engineIdentity, ocrAttempt = boxedOcr.attempt,
+                reviewReadings = hints
+            )
+        }
         val primaryQuality = CandidateCropOcrQualityPolicy.primary(primarySnapshot)
         var alternateOcrConsumed = false
         var codeConfirmationAttempt: OcrAttempt? = null
@@ -582,7 +628,7 @@ class CandidateCropExtractionService @Inject constructor(
         }
     }
 
-    private suspend fun optionalRead(read: suspend () -> String?): String? = try {
+    private suspend fun <T> optionalRead(read: suspend () -> T?): T? = try {
         read()
     } catch (cancelled: CancellationException) {
         throw cancelled
@@ -766,6 +812,7 @@ class CandidateCropExtractionService @Inject constructor(
                     reading.visualAmount -> "VISUAL_AMOUNT_REREAD"
                     reading.codeSource != null -> reading.codeSource.name
                     reading.focusedCode -> "FOCUSED_CODE_OCR"
+                    reading.reader == null -> "CROP_OCR_READING"
                     reading.reader != com.example.coupontracker.extraction.candidate.FieldReader.GEMMA_VISION -> "MODEL_OCR_POINTER"
                     else -> "GEMMA_OCR_POINTER"
                 },

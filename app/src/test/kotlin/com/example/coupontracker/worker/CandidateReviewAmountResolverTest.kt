@@ -66,6 +66,17 @@ class CandidateReviewAmountResolverTest {
         assertNull(CandidateReviewAmountResolver.resolve(plain, "80 off", false) { _, _ -> error("No conflict") })
     }
 
+    @Test fun measuredGridMayRereadOneQualifiedPriceWithoutTrustingThePrefix() = runTest {
+        val refs = row(10, "Special", "8400", "off")
+        val offer = "Special 8400 off"
+        assertNull(CandidateReviewAmountResolver.resolve(refs, offer, true) { _, _ -> error("ordinary path") })
+        assertNull(CandidateReviewAmountResolver.resolve(refs, offer, true, true) { _, _ -> null })
+        assertNull(CandidateReviewAmountResolver.resolve(refs, offer, true, true) { _, _ -> "₹40" })
+        val result = CandidateReviewAmountResolver.resolve(refs, offer, true, true) { _, _ -> "₹400" }
+        assertEquals("Special ₹400 off", result?.text)
+        assertEquals(refs.map { it.id }, result?.spanIds)
+    }
+
     @Test fun cancellationIsNotAnEmptyAnswer() = runTest {
         val failure = runCatching {
             CandidateReviewAmountResolver.resolve(row(10, "75", "off"), "75 off", true) { _, _ ->

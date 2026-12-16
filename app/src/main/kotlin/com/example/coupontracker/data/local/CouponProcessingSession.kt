@@ -710,6 +710,44 @@ interface CouponProcessingSessionDao {
     )
     suspend fun retryLayoutCas(sessionId: String, expectedRevision: Int, now: Long): Int
 
+    /** A retry may remeasure a failed grid, never resume an accepted or user-decided layout. */
+    @Query("""
+        SELECT EXISTS (
+            SELECT 1 FROM coupon_processing_sessions s
+            JOIN coupon_processing_layout_snapshots l ON l.sessionId = s.sessionId
+                AND l.layoutRevision = :revision - 1
+            WHERE s.sessionId = :id AND s.layoutRevision = :revision AND :revision > 0
+              AND s.sourceUri = :source AND s.normalizedSourceUri = :source AND s.sourceContentHash = :hash
+              AND s.persistedCouponCount = 0 AND s.homeDismissedAt IS NULL
+              AND l.state = 'COMPLETE' AND l.candidateCount > 1 AND l.cropArtifactCount = 0
+              AND l.boundaryEvidenceCount = l.candidateCount
+              AND l.candidateCount = (SELECT COUNT(*) FROM coupon_processing_candidates
+                  WHERE sessionId = :id AND layoutRevision = l.layoutRevision)
+              AND l.candidateCount = (
+                  SELECT COUNT(DISTINCT c.candidateId) FROM coupon_processing_candidates c
+                  JOIN coupon_candidate_boundary_evidence b ON b.sessionId = c.sessionId
+                      AND b.layoutRevision = c.layoutRevision AND b.candidateId = c.candidateId
+                  WHERE c.sessionId = :id AND c.layoutRevision = l.layoutRevision
+                    AND c.rejectionReason = 'MEASURE_ONLY' AND c.status = 'REVIEW_REQUIRED'
+                    AND c.regionType = 'CARD' AND c.completeness = 'OCCLUDED'
+                    AND c.ownershipSource = 'VISUAL_SURFACE' AND c.ownershipAmbiguous = 1
+                    AND c.boundaryValidated = 0 AND c.autoSaveEligible = 0 AND c.cropArtifactUri IS NULL
+                    AND c.supersededByCandidateId IS NULL AND c.parentCandidateId IS NULL
+                    AND c.idempotencyKey = :hash || ':' || c.candidateId || ':' || s.pipelineVersion
+                    AND b.status = 'OBSERVED' AND b.reason = 'MEASURE_ONLY' AND b.source = 'VISUAL_SURFACE')
+              AND NOT EXISTS (SELECT 1 FROM coupon_processing_candidates WHERE sessionId = :id
+                  AND (selectedCouponId IS NOT NULL OR (layoutRevision < :revision AND status != 'REVIEW_REQUIRED')))
+              AND NOT EXISTS (SELECT 1 FROM coupon_candidate_boundary_evidence WHERE sessionId = :id
+                  AND layoutRevision < :revision AND status = 'ACCEPTED')
+              AND NOT EXISTS (SELECT 1 FROM coupon_candidate_field_evidence WHERE sessionId = :id
+                  AND candidateId IN (SELECT candidateId FROM coupon_processing_candidates
+                      WHERE sessionId = :id AND layoutRevision < :revision))
+              AND NOT EXISTS (SELECT 1 FROM coupon_processing_stage_leases WHERE sessionId = :id
+                  AND layoutRevision < :revision AND state = 'ACTIVE')
+        )
+    """)
+    suspend fun hasUnownedGridBeforeRetry(id: String, revision: Int, source: String, hash: String): Boolean
+
     @Query(
         """
         UPDATE coupon_processing_sessions

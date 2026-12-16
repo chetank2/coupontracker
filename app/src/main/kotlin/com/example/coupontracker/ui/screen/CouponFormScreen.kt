@@ -341,7 +341,7 @@ fun CouponFormScreen(
             } else if (recovery) {
                 CandidateStatusPanel(
                     title = stringResource(R.string.gallery_no_draft),
-                    message = stringResource(R.string.ticket_wallet_queue_recovery_hint),
+                    message = stringResource(R.string.gallery_queue_retry_hint),
                     imageUri = previewImageUriString,
                     onBack = { navController.popBackStack() },
                     onAction = { navController.navigate(Screen.ManualEntry.route) },

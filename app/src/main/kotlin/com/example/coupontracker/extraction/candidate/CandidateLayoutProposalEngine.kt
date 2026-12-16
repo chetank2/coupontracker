@@ -66,6 +66,7 @@ internal fun List<FusedCandidateRegion>.toGemmaAdjudicationProposals(
     }
 }
 
+internal const val REVIEW_PADDING_PX = 8
 private const val MAX_GEMMA_ADJUDICATION_PROPOSALS = 12
 private const val OFFER_OCR_MAX_EDGE = 1024
 
@@ -87,7 +88,8 @@ data class CandidateLayoutResolution(
     val gemmaDiagnostic: VisualDiagnostic,
     val diagnostics: List<String>,
     val gridMerchantCaptions: Map<PixelBounds, PixelBounds> = emptyMap(),
-    val corroboratedReviewGrid: Boolean = false
+    val corroboratedReviewGrid: Boolean = false,
+    val mixedReviewGrid: Boolean = false
 )
 
 class CandidateLayoutCancellationException(
@@ -175,7 +177,8 @@ class CandidateLayoutProposalEngine @Inject constructor(
         // Keep the first detector's evidence separate. A second measurement must stand
         // on its own, and a failed recovery must retain the original exclusion zones.
         val measured = try {
-            resolveMeasured(bitmap, sessionId, layoutRevision, unowned?.regions.orEmpty(), allowReviewGrid,
+            resolveMeasured(bitmap, sessionId, layoutRevision, unowned?.regions.orEmpty(),
+                unowned?.globalOcrSpans.orEmpty(), allowReviewGrid,
                 hybridReview && allowUnownedRecovery && allowReviewGrid && layoutRevision == 0,
                 hybridReview && allowUnownedRecovery,
                 gemmaOneShot, onGemmaInferenceAdmitted)
@@ -201,9 +204,10 @@ class CandidateLayoutProposalEngine @Inject constructor(
     private fun matchesUnownedGrid(
         primary: List<FusedCandidateRegion>,
         cells: List<PixelBounds>,
-        spans: List<OcrTextSpan>
+        spans: List<OcrTextSpan>,
+        clipped: Set<PixelBounds> = emptySet()
     ): Boolean {
-        if (primary.size != cells.size) return false
+        if (primary.size != cells.size + clipped.size) return false
         val matched = mutableSetOf<PixelBounds>()
         for (prior in primary) {
             if (prior.regionType != CandidateRegionType.CARD || prior.boundaryValidated ||
@@ -211,6 +215,10 @@ class CandidateLayoutProposalEngine @Inject constructor(
                 prior.completeness != CandidateCompleteness.OCCLUDED ||
                 prior.surfaceComposition != CouponSurfaceComposition.UNRESOLVED ||
                 !prior.hasIsolatedBounds(primary)) return false
+            if (prior.bounds in clipped) {
+                if (cells.any { it.intersection(prior.bounds) != null }) return false
+                continue
+            }
             val cell = cells.singleOrNull { it.intersection(prior.bounds) != null } ?: return false
             if (!matched.add(cell) || !RepeatedGridTopologyPolicy.sameCellGeometry(prior.bounds, cell)) return false
             // OCR indices are local to a pass. Find a single shared span in source coordinates.
@@ -461,6 +469,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         sessionId: String,
         layoutRevision: Int,
         primary: List<FusedCandidateRegion>,
+        primarySpans: List<OcrTextSpan>,
         allowReviewGrid: Boolean,
         reviewSurfaces: Boolean,
         reviewOnly: Boolean,
@@ -515,7 +524,22 @@ class CandidateLayoutProposalEngine @Inject constructor(
 
         // Never promote a primary box. A fresh complete grid must account for
         // every exclusion before it can take precedence over the general search.
-        val grid = if (primary.size > 1 && primary.size <= MAX_GEMMA_ADJUDICATION_PROPOSALS &&
+        val active = if (allowReviewGrid && primary.size in 2..MAX_GEMMA_ADJUDICATION_PROPOSALS) {
+            val source = PixelBounds(0, 0, bitmap.width, bitmap.height)
+            val prior = primary.map { it.bounds }
+            val all = measured.map { it.bounds }
+            // Use the detector's intact lines to identify the section. The fresh boxed pass must
+            // independently support every pairing and each active crop is read again below.
+            MixedReviewGridPolicy.activeCells(prior, all, primarySpans, contentViewport, source, REVIEW_PADDING_PX)
+                ?.takeIf {
+                    val clipped = prior.filter { MixedReviewGridPolicy.bottomClipped(it, contentViewport, source) }.toSet()
+                    matchesUnownedGrid(primary, all, ocrSpans, clipped) &&
+                        measured.all { it.regionType == CandidateRegionType.CARD &&
+                            it.completeness == CandidateCompleteness.COMPLETE &&
+                            it.directMeasurement?.closure == FullSurfaceClosure.FULL_SURFACE }
+                }
+        } else null
+        val grid = if (active == null && primary.size > 1 && primary.size <= MAX_GEMMA_ADJUDICATION_PROPOSALS &&
             gridCells.size == measured.size && matchesUnownedGrid(primary, gridCells, ocrSpans)
         ) {
             collectTileOffers()
@@ -528,11 +552,14 @@ class CandidateLayoutProposalEngine @Inject constructor(
         if (grid != null) diagnostics += "recovery_grid_cells=${grid.size}"
         // Global OCR can join cells or duplicate tokens. Use only a local role check on
         // each measured surface. These temporary spans never enter field evidence.
-        val gridSpans = if (allowReviewGrid && grid != null) reviewGridSpans(bitmap, gridCells) else null
-        if (gridSpans != null && grid != null) {
-            val roles = RepeatedGridCouponRolePolicy.apply(topology.proposals, gridSpans, topology.coreBounds)
+        val reviewCells = active ?: if (allowReviewGrid && grid != null) gridCells else null
+        val gridSpans = reviewCells?.let { reviewGridSpans(bitmap, it, active != null) }
+        if (gridSpans != null) {
+            val roles = if (active != null) {
+                RepeatedGridCouponRolePolicy.corroborateActiveGrid(measured.filter { it.bounds in active })
+            } else RepeatedGridCouponRolePolicy.apply(topology.proposals, gridSpans, topology.coreBounds)
             val verified = fuser.fuse(roles)
-            if (verified.size == grid.size && verified.map { it.bounds }.toSet() == gutterTileBounds &&
+            if (verified.size == reviewCells.size && verified.map { it.bounds }.toSet() == reviewCells.toSet() &&
                 verified.all { it.regionType == CandidateRegionType.CARD && it.compositeGridSupported &&
                     it.visualRoleSupported && it.boundaryValidated && !it.ownershipAmbiguous &&
                     !it.bounds.isNearFullImage(bitmap.width, bitmap.height) } &&
@@ -546,7 +573,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
                     gemmaDiagnostic = VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED),
                     diagnostics = diagnostics,
                     gridMerchantCaptions = GridMerchantCaptionPolicy.locate(gutterTileBounds, ocrSpans, contentViewport),
-                    corroboratedReviewGrid = true
+                    corroboratedReviewGrid = true, mixedReviewGrid = active != null
                 )
             }
         }
@@ -977,7 +1004,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         }.mapTo(linkedSetOf()) { it.candidateId }
     }
 
-    private suspend fun reviewGridSpans(source: Bitmap, cells: List<PixelBounds>): List<OcrTextSpan>? {
+    private suspend fun reviewGridSpans(source: Bitmap, cells: List<PixelBounds>, mixed: Boolean): List<OcrTextSpan>? {
         val result = mutableListOf<OcrTextSpan>()
         for (cell in cells) {
             val crop = try {
@@ -988,8 +1015,11 @@ class CandidateLayoutProposalEngine @Inject constructor(
             try {
                 val local = CandidateCropOcrQualityPolicy.cropSpans(ocrEngine.recognizeBoxed(crop))
                 if (local.any { !android.graphics.Rect(0, 0, crop.width, crop.height).contains(it.boundingBox) }) return null
-                val text = BoundedOcrTextReconstructor.reconstruct(local)
-                if (!RepeatedGridCouponRolePolicy.hasReviewStructure(text)) return null
+                if (mixed) {
+                    if (MixedReviewGridPolicy.readings(local) == null) return null
+                } else if (!RepeatedGridCouponRolePolicy.hasReviewStructure(BoundedOcrTextReconstructor.reconstruct(local))) {
+                    return null
+                }
                 result += local.map { span ->
                     span.copy(boundingBox = android.graphics.Rect(span.boundingBox).apply { offset(cell.left, cell.top) })
                 }

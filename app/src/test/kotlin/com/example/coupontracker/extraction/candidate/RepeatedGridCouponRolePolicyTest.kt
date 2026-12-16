@@ -10,6 +10,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
+@org.junit.runner.RunWith(org.robolectric.RobolectricTestRunner::class)
 class RepeatedGridCouponRolePolicyTest {
     @Test fun reviewRequiresSeparateOfferSingleCodeAndActionInOrder() {
         val positive = "Save 35% off\nXYZ2489 07\nClaim Now"
@@ -301,6 +302,33 @@ class RepeatedGridCouponRolePolicyTest {
                 }
                 .status
         )
+    }
+
+    @Test fun mixedCellsRequireACompleteLatticeAndAnExplicitExpiredSection() {
+        val cells = listOf(20, 250).flatMap { y -> listOf(20, 250).map { x -> bounds(x, y) } }
+        val proposals = cells.mapIndexed { i, cell -> proposal("p$i", cell, RegionProposalSource.VISUAL_SURFACE) }
+        val validated = RepeatedGridCouponRolePolicy.corroborateActiveGrid(proposals)
+        assertEquals(cells, validated.map { it.bounds })
+        assertTrue(validated.all { it.visualRoleSupported && it.compositeGridSupported })
+        for (bad in listOf(proposals.take(2), proposals + proposals.first(),
+            proposals.dropLast(1) + proposals.last().copy(boundarySupported = false))) {
+            assertTrue(RepeatedGridCouponRolePolicy.corroborateActiveGrid(bad).isEmpty())
+        }
+
+        val viewport = PixelBounds(0, 0, 480, 800)
+        val expired = listOf(bounds(20, 520), bounds(250, 520))
+        val clipped = PixelBounds(20, 735, 220, 799)
+        val heading = span("Expired coupons", 20, 470)
+        val labels = expired.map { span("Already expired", it.left, it.top + 120) }
+        val evidence = listOf(heading) + labels
+        fun active(ocr: List<OcrTextSpan>, extra: PixelBounds = clipped) = MixedReviewGridPolicy.activeCells(
+            cells + expired + extra, cells + expired, ocr, viewport, viewport, 8)
+        assertEquals(cells, active(evidence))
+        assertEquals(null, active(labels))
+        assertEquals(null, active(evidence.dropLast(1)))
+        assertEquals(null, active(evidence + span("Claim now", 20, 550)))
+        assertEquals(null, active(evidence, clipped.copy(bottom = 770)))
+        assertEquals(null, active(evidence, clipped.copy(top = 710)))
     }
 
     private fun bounds(left: Int, top: Int) = PixelBounds(left, top, left + 200, top + 200)

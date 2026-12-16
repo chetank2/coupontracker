@@ -403,7 +403,7 @@ class HybridCandidateAdapterTest {
         }
     }
 
-    @Test fun isolatedCodeUsesOnlyWholeSameCellReadingsAfterVerification() = runTest {
+    @Test fun isolatedCodeUsesOnlyWholeSameCellReadingsWithOrWithoutVerification() = runTest {
         val token = OcrToken("NORTH13", Rect(45, 340, 235, 375))
         val icon = OcrToken("O", Rect(310, 340, 332, 375))
         val lines = unfamiliar.mlkit.lines.toMutableList()
@@ -446,8 +446,14 @@ class HybridCandidateAdapterTest {
         assertTrue(cancelled.exceptionOrNull() is java.util.concurrent.CancellationException)
         for (answer in listOf("""{"valid":true}""", """{"store":["A"],"description":["B"]}""",
             """{"store":["B"],"description":["A","C"]}""", both, null)) {
-            assertTrue(HybridCandidateAdapter.project(input, session, "scope", singleCard = true,
-                reviewWord = { fail("Unverified"); null }) { answer } is CandidateCropReviewAnalysis)
+            val fallback = HybridCandidateAdapter.project(input, session, "scope", singleCard = true,
+                reviewWord = { "NORTHI3" }) { answer } as CandidateCropReadyAnalysis
+            assertFalse(fallback.codeSupported || fallback.storeSupported || fallback.offerSupported)
+            assertTrue(fallback.reviewReadings.all { it.reader == null })
+            assertEquals(listOf("aurora", "Studio 2 Essentials Complimentary personal styling") + pair,
+                fallback.reviewReadings.map { it.text })
+            assertTrue(HybridCandidateAdapter.project(input.copy(mlkit = unfamiliar.mlkit), session, "scope",
+                singleCard = true) { answer } is CandidateCropReviewAnalysis)
         }
     }
 

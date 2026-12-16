@@ -12,6 +12,7 @@ internal object CandidateReviewAmountResolver {
     private val qualifier = Regex("""(?i)(?:flat|get(?: up ?to)?|up ?to|save)""")
     private val price = Regex("""([^\p{N}\p{Sc}\s]?)([0-9]{1,6})""")
     private val discount = Regex("""(?i)(?:(?:flat|get(?: up ?to)?|up ?to|save) )?(?:[^\p{N}\p{Sc}\s] ?)?\d{1,6} (?:off|back|cashback)""")
+    private val gridDiscount = Regex("""(?i)\p{L}{2,16} [^\p{N}\p{Sc}\s]?\d{1,6} (?:off|back)""")
     private val minimum = Regex("""(?i)(?:min(?:imum)? order(?: value)?|on orders? (?:above|over)):? (?:[^\p{N}\p{Sc}\s] ?)?\d{1,6}""")
     private val save = Regex("""(?i)save \d{1,6}""")
     private val offerSignal = Regex("""(?i)\d[^\n]*?\b(?:off|back|cashback)\b""")
@@ -19,7 +20,7 @@ internal object CandidateReviewAmountResolver {
     private data class Slot(val token: String, val ids: Set<String>, val bounds: Rect, val digits: String, val hasMark: Boolean)
 
     suspend fun resolve(
-        refs: List<CandidateOcrSpanRef>, offer: String, parserConflict: Boolean,
+        refs: List<CandidateOcrSpanRef>, offer: String, parserConflict: Boolean, mixedGrid: Boolean = false,
         read: suspend (Rect, String) -> String?
     ): ReviewReading? {
         if (refs.any { it.id.isBlank() } || refs.distinctBy { it.id }.size != refs.size) return null
@@ -28,7 +29,7 @@ internal object CandidateReviewAmountResolver {
             offerSignal.containsMatchIn(lines[it].text) || save.matches(lines[it].text)
         } ?: return null
         val row = lines[index]
-        if (!discount.matches(row.text) && !save.matches(row.text)) return null
+        if (!discount.matches(row.text) && !save.matches(row.text) && !(mixedGrid && gridDiscount.matches(row.text))) return null
         val first = if (index > 0 && qualifier.matches(lines[index - 1].text)) index - 1 else index
         val conditions = lines.indices.filter { minimum.matches(lines[it].text) }
         if (conditions.isNotEmpty() && conditions.singleOrNull() != index + 1) return null

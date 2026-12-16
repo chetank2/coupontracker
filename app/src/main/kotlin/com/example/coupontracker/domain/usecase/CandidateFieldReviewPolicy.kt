@@ -140,13 +140,24 @@ object CandidateFieldReviewPolicy {
             pointer(fieldType).takeIf { label == FieldReviewLabel.CHECK_THIS })
     }
 
-    private fun List<CouponCandidateFieldEvidence>.pointer(field: String): String? =
-        singleOrNull {
+    private fun List<CouponCandidateFieldEvidence>.pointer(field: String): String? {
+        val local = focused(field, "CROP_OCR_READING")
+        if (field == "OFFER" && local.size == 1) sameSpanReread(field, "VISUAL_AMOUNT_REREAD")?.let { return it }
+        val model = singleOrNull {
             it.fieldType == field && it.source == "OCR" && it.status == "REJECTED" &&
                 it.extractionStrategy in setOf("GEMMA_OCR_POINTER", "MODEL_OCR_POINTER") &&
                 it.reason == "CONFIRM_CROP_READING" &&
                 !it.proposedValue.isNullOrBlank()
         }?.proposedValue
+        return (local + listOfNotNull(model)).distinct().singleOrNull()
+    }
+
+    private fun List<CouponCandidateFieldEvidence>.sameSpanReread(field: String, strategy: String): String? {
+        val primary = singleOrNull { it.fieldType == field && it.extractionStrategy == "CROP_OCR_READING" } ?: return null
+        val reread = singleOrNull { it.fieldType == field && it.extractionStrategy == strategy } ?: return null
+        if (primary.spanIds() != reread.spanIds()) return null
+        return focused(field, strategy).singleOrNull()
+    }
 
     private fun List<CouponCandidateFieldEvidence>.firstRejectedReason(fieldType: String): String? =
         firstOrNull { it.fieldType == fieldType && it.status == "REJECTED" && it.reason != null }?.reason
@@ -336,6 +347,14 @@ object CandidateFieldReviewPolicy {
                 return CandidateCodeReviewClass.Disputed(listOf(CandidateCodeAlternative(value, sources)) + alternatives)
             }
             return CandidateCodeReviewClass.Value(value)
+        }
+        val local = focused("CODE", "CROP_OCR_READING").singleOrNull()
+        val extra = sameSpanReread("CODE", "FOCUSED_CODE_OCR")
+        if (local != null && extra != null && lookalikeAlternative(local, extra)) {
+            return CandidateCodeReviewClass.Disputed(listOf(
+                CandidateCodeAlternative(local, setOf("CROP_OCR_READING")),
+                CandidateCodeAlternative(extra, setOf("FOCUSED_CODE_OCR"))
+            ))
         }
         val readings = filter {
             it.fieldType == "CODE" && it.source == "OCR" && it.status == "REJECTED" &&

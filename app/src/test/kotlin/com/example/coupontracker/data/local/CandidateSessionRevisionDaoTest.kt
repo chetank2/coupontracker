@@ -267,6 +267,44 @@ class CandidateSessionRevisionDaoTest {
         assertEquals(2, sessionDao.observeSavedCouponSources(9L, savedCrop).first().size)
     }
 
+    @Test fun retryNeedsEveryPreviousUnownedMeasurementOfThisSource() = runBlocking {
+        val sessions = database.couponProcessingSessionDao()
+        val candidates = database.couponProcessingCandidateDao()
+        val source = "file:///source"
+        val hash = "same"
+        sessions.insert(session().copy(sourceUri = source, normalizedSourceUri = source, sourceContentHash = hash))
+        assertEquals(1, sessions.retryLayoutCas(SESSION, 0, 42))
+        suspend fun eligible() = sessions.hasUnownedGridBeforeRetry(SESSION, 1, source, hash)
+        database.couponProcessingLayoutSnapshotDao().insert(
+            CouponProcessingLayoutSnapshot(SESSION, 0, "COMPLETE", 4, 4, 0, 24))
+        val cells = List(4) { i ->
+            CouponProcessingCandidate(SESSION, "r0-$i", "REVIEW_REQUIRED", regionType = "CARD",
+                ownershipSource = "VISUAL_SURFACE", rejectionReason = "MEASURE_ONLY",
+                idempotencyKey = "$hash:r0-$i:candidate-v2")
+        }
+        candidates.insertAll(cells)
+        assertTrue(!eligible())
+        cells.forEach { cell ->
+            database.couponCandidateBoundaryEvidenceDao().insert(boundary(SESSION, cell.candidateId, 0).copy(
+                source = "VISUAL_SURFACE", status = "OBSERVED", reason = "MEASURE_ONLY"))
+        }
+        assertTrue(eligible())
+        assertTrue(!sessions.hasUnownedGridBeforeRetry(SESSION, 2, source, hash))
+        assertTrue(!sessions.hasUnownedGridBeforeRetry(SESSION, 1, source, "different"))
+        val cell = cells.first()
+        for (changed in listOf(cell.copy(status = "USER_REJECTED"), cell.copy(selectedCouponId = 3),
+            cell.copy(boundaryValidated = true), cell.copy(cropArtifactUri = "file:///crop"),
+            cell.copy(rejectionReason = "OTHER"), cell.copy(idempotencyKey = "foreign"))) {
+            candidates.update(changed)
+            assertTrue(!eligible())
+        }
+        candidates.update(cell)
+        assertTrue(eligible())
+        database.couponProcessingStageLeaseDao().insert(CouponProcessingStageLease(
+            SESSION, SESSION, null, 0, "LAYOUT", "owner", "ACTIVE", 1, 1, 100, updatedAt = 1))
+        assertTrue(!eligible())
+    }
+
     private fun session() = CouponProcessingSession(
         sessionId = SESSION,
         sourceType = "GALLERY",

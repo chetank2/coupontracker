@@ -256,6 +256,7 @@
     <string name="ticket_wallet_queue_crop">Crop</string>
     <string name="ticket_wallet_queue_review_action">Open coupon</string>
     <string name="ticket_wallet_queue_live_hint">Coupon recognition is in progress.</string>
+    <string name="gallery_queue_retry_hint">Open In queue in the Vault and choose Retry if available, or enter the coupon manually.</string>
     <string name="ticket_wallet_queue_recovery_hint">Try another screenshot or enter the coupon manually.</string>
     <string name="gallery_no_draft">Couldn’t separate a complete coupon</string>
     <string name="gallery_enter_manually">Enter manually</string>

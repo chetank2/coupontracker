@@ -568,6 +568,65 @@ class CandidateCropExtractionServiceTest {
         }
     }
 
+    @Test fun detachedCopyControlNeverBecomesPartOfTheCodeOrItsEvidence() = runTest {
+        val bitmap = Bitmap.createBitmap(380, 240, Bitmap.Config.ARGB_8888)
+        val primary = listOf("Shore", "Buy 3 @220/", "RIVER4", "Join Now").mapIndexed { i, text ->
+            OcrTextSpan(text, Rect(20, 15 + i * 42, 145, 35 + i * 42), 1f)
+        }
+        suspend fun read(mark: String, left: Int): CandidateCropAnalysis {
+            val items = primary + OcrTextSpan(mark, Rect(left, 98, left + 18, 120), 1f)
+            coEvery { ocrEngine.recognizeBoxed(bitmap) } returns BoxedOcrResult("", items, "MLKIT")
+            return service.analyze(bitmap, null, true, false, reviewGrid = true, mixedReviewGrid = true)
+        }
+        try {
+            val result = read("10", 320) as CandidateCropReadyAnalysis
+            val option = result.reviewReadings.single { it.field == "CODE" }
+            assertEquals("RIVER4", option.text)
+            assertEquals(listOf(result.spanRefs.single { it.text == "RIVER4" }.id), option.spanIds)
+            assertTrue(read("10", 152) is CandidateCropReviewAnalysis)
+            assertTrue(read("RIVER5", 320) is CandidateCropReviewAnalysis)
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test fun activeCropsFromMixedGridRequireLocalReadingsAndNeverFillFields() = runTest {
+        val bitmap = Bitmap.createBitmap(380, 380, Bitmap.Config.ARGB_8888)
+        suspend fun analyze(rows: List<String>, eligible: Boolean = true): CandidateCropAnalysis {
+            val spans = rows.mapIndexed { i, text ->
+                OcrTextSpan(text, Rect(20, 15 + i * 42, 310, 40 + i * 42), 1f)
+            }
+            coEvery { ocrEngine.recognizeBoxed(bitmap) } returns BoxedOcrResult(rows.joinToString("\n"), spans, "MLKIT")
+            return service.analyze(bitmap, null, true, false, reviewGrid = eligible, mixedReviewGrid = true,
+                beforeVisualVerification = { error("An OCR hint cannot authorize a model request") })
+        }
+        try {
+            val rows = listOf("Shore", "Buy 3 @220", "BLUE", "Join Now")
+            for (lines in listOf(rows, listOf("Rain", "Extra Y600 off", "JUNE-7", "Redeem now"))) {
+                val analysis = analyze(lines) as CandidateCropReadyAnalysis
+                assertFalse(analysis.storeSupported || analysis.offerSupported || analysis.codeSupported ||
+                    analysis.expirySupported || analysis.noCodeGrounded || analysis.visualStateRequired)
+                assertEquals(lines.take(3), analysis.reviewReadings.map { it.text })
+                val saved = service.buildEvidence("s", "cell", analysis.cropOcr, null, null, null,
+                    Coupon.CodeState.UNKNOWN, null, "UNKNOWN", 0.0, analysis.spans, 380, 380, 1L,
+                    ocrSpanIds = analysis.ocrSpanIds, reviewReadings = analysis.reviewReadings)
+                assertEquals(listOf("RAW_CROP_OCR"), saved.filter { it.status == "ACCEPTED" }.map { it.fieldType })
+                assertEquals(3, saved.count { it.extractionStrategy == "CROP_OCR_READING" &&
+                    it.status == "REJECTED" && it.reason == "CONFIRM_CROP_READING" })
+                val review = com.example.coupontracker.domain.usecase.CandidateFieldReviewPolicy.derive(saved)
+                assertEquals(lines.take(3), listOf(review.store, review.offer, review.code).map { it.suggestion })
+                assertTrue(listOf(review.store, review.offer, review.code, review.expiry).all { it.prefill == null })
+            }
+            assertTrue(analyze(rows, false) is CandidateCropReviewAnalysis)
+            for (weak in listOf(rows.dropLast(1), rows.drop(1), rows + "Expired", listOf("50% off") + rows,
+                listOf("Enter OTP") + rows, listOf("ABCD12") + rows, rows.map { if (it == "BLUE") "8888" else it })) {
+                assertTrue(analyze(weak) is CandidateCropReviewAnalysis)
+            }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
     @Test fun reviewGridDefersOnlyMissingExpiryAndLeavesItUnknown() = runTest {
         val spans = listOf(
             OcrTextSpan("PUMA", Rect(20, 10, 140, 30), 1f),

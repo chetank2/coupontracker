@@ -260,8 +260,9 @@ class CandidateVerificationWorker @AssistedInject constructor(
                         reviewContext = applicationContext.takeIf {
                             rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY
                         },
-                        reviewGrid = session.allowsReviewGrid() &&
+                        reviewGrid = session.allowsReviewGrid(sessionDao) &&
                             candidate.hasReviewGridPeers(candidateDao.getForRevision(sessionId, candidate.layoutRevision)),
+                        mixedReviewGrid = runCatching { JSONObject(candidate.ownershipProofJson).optBoolean("mixedReviewGrid") }.getOrDefault(false),
                         beforeVisualVerification = {
                             // The DAO renewal itself only checks the active owner. Never revive an expired lease.
                             check(stageLeaseCoordinator.stillOwns(scope, ownerId))

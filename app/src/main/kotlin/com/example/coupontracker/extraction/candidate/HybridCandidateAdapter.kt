@@ -108,9 +108,9 @@ class HybridCandidateAdapter @Inject constructor(
             project(result, session, prefix, reader, singleCard = singleCard, provePrice = { slot ->
                 CropOcr(context).confirmedAmount(crop.bitmap, slot)
             }, reviewWord = { cell ->
-                if (currentReader() && ownsBatch()) pipeline.reviewWord(bitmap, cell) else null
+                if (currentReader() && leases.stillOwns(verification, owner)) pipeline.reviewWord(bitmap, cell) else null
             }) { request ->
-                if (!currentReader()) return@project null
+                if (!currentReader() || custom == null && !control.enabledByUser()) return@project null
                 if (custom == null && choice?.custom == true && !requireNotNull(vision).gate(choice, role).allowed) {
                     return@project null
                 }
@@ -159,7 +159,9 @@ class HybridCandidateAdapter @Inject constructor(
         }
         if (analysis !is CandidateCropReadyAnalysis) return@withContext analysis
         val keep = settled && outcome == CandidateStageTerminalOutcome.SUCCEEDED && currentReader()
-        if (!keep && result.reviewCandidate() == null) {
+        val independent = analysis.reviewReadings.isNotEmpty() && analysis.reviewReadings.all { it.reader == null } &&
+            (reserved == null || settled) && currentReader() && leases.stillOwns(verification, owner)
+        if (!keep && !independent && result.reviewCandidate() == null) {
             return@withContext CandidateCropReviewAnalysis(
                 analysis.spans, analysis.cropOcr, CandidateCropBoundaryDecision.ReviewRequired("NO_CROP_IDENTITY", 1),
                 analysis.spanRefs, analysis.ocrEngineIdentity
@@ -416,12 +418,18 @@ class HybridCandidateAdapter @Inject constructor(
                 val block = identityBlock(result) ?: return unavailable()
                 val picks = CouponFieldHarness.identity(result, block.rows, provider,
                     shortIds = reader == FieldReader.GEMMA_VISION)
-                if (picks.isEmpty()) return unavailable()
-                val hints = picks.map { (role, indices) ->
+                val code = codeHints(result, block.codeIndex, byIndex.getValue(block.codeIndex).id, reviewWord)
+                // Without a verified role selection, require a separately located and bounded code.
+                // These literal rows are options for the reviewer and never field assignments.
+                val readings = picks.ifEmpty {
+                    if (code.isEmpty()) return unavailable()
+                    mapOf("store" to block.rows.take(1), "description" to block.rows.drop(1))
+                }
+                val hints = readings.map { (role, indices) ->
                     val selected = indices.map { byIndex.getValue(it) }
                     ReviewReading(if (role == "store") "STORE" else "OFFER",
-                        selected.joinToString(" ") { it.text }, selected.map { it.id }, reader)
-                } + codeHints(result, block.codeIndex, byIndex.getValue(block.codeIndex).id, reviewWord)
+                        selected.joinToString(" ") { it.text }, selected.map { it.id }, reader.takeIf { picks.isNotEmpty() })
+                } + code
                 return CandidateCropReadyAnalysis(
                     spans, text, boundary as CandidateCropBoundaryDecision.Clean, CouponInfo(),
                     noCodeGrounded = false, code = null, codeSupported = false, storeSupported = false,

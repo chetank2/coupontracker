@@ -68,18 +68,25 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class CandidateVerificationWorkerMixedCropTest {
-    @Test fun onlyCurrentReviewOnlyGalleryGridCanDefer() {
+    @Test fun onlyCurrentReviewOnlyGalleryGridCanDefer() = runTest {
+        val sessions = io.mockk.mockk<com.example.coupontracker.data.local.CouponProcessingSessionDao>()
         val review = CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name
         val session = CouponProcessingSession(
             sessionId = "s", status = "EXTRACTING", sourceType = "GALLERY",
             configuredMode = review, effectiveMode = review, rolloutMode = review
         )
-        assertTrue(session.allowsReviewGrid())
+        assertTrue(session.allowsReviewGrid(sessions))
+        val retry = session.copy(layoutRevision = 1, sourceUri = "file:///source",
+            normalizedSourceUri = "file:///source", sourceContentHash = "hash")
+        io.mockk.coEvery { sessions.hasUnownedGridBeforeRetry("s", 1, "file:///source", "hash") } returnsMany
+            listOf(false, true)
+        assertTrue(!retry.allowsReviewGrid(sessions))
+        assertTrue(retry.allowsReviewGrid(sessions))
         listOf(
             session.copy(sourceType = "SCANNER"), session.copy(layoutRevision = 1),
             session.copy(persistedCouponCount = 1), session.copy(rolloutMode = "SHADOW"),
             session.copy(configuredMode = "OFF"), session.copy(effectiveMode = "AUTHORITATIVE_SINGLE")
-        ).forEach { assertTrue(!it.allowsReviewGrid()) }
+        ).forEach { assertTrue(!it.allowsReviewGrid(sessions)) }
         val cells = List(4) { index ->
             val x = index % 2 * 100
             val y = index / 2 * 100

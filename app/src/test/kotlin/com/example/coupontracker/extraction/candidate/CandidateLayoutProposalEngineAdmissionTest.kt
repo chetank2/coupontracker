@@ -278,6 +278,7 @@ class CandidateLayoutProposalEngineAdmissionTest {
     private suspend fun withHybrid(
         rows: List<FusedCandidateRegion> = listOf(unowned),
         surfaces: List<PixelBounds> = listOf(complete.bounds),
+        primarySpans: List<OcrTextSpan> = emptyList(),
         block: suspend () -> Unit
     ) {
         mockkObject(HybridCandidateAdapter.Companion)
@@ -289,7 +290,7 @@ class CandidateLayoutProposalEngineAdmissionTest {
                     bitmap.setPixels(IntArray(b.width * b.height) { -1 }, 0, b.width, b.left, b.top, b.width, b.height)
                 }
                 CandidateLayoutResolution(
-                    bitmap, "", emptyList(), "primary", BoxedOcrResult("", emptyList(), "primary").attempt,
+                    bitmap, "", primarySpans, "primary", BoxedOcrResult("", primarySpans, "primary").attempt,
                     rows, false, gemmaDiagnostic = VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED),
                     diagnostics = emptyList()
                 )
@@ -582,6 +583,50 @@ class CandidateLayoutProposalEngineAdmissionTest {
             }
         }
         coVerify(exactly = 2) { vision.prepareLayoutSessionInference() }
+    }
+
+    @Test fun mixedGridOnlyRecoversClosedActiveCellsWithFreshLocalEvidence() = runTest {
+        val vision = mockk<GemmaLayoutAdjudicator>()
+        coEvery { vision.prepareLayoutSessionInference() } returns
+            GemmaVisionGateDecision(true, false, GemmaVisionBlockReason.USER_DISABLED)
+        val inactive = listOf(12, 170).map { x -> PixelBounds(x, 524, x + 138, 613) }
+        val clipped = PixelBounds(12, 631, 150, 640)
+        val priors = primaryGrid + inactive.mapIndexed { i, box ->
+            primaryGrid.first().copy(candidateId = "expired-$i", bounds = box)
+        } + primaryGrid.first().copy(candidateId = "clipped", bounds = clipped)
+        val page = offers + OcrTextSpan("Expired offers", Rect(12, 485, 140, 504), 1f) +
+            inactive.map { OcrTextSpan("Expired", Rect(it.left + 20, 559, it.right - 20, 578), 1f) }
+        withHybrid(priors, cells + inactive + clipped, page) {
+            for (missing in listOf(false, true)) {
+                var reads = 0
+                val ocr = mockk<OcrEngine>()
+                coEvery { ocr.recognizeBoxed(any()) } coAnswers {
+                    val local = listOf("Linen", "Buy 2 @420", "CLOUD-2", "Join Now").mapIndexed { i, text ->
+                        OcrTextSpan(text, Rect(10, 8 + i * 30, 110, 26 + i * 30), 1f)
+                    }
+                    val spans = when (reads++) {
+                        0 -> page
+                        4 -> if (missing) local.dropLast(1) else local
+                        else -> local
+                    }
+                    BoxedOcrResult("", spans, "test")
+                }
+                val engine = CandidateLayoutProposalEngine(context, ocr, vision, MeasuredCropVerificationRenderer())
+                val result = engine.resolve("s", source.toURI().toString(), layoutRevision = 1, hybridReview = true,
+                    allowUnownedRecovery = true, allowReviewGrid = true)
+                try {
+                    assertEquals("local OCR passes: $reads", !missing, result.mixedReviewGrid)
+                    if (missing) assertEquals(priors, result.regions) else {
+                        assertFalse(result.gemmaRequested)
+                        assertEquals(4, result.regions.size)
+                        assertTrue(result.regions.all { it.compositeGridSupported && it.boundaryValidated &&
+                            inactive.none { excluded -> excluded.intersection(it.bounds) != null } })
+                    }
+                } finally {
+                    result.bitmap.recycle()
+                }
+            }
+        }
     }
 
     @Test fun independentClosedGridNeedsOnePositiveVisionDecisionPerSelectedTile() = runTest {

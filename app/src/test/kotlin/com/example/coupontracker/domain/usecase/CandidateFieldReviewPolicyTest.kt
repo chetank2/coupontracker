@@ -9,6 +9,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CandidateFieldReviewPolicyTest {
+    @Test fun onlySameSpanRereadsCanRefineAnUnconfirmedGridOption() {
+        val raw = row("RAW_CROP_OCR", "Extra 9200 off\nSAND30", strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["a","b"]""")
+        fun hint(field: String, value: String, id: String, strategy: String = "CROP_OCR_READING") =
+            row(field, value, status = "REJECTED", reason = "CONFIRM_CROP_READING", strategy = strategy)
+                .copy(ocrSpanIdsJson = """["$id"]""")
+        val price = hint("OFFER", "Extra ₹200 off", "a", "VISUAL_AMOUNT_REREAD")
+        val other = hint("CODE", "SAND3O", "b", "FOCUSED_CODE_OCR")
+        val initial = listOf(raw, hint("OFFER", "Extra 9200 off", "a"), hint("CODE", "SAND30", "b"))
+        val review = CandidateFieldReviewPolicy.derive(initial + other + price)
+        assertNull(review.offer.prefill)
+        assertNull(review.code.prefill)
+        assertEquals("Extra ₹200 off", review.offer.suggestion)
+        assertEquals(listOf("SAND30", "SAND3O"),
+            (review.codeClass as CandidateCodeReviewClass.Disputed).alternatives.map { it.value })
+        val stale = CandidateFieldReviewPolicy.derive(initial + other.copy(ocrSpanIdsJson = """["a"]""") +
+            price.copy(candidateId = "peer"))
+        assertEquals("SAND30", stale.code.suggestion)
+        assertEquals("Extra 9200 off", stale.offer.suggestion)
+    }
+
+    @Test fun localReadingsRequireCurrentOwnedSpansAndAnExplicitChoice() {
+        val raw = row("RAW_CROP_OCR", value = "North\nSpring sale").copy(ocrSpanIdsJson = """["a","b"]""")
+        val hint = row("STORE", value = "North", status = "REJECTED", strategy = "CROP_OCR_READING",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = """["a"]""")
+        val field = CandidateFieldReviewPolicy.derive(listOf(raw, hint)).store
+        assertEquals(FieldReviewLabel.CHECK_THIS, field.label)
+        assertNull(field.prefill)
+        assertEquals("North", field.suggestion)
+        for (rows in listOf(listOf(hint), listOf(raw, raw, hint),
+            listOf(raw, hint.copy(candidateId = "other")), listOf(raw, hint.copy(sessionId = "other")),
+            listOf(raw, hint.copy(ocrSpanIdsJson = """["x"]""")), listOf(raw, hint.copy(source = "MODEL")),
+            listOf(raw, hint, hint.copy(proposedValue = "Another")))) {
+            assertNull(CandidateFieldReviewPolicy.derive(rows).store.suggestion)
+        }
+    }
+
 
     @Test
     fun `D002 disputed code lists both crop readings neutrally with no prefill`() {

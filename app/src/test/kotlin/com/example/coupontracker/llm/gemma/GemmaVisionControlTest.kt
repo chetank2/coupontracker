@@ -16,6 +16,15 @@ class GemmaVisionControlTest {
     private val preferences = mockk<SecurePreferencesManager>()
 
     @Test
+    fun admissionPreferenceDoesNotQueryHealthOrPrepareTheRuntime() {
+        val control = GemmaVisionControl(runtime, preferences)
+        every { preferences.isGemmaVisionVerifierEnabled() } returnsMany listOf(false, true)
+        assertEquals(false, control.enabledByUser())
+        assertEquals(true, control.enabledByUser())
+        io.mockk.verify { runtime wasNot io.mockk.Called }
+    }
+
+    @Test
     fun `ready model with user setting off is disabled not unavailable`() {
         every { runtime.currentHealth() } returns GemmaVisionRuntimeHealth(
             GemmaVisionRuntimeState.READY, "ready"
