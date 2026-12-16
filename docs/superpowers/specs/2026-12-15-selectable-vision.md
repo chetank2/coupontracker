@@ -55,3 +55,21 @@
 **Open questions.** Assume only device-tested roles can be enabled. No benchmark, real-phone compatibility or accuracy claim follows from a synthetic check. No material intake gap blocks local implementation.
 
 **Lifecycle amendment.** Remove only the matching cached custom engine through the same bounded admission queue before deleting its files. On probe failure, cancellation, removal, deactivation or replacement, defer deletion if disposal is uncertain. Never bind an idle service just for cleanup or invalidate default Gemma health.
+
+## Revision 4 · 16 December 2026 · Shorter default crop requests
+
+**Owner and provenance.** The user asked for a generic latency fix after comparing readers on five Gallery inputs. The orchestrator accepted the extraction planner’s default Gemma transport change. The SmolVLM2 comparison remains separate.
+
+**User problem and value.** When adding an image, users wait for Gemma to process OCR identifiers repeated in the header and four numbers on every row. Kotlin already uses the full rows for selection, validation and evidence.
+
+**Workflow and scope.** After Gallery or Share obtains an owned crop and binds field roles, shorten only the final default Gemma field request. Send each eligible alias and its exact prepared text once in order, preserving gaps. For repeated text or uncertain structure preserve the previous formatting. Keep the full request and original budgeting in memory.
+
+**Non-goals.** Keep eligibility, layouts, image-only checks, custom readers, field prompts, parsers, evidence ownership, leases, timeouts, manual review and save policy unchanged.
+
+**Acceptance.** Capture the runtime request before and after the change. Verify a shorter unique-row payload, exact input identity and cancellation, and fallback for ambiguous, unsafe or invalid data. Check budget, provenance, rejection of unknown aliases and conflicting role assignments. Run Java 17 host tests, both debug assemblies, candidate invariants and whitespace checks. Measure actual latency separately on the isolated phone build.
+
+**Risk and containment.** HIGH because model responses could change even with an unchanged schema. Preserve review on uncertainty and all automatic-save gates. Roll back by reverting this isolated change. No model, data or schema migration.
+
+**Delivery.** Local commit only on codex/gemma-layout-performance from dafbddccce11f91f95ce565fbc123ae2388413ce in chetank2/coupontracker. No publication or changes to main. Independent host and phone tests follow.
+
+**Open questions.** Real latency and output quality require a controlled phone comparison. No material ambiguity blocks the local change.

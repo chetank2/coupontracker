@@ -120,7 +120,13 @@ class GemmaVisionCouponModel @Inject constructor(
                 ocrText = ocrText,
                 preserveFieldLabelContext = preserveFieldLabelContext
             )
-            val multimodalPrompt = buildPromptWithAnchors(prompt, ocrAnchors)
+            val wireRows = if (options.stage == "field_labels" &&
+                prompt.startsWith(GemmaVisionPrompts.CROP_EVIDENCE_PREFIX) &&
+                ocrAnchors.isNotEmpty() && ocrAnchors == "\n$ocrText"
+            ) {
+                uniqueFieldRows(ocrAnchors, options.generationBudget.maxItems) ?: ocrAnchors
+            } else ocrAnchors
+            val multimodalPrompt = buildPromptWithAnchors(prompt, wireRows)
             if (preserveFieldLabelContext) {
                 Log.d(
                     TAG,
@@ -197,6 +203,32 @@ class GemmaVisionCouponModel @Inject constructor(
             return selected
                 .joinToString(separator = "\n", prefix = "\n")
                 .take(MAX_ANCHOR_CHARS)
+        }
+
+        /** Only the default reader gets shorter rows. Keep the original request for budgeting and restoration. */
+        private fun uniqueFieldRows(anchors: String, expected: Int): String? {
+            val lines = anchors.removePrefix("\n").lines()
+            if (expected !in 1..MAX_ANCHOR_LINES || lines.size != expected + 1 ||
+                !FIELD_ROLE_ALLOWLIST.matches(lines.first())
+            ) return null
+            // compactFieldRoleRows already checked the exact aliases, order and character limit.
+            val seen = mutableSetOf<String>()
+            val result = StringBuilder()
+            for (row in lines.drop(1)) {
+                val parts = row.split('|')
+                if (parts.size != 3) return null
+                val (alias, bounds, text) = parts
+                val (left, top, right, bottom) = bounds.split(',').map { it.toIntOrNull() ?: return null }
+                if (left < 0 || top < 0 || right <= left || bottom <= top ||
+                    text.isBlank() || text != text.trim() || text.any(Char::isISOControl) ||
+                    FIELD_MARKER.containsMatchIn(text)
+                ) return null
+                val key = java.text.Normalizer.normalize(text, java.text.Normalizer.Form.NFKC)
+                    .lowercase().filter(Char::isLetterOrDigit)
+                if (key.isEmpty() || !seen.add(key)) return null
+                result.append('\n').append(alias).append('|').append(text)
+            }
+            return result.toString()
         }
 
         /** Preserves complete request-local alias rows; never slices an OCR row mid-value. */
@@ -321,6 +353,7 @@ class GemmaVisionCouponModel @Inject constructor(
         private val STATUS_BAR_PATTERN = Regex("""(?i)^\s*(?:\d{1,2}:\d{2}|[45]g|lte|volte|wi-?fi|wifi|\d{1,3}%|[a-z]{1,2})\s*$""")
         private val RATING_ONLY_PATTERN = Regex("""^\s*[★☆]?\s*\d(?:\.\d{1,2})?\s*$""")
         private val REQUEST_ALIAS = Regex("S[1-9][0-9]*")
+        private val FIELD_MARKER = Regex("""(?i)\bS[0-9]+\b|ALIASES:""")
         private val FIELD_ROLE_ALLOWLIST = Regex(
             """ALIASES:\[(?:"S[1-9][0-9]*"(?:,"S[1-9][0-9]*")*)?]"""
         )

@@ -3,6 +3,7 @@ package com.example.coupontracker.extraction.model
 import android.graphics.Bitmap
 import com.example.coupontracker.extraction.vision.VisionVerificationConfig
 import com.example.coupontracker.extraction.vision.GemmaVisionPrompts
+import com.example.coupontracker.llm.gemma.GemmaVisionGenerationBudgetPolicy
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
 import com.example.coupontracker.llm.gemma.GemmaVisionRequestKind
 import com.example.coupontracker.worker.VisionVerificationPrompts
@@ -16,6 +17,65 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class GemmaVisionCouponModelTest {
+
+    @Test
+    fun `only the final default field request omits redundant aliases and bounds`() = runTest {
+        val base = GemmaVisionPrompts.cropEvidenceLabels(null, "S1", listOf("S3"), false)
+        val rows = """
+            ALIASES:["S1","S3","S6"]
+            S1|16,11,281,56|Café & Co.
+            S3|22,115,512,166|₹300 off — 20%!
+            S6|20,174,440,202|On orders above ₹1,499
+        """.trimIndent()
+        val full = "$base\nOCR:\n$rows"
+        val expected = "$base\nOCR:\nS1|Café & Co.\nS3|₹300 off — 20%!\nS6|On orders above ₹1,499"
+        val actual = outgoing(base, rows)
+        assertEquals(expected, actual)
+        assertTrue(actual.length < full.length)
+        println("Default field request characters: ${full.length} -> ${actual.length}")
+        assertEquals(full, GemmaVisionCouponModel.buildMultimodalPrompt(base, rows))
+        assertEquals(full, outgoing(base, rows, stage = "vision"))
+        assertEquals(full, outgoing(base, rows, count = 2))
+        assertEquals(GemmaVisionPrompts.CODE_AREA_IMAGE_ONLY, outgoing(GemmaVisionPrompts.CODE_AREA_IMAGE_ONLY, null))
+        assertEquals(GemmaVisionPrompts.EXPIRY_IMAGE_ONLY, outgoing(GemmaVisionPrompts.EXPIRY_IMAGE_ONLY, null))
+    }
+
+    @Test
+    fun `ambiguous malformed overflow and legacy rows retain their previous transport`() = runTest {
+        val base = GemmaVisionPrompts.cropEvidenceLabels(null, null, emptyList(), false)
+        val rows = """ALIASES:["S1","S2"]
+S1|1,2,10,20|Fresh Mart
+S2|2,26,95,49|20% off"""
+        for (input in listOf(
+            rows.replace("20% off", "FRESH  mart"), rows.replace("20% off", "Fresh Mart"),
+            rows.replace("20% off", "S1|Other"), rows.replace("20% off", "ALIASES:[S3]"),
+            rows.replace("20% off", "S1"), rows.replace("S2|", "S3|"),
+            rows.replace("2,26,95,49", "2,26,1,49"), rows.replace("2,26,95,49", "2,26,95"),
+            rows + "\nS2|1,3,40,95|Other", rows + "x".repeat(360), rows.substringBeforeLast('\n'), null
+        )) {
+            assertEquals(GemmaVisionCouponModel.buildMultimodalPrompt(base, input), outgoing(base, input))
+        }
+        val legacy = GemmaVisionPrompts.CROP_FIELD_LABELS
+        assertEquals(GemmaVisionCouponModel.buildMultimodalPrompt(legacy, rows), outgoing(legacy, rows))
+    }
+
+    private suspend fun outgoing(
+        base: String, rows: String?, stage: String = "field_labels",
+        count: Int = GemmaVisionCouponModel.fieldRoleAliasCount(rows.orEmpty())
+    ): String {
+        val runtime = mockk<GemmaVisionRuntime>()
+        val bitmap = mockk<Bitmap>()
+        val options = GemmaVisionRuntime.VisionRequestOptions(
+            stage = stage, generationBudget = GemmaVisionGenerationBudgetPolicy.fieldSpanLabeling(count)
+        )
+        var actual = ""
+        coEvery { runtime.runVisionInferenceOrThrow(bitmap, any(), options) } coAnswers {
+            actual = arg(1)
+            "{}"
+        }
+        GemmaVisionCouponModel(runtime).extractRawFromImage(bitmap, rows, base, options)
+        return actual
+    }
 
     @Test
     fun `mixed field instructions reserve code area for a separate request`() {
