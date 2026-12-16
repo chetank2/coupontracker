@@ -56,6 +56,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val GoldenRatio = 1.618033988749895
+private const val CodeHeightRatio = 72.0 / 146.0
 private val MinimumBody = 146.dp
 private val ProportionalBodyLimit = 200.dp
 private const val StubTilt = 1.8f
@@ -232,7 +233,7 @@ internal fun VaultTicket(
         val available = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
         val offer = pieces[0].measure(available)
         val basis = minOf(offer.height, ProportionalBodyLimit.roundToPx())
-        val code = pieces[1].measure(available.copy(minHeight = (basis / GoldenRatio).roundToInt()))
+        val code = pieces[1].measure(available.copy(minHeight = (basis * CodeHeightRatio).roundToInt()))
         // Keep the gap and the drop of the tilted right edge outside the ratio.
         val gap = if (used) 2.dp.roundToPx() else 0
         val drop = if (used) ceil(code.width * sin(Math.toRadians(StubTilt.toDouble()))).toInt() else 0

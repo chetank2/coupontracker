@@ -112,7 +112,7 @@ class CouponExtractionComposeTest {
                 y in 13f..45f && x in 0.72f..1.01f -> 1
                 y in 56f..90f && x in -0.01f..0.62f -> 2
                 y in 106f..124f && x in -0.01f..0.77f -> 3
-                y in 180f..202f && x in 0.27f..0.73f -> 4
+                y in 171f..193f && x in 0.27f..0.73f -> 4
                 else -> error("Unexpected motion at x=$x y=$y")
             }
             counts[field]++

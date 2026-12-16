@@ -8509,3 +8509,27 @@ December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15
   phone startup proof remains pending. Hilt instrumentation substitutes the
   application and initializes a test WorkManager, so retain a separate
   installed-app launch check. No coupon or processing rules changed.
+
+### Shorter Vault code section, December 16, 2026
+
+[Product brief, revision 6](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** The user found the redeem code section too tall.
+  The previous standard ticket reserved about 90 dp for a single code.
+- **First loss.** VaultTicket derived the minimum stub height from the
+  measured offer using the same ratio as the contour artwork.
+- **Root cause.** The previous proportion added unused vertical space to
+  ordinary saved coupons and loading placeholders.
+- **Why previous process missed it.** Tests checked the requested golden
+  ratio and long text. They could not establish the preferred spacing.
+- **Prevention added.** Measure the minimum at 72/146 of the body height
+  capped at 200 dp. Codes can still grow beyond the minimum. Keep the
+  artwork scale independent. Center the shimmer check at 182 dp with the
+  same 11 dp tolerance.
+- **Tests and evidence.** The height calculation and shimmer range were
+  checked at eight densities. Java 17 passed 17 focused and 1,529 full
+  tests with six skips. Both debug builds, invariants and diff checks
+  passed. The updated Compose tests retain checks for perforations,
+  tilt, wrapping, taps and motion.
+- **Remaining prevention gap.** Independent phone rendering and visual
+  acceptance of the smaller section are pending.
