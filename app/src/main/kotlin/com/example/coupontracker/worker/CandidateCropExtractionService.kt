@@ -5,6 +5,10 @@ import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
 import com.example.coupontracker.extraction.candidate.ReviewReading
 import android.graphics.Bitmap
 import android.graphics.Rect
+import com.example.coupontracker.extraction.candidate.CandidateRepeatedSectionCounter
+import com.example.coupontracker.extraction.candidate.CandidateFieldOwnershipPolicy
+import com.example.coupontracker.extraction.candidate.ReviewIdentityEvidence
+import com.example.coupontracker.extraction.candidate.CandidateFieldOwnershipDecision
 import com.example.couponprototype.CropOcr
 import com.example.coupontracker.domain.usecase.CandidateFieldReviewPolicy
 import android.graphics.Matrix
@@ -975,5 +979,49 @@ data class CandidateCropReadyAnalysis(
     override val ocrAttempt: OcrAttempt = OcrAttempt.success(ocrEngineIdentity, spans.isNotEmpty()),
     val reviewReadings: List<ReviewReading> = emptyList(),
     val completeMeasuredFields: Boolean = false,
-    val customVision: Boolean = false
+    val customVision: Boolean = false,
+    val reviewProjection: ReviewAnchorProjection? = null
 ) : CandidateCropAnalysis
+
+/** Ephemeral inputs for an isolated Gallery review. Never an ownership verdict. */
+class ReviewAnchorProjection internal constructor(
+    val width: Int,
+    val height: Int,
+    val raw: List<CandidateOcrSpanRef>,
+    val fields: Map<String, List<String>>,
+    val partition: List<String>,
+    val caption: String?,
+    val anchors: List<String>,
+    val code: String?,
+    val expiryMillis: Long?
+)
+
+// Reconstruct the same partition on the current raw evidence. A caption may locate an
+// expiry without becoming an accepted store. Retain every original span for persistence.
+internal fun CandidateCropReadyAnalysis.recheckOwnership(
+    prefix: String, width: Int, height: Int, initialGalleryReview: Boolean
+): CandidateFieldOwnershipDecision {
+    val values = listOf(info.storeName, offerText).filter { it.isNotBlank() }
+    val supportedCode = code.takeIf { codeSupported }
+    val projection = reviewProjection ?: return CandidateFieldOwnershipPolicy.evaluate(
+        spans, values, supportedCode, expirySupported
+    )
+    fun reject() = CandidateFieldOwnershipDecision(false, false, false, "STALE_REVIEW_ANCHORS")
+    if (!initialGalleryReview || prefix != ocrSpanIdPrefix || width != projection.width || height != projection.height ||
+        spanRefs != projection.raw || spanRefs != CandidateOcrSpanRefFactory.create(prefix, "primary", spans) ||
+        ocrSpanIds != spanRefs.map { it.id } || acceptedSpanIdsByField != projection.fields ||
+        supportedCode != projection.code || info.expiryDate?.time != projection.expiryMillis ||
+        CandidateRepeatedSectionCounter.count(spans, width, height) > 1) return reject()
+    val partition = CandidateCropBoundaryValidator.reviewAnchors(spans, width, height)
+    if (spanRefs.indices.filter { spans[it] in partition }.map { spanRefs[it].id } != projection.partition ||
+        CandidateCropBoundaryValidator.validate(partition, width, height) != boundaryDecision) return reject()
+    val anchors = if (projection.caption == null) values else {
+        val identity = ReviewIdentityEvidence.find(spans) ?: return reject()
+        if (values.isNotEmpty() || spanRefs[identity.caption].id != projection.caption ||
+            reviewReadings.none { it.field == "STORE" && it.text == identity.merchant &&
+                it.spanIds == listOf(projection.caption) }) return reject()
+        listOf(spans[identity.caption].text)
+    }
+    if (anchors != projection.anchors) return reject()
+    return CandidateFieldOwnershipPolicy.evaluate(partition, anchors, supportedCode, expirySupported)
+}

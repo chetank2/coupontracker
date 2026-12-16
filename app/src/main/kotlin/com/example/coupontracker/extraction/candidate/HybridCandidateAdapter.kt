@@ -56,6 +56,7 @@ import com.example.coupontracker.llm.gemma.GemmaVisionGenerationBudgetPolicy
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
 import com.example.coupontracker.ocr.OcrAttempt
 import com.example.coupontracker.ocr.OcrTextSpan
+import com.example.coupontracker.worker.ReviewAnchorProjection
 import com.example.coupontracker.worker.CandidateCropAnalysis
 import com.example.coupontracker.worker.CandidateCropReadyAnalysis
 import com.example.coupontracker.worker.CandidateCropReviewAnalysis
@@ -510,6 +511,13 @@ class HybridCandidateAdapter @Inject constructor(
                 expiryReviewReason = expiry.reviewReason, visualStateRequired = false, visualVerification = null,
                 ocrSpanIdPrefix = prefix, acceptedSpanIdsByField = ids, ocrSpanIds = refs.map { it.id },
                 spanRefs = refs, ocrEngineIdentity = ENGINE, reviewReadings = notes,
+                reviewProjection = if (identity != null || anchorsForValidation.size != spans.size) {
+                    ReviewAnchorProjection(
+                        w, h, refs.toList(), ids.mapValues { it.value.toList() },
+                        refs.indices.filter { spans[it] in anchorsForValidation }.map { refs[it].id },
+                        identity?.let { refs[it.caption].id }, anchors, code, expiry.date?.time
+                    )
+                } else null,
                 completeMeasuredFields = row.outcome == CandidateReviewOutcome.COMPLETE &&
                     listOf(d.store, d.description, d.expiry, d.redeemCode).all {
                         it.state == FieldDiagnosticState.SUPPORTED && !it.value.isNullOrBlank()

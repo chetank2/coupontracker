@@ -8,6 +8,20 @@ here. Dynamic memory should capture dated fixes, commit summaries, device/logcat
 observations, failed approaches, regression tests added, installed APK evidence,
 known current bugs, and open follow-ups.
 
+## 2026-12-16 · Ownership parity during Gallery verification
+
+- Files changed — HybridCandidateAdapter, CandidateCropExtractionService analysis DTO, CandidateVerificationWorker, HybridCandidateAdapterTest and unfamiliar-coupon-review revision 9.
+- Why and incident/failure — Three isolated crops reached review but lost existing code or expiry evidence during verification.
+- First loss — The second ownership evaluation discarded the witnessed caption or reintroduced a non-price logo as a second offer.
+- Root cause — The adapter and verifier constructed different ownership inputs from the same raw lines.
+- What it solves and how it works — An ephemeral projection binds the retained partition, anchor, role references, code and date to immutable source readings. The verifier reconstructs the partition and reruns ownership only with matching evidence and the same review context. A caption is never a supported store. The original OCR stays intact.
+- Why the previous process missed it — Counting opened review rows did not verify field-by-field continuity.
+- Prevention added — Exercise both projections through the adapter and verification helper. Reject stale prefixes, different dimensions, substituted codes, invalid references and missing caption hints. Preserve original ownership evaluation when no projection applies.
+- How good it is — Good for the bounded verification defect. No schema, model, UI or automatic-save changes.
+- Tests/evidence — Java 17 focused adapter, worker and extraction tests, full host suite, both debug assemblies, pipeline invariants, spacing and whitespace.
+- Remaining risk and prevention gap — Host tests cannot establish phone OCR quality or live persistence.
+- Follow-up — Reconcile exact prefills and saved values separately in the focused six-image Moto run.
+
 ## 2026-12-16 · Initial Gallery review on unfamiliar layouts
 
 - Files changed — CandidateLayoutProposalEngine, ReviewCouponSurfaceProposer, MeasuredReviewGridProposer, CandidateCropBoundaryValidator, HybridCandidateAdapter, ReviewIdentityEvidence, CandidateVerificationWorker, targeted tests and unfamiliar-coupon-review revision 8.

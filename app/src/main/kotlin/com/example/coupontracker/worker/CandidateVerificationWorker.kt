@@ -33,7 +33,6 @@ import com.example.coupontracker.domain.processing.CandidateRegionType
 import com.example.coupontracker.domain.usecase.CommitProcessingCandidateUseCase
 import com.example.coupontracker.extraction.candidate.CandidateAutoSavePolicy
 import com.example.coupontracker.extraction.candidate.CandidateBundleValidationInput
-import com.example.coupontracker.extraction.candidate.CandidateFieldOwnershipPolicy
 import com.example.coupontracker.extraction.candidate.CandidateRepeatedSectionCounter
 import com.example.coupontracker.extraction.candidate.CandidateVisualEvidenceMapper
 import com.example.coupontracker.extraction.candidate.CandidateVisualVerification
@@ -433,14 +432,12 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 is CandidateVisualVerification.ReviewRequired -> verification.state
                 null -> null
             }
-            val fieldOwnership = CandidateFieldOwnershipPolicy.evaluate(
-                spans = cropSpans,
-                anchorValues = listOfNotNull(
-                    info.storeName.takeIf { it.isNotBlank() },
-                    analysis.offerText.takeIf { it.isNotBlank() }
-                ),
-                code = analysis.code.takeIf { analysis.codeSupported },
-                expiryPresent = analysis.expirySupported
+            val fieldOwnership = analysis.recheckOwnership(
+                prepared.cropSpanIdPrefix, cropWidth, cropHeight,
+                candidate.ownershipSource == HybridCandidateAdapter.SOURCE && candidate.boundaryValidated &&
+                    !candidate.ownershipAmbiguous && candidate.layoutRevision == 0 && session.layoutRevision == 0 &&
+                    session.sourceType == com.example.coupontracker.domain.processing.SourceType.GALLERY.name &&
+                    rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY && !galleryAttempt
             )
             val cropOwnedCode = codeSupported && fieldOwnership.codeOwned
             val codeState = when {

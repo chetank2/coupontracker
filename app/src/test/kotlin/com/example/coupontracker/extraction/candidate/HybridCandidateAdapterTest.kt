@@ -1,6 +1,7 @@
 package com.example.coupontracker.extraction.candidate
 
 import android.graphics.Rect
+import com.example.coupontracker.worker.recheckOwnership
 import com.example.coupontracker.llm.gemma.GemmaVisionControl
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
 import com.example.coupontracker.llm.gemma.GemmaVisionGateDecision
@@ -550,4 +551,44 @@ class HybridCandidateAdapterTest {
         }
         assertEquals(1, admitted)
     }
+    @Test fun recheckUsesWitnessedCaptionOnlyForOwnership() = runTest {
+        val rows = listOf(line("You won 200 off on Bright", 100), line("Bright4.7", 151), lines[2])
+        val candidate = row.copy(mlkit = OcrRead("mlkit", rows), tesseract = OcrRead("tess", rows),
+            diagnostics = row.diagnostics.copy(
+                description = FieldDiagnostic(FieldDiagnosticState.SUPPORTED, rows[0].text, evidence = listOf(
+                    OcrEvidenceRef(OcrEvidenceKind.TESSERACT_LINE, rows[0].text, rows[0].bounds, 0))),
+                redeemCode = unknown, redeemCodeState = null, redeemCodeEvidenceText = null))
+        val analysis = HybridCandidateAdapter.project(candidate, session, "crop", singleCard = true) { null }
+            as CandidateCropReadyAnalysis
+        assertFalse(analysis.storeSupported)
+        assertFalse(analysis.offerSupported)
+        assertTrue(analysis.expirySupported)
+        assertTrue(analysis.recheckOwnership("crop", 600, 700, true).expiryOwned)
+        assertFalse(analysis.recheckOwnership("other", 600, 700, true).expiryOwned)
+        assertFalse(analysis.recheckOwnership("crop", 600, 700, false).expiryOwned)
+        assertFalse(analysis.copy(reviewReadings = emptyList()).recheckOwnership("crop", 600, 700, true).expiryOwned)
+    }
+
+    @Test fun logoRemainsInRawEvidenceButCannotSplitVerifiedReviewFieldsAgain() = runTest {
+        val rows = listOf(OcrLine("Expires in 2 hours", Rect(350, 20, 565, 50)),
+            OcrLine("You won 40% off on Cool", Rect(200, 300, 565, 334)),
+            OcrLine("Cool", Rect(200, 351, 345, 378)),
+            OcrLine("\$Cool", Rect(20, 355, 95, 372)), OcrLine("Code: ABCD20", Rect(30, 500, 148, 535)))
+        fun supported(i: Int, value: String = rows[i].text) = FieldDiagnostic(FieldDiagnosticState.SUPPORTED,
+            value, evidence = listOf(OcrEvidenceRef(OcrEvidenceKind.MLKIT_LINE, rows[i].text, rows[i].bounds, i)))
+        val input = row.copy(mlkit = OcrRead("mlkit", rows), tesseract = OcrRead("tess", rows),
+            diagnostics = CandidateFieldDiagnostics(supported(2), supported(1), supported(0),
+                supported(4, "ABCD20"), FieldParseResult()))
+        val analysis = HybridCandidateAdapter.project(input, session, "crop", singleCard = true) { null }
+            as CandidateCropReadyAnalysis
+        assertEquals(rows.size, analysis.spanRefs.size)
+        assertNotNull(analysis.reviewProjection)
+        val rechecked = analysis.recheckOwnership("crop", 600, 700, true)
+        assertTrue(rechecked.codeOwned && rechecked.expiryOwned && rechecked.primaryFieldsOwned)
+        assertFalse(analysis.copy(spanRefs = analysis.spanRefs.reversed()).recheckOwnership("crop", 600, 700, true).codeOwned)
+        assertFalse(analysis.copy(code = "DIFFERENT").recheckOwnership("crop", 600, 700, true).codeOwned)
+        assertFalse(analysis.recheckOwnership("crop", 601, 700, true).codeOwned)
+        assertFalse(analysis.copy(acceptedSpanIdsByField = emptyMap()).recheckOwnership("crop", 600, 700, true).codeOwned)
+    }
+
 }

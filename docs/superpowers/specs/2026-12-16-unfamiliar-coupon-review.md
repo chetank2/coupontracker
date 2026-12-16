@@ -115,3 +115,11 @@ On a trusted isolated crop, require a single offer and merchant cluster before a
 **Containment.** Local codex/gemma-layout-performance from 969283942fc91bfb5bb996603a9773bef4fd7d72. Revert the scoped commit for rollback. No publication.
 
 **Peer-proof amendment.** The worker reads active candidates for the same revision. Keep the existing single-card flag separate. The new identity hints may operate on a trusted card when every peer has a known padded footprint with a positive gap and the target alone supplies its offer and corroborated merchant. Peer text and rejected footer fragments cannot contribute.
+
+## Revision 9 · Preserve review ownership across verification · 16 December 2026
+
+**HIGH risk.** The Moto owner needs the same editable Gallery coupon values after verification and save. An isolated crop reached review while its expiry or code was discarded when verification regenerated a different ownership partition.
+
+Carry only the review-specific input references alongside the original crop evidence. Reconstruct and check the identity and partition against the same source prefix, crop geometry, revision, raw lines and role references before rerunning ownership. A rating caption remains a hint. A logo remains in raw OCR. Never apply a corrected partition to a mixed crop, another revision or a different candidate. Fail closed on stale inputs. Keep automatic saves disabled, and leave UI, persistence and layout behavior unchanged.
+
+Verify both corrected partitions, mismatched references, stale or mixed crops, full host checks and the six focused phone examples. Keep device evidence separate. Local branch codex/gemma-layout-performance from 1b52539e435e69ee5577bfd94b08f0e4a2651213. Revert this scoped commit for containment.
