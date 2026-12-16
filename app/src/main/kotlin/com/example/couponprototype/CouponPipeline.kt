@@ -12,13 +12,14 @@ internal class CouponPipeline(private val context: Context) {
         val ocr = CropOcr(context)
         val mlkit = ocr.mlkit(crop.bitmap)
         val tesseract = ocr.tesseract(crop.bitmap, mlkit)
+        var codeProbes = emptyList<RedeemCodeProbeObservation>()
         val unlabelledCode = supportedUnlabelledCode(
             proposal,
             crop.bitmap,
             mlkit,
             tesseract,
             ocr
-        )
+        ) { codeProbes = it }
         val currencyObservations = { line: OcrLine ->
             GlyphEvidence.currencyObservations(crop.bitmap, line)
         }
@@ -127,7 +128,8 @@ internal class CouponPipeline(private val context: Context) {
                 GlyphEvidence.amountInkBoxes(crop.bitmap, bounds, runs)
             },
             mlkit,
-            tesseract
+            tesseract,
+            codeProbes
         )
     }
 
@@ -136,7 +138,8 @@ internal class CouponPipeline(private val context: Context) {
         bitmap: Bitmap,
         mlkit: OcrRead,
         tesseract: OcrRead,
-        ocr: CropOcr
+        ocr: CropOcr,
+        onObserved: (List<RedeemCodeProbeObservation>) -> Unit
     ): FieldDiagnostic? {
         if (!proposal.fieldStageAuthorized) return null
         val location = UnlabelledRedeemCodeLocator.locate(mlkit.lines, bitmap.width, bitmap.height)
@@ -151,9 +154,9 @@ internal class CouponPipeline(private val context: Context) {
         }
         val band = Bitmap.createBitmap(bitmap, cell.left, cell.top, cell.width(), cell.height())
         return try {
-            val decision = UnlabelledRedeemCodeLocator.decide(
-                RedeemCodeOwnedCropEvaluator(context).observe(ocr, band, cell)
-            )
+            val readings = RedeemCodeOwnedCropEvaluator(context).observe(ocr, band, cell)
+            onObserved(readings)
+            val decision = UnlabelledRedeemCodeLocator.decide(readings)
             if (decision.status != RedeemCodeProbeStatus.EXACT_EVIDENCE_CANDIDATE ||
                 decision.token != token.text
             ) return null
@@ -178,6 +181,19 @@ internal class CouponPipeline(private val context: Context) {
             band.recycle()
         }
     }
+
+    /** One original-scale word read. This result never enters the parser's agreement decision. */
+    fun reviewWord(bitmap: Bitmap, cell: Rect): String {
+        val band = Bitmap.createBitmap(bitmap, cell.left, cell.top, cell.width(), cell.height())
+        return try {
+            CropOcr(context).probeTesseract(
+                band, RedeemCodeProbePageMode.SINGLE_WORD, RedeemCodeOcrProbe.TOKEN_WHITELIST
+            ).text
+        } finally {
+            if (band !== bitmap) band.recycle()
+        }
+    }
+
     internal companion object {
         fun allowsBoundedRecovery(proposal: RegionProposal, needsGemmaLayout: Boolean): Boolean =
             proposal.fieldStageAuthorized && !needsGemmaLayout

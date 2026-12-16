@@ -251,7 +251,9 @@ internal data class CandidateResult(
     val proposal: RegionProposal,
     val diagnostics: CandidateFieldDiagnostics,
     val mlkit: OcrRead,
-    val tesseract: OcrRead
+    val tesseract: OcrRead,
+    // Ephemeral same-cell observations for review only. Excluded from fields and JSON.
+    val codeProbes: List<RedeemCodeProbeObservation> = emptyList()
 ) {
     val fields: CouponFields?
         get() = diagnostics.legacy.fields

@@ -24,7 +24,13 @@ import com.example.couponprototype.FieldReply
 import com.example.couponprototype.OcrEvidenceKind
 import com.example.couponprototype.OcrLine
 import com.example.couponprototype.OwnedCrop
+import com.example.couponprototype.RedeemCodeOcrProbe
+import com.example.couponprototype.UnlabelledRedeemCodeLocator
 import com.example.couponprototype.RedeemCodeState
+import com.example.coupontracker.domain.usecase.CandidateFieldReviewPolicy
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
 import com.example.couponprototype.RegionProposal as MeasuredRegion
 import com.example.couponprototype.SurfaceClosureEvidence
 import com.example.couponprototype.TRUSTED_ADMISSION_BASES
@@ -82,7 +88,8 @@ class HybridCandidateAdapter @Inject constructor(
     ): CandidateCropAnalysis = withContext(Dispatchers.Default) {
         val proposal = persistedProposal(candidate, session, boundary)
         val crop = OwnedCrop.fromPersisted(bitmap, requireNotNull(session.sourceContentHash), proposal)
-        val result = CouponPipeline(context).analyze(crop)
+        val pipeline = CouponPipeline(context)
+        val result = pipeline.analyze(crop)
         val custom = models.installed?.takeIf { it.selected }
         val choice = vision?.selection
         fun currentReader() = if (custom != null) models.installed == custom else
@@ -99,6 +106,8 @@ class HybridCandidateAdapter @Inject constructor(
         val analysis = try {
             project(result, session, prefix, reader, singleCard = singleCard, provePrice = { slot ->
                 CropOcr(context).confirmedAmount(crop.bitmap, slot)
+            }, reviewWord = { cell ->
+                if (currentReader() && ownsBatch()) pipeline.reviewWord(bitmap, cell) else null
             }) { request ->
                 if (!currentReader()) return@project null
                 if (custom == null && choice?.custom == true && !requireNotNull(vision).gate(choice, role).allowed) {
@@ -254,8 +263,10 @@ class HybridCandidateAdapter @Inject constructor(
         private val unsafeRow = Regex("""(?i)\b(?:enter|input|paste|password|otp|terms|conditions|login|phone|email)\b|https?://""")
         private val words = Regex("""\s+""")
 
+        private data class IdentityBlock(val rows: List<Int>, val codeIndex: Int)
+
         /** A separate code row and action corroborate the card, never the code's value. */
-        private fun identityBlock(result: CandidateResult): List<Int>? {
+        private fun identityBlock(result: CandidateResult): IdentityBlock? {
             val rows = result.mlkit.lines
             val d = result.diagnostics
             if (result.proposal.admissionBasis != AdmissionBasis.SURFACE_CLOSURE_VERIFIED ||
@@ -302,13 +313,65 @@ class HybridCandidateAdapter @Inject constructor(
                     val b = rows[j].bounds
                     a.left >= b.right || a.right <= b.left
                 }) return null
-            return block
+            return IdentityBlock(block, code)
+        }
+
+        private suspend fun codeHints(
+            result: CandidateResult, index: Int, spanId: String, reviewWord: suspend (Rect) -> String?
+        ): List<ReviewReading> {
+            val lines = result.mlkit.lines
+            val bounds = result.proposal.bounds
+            val location = UnlabelledRedeemCodeLocator.locate(lines, bounds.width(), bounds.height())
+            val cell = location.finalCell ?: return emptyList()
+            val line = lines[index]
+            val token = line.tokens.firstOrNull() ?: return emptyList()
+            if (line.bounds != location.line || token.bounds != location.token || !cell.contains(token.bounds) ||
+                line.text.trim().split(words) != line.tokens.map { it.text }
+            ) return emptyList()
+            fun hint(value: String, source: HybridCodeSource) =
+                ReviewReading("CODE", value, listOf(spanId), codeSource = source)
+            val hints = mutableListOf(hint(token.text, HybridCodeSource.HYBRID_CODE_TOKEN))
+            if (!CandidateFieldReviewPolicy.hasLookalikes(token.text)) return hints
+            fun add(engine: String, raw: String) {
+                val value = RedeemCodeOcrProbe.parseToken(raw) ?: return
+                if (!CandidateFieldReviewPolicy.lookalikeAlternative(token.text, value)) return
+                val source = when (engine) {
+                    CropOcr.MLKIT_ID -> HybridCodeSource.HYBRID_CODE_MLKIT
+                    CropOcr.TESSERACT_ID -> HybridCodeSource.HYBRID_CODE_TESSERACT
+                    else -> return
+                }
+                hints += hint(value, source)
+            }
+            for (probe in result.codeProbes) {
+                if (probe.bounds == cell && probe.parsedToken == probe.rawText.trim()) add(probe.engine, probe.rawText)
+            }
+            // CropOcr stores Tesseract RIL_WORD boxes as lines, unlike ML Kit's nested elements.
+            if (result.tesseract.engine == CropOcr.TESSERACT_ID) {
+                result.tesseract.lines.singleOrNull { Rect.intersects(token.bounds, it.bounds) }
+                    ?.takeIf { cell.contains(it.bounds) && it.bounds.contains(token.bounds.centerX(), token.bounds.centerY()) }
+                    ?.let { add(CropOcr.TESSERACT_ID, it.text) }
+            }
+            if (hints.size == 1) {
+                currentCoroutineContext().ensureActive()
+                try {
+                    reviewWord(cell)?.let { add(CropOcr.TESSERACT_ID, it) }
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    // The primary reading remains available for correction.
+                } catch (_: LinkageError) {
+                    // Optional reader unavailable.
+                }
+                currentCoroutineContext().ensureActive()
+            }
+            return hints.distinct()
         }
 
         internal suspend fun project(
             result: CandidateResult, session: CouponProcessingSession, prefix: String,
             reader: FieldReader = FieldReader.GEMMA_VISION,
             singleCard: Boolean = false,
+            reviewWord: suspend (Rect) -> String? = { null },
             provePrice: suspend (DisputedAmount) -> OcrEvidenceRef? = { null },
             provider: CouponFieldProvider
         ): CandidateCropAnalysis {
@@ -337,13 +400,14 @@ class HybridCandidateAdapter @Inject constructor(
                     reader != FieldReader.GEMMA_VISION && reader != FieldReader.SELECTED_VISION
                 ) return unavailable()
                 val block = identityBlock(result) ?: return unavailable()
-                val picks = CouponFieldHarness.identity(result, block, provider)
+                val picks = CouponFieldHarness.identity(result, block.rows, provider,
+                    verifyOnly = reader == FieldReader.GEMMA_VISION)
                 if (picks.isEmpty()) return unavailable()
                 val hints = picks.map { (role, indices) ->
                     val selected = indices.map { byIndex.getValue(it) }
                     ReviewReading(if (role == "store") "STORE" else "OFFER",
                         selected.joinToString(" ") { it.text }, selected.map { it.id }, reader)
-                }
+                } + codeHints(result, block.codeIndex, byIndex.getValue(block.codeIndex).id, reviewWord)
                 return CandidateCropReadyAnalysis(
                     spans, text, boundary as CandidateCropBoundaryDecision.Clean, CouponInfo(),
                     noCodeGrounded = false, code = null, codeSupported = false, storeSupported = false,
@@ -434,12 +498,16 @@ enum class FieldReader {
     }
 }
 
+enum class HybridCodeSource { HYBRID_CODE_TOKEN, HYBRID_CODE_MLKIT, HYBRID_CODE_TESSERACT }
+
 data class ReviewReading(
     val field: String, val text: String, val spanIds: List<String>,
     val reader: FieldReader? = null, val visualAmount: Boolean = false,
-    val focusedCode: Boolean = false
+    val focusedCode: Boolean = false,
+    val codeSource: HybridCodeSource? = null
 ) {
     init {
+        require(codeSource == null || (field == "CODE" && reader == null && spanIds.size == 1 && !focusedCode))
         require(!focusedCode || (field == "CODE" && reader == null))
         require(!visualAmount || (field == "OFFER" && reader == null))
     }

@@ -523,4 +523,29 @@ class CandidateFieldReviewPolicyTest {
         assertEquals(CandidateCodeReviewClass.Unreadable, review.codeClass)
         assertFalse(review.expiryNotVisible)
     }
+
+    @Test fun boxedCodeRequiresTheSameRawRowAndNeverInventsAnAlternative() {
+        val raw = row("RAW_CROP_OCR", "Merchant\nXYZ013 O", strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["store","code"]""")
+        val first = row("CODE", "XYZ013", status = "REJECTED", strategy = "HYBRID_CODE_TOKEN",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = """["code"]""")
+        val other = first.copy(proposedValue = "XYZOI3", extractionStrategy = "HYBRID_CODE_TESSERACT")
+        fun values(vararg rows: CouponCandidateFieldEvidence): List<String> {
+            val fields = CandidateFieldReviewPolicy.derive(rows.toList())
+            assertNull(fields.code.prefill)
+            return (fields.codeClass as? CandidateCodeReviewClass.Disputed)?.alternatives.orEmpty().map { it.value }
+        }
+        assertEquals(listOf("XYZ013", "XYZOI3"), values(raw, other, first, other))
+        for (bad in listOf(other.copy(proposedValue = "XYZOI4"), other.copy(proposedValue = "XYZ0I 3"),
+            other.copy(ocrSpanIdsJson = """["store"]"""), other.copy(sessionId = "old"),
+            other.copy(candidateId = "peer"), other.copy(reason = null), other.copy(source = "MODEL"))) {
+            assertEquals(listOf("XYZ013"), values(raw, first, bad))
+        }
+        assertTrue(values(raw, other).isEmpty())
+        assertTrue(values(raw, first, first, other).isEmpty())
+        for (bad in listOf(first.copy(ocrSpanIdsJson = """["store"]"""), first.copy(sessionId = "old"),
+            first.copy(proposedValue = "XYZ013O"), first.copy(source = "MODEL"))) {
+            assertTrue(values(raw, bad, other).isEmpty())
+        }
+    }
 }

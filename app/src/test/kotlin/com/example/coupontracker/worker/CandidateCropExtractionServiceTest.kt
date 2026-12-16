@@ -2,6 +2,7 @@ package com.example.coupontracker.worker
 
 import android.graphics.Rect
 import com.example.coupontracker.extraction.candidate.FieldReader
+import com.example.coupontracker.extraction.candidate.HybridCodeSource
 import com.example.coupontracker.extraction.candidate.ReviewReading
 import androidx.test.core.app.ApplicationProvider
 import com.example.couponprototype.CropOcr
@@ -887,5 +888,20 @@ class CandidateCropExtractionServiceTest {
         assertEquals(listOf("STORE", "OFFER"), hints.map { it.fieldType })
         assertTrue(hints.all { it.status == "REJECTED" && it.extractionStrategy == "GEMMA_OCR_POINTER" })
         assertTrue(ids.drop(1).all { it in hints.last().ocrSpanIdsJson })
+    }
+
+    @Test fun isolatedCodeReadingsRemainRejectedOnOneSpan() {
+        val spans = listOf(OcrTextSpan("ABC012 O", Rect(10, 20, 150, 60), 0.92f))
+        val ids = listOf("token")
+        val rows = service.buildEvidence("s", "c", spans.first().text, null, null,
+            null, Coupon.CodeState.UNKNOWN, null, "IMPORT_TIME_LOW", 0.1, spans, 200, 200, 100L,
+            ocrSpanIds = ids, reviewReadings = listOf(
+                ReviewReading("CODE", "ABC012", ids, codeSource = HybridCodeSource.HYBRID_CODE_TOKEN),
+                ReviewReading("CODE", "ABCO12", ids, codeSource = HybridCodeSource.HYBRID_CODE_TESSERACT)
+            ))
+        assertEquals("RAW_CROP_OCR", rows.single { it.status == "ACCEPTED" }.fieldType)
+        val tokens = rows.filter { it.reason == "CONFIRM_CROP_READING" }
+        assertEquals(listOf("HYBRID_CODE_TOKEN", "HYBRID_CODE_TESSERACT"), tokens.map { it.extractionStrategy })
+        assertTrue(tokens.all { it.status == "REJECTED" && it.source == "OCR" && it.ocrSpanIdsJson == """["token"]""" })
     }
 }

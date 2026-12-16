@@ -98,13 +98,13 @@ internal object CouponFieldHarness {
 
     /** Only the measured single-card adapter may nominate a complete block for identity review. */
     suspend fun identity(
-        candidate: CandidateResult, indices: List<Int>, provider: CouponFieldProvider
+        candidate: CandidateResult, indices: List<Int>, provider: CouponFieldProvider, verifyOnly: Boolean = false
     ): Map<String, List<Int>> {
         if (candidate.proposal.fieldAdmission != FieldAdmission.TRUSTED || candidate.reviewCandidate() != null ||
             disputedPrice(candidate.diagnostics.description) || indices.size < 2
         ) return emptyMap()
         val roles = linkedSetOf("store", "description")
-        val picks = request(candidate, FieldReply.JSON, roles, provider, identityRows = indices)
+        val picks = request(candidate, FieldReply.JSON, roles, provider, identityRows = indices, verifyOnly = verifyOnly)
         if (picks["store"] != indices.take(1) || picks["description"] != indices.drop(1)) return emptyMap()
         return picks
     }
@@ -114,7 +114,8 @@ internal object CouponFieldHarness {
         format: FieldReply,
         requested: Set<String>,
         provider: CouponFieldProvider,
-        identityRows: List<Int>? = null
+        identityRows: List<Int>? = null,
+        verifyOnly: Boolean = false
     ): Map<String, List<Int>> {
         val proposal = candidate.proposal
         val lines = candidate.mlkit.lines
@@ -146,6 +147,18 @@ internal object CouponFieldHarness {
         }
 
         val budget = VisionVerificationConfig.FIELD_LABEL_RESPONSE_TIMEOUT_MS
+        if (verifyOnly) {
+            // The only eligible partition is already bound to these exact, ordered crop rows.
+            val rows = identityRows ?: return emptyMap()
+            val prompt = "Does the coupon show this store and complete offer, including every product and benefit? " +
+                "Reply JSON only, one boolean key valid. Use false if uncertain.\n" +
+                "Store: " + JSONObject.quote(offered.values.first()) +
+                "\nOffer: " + JSONObject.quote(offered.values.drop(1).joinToString(" "))
+            val reply = withTimeoutOrNull(budget) { ask(prompt) } ?: return emptyMap()
+            val body = StrictGemmaJson.parseObject(reply.trim(), format.maxChars) ?: return emptyMap()
+            if (body.length() != 1 || body.opt("valid") != true) return emptyMap()
+            return mapOf("store" to rows.take(1), "description" to rows.drop(1))
+        }
         if (format == FieldReply.OFFER_LINE) {
             val diagnostic = candidate.diagnostics.description
             val fields = candidate.reviewCandidate()?.fields ?: return emptyMap()

@@ -764,6 +764,7 @@ class CandidateCropExtractionService @Inject constructor(
                 extractionStrategy = when {
                     printed -> "HYBRID_EXPIRY_WORDING"
                     reading.visualAmount -> "VISUAL_AMOUNT_REREAD"
+                    reading.codeSource != null -> reading.codeSource.name
                     reading.focusedCode -> "FOCUSED_CODE_OCR"
                     reading.reader != com.example.coupontracker.extraction.candidate.FieldReader.GEMMA_VISION -> "MODEL_OCR_POINTER"
                     else -> "GEMMA_OCR_POINTER"

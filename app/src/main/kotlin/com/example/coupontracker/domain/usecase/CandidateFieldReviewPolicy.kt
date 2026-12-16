@@ -294,6 +294,34 @@ object CandidateFieldReviewPolicy {
         emptySet()
     }
 
+    private fun List<CouponCandidateFieldEvidence>.boxedCode(): CandidateCodeReviewClass.Disputed? {
+        val raw = singleOrNull { it.fieldType == "RAW_CROP_OCR" && it.status == "ACCEPTED" } ?: return null
+        val ids = raw.spanIds()
+        val lines = raw.proposedValue?.lines() ?: return null
+        if (raw.source != "OCR" || raw.extractionStrategy != "candidate_crop_deterministic" ||
+            ids.size != lines.size || any { it.fieldType == "CODE" && it.status == "ACCEPTED" }
+        ) return null
+        val primary = singleOrNull { it.fieldType == "CODE" && it.extractionStrategy == "HYBRID_CODE_TOKEN" }
+            ?: return null
+        val id = primary.spanIds().singleOrNull() ?: return null
+        val value = primary.proposedValue ?: return null
+        val words = lines.getOrNull(ids.indexOf(id))?.trim()?.split(Regex("""\s+""")) ?: return null
+        if (words.first() != value || words.size > 2 || words.size == 2 && words.last().length != 1 ||
+            !value.matches(Regex("[A-Z0-9]{6,32}")) || value.none(Char::isLetter) || value.none(Char::isDigit)
+        ) return null
+        fun owned(row: CouponCandidateFieldEvidence) = row.fieldType == "CODE" && row.status == "REJECTED" &&
+            row.source == "OCR" && row.reason == "CONFIRM_CROP_READING" && row.sessionId == raw.sessionId &&
+            row.candidateId == raw.candidateId && row.spanIds().singleOrNull() == id
+        if (!owned(primary)) return null
+        val others = filter {
+            it.extractionStrategy in setOf("HYBRID_CODE_MLKIT", "HYBRID_CODE_TESSERACT") &&
+                owned(it) && lookalikeAlternative(value, it.proposedValue.orEmpty())
+        }.groupBy { requireNotNull(it.proposedValue) }.map { (reading, rows) ->
+            CandidateCodeAlternative(reading, rows.map { it.extractionStrategy }.toSet())
+        }
+        return CandidateCodeReviewClass.Disputed(listOf(CandidateCodeAlternative(value, setOf(primary.extractionStrategy))) + others)
+    }
+
     private fun List<CouponCandidateFieldEvidence>.codeClass(raw: String?): CandidateCodeReviewClass {
         unconflictedOcrValue("CODE")?.let { value ->
             val sources = filter {
@@ -331,7 +359,7 @@ object CandidateFieldReviewPolicy {
                 CandidateCodeReviewClass.ConfirmedNoCode
             acceptedAbsence("CODE", Coupon.CodeState.NOT_VISIBLE) ->
                 CandidateCodeReviewClass.HiddenNotVisible
-            else -> CandidateCodeReviewClass.Unreadable
+            else -> boxedCode() ?: CandidateCodeReviewClass.Unreadable
         }
     }
 }

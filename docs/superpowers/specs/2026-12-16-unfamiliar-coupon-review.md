@@ -15,3 +15,17 @@
 **Delivery.** Local validation only in chetank2/coupontracker on codex/gemma-layout-performance from b16349b9432df0a5378d1505b489173e7530723e. Preserve branches. No publication, PR, merge, release or cleanup. Device proof belongs to the independent tester.
 
 **Open questions.** Actual model choices and device usability remain to be measured. No missing material intake.
+
+## Revision 2 · 16 December 2026
+
+**Intake and workflow.** The user asks for generic code extraction and lower Gemma latency on an unfamiliar owned Gallery coupon. The orchestrator accepted the HIGH extraction plan and one bounded reread amendment. A user should be able to inspect and explicitly choose a complete observed code or type a correction before saving.
+
+**Evidence and scope.** Prior phone review required code entry despite a boxed OCR token. Independent readings end at the agreement decision. Gemma took 38.832 seconds to name already constrained rows. Keep the isolated token and actual same-cell lookalike readings as rejected review evidence. If no alternative survives, allow one original-scale single-word probe of the existing isolated cell for a confusable token. Ask only default Gemma to verify the unique merchant and whole offer partition with one strict Boolean. Keep original ordered row ownership on the host.
+
+**Safety.** No substitutions, joined fragments, model code, prefill, new field authority, automatic saves, schema, layout, budget or custom-reader changes. Reject uncertain or malformed verification and preserve cancellation. Do not special-case any merchant or image.
+
+**Acceptance.** Test location and same-span proof, source integrity, split or unrelated readings, ambiguity, explicit selection, clearing and strict compact replies. Run Java 17 unit tests and both debug assemblies, candidate invariants and whitespace checks. Independent phone proof covers only the reported coupon, a negative and a grid. Freeze outputs before simulated answers, compare confirmation versus editing and latency, and verify exact reviewed saves and replay. Keep private inputs outside Git.
+
+**Risk and delivery.** HIGH because OCR disagreements reach the review UI. Revert this scoped change for containment. Local commit only on codex/gemma-layout-performance from 2711d2c2602d2a3c65436e8655f60085d282ebe2 in chetank2/coupontracker. No publication, release or broad corpus run.
+
+**Open questions.** Actual alternative availability and model response time require device evidence.

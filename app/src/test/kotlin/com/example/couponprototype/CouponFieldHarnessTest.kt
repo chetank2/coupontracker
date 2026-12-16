@@ -233,4 +233,28 @@ class CouponFieldHarnessTest {
         assertTrue(ask { error("denied") }.isEmpty())
         assertTrue(runCatching { ask { throw CancellationException() } }.exceptionOrNull() is CancellationException)
     }
+
+    @Test fun defaultIdentityVerifiesOneExactPartitionWithOneStrictBoolean() = runTest {
+        val read = OcrRead("mlkit", row.mlkit.lines + OcrLine("Free shipping", Rect(1, 60, 100, 90)))
+        val input = row.copy(mlkit = read, diagnostics = row.diagnostics.copy(description = open))
+        suspend fun ask(provider: CouponFieldProvider) =
+            CouponFieldHarness.identity(input, listOf(0, 1, 2), provider, verifyOnly = true)
+        var oldLength = 0
+        CouponFieldHarness.identity(input, listOf(0, 1, 2), CouponFieldProvider { oldLength = it.prompt.length; null })
+        assertEquals(mapOf("store" to listOf(0), "description" to listOf(1, 2)), ask {
+            assertTrue(it.prompt.contains("Shop") && it.prompt.contains("Offer Free shipping"))
+            assertFalse(it.prompt.contains("a:") || it.prompt.contains("true"))
+            assertTrue(it.prompt.length < oldLength)
+            """{"valid":true}"""
+        })
+        for (answer in listOf(null, "{}", "true", """{"valid":"true"}""", """{"valid":false}""",
+            """{"valid":1}""", """{"valid":true,"more":true}""", """{"valid":false,"valid":true}""",
+            """{"valid":true} OK""", """{"valid":true,}""")) {
+            assertTrue(ask { answer }.isEmpty())
+        }
+        for (bad in listOf(listOf(1,0), listOf(0,0), listOf(0,3))) {
+            assertTrue(CouponFieldHarness.identity(input, bad, CouponFieldProvider { fail(); null }, true).isEmpty())
+        }
+        assertTrue(runCatching { ask { throw CancellationException() } }.exceptionOrNull() is CancellationException)
+    }
 }

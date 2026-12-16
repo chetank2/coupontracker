@@ -296,6 +296,7 @@ class HybridCandidateAdapterTest {
             unknown.copy(failure = FieldFailureReason.CODE_UNREADABLE), FieldParseResult()
         )
     )
+    private val valid = """{"valid":true}"""
     private val both = """{"store":["test:0"],"description":["test:1","test:2"]}"""
 
     @Test fun oneOwnedUnfamiliarCardGetsEditableReadingsOnly() = runTest {
@@ -310,9 +311,9 @@ class HybridCandidateAdapterTest {
                     session, "scoped", reader, singleCard = true) { request ->
                     calls++
                     assertEquals(FieldReply.JSON, request.format)
-                    assertTrue(request.prompt.contains("test:2"))
+                    assertEquals(reader == FieldReader.SELECTED_VISION, request.prompt.contains("test:2"))
                     assertFalse(request.prompt.contains("NORTH83") || request.prompt.contains("Claim now"))
-                    both
+                    if (reader == FieldReader.GEMMA_VISION) valid else both
                 } as CandidateCropReadyAnalysis
                 assertEquals(1, calls)
                 assertEquals(listOf("aurora", "Studio 2 Essentials Complimentary personal styling"),
@@ -363,7 +364,7 @@ class HybridCandidateAdapterTest {
         val diagnostics = CandidateCropFieldParser.diagnostics(read, secondary, 600, cropHeight = 700)
         val input = CandidateResult(proposal, diagnostics, read, secondary)
         assertNull(input.reviewCandidate())
-        val result = HybridCandidateAdapter.project(input, session, "scope", singleCard = true) { both }
+        val result = HybridCandidateAdapter.project(input, session, "scope", singleCard = true) { valid }
         assertTrue(result is CandidateCropReadyAnalysis)
         assertEquals(2, (result as CandidateCropReadyAnalysis).reviewReadings.size)
         assertTrue(result.acceptedSpanIdsByField.isEmpty())
@@ -377,7 +378,7 @@ class HybridCandidateAdapterTest {
             line("TRAVEL88", 200), line("Redeem now", 300))))
         val result = HybridCandidateAdapter.project(input, session, "scope", singleCard = true) { request ->
             assertFalse(request.prompt.contains("Expires"))
-            """{"store":["test:1"],"description":["test:2"]}"""
+            valid
         } as CandidateCropReadyAnalysis
         assertEquals(listOf("Oak House", "Complimentary breakfast"), result.reviewReadings.map { it.text })
         assertFalse(result.expirySupported)
@@ -389,10 +390,55 @@ class HybridCandidateAdapterTest {
             """{"store":["test:2"],"description":["test:0","test:1"]}""",
             """{"store":[],"description":["test:1","test:2"]}""")) {
             var calls = 0
-            assertTrue(HybridCandidateAdapter.project(unfamiliar, session, "scope", singleCard = true) {
+            assertTrue(HybridCandidateAdapter.project(unfamiliar, session, "scope", FieldReader.SELECTED_VISION, singleCard = true) {
                 calls++; answer
             } is CandidateCropReviewAnalysis)
             assertEquals(1, calls)
         }
+    }
+
+    @Test fun isolatedCodeUsesOnlyWholeSameCellReadingsAfterVerification() = runTest {
+        val token = OcrToken("NORTH13", Rect(45, 340, 235, 375))
+        val icon = OcrToken("O", Rect(310, 340, 332, 375))
+        val lines = unfamiliar.mlkit.lines.toMutableList()
+        lines[3] = line("NORTH13 O", 340).copy(tokens = listOf(token, icon))
+        lines[4] = lines[4].copy(tokens = listOf(OcrToken("Claim", lines[4].bounds)))
+        val input = unfamiliar.copy(mlkit = OcrRead(CropOcr.MLKIT_ID, lines))
+        val cell = requireNotNull(UnlabelledRedeemCodeLocator.locate(lines, 600, 700).finalCell)
+        assertFalse(Rect.intersects(cell, icon.bounds))
+        fun probe(value: String) = RedeemCodeProbeObservation(CropOcr.TESSERACT_ID,
+            RedeemCodeProbeVariant.ORIGINAL, RedeemCodeProbePageMode.SINGLE_LINE,
+            value, value.trim(), org.json.JSONObject(), cell, 1L)
+        val alternative = probe("NORTHI3\n")
+        val unrelated = listOf(probe("NORT HI3"), probe("NORTHI3O"), probe("NORTHI9"),
+            alternative.copy(engine = "model"), alternative.copy(bounds = icon.bounds))
+        val invalid = input.copy(codeProbes = unrelated)
+        var calls = 0
+        suspend fun hints(candidate: CandidateResult, reread: suspend (Rect) -> String?) =
+            (HybridCandidateAdapter.project(candidate, session, "scope", singleCard = true, reviewWord = reread) {
+                assertFalse(it.prompt.contains("NORTH"))
+                valid
+            } as CandidateCropReadyAnalysis).let { result ->
+                assertFalse(result.codeSupported)
+                assertNull(result.code)
+                result.reviewReadings.filter { it.field == "CODE" }.onEach {
+                    assertEquals(listOf(result.ocrSpanIds[3]), it.spanIds)
+                    assertNull(it.reader)
+                }.map { it.text }
+            }
+        val pair = listOf("NORTH13", "NORTHI3")
+        for (candidate in listOf(
+            input.copy(codeProbes = unrelated + alternative + alternative),
+            input.copy(tesseract = OcrRead(CropOcr.TESSERACT_ID, listOf(
+                OcrLine("NORTHI3", token.bounds), OcrLine("O", icon.bounds))))
+        )) assertEquals(pair, hints(candidate) { fail("Already observed"); null })
+        assertEquals(pair, hints(invalid) { assertEquals(cell, it); calls++; "NORTHI3" })
+        assertEquals(1, calls)
+        assertEquals(pair.take(1), hints(invalid) { "NORTHI 3" })
+        assertEquals(pair.take(1), hints(invalid) { error("Unavailable") })
+        val cancelled = runCatching { hints(invalid) { throw java.util.concurrent.CancellationException() } }
+        assertTrue(cancelled.exceptionOrNull() is java.util.concurrent.CancellationException)
+        assertTrue(HybridCandidateAdapter.project(input, session, "scope", singleCard = true,
+            reviewWord = { fail("Unverified"); null }) { """{"valid":false}""" } is CandidateCropReviewAnalysis)
     }
 }
