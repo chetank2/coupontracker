@@ -68,6 +68,21 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class CandidateVerificationWorkerMixedCropTest {
+    @Test fun reviewHintOnlyWithKnownSeparatedActiveCrops() {
+        val target = CouponProcessingCandidate("s", "a", "PENDING", regionType = "CARD",
+            completeness = "COMPLETE", boundaryValidated = true, ownershipAmbiguous = false,
+            cropPixelLeft = 20, cropPixelTop = 200, cropPixelRight = 280, cropPixelBottom = 520)
+        val peer = target.copy(candidateId = "b", cropPixelTop = 10, cropPixelBottom = 189)
+        fun isolated(other: CouponProcessingCandidate) =
+            com.example.coupontracker.extraction.candidate.ReviewIdentityEvidence.separated(target, listOf(target, other))
+        org.junit.Assert.assertTrue(isolated(peer))
+        org.junit.Assert.assertFalse(isolated(peer.copy(cropPixelBottom = 200)))
+        org.junit.Assert.assertFalse(isolated(peer.copy(cropPixelBottom = 202)))
+        org.junit.Assert.assertFalse(isolated(peer.copy(layoutRevision = 1)))
+        org.junit.Assert.assertFalse(isolated(peer.copy(cropPixelBottom = null)))
+    }
+
+
     @Test fun onlyCurrentReviewOnlyGalleryGridCanDefer() = runTest {
         val sessions = io.mockk.mockk<com.example.coupontracker.data.local.CouponProcessingSessionDao>()
         val review = CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name

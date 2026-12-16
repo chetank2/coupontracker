@@ -85,7 +85,8 @@ class HybridCandidateAdapter @Inject constructor(
         prefix: String,
         owner: String,
         onAdmitted: suspend () -> Unit,
-        singleCard: Boolean = false
+        singleCard: Boolean = false,
+        separatePeers: Boolean = false
     ): CandidateCropAnalysis = withContext(Dispatchers.Default) {
         val proposal = persistedProposal(candidate, session, boundary)
         val crop = OwnedCrop.fromPersisted(bitmap, requireNotNull(session.sourceContentHash), proposal)
@@ -105,7 +106,7 @@ class HybridCandidateAdapter @Inject constructor(
         var outcome = CandidateStageTerminalOutcome.REVIEWED
         var settled = false
         val analysis = try {
-            project(result, session, prefix, reader, singleCard = singleCard, provePrice = { slot ->
+            project(result, session, prefix, reader, singleCard = singleCard, separatePeers = separatePeers, provePrice = { slot ->
                 CropOcr(context).confirmedAmount(crop.bitmap, slot)
             }, reviewWord = { cell ->
                 if (currentReader() && leases.stillOwns(verification, owner)) pipeline.reviewWord(bitmap, cell) else null
@@ -387,6 +388,7 @@ class HybridCandidateAdapter @Inject constructor(
             result: CandidateResult, session: CouponProcessingSession, prefix: String,
             reader: FieldReader = FieldReader.GEMMA_VISION,
             singleCard: Boolean = false,
+            separatePeers: Boolean = false,
             reviewWord: suspend (Rect) -> String? = { null },
             provePrice: suspend (DisputedAmount) -> OcrEvidenceRef? = { null },
             provider: CouponFieldProvider
@@ -401,7 +403,12 @@ class HybridCandidateAdapter @Inject constructor(
             val text = spans.joinToString("\n") { it.text }
             val refs = CandidateOcrSpanRefFactory.create(prefix, "primary", spans)
             val byIndex = indexed.mapIndexed { i, line -> line.index to refs[i] }.toMap()
-            val boundary = CandidateCropBoundaryValidator.validate(spans, w, h)
+            val isolatedReview = (singleCard || separatePeers) && session.layoutRevision == 0 &&
+                session.sourceType == com.example.coupontracker.domain.processing.SourceType.GALLERY.name &&
+                session.rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name &&
+                result.proposal.fieldAdmission == FieldAdmission.TRUSTED && indexed.size == result.mlkit.lines.size
+            val anchorsForValidation = if (singleCard && isolatedReview) CandidateCropBoundaryValidator.reviewAnchors(spans, w, h) else spans
+            val boundary = CandidateCropBoundaryValidator.validate(anchorsForValidation, w, h)
             val count = CandidateRepeatedSectionCounter.count(spans, w, h)
             fun refuse(reason: String, n: Int) = CandidateCropReviewAnalysis(
                 spans, text, CandidateCropBoundaryDecision.ReviewRequired(reason, n), refs, ENGINE
@@ -448,8 +455,11 @@ class HybridCandidateAdapter @Inject constructor(
             val offer = fields.description.rawValue?.takeIf { "OFFER" in ids }
             val code = fields.redeemCode.rawValue?.takeIf { "CODE" in ids }
             val printed = fields.expiry.rawValue?.takeIf { "EXPIRY" in ids }
-            val ownership = CandidateFieldOwnershipPolicy.evaluate(spans, listOfNotNull(store, offer), code, printed != null)
-            if (!ownership.primaryFieldsOwned) return refuse(CandidateCropBoundaryValidator.MIXED_CANDIDATE_CROP, count)
+            val identity = if (isolatedReview && printed != null && store == null && offer == null && code == null)
+                ReviewIdentityEvidence.find(spans) else null
+            val anchors = identity?.let { listOf(spans[it.caption].text) } ?: listOfNotNull(store, offer)
+            val ownership = CandidateFieldOwnershipPolicy.evaluate(anchorsForValidation, anchors, code, printed != null)
+            if (!ownership.primaryFieldsOwned || identity != null && !ownership.expiryOwned) return refuse(CandidateCropBoundaryValidator.MIXED_CANDIDATE_CROP, count)
             val capture = session.captureTimestamp?.let(::Date)
             val expiry = CandidateExpiryResolutionPolicy.resolve(
                 printed.orEmpty(), printed?.let { TextExtractor().extractCouponInfo(it, capture).expiryDate },
@@ -459,7 +469,11 @@ class HybridCandidateAdapter @Inject constructor(
             if (printed != null && ownership.expiryOwned) {
                 notes += ReviewReading("EXPIRY_WORDING", printed, ids.getValue("EXPIRY"))
             }
-            if (ownership.codeOwned && ownership.expiryOwned) {
+            if (identity != null) {
+                notes += ReviewReading("STORE", identity.merchant, listOf(refs[identity.caption].id))
+                notes += ReviewReading("OFFER", identity.offer.joinToString(" ") { refs[it].text },
+                    identity.offer.map { refs[it].id })
+            } else if (ownership.codeOwned && ownership.expiryOwned) {
                 val names = mapOf("store" to "STORE", "description" to "OFFER", "expiry" to "EXPIRY", "redeem_code" to "CODE")
                 val format = when (reader) {
                     FieldReader.GEMMA_VISION, FieldReader.SELECTED_VISION -> FieldReply.JSON

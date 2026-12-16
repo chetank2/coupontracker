@@ -8,6 +8,20 @@ here. Dynamic memory should capture dated fixes, commit summaries, device/logcat
 observations, failed approaches, regression tests added, installed APK evidence,
 known current bugs, and open follow-ups.
 
+## 2026-12-16 · Initial Gallery review on unfamiliar layouts
+
+- Files changed — CandidateLayoutProposalEngine, ReviewCouponSurfaceProposer, MeasuredReviewGridProposer, CandidateCropBoundaryValidator, HybridCandidateAdapter, ReviewIdentityEvidence, CandidateVerificationWorker, targeted tests and unfamiliar-coupon-review revision 8.
+- Why and incident/failure — Of 24 complete coupons on 23 development screenshots, 12 failed before the user could review. The original Moto diagnostic used a separate database.
+- First loss — Nine lacked measured IDs, two reached ownership with expiry alone and one had two apparent bundles.
+- Root cause — Flat offer surfaces and grid captions lacked a dedicated closure and role check. OCR joined a rating to the merchant or confused a logo with a currency symbol. Repeated bundle generation then split ownership.
+- What it solves and how it works — Anchor matching can exclude a letter-only currency-like logo beside an independently repeated merchant while retaining raw OCR. The trusted crop alone supplies rating-caption and award hints, even beside separated padded crops. The new layout route measures closed redemption and date panels or repeated captioned contours before one-shot model selection. Re-measure and require exact positive decisions. Do not change mutation, worker ownership or absence policy.
+- Why the previous process missed it — Aggregate review counts hid missing records and the shared mixed-crop reason obscured the specific veto.
+- Prevention added — Test clipped peers, touching or unknown footprints, ambiguous captions, crossing actions and missing dates. Compare the measured-ID count, selections, crop-local ownership, persisted records and replay identities separately.
+- How good it is — Good for bounded development cases. In scratch Android diagnostics on nine prior misses, three field cases reached review and nine surfaces were measured before model selection. No saves or live model results are implied.
+- Tests/evidence — Focused Robolectric checks, full Java 17 debug unit suite, both APK assemblies, pipeline invariants, spacing and whitespace checks. First incremental checks found stale adapter bytecode and a changed measured diagnostic count. Restore the diagnostic distinction and verify from a fresh compile.
+- Remaining risk and prevention gap — Low-contrast, compressed or ambiguous layouts can still fail. Missing currency and uncertain characters require review. No fresh holdout proof.
+- Follow-up — Run the original 23 through real Gallery and model checks, verify the owner's Vault after restart, and keep simulated answers separate. Never include user images or raw codes in logs committed to source control.
+
 ## 2026-07-01: Static Architecture Scanner Boundary
 
 Files changed:

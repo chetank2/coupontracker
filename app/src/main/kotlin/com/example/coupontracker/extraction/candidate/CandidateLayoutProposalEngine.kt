@@ -693,12 +693,23 @@ class CandidateLayoutProposalEngine @Inject constructor(
             diagnostics += "review_measured=${b.left},${b.top},${b.right},${b.bottom}"
             diagnostics += "review_anchors=" + ClosedCouponContourProposer.anchorFlags(ocrSpans, b)
         }
-        val adjudicationProposals = if (recovered != null) {
+        // Only a would-skip Gallery review can replace a single unowned card or sentinel.
+        val independent = if (reviewSurfaces && recovered == null && unowned && grid == null &&
+            measuredProposals.isEmpty() && prior.isEmpty() && primary.size <= 1 &&
+            primary.all { it.regionType == CandidateRegionType.FULL_IMAGE_SENTINEL ||
+                it.regionType == CandidateRegionType.CARD && it.ownershipAmbiguous && !it.boundaryValidated }
+        ) MeasuredReviewGridProposer.measure(context).takeIf {
+            it.size <= MAX_GEMMA_ADJUDICATION_PROPOSALS
+        }.orEmpty() else emptyList()
+        val adjudicationProposals = if (independent.isNotEmpty()) {
+            corroboratedCouponIds += independent.map { it.candidateId }
+            independent.toGemmaAdjudicationProposals(bitmap.width, bitmap.height)
+        } else if (recovered != null) {
             corroboratedCouponIds += recovered.candidateId
             listOf(recovered).toGemmaAdjudicationProposals(bitmap.width, bitmap.height)
         } else corroboratedProposals.ifEmpty { measuredProposals }
-        diagnostics += "vlm_measured=${if (recovered == null) measuredProposals.size else adjudicationProposals.size}"
-        diagnostics += "vlm_corroborated=${if (recovered == null) corroboratedProposals.size else adjudicationProposals.size}"
+        diagnostics += "vlm_measured=${if (recovered == null && independent.isEmpty()) measuredProposals.size else adjudicationProposals.size}"
+        diagnostics += "vlm_corroborated=${if (recovered == null && independent.isEmpty()) corroboratedProposals.size else adjudicationProposals.size}"
         val route = LayoutGemmaRoutePolicy.decide(
             LayoutGemmaRouteInput(
                 layoutResolved = false,
@@ -712,7 +723,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         val skipReason = when {
             choice?.custom == true && !reviewOnly -> "CUSTOM_VISION_REQUIRES_REVIEW"
             route != LayoutGemmaRoute.CLASSIFY_MEASURED_IDS -> "NO_MEASURED_CANDIDATES"
-            recovered == null && unowned -> "NO_CORROBORATED_MEASURED_ROLE"
+            recovered == null && independent.isEmpty() && unowned -> "NO_CORROBORATED_MEASURED_ROLE"
             else -> null
         }
         if (skipReason != null) {
@@ -786,6 +797,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
         var gemmaLatencyMs = 0L
         var gemmaProducedResult = false
         var reservationSettled = false
+        var independentlyRechecked = false
         var supportedRecoveryIds = emptySet<String>()
         val finalRegions = try {
             runCatching {
@@ -840,6 +852,24 @@ class CandidateLayoutProposalEngine @Inject constructor(
                         val result = if (separate == null) confirmed else fused + confirmed
                         val selected = CandidateSelectionPolicy.decide(result).singleOrNull { it.selected }
                         return@runCatching if (selected?.candidateId == recovered.candidateId) result else fused
+                    }
+                    if (independent.isNotEmpty()) {
+                        val decisions = adjudication.proposals
+                        if (!gemmaInferenceStarted || decisions.size != adjudicationProposals.size ||
+                            decisions.map { it.proposalId }.toSet() != adjudicationProposals.map { it.proposalId }.toSet() ||
+                            independent != MeasuredReviewGridProposer.measure(context)) return@runCatching fused
+                        val confirmed = ProposalAdjudicationPolicy.apply(
+                            independent, adjudicationProposals, adjudication, corroboratedCouponIds
+                        )
+                        val positives = decisions.filter {
+                            it.visualRole == VisualRole.COUPON && it.completeness == CandidateCompleteness.COMPLETE
+                        }.map { decision -> adjudicationProposals.single { it.proposalId == decision.proposalId }.candidateId }
+                        if (positives.isEmpty()) return@runCatching fused
+                        independentlyRechecked = true
+                        return@runCatching confirmed.map {
+                            if (it.candidateId in positives) it
+                            else it.copy(boundaryValidated = false, ownershipAmbiguous = true)
+                        }
                     }
                     val proposalById = adjudicationProposals.associateBy { it.proposalId }
                     if (recovering) {
@@ -942,7 +972,7 @@ class CandidateLayoutProposalEngine @Inject constructor(
                 failureCode = gemmaFailure.layoutFailureCode()
             )
         }
-        val regions = if (recovering && gemmaDiagnostic.outcome == VisualDiagnosticOutcome.SUCCESS_WITH_RESULT) {
+        val regions = if (recovering && !independentlyRechecked && gemmaDiagnostic.outcome == VisualDiagnosticOutcome.SUCCESS_WITH_RESULT) {
             val selectable = CandidateSelectionPolicy.decide(finalRegions).filter { it.selected }
                 .mapTo(mutableSetOf()) { it.candidateId }
             val closed = recheckIsolatedClosure(

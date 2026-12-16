@@ -101,3 +101,17 @@
 **Acceptance and remaining risk.** Verify external provider call counts across modes, same-cell alternatives, missing geometry, reader failures, stale or foreign evidence, unusable lines, disputed prices and useful requests. Run focused adapter and harness checks, Java 17 full host tests, app and instrumentation assemblies, candidate invariants and whitespace. Local OCR may still be wrong. Host call counts do not measure device latency.
 
 **Delivery and containment.** Local only on codex/gemma-layout-performance from b0dea37589403ca07d10ab63536643a3d6facbd3. Revert this scoped change to restore the prior order. Independent exact-commit checks follow. No phone, broad corpus, remote or release.
+
+## Revision 8 · Gallery layout and identity recovery · 16 December 2026
+
+**HIGH risk.** The Moto owner requested recovery of nine missed coupons and three field validation failures. On the previous 23 development screenshots, twelve of 24 complete coupons reached a saved record after simulated review. Users need real reviewed records in Active or History according to expiry.
+
+Only on otherwise unowned initial Gallery review may a new measurement identify a complete closed offer and redemption panel with adjacent attributable expiry or independently closed tiles with contained captions. Reject clipping, peer contamination and uncertain attribution. The one-shot vision reader must classify stable measured IDs. Recheck geometry before accepting any selection. Empty, malformed, disabled and unavailable model results retain review exclusions. Never infer coordinates or fields from the layout response.
+
+On a trusted isolated crop, require a single offer and merchant cluster before associating an orphan expiry. Preserve uncertain text as review suggestions. Reclassify an apparent second offer only when its non-offer role and location are independently demonstrated. Never infer absence from missing OCR. Keep true mixed bundles refused, save gates closed and schema unchanged.
+
+**Verification.** Exercise role and geometry negatives, host tests, builds and invariants. Check the same 23 originals on the Moto including two zero-write controls. Report prefill, review choices, corrections, misses, restart readback and duplicate prevention separately. Owner saves require explicit UI review. Simulated answers are separate evidence.
+
+**Containment.** Local codex/gemma-layout-performance from 969283942fc91bfb5bb996603a9773bef4fd7d72. Revert the scoped commit for rollback. No publication.
+
+**Peer-proof amendment.** The worker reads active candidates for the same revision. Keep the existing single-card flag separate. The new identity hints may operate on a trusted card when every peer has a known padded footprint with a positive gap and the target alone supplies its offer and corroborated merchant. Peer text and rejected footer fragments cannot contribute.

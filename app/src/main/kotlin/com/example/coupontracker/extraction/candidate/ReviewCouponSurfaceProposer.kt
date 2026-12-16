@@ -40,6 +40,81 @@ internal object ReviewCouponSurfaceProposer {
     private fun PixelBounds.rows(lines: List<BoundedOcrLine>) =
         lines.filter { rect().contains(it.bounds.centerX(), it.bounds.centerY()) }
 
+    /** Two aligned interior controls locate a search. Re-measure the enclosing flat
+     * surface and require a separately closed, immediately adjacent date panel. */
+    internal fun redemptionPanel(
+        context: ProposalContext, cells: List<PixelBounds>, pixels: IntArray, step: Int
+    ): PixelBounds? {
+        val rows = ClosedCouponContourProposer.anchorRows(context.globalOcrSpans)
+        val width = context.bitmap.width
+        val viewport = context.contentViewport
+        fun close(a: Int, b: Int) = abs(a - b) <= 2 * step
+        val controls = cells.mapNotNull { first ->
+            val row = first.rows(rows).singleOrNull() ?: return@mapNotNull null
+            if (!first.owns(row) || row.text.trim().equals("copy", true) || !Regex("""(?i)\bcopy\b""").containsMatchIn(row.text)) return@mapNotNull null
+            val actionBox = cells.singleOrNull {
+                it.top > first.bottom && it.top - first.bottom <= first.height &&
+                    close(it.left, first.left) && close(it.right, first.right) &&
+                    it.rows(rows).singleOrNull()?.let { line ->
+                        it.owns(line) && (line.isAction() || action.matches(line.text))
+                    } == true
+            } ?: return@mapNotNull null
+            first to actionBox
+        }
+        val (token, button) = controls.singleOrNull() ?: return null
+        val footer = cells.singleOrNull {
+            it.top > button.bottom && it.top - button.bottom <= button.height &&
+                it.left < button.left && it.right > button.right
+        } ?: return null
+        val footerRows = footer.rows(rows)
+        val date = footerRows.firstOrNull() ?: return null
+        if (!footer.owns(date) || !Regex("""(?i)\b\d{1,2}\s+\p{L}+\s*[,]?\s+\d{4}\b""").containsMatchIn(date.text) ||
+            footerRows.any { it.isAction() || code.containsMatchIn(it.text) || it.isOffer() }) return null
+
+        // Measure both outer rails from a blank line immediately between controls.
+        val gap = (token.bottom + button.top) / 2
+        val fill = pixels[gap * width + button.left]
+        var left = button.left
+        var right = button.right
+        while (left > viewport.left && pixels[gap * width + left - 1] == fill) left--
+        while (right < viewport.right && pixels[gap * width + right] == fill) right++
+        if (!close(left, footer.left) || !close(right, footer.right) ||
+            left <= viewport.left || right >= viewport.right) return null
+        fun rail(y: Int) = pixels[y * width + left] == fill && pixels[y * width + right - 1] == fill &&
+            pixels[y * width + left - 1] != fill && pixels[y * width + right] != fill
+        fun flat(y: Int) = (left until right).count { pixels[y * width + it] == fill } > (right - left) / 2
+        var top = gap
+        var bottom = gap
+        while (top > viewport.top && rail(top - 1)) top--
+        while (bottom < footer.top && rail(bottom)) bottom++
+        if (top >= token.top || bottom <= button.bottom) return null
+        while (top > viewport.top && flat(top - 1)) top--
+        while (bottom < footer.top && flat(bottom)) bottom++
+        if (top <= viewport.top || bottom >= footer.top || footer.top - bottom > token.height) return null
+        // Weak shadows can disappear after resampling. Require an exact rail run and both
+        // horizontal transitions on the original pixels, with a clean gap between panels.
+        var start = date.bounds.centerY()
+        var end = start
+        fun outer(y: Int) = pixels[y * width + left] != pixels[y * width + left - 1] &&
+            pixels[y * width + right - 1] != pixels[y * width + right]
+        while (start > bottom && outer(start - 1)) start--
+        while (end < viewport.bottom && outer(end)) end++
+        while (start > bottom && flat(start - 1)) start--
+        while (end < viewport.bottom && flat(end)) end++
+        if (start <= bottom || end >= viewport.bottom || start >= end ||
+            start > date.bounds.top || end < footerRows.last().bounds.bottom) return null
+        val box = PixelBounds(left, top, right, end)
+        val inside = box.rows(rows)
+        if (inside.any { !box.owns(it) || it.bounds.top >= button.bottom && it.bounds.top < footer.top }) return null
+        val title = inside.filter { it.bounds.bottom < token.top }
+        if (title.isEmpty() || title.any { it.isAction() || excludes.containsMatchIn(it.text) ||
+                code.containsMatchIn(it.text) } || title.none { it.isOffer() || it.text.any(Char::isDigit) }) return null
+        if (title.zipWithNext().any { (a, b) -> b.bounds.top - a.bounds.bottom > a.bounds.height() + b.bounds.height() })
+            return null
+        if (rows.any { it !in inside && (it.isAction() || code.containsMatchIn(it.text)) }) return null
+        return box.takeUnless { it.isNearFullImage(width, context.bitmap.height) }
+    }
+
     fun propose(context: ProposalContext, previous: FusedCandidateRegion?): FusedCandidateRegion? {
         val bitmap = context.bitmap
         val w = bitmap.width

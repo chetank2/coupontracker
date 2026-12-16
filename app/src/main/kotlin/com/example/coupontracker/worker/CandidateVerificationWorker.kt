@@ -241,11 +241,14 @@ class CandidateVerificationWorker @AssistedInject constructor(
                         applicationContext.filesDir, sessionId, candidate.layoutRevision, cropUri
                     )
                     require(file != null && file.extension == "png" && file.name.startsWith("$candidateId-"))
+                    val active = candidateDao.getForRevision(sessionId, candidate.layoutRevision)
+                        .filter { it.supersededByCandidateId == null }
                     cropExtractionService.hybrid.analyze(
                         bitmap, candidate, session, edge, cropSpanIdPrefix, ownerId, onAdmitted,
                         singleCard = candidate.regionType == CandidateRegionType.CARD.name &&
-                            candidateDao.getForRevision(sessionId, candidate.layoutRevision)
-                                .singleOrNull { it.supersededByCandidateId == null } == candidate
+                            active.singleOrNull() == candidate,
+                        separatePeers = com.example.coupontracker.extraction.candidate.ReviewIdentityEvidence
+                            .separated(candidate, active)
                     )
                 } else {
                     cropExtractionService.analyze(
