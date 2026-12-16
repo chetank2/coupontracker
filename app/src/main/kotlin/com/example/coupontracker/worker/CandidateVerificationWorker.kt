@@ -242,7 +242,10 @@ class CandidateVerificationWorker @AssistedInject constructor(
                     )
                     require(file != null && file.extension == "png" && file.name.startsWith("$candidateId-"))
                     cropExtractionService.hybrid.analyze(
-                        bitmap, candidate, session, edge, cropSpanIdPrefix, ownerId, onAdmitted
+                        bitmap, candidate, session, edge, cropSpanIdPrefix, ownerId, onAdmitted,
+                        singleCard = candidate.regionType == CandidateRegionType.CARD.name &&
+                            candidateDao.getForRevision(sessionId, candidate.layoutRevision)
+                                .singleOrNull { it.supersededByCandidateId == null } == candidate
                     )
                 } else {
                     cropExtractionService.analyze(

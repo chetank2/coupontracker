@@ -506,4 +506,21 @@ class CandidateFieldReviewPolicyTest {
         status = status,
         reason = reason
     )
+
+    @Test fun pairedIdentityPointersAreSuggestionsOnly() {
+        val review = CandidateFieldReviewPolicy.derive(listOf(
+            row("RAW_CROP_OCR", "Luna\nTravel kit\nFree shipping"),
+            row("STORE", "Luna", status = "REJECTED", strategy = "GEMMA_OCR_POINTER", reason = "CONFIRM_CROP_READING"),
+            row("OFFER", "Travel kit Free shipping", status = "REJECTED", strategy = "GEMMA_OCR_POINTER",
+                reason = "CONFIRM_CROP_READING")
+        ))
+        assertEquals("Luna", review.store.suggestion)
+        assertEquals("Travel kit Free shipping", review.offer.suggestion)
+        for (field in listOf(review.store, review.offer)) {
+            assertNull(field.prefill)
+            assertEquals(FieldReviewLabel.CHECK_THIS, field.label)
+        }
+        assertEquals(CandidateCodeReviewClass.Unreadable, review.codeClass)
+        assertFalse(review.expiryNotVisible)
+    }
 }

@@ -18,6 +18,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -42,6 +43,8 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.coupontracker.R
+import com.example.coupontracker.domain.usecase.CandidateFieldReview
+import com.example.coupontracker.domain.usecase.FieldReviewLabel
 import com.example.coupontracker.domain.usecase.CandidateReviewFields
 import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
 import com.example.coupontracker.ui.screen.hint
@@ -77,7 +80,8 @@ fun UnifiedCouponForm(
     modifier: Modifier = Modifier,
     extraContentBeforeActions: (@Composable ColumnScope.() -> Unit)? = null,
     reviewFields: CandidateReviewFields? = null,
-    descriptionSupport: (@Composable ColumnScope.() -> Unit)? = null,
+    onUseStoreReading: ((String) -> Unit)? = null,
+    onUseOfferReading: ((String) -> Unit)? = null,
     suggestedCode: String? = null,
     codeInputModifier: Modifier = Modifier,
     codeActions: (@Composable () -> Unit)? = null,
@@ -111,11 +115,11 @@ fun UnifiedCouponForm(
                 onValueChange = onStoreNameChange,
                 label = if (stackedFields) stringResource(R.string.ticket_wallet_form_store) else "Store name",
                 labelHint = reviewFields?.store?.hint(storeName),
-                placeholder = reviewFields?.store?.suggestion?.let { "Suggestion: $it" }
-                    ?: if (stackedFields) stringResource(R.string.ticket_wallet_form_store_placeholder) else null,
+                placeholder = if (stackedFields) stringResource(R.string.ticket_wallet_form_store_placeholder) else null,
                 modifier = Modifier.fillMaxWidth(),
                 contained = stackedFields,
             )
+            ReadingAction(reviewFields?.store, storeName, isSaving, onUseStoreReading)
             BrandTextField(
                 value = description,
                 onValueChange = onDescriptionChange,
@@ -127,7 +131,7 @@ fun UnifiedCouponForm(
                 singleLine = false,
                 contained = stackedFields,
             )
-            descriptionSupport?.invoke(this)
+            ReadingAction(reviewFields?.offer, description, isSaving, onUseOfferReading)
         }
 
         CouponFormSection(title = stringResource(R.string.ticket_wallet_form_redemption_section), panel = reviewContent == null && !stackedFields) {
@@ -391,4 +395,15 @@ private fun CouponFormSection(title: String, panel: Boolean, content: @Composabl
             content()
         }
     }
+}
+
+@Composable
+private fun ReadingAction(field: CandidateFieldReview?, text: String, saving: Boolean, use: ((String) -> Unit)?) {
+    if (field?.label != FieldReviewLabel.CHECK_THIS || text.isNotEmpty() || saving || use == null) return
+    val reading = field.suggestion?.takeIf { it.isNotBlank() } ?: return
+    FilterChip(
+        selected = false,
+        onClick = { use(reading) },
+        label = { Text("Use reading · $reading") }
+    )
 }

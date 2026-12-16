@@ -21,7 +21,6 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
@@ -129,6 +128,10 @@ fun CouponFormScreen(
         val live = viewModel.uiState.value
         return currentId == live.candidateId && session == live.candidateSessionId &&
             (reviewFields == null || reviewFields == live.reviewFields)
+    }
+    fun canUseReading(): Boolean {
+        val live = viewModel.uiState.value
+        return reviewFields != null && stillCurrent() && !live.isSaving && live.candidateStage == CandidateFormStage.REVIEW
     }
     var expiryDateString by remember(currentId, info) { mutableStateOf(initialExpiry) }
     var pickerConfirmed by remember(currentId, info) { mutableStateOf(false) }
@@ -400,15 +403,8 @@ fun CouponFormScreen(
                         null
                     },
                     reviewFields = reviewFields,
-                    descriptionSupport = reviewFields?.offer?.suggestion?.takeIf { description.isEmpty() }?.let { reading ->
-                        {
-                            FilterChip(
-                                selected = false,
-                                onClick = { if (description.isEmpty()) description = reading },
-                                label = { Text("Use reading · $reading") }
-                            )
-                        }
-                    },
+                    onUseStoreReading = { if (canUseReading() && storeName.isEmpty()) storeName = it },
+                    onUseOfferReading = { if (canUseReading() && description.isEmpty()) description = it },
                     suggestedCode = draft.pending,
                     codeInputModifier = Modifier.focusRequester(codeFocus),
                     codeActions = draft.pending?.let {

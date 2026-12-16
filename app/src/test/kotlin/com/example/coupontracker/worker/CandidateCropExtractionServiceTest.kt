@@ -1,6 +1,8 @@
 package com.example.coupontracker.worker
 
 import android.graphics.Rect
+import com.example.coupontracker.extraction.candidate.FieldReader
+import com.example.coupontracker.extraction.candidate.ReviewReading
 import androidx.test.core.app.ApplicationProvider
 import com.example.couponprototype.CropOcr
 import io.mockk.mockkConstructor
@@ -867,5 +869,23 @@ class CandidateCropExtractionServiceTest {
         assertEquals("[\"session-candidate-crop-alt-1\"]", store.ocrSpanIdsJson)
         assertFalse(store.ocrSpanIdsJson.contains("alt-0"))
         assertEquals("VLM_SPAN_ROLE", store.extractionStrategy)
+    }
+
+    @Test fun identityReadingsLeaveOnlyTheRawCropAccepted() {
+        val spans = listOf("Luna", "Travel kit", "Free shipping").mapIndexed { i, text ->
+            OcrTextSpan(text, Rect(8, 50*i, 150, 50*i+30), 0.9f)
+        }
+        val ids = spans.indices.map { "local-$it" }
+        val rows = service.buildEvidence("s", "c", spans.joinToString("\n") { it.text }, null, null,
+            null, Coupon.CodeState.UNKNOWN, null, "IMPORT_TIME_LOW", 0.1, spans, 200, 200, 100L,
+            ocrSpanIds = ids, reviewReadings = listOf(
+                ReviewReading("STORE", "Luna", ids.take(1), FieldReader.GEMMA_VISION),
+                ReviewReading("OFFER", "Travel kit Free shipping", ids.drop(1), FieldReader.GEMMA_VISION)
+            ))
+        assertEquals("RAW_CROP_OCR", rows.single { it.status == "ACCEPTED" }.fieldType)
+        val hints = rows.filter { it.reason == "CONFIRM_CROP_READING" }
+        assertEquals(listOf("STORE", "OFFER"), hints.map { it.fieldType })
+        assertTrue(hints.all { it.status == "REJECTED" && it.extractionStrategy == "GEMMA_OCR_POINTER" })
+        assertTrue(ids.drop(1).all { it in hints.last().ocrSpanIdsJson })
     }
 }

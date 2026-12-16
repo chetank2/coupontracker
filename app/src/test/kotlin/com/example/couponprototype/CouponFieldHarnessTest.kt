@@ -216,4 +216,21 @@ class CouponFieldHarnessTest {
             assertTrue(CouponFieldHarness.suggest(blocked, FieldReply.OFFER_LINE) { error("Unsafe offer") }.isEmpty())
         }
     }
+
+    @Test fun identityJsonUsesOnlyOriginalIndicesAndPreservesCancellation() = runTest {
+        val primary = OcrRead("mlkit", listOf(OcrLine("Luna", bounds), OcrLine("Metadata", bounds),
+            OcrLine("Free delivery", Rect(1, 80, 110, 98))))
+        val input = row.copy(mlkit = primary, diagnostics = row.diagnostics.copy(description = open))
+        suspend fun ask(provider: CouponFieldProvider) =
+            CouponFieldHarness.identity(input, listOf(0, 2), provider)
+        val reply = """{"store":["a:0"],"description":["a:2"]}"""
+        assertEquals(mapOf("store" to listOf(0), "description" to listOf(2)), ask {
+            assertFalse(it.prompt.contains("Metadata") || it.prompt.contains("a:1"))
+            reply
+        })
+        for (bad in listOf(reply.replace("a:2","a:1"), reply.replace("a:2","a:0"),
+            reply.replace("a:0", "fiction"), "{}", null)) assertTrue(ask { bad }.isEmpty())
+        assertTrue(ask { error("denied") }.isEmpty())
+        assertTrue(runCatching { ask { throw CancellationException() } }.exceptionOrNull() is CancellationException)
+    }
 }

@@ -40,6 +40,8 @@ import com.example.coupontracker.domain.processing.CandidateCompleteness
 import com.example.coupontracker.domain.processing.CandidatePipelineMode
 import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
 import com.example.coupontracker.domain.processing.CandidateRegionType
+import com.example.coupontracker.extraction.quality.CouponFieldNoise
+import com.example.coupontracker.util.StoreCandidateValidator
 import com.example.coupontracker.extraction.rules.CouponInfo
 import com.example.coupontracker.extraction.rules.TextExtractor
 import com.example.coupontracker.llm.gemma.GemmaVisionControl
@@ -75,7 +77,8 @@ class HybridCandidateAdapter @Inject constructor(
         boundary: CouponCandidateBoundaryEvidence,
         prefix: String,
         owner: String,
-        onAdmitted: suspend () -> Unit
+        onAdmitted: suspend () -> Unit,
+        singleCard: Boolean = false
     ): CandidateCropAnalysis = withContext(Dispatchers.Default) {
         val proposal = persistedProposal(candidate, session, boundary)
         val crop = OwnedCrop.fromPersisted(bitmap, requireNotNull(session.sourceContentHash), proposal)
@@ -94,7 +97,7 @@ class HybridCandidateAdapter @Inject constructor(
         var outcome = CandidateStageTerminalOutcome.REVIEWED
         var settled = false
         val analysis = try {
-            project(result, session, prefix, reader, provePrice = { slot ->
+            project(result, session, prefix, reader, singleCard = singleCard, provePrice = { slot ->
                 CropOcr(context).confirmedAmount(crop.bitmap, slot)
             }) { request ->
                 if (!currentReader()) return@project null
@@ -145,6 +148,12 @@ class HybridCandidateAdapter @Inject constructor(
         }
         if (analysis !is CandidateCropReadyAnalysis) return@withContext analysis
         val keep = settled && outcome == CandidateStageTerminalOutcome.SUCCEEDED && currentReader()
+        if (!keep && result.reviewCandidate() == null) {
+            return@withContext CandidateCropReviewAnalysis(
+                analysis.spans, analysis.cropOcr, CandidateCropBoundaryDecision.ReviewRequired("NO_CROP_IDENTITY", 1),
+                analysis.spanRefs, analysis.ocrEngineIdentity
+            )
+        }
         analysis.copy(
             reviewReadings = if (keep) analysis.reviewReadings else analysis.reviewReadings.filter { it.reader == null },
             customVision = custom == null && choice?.custom == true && reserved == true
@@ -241,9 +250,65 @@ class HybridCandidateAdapter @Inject constructor(
                 admissionBasis = AdmissionBasis.valueOf(proof.getString("basis")))
         }
 
+        private val redemption = Regex("""(?i)^(?:redeem|claim)(?:\s+now)?$""")
+        private val unsafeRow = Regex("""(?i)\b(?:enter|input|paste|password|otp|terms|conditions|login|phone|email)\b|https?://""")
+        private val words = Regex("""\s+""")
+
+        /** A separate code row and action corroborate the card, never the code's value. */
+        private fun identityBlock(result: CandidateResult): List<Int>? {
+            val rows = result.mlkit.lines
+            val d = result.diagnostics
+            if (result.proposal.admissionBasis != AdmissionBasis.SURFACE_CLOSURE_VERIFIED ||
+                result.proposal.source != SOURCE || CouponFieldHarness.disputedPrice(d.description) ||
+                rows.any { it.text.isBlank() || it.text.any(Char::isISOControl) || unsafeRow.containsMatchIn(it.text) }
+            ) return null
+            val text = rows.map { it.text.trim() }
+            if (!redemption.matches(text.lastOrNull() ?: return null) ||
+                text.dropLast(1).any { redemption.matches(it) || CouponOcrRoleClassifier.redemptionAction(it) != null }
+            ) return null
+            // An adjacent icon may be read as a separate glyph on the same line.
+            fun tokens(i: Int) = text[i].split(words).filter { CouponOcrRoleClassifier.isStandaloneCodeToken(it.uppercase()) }
+            val code = text.indices.singleOrNull { tokens(it).isNotEmpty() } ?: return null
+            val token = tokens(code).singleOrNull() ?: return null
+            val codeRow = text[code].split(words)
+            if (codeRow.first() != token || codeRow.size > 2 ||
+                codeRow.size == 2 && codeRow.last().length != 1
+            ) return null
+            val expiry = text.indices.filter { CouponFieldNoise.containsExpiryBadgeLanguage(text[it]) }
+            if (expiry.size > 1) return null
+            fun matches(field: FieldDiagnostic, index: Int?, value: String?): Boolean {
+                if (field.state != FieldDiagnosticState.SUPPORTED) return true
+                val ref = field.evidence.singleOrNull { it.kind == OcrEvidenceKind.MLKIT_LINE } ?: return false
+                return index != null && ref.lineIndex == index && ref.bounds == rows[index].bounds &&
+                    field.value == value && (ref.text == value || ref.text == rows[index].text)
+            }
+            val date = expiry.singleOrNull()
+            if (!matches(d.redeemCode, code, token) || !matches(d.expiry, date, date?.let(text::get))) return null
+            val block = (0 until text.lastIndex).filter { it != code && it !in expiry }
+            if (block.size < 2 || block.last() >= code) return null
+            val merchant = text[block.first()]
+            if (merchant.any(Char::isDigit) || !StoreCandidateValidator.isAcceptable(merchant) ||
+                CouponOcrRoleClassifier.hasCandidateOffer(merchant) ||
+                block.any { CouponOcrRoleClassifier.isOfferExcluded(text[it]) || text[it].count(Char::isLetter) < 2 } ||
+                block.map { text[it].lowercase() }.distinct().size != block.size ||
+                block.count { CouponOcrRoleClassifier.hasCandidateOffer(text[it]) } > 1
+            ) return null
+            val offer = block.drop(1)
+            if (offer.last() - offer.first() + 1 != offer.size ||
+                offer.joinToString(" ") { text[it] }.split(words).size < 2) return null
+            if (rows.zipWithNext().any { (first, next) -> first.bounds.bottom > next.bounds.top }) return null
+            if (offer.zipWithNext().any { (i, j) ->
+                    val a = rows[i].bounds
+                    val b = rows[j].bounds
+                    a.left >= b.right || a.right <= b.left
+                }) return null
+            return block
+        }
+
         internal suspend fun project(
             result: CandidateResult, session: CouponProcessingSession, prefix: String,
             reader: FieldReader = FieldReader.GEMMA_VISION,
+            singleCard: Boolean = false,
             provePrice: suspend (DisputedAmount) -> OcrEvidenceRef? = { null },
             provider: CouponFieldProvider
         ): CandidateCropAnalysis {
@@ -264,7 +329,29 @@ class HybridCandidateAdapter @Inject constructor(
             )
             if (boundary is CandidateCropBoundaryDecision.ReviewRequired) return refuse(boundary.reason, boundary.bundleCount)
             if (count > 1) return refuse(CandidateCropBoundaryValidator.MIXED_CANDIDATE_CROP, count)
-            val row = result.reviewCandidate() ?: return refuse("NO_CROP_IDENTITY", count)
+            val row = result.reviewCandidate()
+            if (row == null) {
+                fun unavailable() = refuse("NO_CROP_IDENTITY", count)
+                if (!singleCard || session.rolloutMode != CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name ||
+                    indexed.size != result.mlkit.lines.size ||
+                    reader != FieldReader.GEMMA_VISION && reader != FieldReader.SELECTED_VISION
+                ) return unavailable()
+                val block = identityBlock(result) ?: return unavailable()
+                val picks = CouponFieldHarness.identity(result, block, provider)
+                if (picks.isEmpty()) return unavailable()
+                val hints = picks.map { (role, indices) ->
+                    val selected = indices.map { byIndex.getValue(it) }
+                    ReviewReading(if (role == "store") "STORE" else "OFFER",
+                        selected.joinToString(" ") { it.text }, selected.map { it.id }, reader)
+                }
+                return CandidateCropReadyAnalysis(
+                    spans, text, boundary as CandidateCropBoundaryDecision.Clean, CouponInfo(),
+                    noCodeGrounded = false, code = null, codeSupported = false, storeSupported = false,
+                    offerText = "", offerSupported = false, relativeExpiry = false, expirySupported = false,
+                    visualStateRequired = false, visualVerification = null, ocrSpanIdPrefix = prefix,
+                    ocrSpanIds = refs.map { it.id }, spanRefs = refs, ocrEngineIdentity = ENGINE, reviewReadings = hints
+                )
+            }
             val fields = row.fields
             val d = result.diagnostics
             fun refsFor(diag: FieldDiagnostic) = diag.evidence.filter { it.kind == OcrEvidenceKind.MLKIT_LINE }

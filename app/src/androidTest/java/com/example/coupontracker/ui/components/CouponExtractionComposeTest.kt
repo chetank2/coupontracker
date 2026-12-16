@@ -28,6 +28,11 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
+import com.example.coupontracker.domain.usecase.CandidateCodeReviewClass
+import com.example.coupontracker.domain.usecase.CandidateFieldReview
+import com.example.coupontracker.domain.usecase.CandidateReviewFields
+import com.example.coupontracker.domain.usecase.FieldReviewLabel
+import com.example.coupontracker.domain.usecase.ReviewField
 import com.example.coupontracker.ui.home.CandidateSessionCard
 import com.example.coupontracker.ui.home.CandidateSessionUiModel
 import com.example.coupontracker.ui.home.ProcessingHomePolicy
@@ -59,6 +64,58 @@ class CouponExtractionComposeTest {
             }
         }
         return image
+    }
+
+    @Test fun editableStoreAndOfferReadingsRequireExplicitTaps() {
+        val offer = "Weekend travel essentials with complimentary delivery on the entire collection"
+        fun suggestion(role: ReviewField, value: String? = null) =
+            CandidateFieldReview(role, FieldReviewLabel.CHECK_THIS, null, "CONFIRM_CROP_READING", value)
+        val hints = CandidateReviewFields(
+            suggestion(ReviewField.STORE, "Luna"), suggestion(ReviewField.OFFER, offer),
+            suggestion(ReviewField.EXPIRY), suggestion(ReviewField.CODE), CandidateCodeReviewClass.Unreadable, false
+        )
+        var fields by mutableStateOf<CandidateReviewFields?>(null)
+        var saving by mutableStateOf(false)
+        var store by mutableStateOf("")
+        var description by mutableStateOf("")
+        compose.setContent {
+            CouponTrackerTheme {
+                UnifiedCouponForm(
+                    store, { store = it }, description, { description = it }, "", {}, "", {}, "", {},
+                    null, { error("A reading must never save") }, isSaving = saving, reviewFields = fields,
+                    onUseStoreReading = { store = it }, onUseOfferReading = { description = it },
+                    stackedFields = true, modifier = Modifier.width(280.dp)
+                )
+            }
+        }
+        val storeAction = compose.onNodeWithText("Use reading · Luna")
+        val offerAction = compose.onNodeWithText("Use reading · $offer")
+        storeAction.assertDoesNotExist()
+        compose.runOnIdle {
+            fields = hints
+            saving = true
+        }
+        offerAction.assertDoesNotExist()
+        compose.runOnIdle {
+            saving = false
+            store = "Typed"
+        }
+        storeAction.assertDoesNotExist()
+        offerAction.performScrollTo().performClick()
+        compose.runOnIdle {
+            assertEquals("Typed", store)
+            assertEquals(offer, description)
+            store = ""
+        }
+        offerAction.assertDoesNotExist()
+        storeAction.performScrollTo().performClick()
+        storeAction.assertDoesNotExist()
+        compose.runOnIdle {
+            assertEquals("Luna", store)
+            store = ""
+            fields = hints.copy(store = hints.store.copy(label = FieldReviewLabel.STRONG_MATCH))
+        }
+        storeAction.assertDoesNotExist()
     }
 
     @Test fun lightCycle() = cycle(false)

@@ -184,7 +184,8 @@ internal class GalleryReviewDraft(
             val action = when {
                 expected == null -> "CONFIRM_EMPTY"
                 shown == expected -> "UNCHANGED"
-                key == "OFFER" && hint == expected -> "CONFIRM_SUGGESTION"
+                key in setOf("STORE", "OFFER") && shown.isNullOrEmpty() && hint == expected &&
+                    row.getString("label") == "CHECK_THIS" -> "CONFIRM_SUGGESTION"
                 key == "CODE" && expected in options -> "CONFIRM_OPTION"
                 else -> "EDIT"
             }

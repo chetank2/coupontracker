@@ -202,7 +202,7 @@ class GalleryFiveReviewedReplayTest {
                 val action = when {
                     shown != null && shown == value -> "unchanged"
                     value == null -> "confirmed_empty"
-                    value == suggestion -> "confirmed_suggestion"
+                    shown.isNullOrEmpty() && value == suggestion -> "confirmed_suggestion"
                     else -> "edited"
                 }
                 entered.put(name, action)
@@ -233,9 +233,10 @@ class GalleryFiveReviewedReplayTest {
             val absence = if (code == null) CandidateReviewCodeAbsence.NOT_VISIBLE else null
             check(codeDraft.pending == null && !codeDraft.needsAbsenceChoice(absence))
             val coupon = draft.copy(
-                // A merchant placeholder still requires typing. Only the offer has a "Use reading" action.
-                storeName = requireNotNull(edit("store", draft.storeName, null, answer.getString("store"))),
-                description = requireNotNull(edit("offer", draft.description, review.offer.suggestion, answer.getString("offer"))),
+                storeName = requireNotNull(edit("store", draft.storeName,
+                    review.store.suggestion.takeIf { review.store.label == FieldReviewLabel.CHECK_THIS }, answer.getString("store"))),
+                description = requireNotNull(edit("offer", draft.description,
+                    review.offer.suggestion.takeIf { review.offer.label == FieldReviewLabel.CHECK_THIS }, answer.getString("offer"))),
                 redeemCode = codeDraft.accepted.ifBlank { null },
                 expiryDate = edit("expiry", draft.expiryDate?.time?.toString(), null, expiry?.time?.toString())
                     ?.let { Date(it.toLong()) },

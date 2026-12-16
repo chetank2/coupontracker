@@ -286,4 +286,113 @@ class HybridCandidateAdapterTest {
             } is CandidateCropReviewAnalysis)
         }
     }
+
+    private val unfamiliar get() = row.copy(
+        mlkit = OcrRead("mlkit", listOf(line("aurora", 40), line("Studio 2 Essentials", 170),
+            line("Complimentary personal styling", 215), line("NORTH83 ▢", 340), line("Claim now", 420))),
+        diagnostics = CandidateFieldDiagnostics(
+            unknown, unknown.copy(failure = FieldFailureReason.DESCRIPTION_MISSING),
+            FieldDiagnostic(FieldDiagnosticState.NO_VALUE_EMITTED),
+            unknown.copy(failure = FieldFailureReason.CODE_UNREADABLE), FieldParseResult()
+        )
+    )
+    private val both = """{"store":["test:0"],"description":["test:1","test:2"]}"""
+
+    @Test fun oneOwnedUnfamiliarCardGetsEditableReadingsOnly() = runTest {
+        val input = unfamiliar
+        val supportedCode = FieldDiagnostic(FieldDiagnosticState.SUPPORTED, "NORTH83", evidence = listOf(
+            OcrEvidenceRef(OcrEvidenceKind.MLKIT_LINE, "NORTH83 ▢", input.mlkit.lines[3].bounds, 3)
+        ))
+        for (reader in listOf(FieldReader.GEMMA_VISION, FieldReader.SELECTED_VISION)) {
+            for (code in listOf(input.diagnostics.redeemCode, supportedCode)) {
+                var calls = 0
+                val result = HybridCandidateAdapter.project(input.copy(diagnostics = input.diagnostics.copy(redeemCode = code)),
+                    session, "scoped", reader, singleCard = true) { request ->
+                    calls++
+                    assertEquals(FieldReply.JSON, request.format)
+                    assertTrue(request.prompt.contains("test:2"))
+                    assertFalse(request.prompt.contains("NORTH83") || request.prompt.contains("Claim now"))
+                    both
+                } as CandidateCropReadyAnalysis
+                assertEquals(1, calls)
+                assertEquals(listOf("aurora", "Studio 2 Essentials Complimentary personal styling"),
+                    result.reviewReadings.map { it.text })
+                assertEquals(result.ocrSpanIds.take(3), result.reviewReadings.flatMap { it.spanIds })
+                assertFalse(result.completeMeasuredFields || result.storeSupported || result.offerSupported ||
+                    result.expirySupported || result.noCodeGrounded || result.codeSupported)
+                assertTrue(result.info.storeName.isBlank() && result.offerText.isBlank())
+                assertNull(result.code)
+                assertEquals(5, result.spans.size)
+            }
+        }
+    }
+
+    @Test fun unownedClippedMixedAndUncorroboratedCardsNeverAskForIdentity() = runTest {
+        val input = unfamiliar
+        val lines = input.mlkit.lines
+        fun change(i: Int, value: String) = input.copy(mlkit = OcrRead("a",
+            lines.mapIndexed { n, l -> if (i == n) l.copy(text = value) else l }))
+        val bad = listOf(
+            change(4, "Use now"), change(4, "Sign in"), change(2, "Enter phone number"),
+            change(2, "NORTH42"), change(3, "unreadable"), change(1, "Claim now"),
+            change(2, "Studio 2 Essentials"), change(0, "Expires today"),
+            input.copy(mlkit = OcrRead("a", lines + line("Redeem now", 520))),
+            input.copy(mlkit = OcrRead("a", lines + line("Code: OTHER89", 530))),
+            input.copy(mlkit = OcrRead("a", listOf(lines.first().copy(bounds = Rect(-1,1,10,15))) + lines.drop(1))),
+            input.copy(mlkit = OcrRead("a", listOf(lines.first().copy(bounds = lines[1].bounds)) + lines.drop(1))),
+            input.copy(diagnostics = input.diagnostics.copy(redeemCode = known(1))),
+            input.copy(diagnostics = input.diagnostics.copy(expiry = known(2))),
+            input.copy(diagnostics = input.diagnostics.copy(description =
+                unknown.copy(failure = FieldFailureReason.DESCRIPTION_CURRENCY_UNREAD)))
+        )
+        suspend fun refuse(r: CandidateResult, reader: FieldReader, only: Boolean) {
+            var calls = 0
+            assertTrue(HybridCandidateAdapter.project(r, session, "scope", reader, singleCard = only) {
+                calls++; both
+            } is CandidateCropReviewAnalysis)
+            assertEquals("Case ${bad.indexOf(r)}", 0, calls)
+        }
+        bad.forEach { refuse(it, FieldReader.GEMMA_VISION, true) }
+        refuse(input, FieldReader.GEMMA_VISION, false)
+        for (r in listOf(FieldReader.SELECTED_TEXT, FieldReader.UNSUPPORTED, FieldReader.OFFER_LINE)) refuse(input, r, true)
+    }
+
+    @Test fun identityChecksUseRealParserResultsAndDoNotAssignFields() = runTest {
+        val read = unfamiliar.mlkit
+        val secondary = OcrRead("secondary", emptyList())
+        val diagnostics = CandidateCropFieldParser.diagnostics(read, secondary, 600, cropHeight = 700)
+        val input = CandidateResult(proposal, diagnostics, read, secondary)
+        assertNull(input.reviewCandidate())
+        val result = HybridCandidateAdapter.project(input, session, "scope", singleCard = true) { both }
+        assertTrue(result is CandidateCropReadyAnalysis)
+        assertEquals(2, (result as CandidateCropReadyAnalysis).reviewReadings.size)
+        assertTrue(result.acceptedSpanIdsByField.isEmpty())
+        assertTrue(HybridCandidateAdapter.project(input, session.copy(rolloutMode = "SHADOW"), "scope",
+            singleCard = true) { fail("Shadow must not ask"); null } is CandidateCropReviewAnalysis)
+    }
+
+    @Test fun singleOfferWithSeparateDatePreservesTheOriginalIndices() = runTest {
+        val input = unfamiliar.copy(mlkit = OcrRead("mlkit", listOf(
+            line("Expires in 3 days", 4), line("Oak House", 68), line("Complimentary breakfast", 140),
+            line("TRAVEL88", 200), line("Redeem now", 300))))
+        val result = HybridCandidateAdapter.project(input, session, "scope", singleCard = true) { request ->
+            assertFalse(request.prompt.contains("Expires"))
+            """{"store":["test:1"],"description":["test:2"]}"""
+        } as CandidateCropReadyAnalysis
+        assertEquals(listOf("Oak House", "Complimentary breakfast"), result.reviewReadings.map { it.text })
+        assertFalse(result.expirySupported)
+    }
+
+    @Test fun identityNeedsBothOrderedRolesAndCompleteOffer() = runTest {
+        for (answer in listOf(null, "invalid", both.replace("test:2", "test:3"),
+            both.replace("test:0", "other:0"), """{"store":["test:0"],"description":["test:1"]}""",
+            """{"store":["test:2"],"description":["test:0","test:1"]}""",
+            """{"store":[],"description":["test:1","test:2"]}""")) {
+            var calls = 0
+            assertTrue(HybridCandidateAdapter.project(unfamiliar, session, "scope", singleCard = true) {
+                calls++; answer
+            } is CandidateCropReviewAnalysis)
+            assertEquals(1, calls)
+        }
+    }
 }
