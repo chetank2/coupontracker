@@ -26,7 +26,6 @@
     <string name="ticket_wallet_form_hide_options">Hide options</string>
     <string name="ticket_wallet_form_loading_coupon">Loading coupon…</string>
     <string name="ticket_wallet_form_missing_coupon">Coupon not found</string>
-    <string name="ticket_wallet_reveal_code">Reveal code</string>
     <string name="coupon_wallet_title">Wallet</string>
     <string name="coupon_total_count">%1$d total</string>
     <string name="store_name">Store Name</string>
@@ -291,7 +290,6 @@
     <string name="ticket_wallet_in_days">Expires in %1$d days</string>
     <string name="ticket_wallet_minimum">Minimum order %1$s</string>
     <string name="ticket_wallet_view_coupon">View coupon</string>
-    <string name="ticket_wallet_code_value">Code %1$s</string>
     <string name="ticket_wallet_close_add">Close Add Coupon</string>
     <string name="ticket_wallet_capture_on_device">Screenshot text is read on your device.</string>
     <string name="ticket_wallet_upload">Upload screenshot</string>

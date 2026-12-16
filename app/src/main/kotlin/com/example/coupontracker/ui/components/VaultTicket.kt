@@ -23,6 +23,7 @@ import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.ClipOp
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
@@ -45,7 +46,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
@@ -56,9 +56,9 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 
 private const val GoldenRatio = 1.618033988749895
-private const val CodeHeightRatio = 72.0 / 146.0
+private val MinimumCode = 52.dp
 private val MinimumBody = 146.dp
-private val ProportionalBodyLimit = 200.dp
+private val ArtworkBodyLimit = 200.dp
 private const val StubTilt = 1.8f
 private val Square = CornerSize(0.dp)
 private val BodyShape = BrandShapes.CouponCard.copy(bottomStart = Square, bottomEnd = Square)
@@ -78,8 +78,6 @@ private fun contourInk(divider: Color) = ColorFilter.colorMatrix(
 internal fun VaultCouponCard(
     model: CouponCardModel,
     state: CouponCardState,
-    revealed: Boolean,
-    onReveal: () -> Unit,
     onTap: () -> Unit,
     headerAction: (@Composable () -> Unit)?,
     interactionSource: MutableInteractionSource,
@@ -94,14 +92,6 @@ internal fun VaultCouponCard(
         CouponCardState.Expired -> stringResource(R.string.ticket_wallet_vault_expired)
         else -> model.expiresAt.ifBlank { stringResource(R.string.coupon_no_expiry) }
     }
-    val masked = model.codeIsActionable && model.code.isNotBlank() && !revealed
-    val reveal = if (masked) {
-        Modifier.clickable(
-            role = Role.Button,
-            onClickLabel = stringResource(R.string.ticket_wallet_reveal_code),
-            onClick = onReveal,
-        )
-    } else Modifier
     VaultTicket(
         state = state,
         modifier = modifier.clickable(
@@ -115,17 +105,9 @@ internal fun VaultCouponCard(
             Column(Modifier.fillMaxWidth().padding(start = 18.dp, top = 6.dp, bottom = 16.dp)) {
                 TicketHeader(model.brandName.ifBlank { stringResource(R.string.ticket_wallet_coupon) }, label, state, headerAction)
                 val offer = model.valueLabel.ifBlank { stringResource(R.string.coupon_saved_offer) }
-                val size = when {
-                    offer.length <= 14 -> 40
-                    offer.length <= 36 -> 29
-                    else -> 22
-                }
                 Text(
                     offer, Modifier.padding(end = 18.dp, top = 2.dp),
-                    style = BrandTypography.TitleLarge.copy(
-                        fontSize = size.sp, lineHeight = (size + 7).sp,
-                        fontWeight = FontWeight.Normal, letterSpacing = 0.sp,
-                    ),
+                    style = BrandTypography.HeadlineMedium,
                     color = BrandColors.OnSurface,
                 )
                 model.condition?.let {
@@ -147,12 +129,11 @@ internal fun VaultCouponCard(
         },
         stub = {
             Box(
-                Modifier.fillMaxWidth().then(reveal).padding(horizontal = 18.dp, vertical = 10.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 18.dp, vertical = 10.dp),
                 contentAlignment = Alignment.Center,
             ) {
                 Text(
-                    if (masked) stringResource(R.string.ticket_wallet_code_value, "••••••")
-                    else model.code.ifBlank { stringResource(R.string.coupon_no_code) },
+                    model.code.ifBlank { stringResource(R.string.coupon_no_code) },
                     color = BrandColors.OnSurfaceVariant, style = BrandTypography.BodyMedium, textAlign = TextAlign.Center,
                 )
             }
@@ -190,7 +171,7 @@ private fun TicketHeader(brand: String, label: String, state: CouponCardState, a
     }
 }
 
-/** Measure the offer first. Long codes can outgrow the proportional minimum. */
+/** Body and code grow independently, including at larger accessibility font scales. */
 @Composable
 internal fun VaultTicket(
     state: CouponCardState,
@@ -232,9 +213,8 @@ internal fun VaultTicket(
     ) { pieces, constraints ->
         val available = constraints.copy(minHeight = 0, maxHeight = Constraints.Infinity)
         val offer = pieces[0].measure(available)
-        val basis = minOf(offer.height, ProportionalBodyLimit.roundToPx())
-        val code = pieces[1].measure(available.copy(minHeight = (basis * CodeHeightRatio).roundToInt()))
-        // Keep the gap and the drop of the tilted right edge outside the ratio.
+        val code = pieces[1].measure(available.copy(minHeight = MinimumCode.roundToPx()))
+        // Reserve the gap and the drop of the tilted right edge separately.
         val gap = if (used) 2.dp.roundToPx() else 0
         val drop = if (used) ceil(code.width * sin(Math.toRadians(StubTilt.toDouble()))).toInt() else 0
         layout(offer.width, offer.height + gap + code.height + drop) {
@@ -254,8 +234,9 @@ private fun Modifier.ticketPiece(
     val seam = if (stub) 0f else size.height
     val radius = minOf(9.dp.toPx(), size.width / 2f)
     val shape = if (stub) StubShape else BodyShape
+    val exterior = Path().apply { addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache)) }
     val border = Path().apply {
-        addOutline(shape.createOutline(size, layoutDirection, this@drawWithCache))
+        addPath(exterior)
         addOval(Rect(Offset(0f, seam), radius))
         addOval(Rect(Offset(size.width, seam), radius))
     }
@@ -271,12 +252,25 @@ private fun Modifier.ticketPiece(
             addOval(Rect(Offset(x, seam), holeRadius))
         }
     }
-    val edge = Stroke(width = 1.dp.toPx())
+    val edge = Stroke(width = 2.dp.toPx())
+    val shade = Color.Black.copy(alpha = 0.05f)
+    val ambient = Stroke(width = 4.dp.toPx())
+    val contact = Stroke(width = 2.dp.toPx())
     // Anchor both halves to the same point on the artwork, even for wrapped offers.
-    val art = Size(350.dp.toPx(), MinimumBody.toPx() + ProportionalBodyLimit.toPx() / GoldenRatio.toFloat())
+    val art = Size(350.dp.toPx(), MinimumBody.toPx() + ArtworkBodyLimit.toPx() / GoldenRatio.toFloat())
     val artLeft = size.width - art.width
     val artTop = seam - MinimumBody.toPx()
     onDrawWithContent {
+        // Keep the shadow outside this half, away from the open seam, notches and tilted gap.
+        val spread = ambient.width
+        clipRect(-spread, if (stub) 0f else -spread, size.width + spread, if (stub) size.height + spread else size.height) {
+            clipPath(exterior, ClipOp.Difference) {
+                translate(top = 1.dp.toPx()) {
+                    drawPath(exterior, shade, style = ambient)
+                    drawPath(exterior, shade, style = contact)
+                }
+            }
+        }
         clipRect {
             clipPath(cut) {
                 drawRect(fill)
@@ -288,7 +282,7 @@ private fun Modifier.ticketPiece(
                     top = if (stub) edge.width else 0f,
                     bottom = if (stub) size.height else size.height - edge.width,
                 ) {
-                    drawPath(border, palette.CardKeyline, style = edge)
+                    drawPath(border, palette.OnSurface.copy(alpha = 0.14f), style = edge)
                 }
                 this@onDrawWithContent.drawContent()
             }

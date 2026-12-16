@@ -29,6 +29,10 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.sp
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.unit.Density
@@ -113,17 +117,14 @@ class VaultTicketComposeTest {
                 compose.onNodeWithText(state).assertIsDisplayed()
                 compose.onNodeWithText("₹300 off").assertIsDisplayed()
                 compose.onNodeWithText("on orders above ₹1,499").assertIsDisplayed()
-                compose.onNodeWithText("Code ••••••").assertIsDisplayed()
-                compose.onNodeWithText("DEMO300").assertDoesNotExist()
+                compose.onNodeWithText("DEMO300").assertIsDisplayed()
+                compose.onNodeWithText("Code ••••••").assertDoesNotExist()
                 val image = capture("$theme-${state.substringBefore(' ')}")
                 assertTicket(image, palette, when (state) {
                     "Expired" -> CouponCardState.Expired
                     "Used" -> CouponCardState.Redeemed
                     else -> CouponCardState.Default
                 }, state)
-                compose.onNodeWithText("Code ••••••").performClick()
-                compose.onNodeWithText("DEMO300").assertIsDisplayed()
-                capture("$theme-${state.substringBefore(' ')}-revealed")
                 compose.runOnIdle { sample.value = null }
                 compose.onNodeWithText("Extracting coupon").assertIsDisplayed()
             }
@@ -132,7 +133,7 @@ class VaultTicketComposeTest {
                 sample.value = coupon.copy(storeName = "Atlas Outdoor Supplies", status = Coupon.Status.USED)
             }
             compose.onNodeWithText("Used").assertIsDisplayed()
-            compose.onNodeWithText("Code ••••••").assertIsDisplayed()
+            compose.onNodeWithText("DEMO300").assertIsDisplayed()
             capture("$theme-large")
         }
     }
@@ -196,6 +197,7 @@ class VaultTicketComposeTest {
             fun pixel(x: Int, y: Int) = image.getPixel(if (right) image.width - 1 - x else x, y)
             assertEquals("Rounded top corner", background, pixel(inside, inside))
             assertTrue("Top edge", pixel(shoulder, inside) != background)
+            assertTrue("Lift outside ticket", pixel(inset - 1.dp.roundToPx(), inset + 60.dp.roundToPx()) != background)
             // A contour line can match the light background for one pixel.
             // Look for a continuous opening and allow for the tilted stub.
             val span = 5.dp.roundToPx()
@@ -254,7 +256,7 @@ class VaultTicketComposeTest {
                 val gap = if (used) 2.dp.roundToPx() else 0
                 val drop = ceil(width * sin(angle)).toInt()
                 val stub = image.height - 2 * inset - body - gap - drop
-                assertEquals(name, (body * 72.0 / 146.0).roundToInt(), stub)
+                assertEquals(name, 52.dp.roundToPx(), stub)
 
                 // Sample in each piece's local coordinates, including the detached edge.
                 fun checkPixel(x: Float, lower: Boolean, opening: Boolean) {
@@ -282,7 +284,7 @@ class VaultTicketComposeTest {
                     }
                 }
             }
-            // A wrapped body changes the ratio target until excessive blank space would result.
+            // A taller body must leave the code minimum unchanged.
             for (height in listOf(182.dp, 260.dp)) {
                 compose.runOnIdle {
                     state.value = CouponCardState.Default
@@ -290,7 +292,7 @@ class VaultTicketComposeTest {
                 }
                 val ticket = compose.onNodeWithTag("sample").fetchSemanticsNode().boundsInRoot
                 val stub = ticket.height.roundToInt() - 2 * inset - height.roundToPx()
-                assertEquals((minOf(height, 200.dp).roundToPx() * 72.0 / 146.0).roundToInt(), stub)
+                assertEquals(52.dp.roundToPx(), stub)
             }
         }
     }
@@ -326,7 +328,7 @@ class VaultTicketComposeTest {
         val ticket = compose.onNodeWithTag("ticket")
         val frame = ticket.fetchSemanticsNode().boundsInRoot
         val seam = with(compose.density) { 146.dp.roundToPx() }
-        val stub = (seam * 72.0 / 146.0).roundToInt()
+        val stub = with(compose.density) { 52.dp.roundToPx() }
         assertEquals(seam + stub, frame.height.roundToInt())
         fun assertCentered(label: String) {
             val text = compose.onNodeWithText(label, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -334,7 +336,7 @@ class VaultTicketComposeTest {
             assertEquals(frame.top + seam + stub / 2f, text.center.y, 1f)
         }
         capture("code-centered")
-        assertCentered("Code ••••••")
+        assertCentered("DEMO300")
         compose.mainClock.autoAdvance = false
         val inset = with(compose.density) { 8.dp.toPx() }
         for (y in listOf(seam + inset, frame.height - inset)) {
@@ -342,14 +344,13 @@ class VaultTicketComposeTest {
             compose.mainClock.advanceTimeBy(500)
             assertCentered("DEMO300")
             compose.mainClock.advanceTimeBy(4_100)
-            compose.onNodeWithText("Code ••••••").assertIsDisplayed()
+            compose.onNodeWithText("DEMO300").assertIsDisplayed()
         }
         compose.mainClock.autoAdvance = true
         compose.runOnIdle {
-            assertEquals(0, detailTaps)
+            assertEquals(2, detailTaps)
             enlarged.value = true
         }
-        compose.onNodeWithText("Code ••••••").performClick()
         compose.onNodeWithText(longCode).assertIsDisplayed()
         capture("code-wrapped-used")
         val code = compose.onNodeWithText(longCode, useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
@@ -362,7 +363,7 @@ class VaultTicketComposeTest {
     }
 
     @Test
-    fun secondRowAndFilteredResultKeepDetailsMenuAndTimedReveal() {
+    fun secondRowAndFilteredResultKeepDetailsMenuAndVisibleCode() {
         val filtered = mutableStateOf(false)
         var tapped = -1
         var marked = -1
@@ -377,7 +378,7 @@ class VaultTicketComposeTest {
                 )
             }
         }
-        compose.onAllNodesWithText("Code ••••••").assertCountEquals(2)
+        compose.onAllNodesWithText("DEMO300").assertCountEquals(2)
         compose.onNodeWithText("Cedar").assertHeightIsAtLeast(146.dp).performClick()
         compose.onNodeWithContentDescription("Coupon actions for Cedar").performClick()
         compose.onNodeWithText("Restore").assertDoesNotExist()
@@ -386,17 +387,45 @@ class VaultTicketComposeTest {
         compose.runOnIdle { assertEquals(1, tapped); assertEquals(1, marked); filtered.value = true }
         compose.onNodeWithText("Atlas").assertDoesNotExist()
         compose.onNodeWithText("Cedar").assertHeightIsAtLeast(146.dp)
-        compose.mainClock.autoAdvance = false
-        compose.onNodeWithText("Code ••••••").performClick()
-        compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("DEMO300").assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(3_300)
-        compose.onNodeWithText("DEMO300").assertIsDisplayed()
-        compose.mainClock.advanceTimeBy(500)
-        compose.onNodeWithText("DEMO300").assertDoesNotExist()
-        compose.onNodeWithText("Code ••••••").assertIsDisplayed()
-        compose.mainClock.autoAdvance = true
-        compose.runOnIdle { assertEquals(1, tapped) }
+        compose.onNodeWithText("DEMO300").assertIsDisplayed().performClick()
+        compose.runOnIdle { assertEquals(0, tapped) }
+    }
+
+    @Test
+    fun bothRenderersWrapAtTheSameOfferSizeAndAlwaysShowTheCode() {
+        val vault = mutableStateOf(true)
+        val offer = mutableStateOf("Free")
+        val code = "LONGCODE42".repeat(3)
+        compose.setContent {
+            CouponTrackerTheme {
+                Box(Modifier.width(268.dp)) {
+                    CouponCard(
+                        model = coupon.toCouponCardModel(now = date(0)).copy(
+                            valueLabel = offer.value, condition = null, code = code
+                        ),
+                        state = CouponCardState.Default, variant = CouponCardVariant.List,
+                        ticketWallet = vault.value, onTap = {},
+                    )
+                }
+            }
+        }
+        fun layout(label: String): TextLayoutResult {
+            val results = mutableListOf<TextLayoutResult>()
+            compose.onNodeWithText(label, useUnmergedTree = true).assertIsDisplayed()
+                .performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(results) }
+            return results.single().also { assertTrue(!it.hasVisualOverflow) }
+        }
+        for (wallet in listOf(true, false)) {
+            for (text in listOf("Free", "Save on essentials", "Complimentary membership with every qualifying purchase")) {
+                compose.runOnIdle { vault.value = wallet; offer.value = text }
+                val measured = layout(text)
+                assertEquals(26.sp, measured.layoutInput.style.fontSize)
+                assertEquals(32.sp, measured.layoutInput.style.lineHeight)
+                if (text.length > 36) assertTrue(measured.lineCount > 1)
+                assertTrue(layout(code).lineCount > 1)
+                compose.onNodeWithText("••••••", useUnmergedTree = true).assertDoesNotExist()
+            }
+        }
     }
 
     @Test

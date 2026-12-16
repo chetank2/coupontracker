@@ -31,3 +31,15 @@ MEDIUM risk because all wallet lists and reveal interactions share this renderer
 **Safety and acceptance.** Compare the renderer and tests against the installed UI source and verify the Gallery review checks survive. Run Java 17 unit tests and both debug assemblies, verify all three automatic-save switches are off, and check candidate invariants and whitespace. Hand the ordinary signed arm64 debug APK for com.example.coupontracker to independent testing. Check package, version and signing compatibility before replacement. Preserve the installed app, coupons, settings and model data. No clearing, uninstall, extraction rerun or change to persistence.
 
 **Delivery and rollback.** Local commit and separately controlled in-place device verification only. No merge, remote update or release. Contain source changes via a scoped revert. Device installation and visual confirmation remain separate verification steps.
+
+## Revision 8 · 16 December 2026 · Consistent offers and visible codes
+
+**Intake and outcome.** The user reports inconsistent offer sizes, hidden codes and excessive space in the code section. A Vault user should be able to scan Active, History, Search and In queue, read saved codes immediately and open Details or existing actions.
+
+**Scope.** Supersede the earlier variable offer sizes, masking, four-second reveal, proportional code minimum and ticket edge treatment. Both card renderers use HeadlineMedium (26 sp type, 32 sp line height) and wrap the full offer and code. Center the Vault code in a 52 dp minimum band that grows with content independently of the offer. Preserve the used tilt, open perforations, contour, actions and loading masks. Add subtle exterior lift and a theme-aware edge.
+
+**Risk and safeguards.** MEDIUM privacy risk. The user explicitly requested that codes remain visible to people looking at the screen. Continue to display the mapper's trust and absence labels. Keep storage, copying, logging, extraction, other theme surfaces and all saving policies unchanged.
+
+**Acceptance.** Check immediate visibility, no timeout, Details and menu actions, untrusted and absent labels, both themes, short and long content, narrow screens, scaled text, transparent seams and loading motion. Run Java 17 unit tests, both debug assemblies, candidate invariants and whitespace checks before independent emulator verification.
+
+**Delivery and rollback.** Local commit only on codex/gemma-layout-performance from 6a284cc83dde1961e4a71bfc0e2484ff91858951. No device update, publication or release. A scoped revert restores the previous rendering.

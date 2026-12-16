@@ -31,11 +31,8 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -62,7 +59,6 @@ import com.example.coupontracker.ui.theme.BrandSpring
 import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import com.example.coupontracker.ui.theme.tabularNumerals
-import kotlinx.coroutines.delay
 
 @Composable
 fun CouponCard(
@@ -85,18 +81,10 @@ fun CouponCard(
         animationSpec = BrandSpring.Press,
         label = "coupon-card-press",
     )
-    var revealed by remember(model.code) { mutableStateOf(false) }
-
-    LaunchedEffect(revealed, model.code) {
-        if (revealed) {
-            delay(4_000)
-            revealed = false
-        }
-    }
 
     if (ticketWallet) {
         VaultCouponCard(
-            model, state, revealed, { revealed = true }, onTap, headerAction,
+            model, state, onTap, headerAction,
             interactionSource, modifier.scale(scale),
         )
         return
@@ -138,8 +126,6 @@ fun CouponCard(
             } else {
                 CouponCardContent(
                     model = model,
-                    revealed = revealed,
-                    onCodeTap = { revealed = true },
                     onRedeem = onRedeem,
                     headerAction = headerAction,
                 )
@@ -169,15 +155,10 @@ fun CouponCard(
 @Composable
 private fun CouponCardContent(
     model: CouponCardModel,
-    revealed: Boolean,
-    onCodeTap: () -> Unit,
     onRedeem: (() -> Unit)?,
     headerAction: (@Composable () -> Unit)?,
 ) {
     val colors = MaterialTheme.colorScheme
-    val revealActionLabel = if (model.codeIsActionable && model.code.isNotBlank() && !revealed) {
-        stringResource(R.string.ticket_wallet_reveal_code)
-    } else null
     Column(
         modifier = Modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
@@ -238,10 +219,8 @@ private fun CouponCardContent(
 
         Text(
             text = model.valueLabel.ifBlank { "Saved" },
-            style = BrandTypography.TitleLarge,
+            style = BrandTypography.HeadlineMedium,
             color = colors.onSurface,
-            maxLines = 2,
-            overflow = TextOverflow.Ellipsis,
         )
         HorizontalDivider(color = colors.outlineVariant)
 
@@ -255,8 +234,8 @@ private fun CouponCardContent(
                     .weight(1f)
                     .clip(BrandShapes.Small)
                     .background(colors.secondaryContainer)
-                    .clickable(onClickLabel = revealActionLabel, onClick = onCodeTap)
                     .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
+                horizontalAlignment = Alignment.CenterHorizontally,
             ) {
                 Text(
                     text = "CODE",
@@ -264,15 +243,10 @@ private fun CouponCardContent(
                     color = colors.onSurfaceVariant,
                 )
                 Text(
-                    text = if (!model.codeIsActionable || revealed || model.code.isBlank()) {
-                        model.code.ifBlank { stringResource(R.string.coupon_no_code) }
-                    } else {
-                        "••••••"
-                    },
+                    text = model.code.ifBlank { stringResource(R.string.coupon_no_code) },
                     style = BrandTypography.BodyMedium.tabularNumerals(),
                     color = colors.onSecondaryContainer,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    textAlign = TextAlign.Center,
                 )
             }
 
