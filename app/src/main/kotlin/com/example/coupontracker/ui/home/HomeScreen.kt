@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.home
 
+import com.example.coupontracker.ui.theme.BrandLayout
+import com.example.coupontracker.ui.theme.brandFocus
+import com.example.coupontracker.ui.theme.BrandType
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.example.coupontracker.ui.components.brandGutter
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.domain.usecase.RemainingArea
@@ -34,7 +38,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -44,20 +47,15 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -87,7 +85,6 @@ import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -459,12 +456,12 @@ fun HomeScreen(
             title = { Text("Delete coupon?") },
             text = { Text("This removes the coupon permanently.") },
             confirmButton = {
-                TextButton(onClick = {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = {
                     viewModel.deleteCoupon(action.coupon)
                     pendingAction = null
                 }) { Text("Delete") }
             },
-            dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Cancel") } }
+            dismissButton = { BrandAction(tier = BrandButtonTier.Tertiary, onClick = { pendingAction = null }) { Text("Cancel") } }
         )
         null -> Unit
     }
@@ -483,7 +480,7 @@ internal fun HomeBannerCard(
     banner: HomeBanner,
     onDismiss: () -> Unit
 ) {
-    Card(
+    BrandCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
@@ -510,7 +507,7 @@ internal fun HomeBannerCard(
                 style = MaterialTheme.typography.bodyMedium
             )
             if (banner.dismissible) {
-                IconButton(onClick = onDismiss) {
+                BrandIconAction(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Dismiss message")
                 }
             }
@@ -546,20 +543,29 @@ internal fun HomeLifecycleTabs(
     ) {
         tabs.forEach { (tab, label) ->
             val isSelected = selected == tab
+            val source = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .heightIn(min = BrandDimensions.TouchTarget)
-                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelected(tab) }),
+                    .selectable(
+                        selected = isSelected, interactionSource = source, indication = null,
+                        role = Role.Tab, onClick = { onSelected(tab) },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label,
-                    color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier
-                        .background(if (isSelected) colors.primary else colors.surface, CircleShape)
+                Box(
+                    modifier = Modifier.heightIn(min = BrandDimensions.FilterHeight)
+                        .brandFocus(BrandShapes.PillShape, source, stateInk = if (isSelected) colors.onPrimary else colors.onSurface)
+                        .background(if (isSelected) colors.primary else colors.surface, BrandShapes.PillShape)
                         .padding(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Inline),
-                )
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                        style = BrandType.Label,
+                    )
+                }
             }
         }
     }
@@ -580,7 +586,7 @@ private fun LifecycleEmptyState(tab: HomeLifecycleTab) {
             title = title,
             message = message,
             icon = Icons.Outlined.Info,
-            modifier = Modifier.fillMaxWidth(0.9f),
+            modifier = Modifier.fillMaxWidth(BrandLayout.EmptyWidth),
         )
     }
 }
@@ -613,10 +619,10 @@ private fun RemainingAreaDialog(area: RemainingArea, onDismiss: () -> Unit, onCo
             }
         },
         confirmButton = {
-            TextButton(enabled = ready, onClick = onConfirm) { Text(stringResource(R.string.queue_skip_area)) }
+            BrandAction(tier = BrandButtonTier.Tertiary, enabled = ready, onClick = onConfirm) { Text(stringResource(R.string.queue_skip_area)) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
         },
     )
 }
@@ -647,18 +653,18 @@ internal fun UploadRemovalDialog(
         },
         confirmButton = {
             when (state) {
-                is UploadRemoval.Confirm -> TextButton(onClick = { onConfirm(state) }) {
+                is UploadRemoval.Confirm -> BrandAction(tier = BrandButtonTier.Tertiary, onClick = { onConfirm(state) }) {
                     Text(stringResource(R.string.queue_remove), color = MaterialTheme.colorScheme.error)
                 }
-                is UploadRemoval.Cleanup -> TextButton(onClick = { onConfirm(state) }) {
+                is UploadRemoval.Cleanup -> BrandAction(tier = BrandButtonTier.Tertiary, onClick = { onConfirm(state) }) {
                     Text(stringResource(R.string.queue_cleanup_retry))
                 }
-                else -> TextButton(onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+                else -> BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
             }
         },
         dismissButton = {
             if (state is UploadRemoval.Confirm || state is UploadRemoval.Cleanup) {
-                TextButton(onClick = onDismiss) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) {
                     Text(stringResource(if (state is UploadRemoval.Confirm) R.string.cancel else R.string.common_close))
                 }
             }
@@ -747,11 +753,11 @@ internal fun CandidateSessionCard(
                     Modifier.padding(horizontal = BrandSpacing.SurfaceInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    TextButton(onClick = onRetry, enabled = !pending, modifier = Modifier.weight(1f)) {
+                    BrandAction(tier = BrandButtonTier.Tertiary, onClick = onRetry, enabled = !pending, modifier = Modifier.weight(1f)) {
                         Text(stringResource(R.string.ticket_wallet_queue_retry))
                     }
                     if (ProcessingHomeAction.REMOVE in actions && onRemove != null) {
-                        TextButton(onClick = onRemove, enabled = !pending, modifier = Modifier.weight(1f)) {
+                        BrandAction(tier = BrandButtonTier.Tertiary, onClick = onRemove, enabled = !pending, modifier = Modifier.weight(1f)) {
                             Text(stringResource(R.string.queue_remove), color = if (pending) colors.outline else colors.error)
                         }
                     }
@@ -776,7 +782,7 @@ internal fun CandidateSessionCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Box(
-                    Modifier.size(BrandDimensions.IconTile).background(colors.secondaryContainer, CircleShape),
+                    Modifier.size(BrandDimensions.IconTile).background(colors.secondaryContainer, BrandShapes.PillShape),
                     contentAlignment = Alignment.Center,
                 ) {
                     Icon(
@@ -800,10 +806,10 @@ internal fun CandidateSessionCard(
             if (!loading && actions.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
                     if (ProcessingHomeAction.REVIEW in actions) {
-                        TextButton(onClick = onOpen) { Text(stringResource(R.string.ticket_wallet_queue_review_action)) }
+                        BrandAction(tier = BrandButtonTier.Tertiary, onClick = onOpen) { Text(stringResource(R.string.ticket_wallet_queue_review_action)) }
                     }
                     if (ProcessingHomeAction.CHECK_AREA in actions) {
-                        TextButton(onClick = { checking = true }) { Text(stringResource(R.string.queue_check_area)) }
+                        BrandAction(tier = BrandButtonTier.Tertiary, onClick = { checking = true }) { Text(stringResource(R.string.queue_check_area)) }
                     }
                 }
             }
@@ -867,7 +873,7 @@ internal fun VaultHeader(
     onSettings: () -> Unit,
 ) {
     val colors = MaterialTheme.colorScheme
-    val title = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold)
+    val title = BrandType.Title
     TopAppBar(
         title = {
             if (search.active) {
@@ -878,7 +884,7 @@ internal fun VaultHeader(
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
                     if (LocalDensity.current.fontScale <= 1.2f) {
-                        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(BrandDimensions.BrandMark).clip(CircleShape))
+                        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(BrandDimensions.BrandMark).clip(BrandShapes.PillShape))
                     }
                     Text(stringResource(R.string.ticket_wallet_vault), style = title)
                 }
@@ -901,7 +907,7 @@ internal fun VaultHeader(
                     modifier = Modifier.size(BrandDimensions.TouchTarget),
                 )
                 if (selected != HomeLifecycleTab.IN_QUEUE) {
-                    IconButton(onClick = onFilters, modifier = Modifier.size(BrandDimensions.TouchTarget)) {
+                    BrandIconAction(onClick = onFilters, modifier = Modifier.size(BrandDimensions.TouchTarget)) {
                         Icon(
                             painterResource(R.drawable.ticket_wallet_vault_filter),
                             stringResource(R.string.ticket_wallet_filters), Modifier.size(BrandDimensions.IconToolbar),
@@ -952,7 +958,7 @@ private fun VaultSearchField(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    OutlinedTextField(
+    BrandOutlinedField(
         value = query,
         onValueChange = onQueryChange,
         modifier = modifier.fillMaxWidth().brandGutter(),
@@ -962,7 +968,7 @@ private fun VaultSearchField(
         leadingIcon = { Icon(painterResource(R.drawable.ticket_wallet_vault_search), null, Modifier.size(BrandDimensions.IconInline)) },
         trailingIcon = {
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
+                BrandIconAction(onClick = { onQueryChange("") }) {
                     Icon(
                         painterResource(R.drawable.ticket_wallet_vault_search_clear),
                         stringResource(R.string.ticket_wallet_clear_search),
@@ -993,7 +999,7 @@ private fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFi
             style = BrandTypography.TitleSmall,
             modifier = Modifier.weight(1f).semantics { heading() },
         )
-        TextButton(onClick = onFiltersClick) {
+        BrandAction(tier = BrandButtonTier.Tertiary, onClick = onFiltersClick) {
             Icon(
                 painterResource(R.drawable.ticket_wallet_vault_search_filter),
                 contentDescription = null,
@@ -1011,7 +1017,7 @@ private fun VaultCouponHeading(title: String, sortLabel: String, onSort: () -> U
     SectionHeader(
         title = title,
         action = {
-            TextButton(onClick = onSort) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onSort) {
                 Text(sortLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
@@ -1044,7 +1050,7 @@ private fun FilterHighlightsBanner(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
-            TextButton(onClick = onClearAll) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onClearAll) {
                 Text("Clear all")
             }
         }
@@ -1085,11 +1091,11 @@ private fun AppliedFilterChip(
     label: String,
     onClear: () -> Unit
 ) {
-    AssistChip(
+    BrandAssistChip(
         onClick = {},
         label = { Text(label) },
         trailingIcon = {
-            IconButton(onClick = onClear) {
+            BrandIconAction(onClick = onClear) {
                 Icon(Icons.Default.Close, contentDescription = "Remove filter")
             }
         },
@@ -1126,7 +1132,7 @@ private fun AppliedFiltersBar(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
-            TextButton(onClick = onClearAll) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onClearAll) {
                 Text("Clear all")
             }
         }
@@ -1137,11 +1143,11 @@ private fun AppliedFiltersBar(
             verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
         ) {
             if (searchQuery.isNotBlank()) {
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text("Search: $searchQuery") },
                     leadingIcon = {
-                        IconButton(onClick = onClearSearch) {
+                        BrandIconAction(onClick = onClearSearch) {
                             Icon(Icons.Default.Close, contentDescription = "Clear search")
                         }
                     }
@@ -1149,11 +1155,11 @@ private fun AppliedFiltersBar(
             }
 
             filterState.selectedStores.forEach { store ->
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text(store) },
                     leadingIcon = {
-                        IconButton(onClick = { onClearStore(store) }) {
+                        BrandIconAction(onClick = { onClearStore(store) }) {
                             Icon(Icons.Default.Close, contentDescription = "Remove store filter")
                         }
                     }
@@ -1161,11 +1167,11 @@ private fun AppliedFiltersBar(
             }
 
             filterState.selectedCategories.forEach { category ->
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text(category) },
                     leadingIcon = {
-                        IconButton(onClick = { onClearCategory(category) }) {
+                        BrandIconAction(onClick = { onClearCategory(category) }) {
                             Icon(Icons.Default.Close, contentDescription = "Remove category filter")
                         }
                     }
@@ -1173,11 +1179,11 @@ private fun AppliedFiltersBar(
             }
 
             if (filterState.status != CouponStatusFilter.ALL) {
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text("Status: ${filterState.status.displayName}") },
                     leadingIcon = {
-                        IconButton(onClick = onClearStatus) {
+                        BrandIconAction(onClick = onClearStatus) {
                             Icon(Icons.Default.Close, contentDescription = "Remove status filter")
                         }
                     }
@@ -1191,11 +1197,11 @@ private fun AppliedFiltersBar(
                     append(" – ")
                     append(filterState.maxValue?.toString() ?: "∞")
                 }
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text(text) },
                     leadingIcon = {
-                        IconButton(onClick = onClearValueRange) {
+                        BrandIconAction(onClick = onClearValueRange) {
                             Icon(Icons.Default.Close, contentDescription = "Remove value filter")
                         }
                     }
@@ -1203,11 +1209,11 @@ private fun AppliedFiltersBar(
             }
 
             if (filterState.expiryRange != ExpiryRange.ALL) {
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text("Expiry: ${filterState.expiryRange.displayName}") },
                     leadingIcon = {
-                        IconButton(onClick = onClearExpiry) {
+                        BrandIconAction(onClick = onClearExpiry) {
                             Icon(Icons.Default.Close, contentDescription = "Remove expiry filter")
                         }
                     }
@@ -1231,7 +1237,7 @@ internal fun VaultEmptyState(
     if (available == 0) {
         Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             LifecycleEmptyState(scope)
-            if (searching) TextButton(onClick = closeSearch) { Text(stringResource(R.string.back_to_vault)) }
+            if (searching) BrandAction(tier = BrandButtonTier.Tertiary, onClick = closeSearch) { Text(stringResource(R.string.back_to_vault)) }
         }
         return
     }
@@ -1258,6 +1264,6 @@ internal fun VaultEmptyState(
             color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
         )
         if (hasQuery) BrandButton(stringResource(R.string.ticket_wallet_clear_search), onClick = clearQuery)
-        if (filtered) TextButton(onClick = clearFilters) { Text(stringResource(R.string.filter_clear)) }
+        if (filtered) BrandAction(tier = BrandButtonTier.Tertiary, onClick = clearFilters) { Text(stringResource(R.string.filter_clear)) }
     }
 }

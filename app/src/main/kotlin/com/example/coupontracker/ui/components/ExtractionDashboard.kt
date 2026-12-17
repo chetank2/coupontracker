@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.animation.animateContentSize
@@ -20,7 +21,6 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.util.*
@@ -58,15 +58,15 @@ fun ExtractionDashboard(
                 Text(
                     text = "Extraction Performance",
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
                 
                 Row {
-                    IconButton(onClick = onRefresh) {
+                    BrandIconAction(onClick = onRefresh) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
                     
-                    IconButton(onClick = { showOptimizationControls = !showOptimizationControls }) {
+                    BrandIconAction(onClick = { showOptimizationControls = !showOptimizationControls }) {
                         Icon(Icons.Default.Settings, contentDescription = "Optimization")
                     }
                 }
@@ -103,7 +103,7 @@ fun ExtractionDashboard(
             Text(
                 text = "Extraction Methods",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = BrandType.Emphasis
             )
         }
 
@@ -168,7 +168,7 @@ internal fun SystemOverviewCards(systemPerformance: SystemPerformance) {
 
 @Composable
 private fun LearningProgressCard(learningProgress: LearningProgress) {
-    Card(
+    BrandCard(
         shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -190,7 +190,7 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
                 Text(
                     text = "Learning Progress",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
             }
 
@@ -226,7 +226,7 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
 
 @Composable
 private fun PerformanceTrendChart(trends: List<TrendPoint>) {
-    Card(
+    BrandCard(
         shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth()
     ) {
@@ -236,7 +236,7 @@ private fun PerformanceTrendChart(trends: List<TrendPoint>) {
             Text(
                 text = "Performance Trend (Last 7 Days)",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = BrandType.Emphasis
             )
 
             Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
@@ -274,7 +274,7 @@ private fun MethodPerformanceCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    Card(
+    BrandCard(
         shape = BrandShapes.CardShape,
         onClick = onClick,
         modifier = Modifier
@@ -298,7 +298,7 @@ private fun MethodPerformanceCard(
                     Text(
                         text = method.name.replace("_", " "),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = BrandType.Emphasis
                     )
                     Text(
                         text = "${performance.totalAttempts} attempts",
@@ -313,7 +313,7 @@ private fun MethodPerformanceCard(
                     Text(
                         text = "${(performance.successRate * 100).toInt()}%",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = BrandType.Emphasis,
                         color = if (performance.successRate > 0.8f) 
                             BrandColors.Success else BrandColors.Warning
                     )
@@ -345,7 +345,7 @@ private fun MethodDetailCard(
     method: ExtractionMethod,
     performance: MethodPerformance
 ) {
-    Card(
+    BrandCard(
         shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -358,7 +358,7 @@ private fun MethodDetailCard(
             Text(
                 text = "${method.name.replace("_", " ")} - Detailed Stats",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = BrandType.Emphasis
             )
 
             Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
@@ -368,7 +368,7 @@ private fun MethodDetailCard(
                 Text(
                     text = "Field Accuracy",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = BrandType.Medium
                 )
                 
                 Spacer(modifier = Modifier.height(BrandSpacing.Inline))
@@ -388,7 +388,7 @@ private fun MethodDetailCard(
                 Text(
                     text = "Learning Trend",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = BrandType.Medium
                 )
                 
                 Spacer(modifier = Modifier.height(BrandSpacing.Inline))
@@ -410,7 +410,7 @@ private fun OptimizationControls(
     onCleanupOldStats: () -> Unit,
     onOptimizeLearning: () -> Unit
 ) {
-    Card(
+    BrandCard(
         shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
@@ -432,7 +432,7 @@ private fun OptimizationControls(
                 Text(
                     text = "System Optimization",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
             }
 
@@ -442,7 +442,7 @@ private fun OptimizationControls(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
             ) {
-                OutlinedButton(
+                BrandAction(tier = BrandButtonTier.Secondary,
                     onClick = onCleanupOldStats,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -451,7 +451,7 @@ private fun OptimizationControls(
                     Text("Cleanup Stats")
                 }
 
-                Button(
+                BrandAction(
                     onClick = onOptimizeLearning,
                     modifier = Modifier.weight(1f)
                 ) {
@@ -482,7 +482,7 @@ private fun MetricCard(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    BrandCard(
         shape = BrandShapes.CardShape,
         modifier = modifier,
         colors = CardDefaults.cardColors(
@@ -504,7 +504,7 @@ private fun MetricCard(
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = BrandType.Emphasis,
                 color = color
             )
             Text(
@@ -537,7 +537,7 @@ private fun LearningMetric(
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = BrandType.Emphasis,
             color = color
         )
         Text(
@@ -555,7 +555,7 @@ private fun QuickStat(label: String, value: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
+            fontWeight = BrandType.Medium
         )
         Text(
             text = label,
@@ -582,7 +582,7 @@ private fun FieldAccuracyBar(
             Text(
                 text = "${(accuracy * 100).toInt()}%",
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                fontWeight = BrandType.Medium
             )
         }
         

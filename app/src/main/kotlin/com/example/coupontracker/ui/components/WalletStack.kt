@@ -13,9 +13,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -62,7 +60,7 @@ fun WalletStack(
                     Box {
                         val label = "Coupon actions for ${model.brandName.ifBlank { "Coupon" }}"
                         if (ticketWallet) {
-                            IconButton(onClick = { menuExpanded = true }) {
+                            BrandIconAction(onClick = { menuExpanded = true }) {
                                 Icon(Icons.Default.MoreVert, label, tint = BrandColors.OnSurface)
                             }
                         } else {
@@ -73,19 +71,19 @@ fun WalletStack(
                             onDismissRequest = { menuExpanded = false }
                         ) {
                             markUsedAction?.let { action ->
-                                DropdownMenuItem(
+                                BrandMenuItem(
                                     text = { androidx.compose.material3.Text("Mark used") },
                                     onClick = { menuExpanded = false; action(index) }
                                 )
                             }
                             restoreAction?.let { action ->
-                                DropdownMenuItem(
+                                BrandMenuItem(
                                     text = { androidx.compose.material3.Text("Restore") },
                                     onClick = { menuExpanded = false; action(index) }
                                 )
                             }
                             deleteAction?.let { action ->
-                                DropdownMenuItem(
+                                BrandMenuItem(
                                     text = { androidx.compose.material3.Text("Delete") },
                                     onClick = { menuExpanded = false; action(index) }
                                 )

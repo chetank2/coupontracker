@@ -10,7 +10,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.produceState
@@ -55,7 +54,7 @@ fun PrivacyPolicyScreen(navController: NavController) {
         onBack = { navController.popBackStack() },
         actions = {
             if (externalUrl.isNotBlank()) {
-                TextButton(onClick = ::openPolicy) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = ::openPolicy) {
                     Icon(Icons.Default.OpenInNew, contentDescription = null)
                     Text(stringResource(R.string.privacy_policy_open), modifier = Modifier.padding(start = BrandSpacing.Tiny))
                 }

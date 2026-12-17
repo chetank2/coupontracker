@@ -28,19 +28,19 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/spacing_inset">
 
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardElevation="2dp">
+                android:layout_marginBottom="@dimen/spacing_inset"
+                app:cardElevation="@dimen/card_elevation">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="@dimen/spacing_inset">
 
                     <TextView
                         android:layout_width="match_parent"
@@ -52,7 +52,7 @@
                         android:id="@+id/sortOrderGroup"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp">
+                        android:layout_marginTop="@dimen/spacing_inline">
 
                         <RadioButton
                             android:id="@+id/sortByDate"
@@ -75,14 +75,14 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardElevation="2dp">
+                android:layout_marginBottom="@dimen/spacing_inset"
+                app:cardElevation="@dimen/card_elevation">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="@dimen/spacing_inset">
 
                     <TextView
                         android:layout_width="match_parent"
@@ -94,7 +94,7 @@
                         android:id="@+id/notificationsSwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:text="Enable Expiry Notifications" />
 
                 </LinearLayout>
@@ -104,14 +104,14 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardElevation="2dp">
+                android:layout_marginBottom="@dimen/spacing_inset"
+                app:cardElevation="@dimen/card_elevation">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="@dimen/spacing_inset">
 
                     <TextView
                         android:layout_width="match_parent"
@@ -123,7 +123,7 @@
                         android:id="@+id/darkModeSwitch"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:text="Dark Mode" />
 
                 </LinearLayout>
@@ -133,14 +133,14 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardElevation="2dp">
+                android:layout_marginBottom="@dimen/spacing_inset"
+                app:cardElevation="@dimen/card_elevation">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="@dimen/spacing_inset">
 
                     <TextView
                         android:layout_width="match_parent"
@@ -151,7 +151,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:text="Reader version:"
                         android:textStyle="bold"/>
 
@@ -164,7 +164,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:text="Number of Patterns:"
                         android:textStyle="bold"/>
 
@@ -183,7 +183,7 @@
                 style="@style/Widget.CouponTracker.Button"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_marginBottom="@dimen/spacing_inline"
                 android:text="Export Data" />
 
             <com.google.android.material.button.MaterialButton
@@ -191,7 +191,7 @@
                 style="@style/Widget.CouponTracker.Button"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_marginBottom="@dimen/spacing_inline"
                 android:text="Import Data" />
 
             <com.google.android.material.button.MaterialButton

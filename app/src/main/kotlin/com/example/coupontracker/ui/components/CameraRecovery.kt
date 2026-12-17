@@ -15,7 +15,6 @@ import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -130,7 +129,7 @@ internal fun CameraRecovery(
     ) {
         if (!granted) PermissionHelp("Camera permission required", request)
         else if (issue != null) ScreenMessage(issue.title, issue.help, "Retry camera", retry)
-        TextButton(onClick = onAlternative) { Text(alternative) }
+        BrandAction(tier = BrandButtonTier.Tertiary, onClick = onAlternative) { Text(alternative) }
     }
 }
 

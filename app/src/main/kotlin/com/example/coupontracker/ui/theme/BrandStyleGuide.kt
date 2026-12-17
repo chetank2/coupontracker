@@ -33,6 +33,9 @@ object BrandColors {
         val OnSurface: Color,
         val OnSurfaceVariant: Color,
         val Muted: Color,
+        val HistoryOffer: Color,
+        val HistoryText: Color,
+        val Disabled: Color,
         val Stroke: Color,
         val Divider: Color,
         val Highlight: Color,
@@ -47,8 +50,9 @@ object BrandColors {
         val ErrorContainer: Color,
         val OnErrorContainer: Color,
         val Info: Color,
+        val depth: CardDepth,
     ) {
-        val CardKeyline: Color get() = OnSurface.copy(alpha = 0.08f)
+        val CardKeyline: Color get() = OnSurface.copy(alpha = depth.keyline)
 
         // Legacy aliases for any consumer that still references "Primary".
         val Primary: Color get() = Accent
@@ -64,26 +68,30 @@ object BrandColors {
     val Dark = Palette(
         Background = Color(0xFF141414),
         Surface = Color(0xFF1F1F1F),
-        SurfaceVariant = Color(0xFF292929),
-        SurfaceElevated = Color(0xFF242424),
-        OnBackground = Color(0xFFF7F7F7),
-        OnSurface = Color(0xFFF7F7F7),
-        OnSurfaceVariant = Color(0xFFB8B8B8),
-        Muted = Color(0xFFA4A4A4),
-        Stroke = Color(0xFFA4A4A4),
+        SurfaceVariant = Color(0xFF222222),
+        SurfaceElevated = Color(0xFF292929),
+        OnBackground = Color(0xFFF3F3F3),
+        OnSurface = Color(0xFFF3F3F3),
+        OnSurfaceVariant = Color(0xFFC4C4C4),
+        Muted = Color(0xFFA0A0A0),
+        HistoryOffer = Color(0xFFB2B2B2),
+        HistoryText = Color(0xFF969696),
+        Disabled = Color(0xFF818181),
+        Stroke = Color(0xFF848484),
         Divider = Color(0xFF383838),
         Highlight = Color(0xFF343434),
-        Accent = Color(0xFFFFFFFF),
+        Accent = Color(0xFFF4F4F4),
         AccentVariant = Color(0xFFD4D4D4),
         OnAccent = Color(0xFF141414),
-        AccentContainer = Color(0xFF292929),
-        Success = Color(0xFF00D69E),
-        Warning = Color(0xFFF2C84B),
-        Error = Color(0xFFFF7890),
+        AccentContainer = Color(0xFF303030),
+        Success = Color(0xFF80DAB2),
+        Warning = Color(0xFFEFC575),
+        Error = Color(0xFFFF899B),
         OnError = Color(0xFF141414),
         ErrorContainer = Color(0xFF5C2630),
         OnErrorContainer = Color(0xFFFFCAD3),
         Info = Color(0xFF7BB9F2),
+        depth = CardDepth.Dark,
     )
 
     val Light = Palette(
@@ -93,10 +101,13 @@ object BrandColors {
         SurfaceElevated = Color(0xFFFFFFFF),
         OnBackground = Color(0xFF171717),
         OnSurface = Color(0xFF171717),
-        OnSurfaceVariant = Color(0xFF555555),
+        OnSurfaceVariant = Color(0xFF494949),
         Muted = Color(0xFF656565),
-        Stroke = Color(0xFF6A6A6A),
-        Divider = Color(0xFFDCDCDC),
+        HistoryOffer = Color(0xFF535353),
+        HistoryText = Color(0xFF656565),
+        Disabled = Color(0xFF737373),
+        Stroke = Color(0xFF808080),
+        Divider = Color(0xFFDDDDDD),
         Highlight = Color(0xFFE7E7E7),
         Accent = Color(0xFF171717),
         AccentVariant = Color(0xFF414141),
@@ -109,6 +120,7 @@ object BrandColors {
         ErrorContainer = Color(0xFFFCE5E8),
         OnErrorContainer = Color(0xFF76172A),
         Info = Color(0xFF225EA8),
+        depth = CardDepth.Light,
     )
 
     /** Neutral highlight for the existing featured-card border and halo. */
@@ -238,7 +250,7 @@ object BrandTypography {
     )
     val LabelLarge = TextStyle(
         fontFamily = BodyFamily, fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.4.sp,
+        fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.4.sp,
     )
     val LabelMedium = TextStyle(
         fontFamily = BodyFamily, fontWeight = FontWeight.Medium,
@@ -257,7 +269,7 @@ object BrandShapes {
     val Medium       = RoundedCornerShape(12.dp)
     val Large        = RoundedCornerShape(16.dp)
     val XLarge       = RoundedCornerShape(20.dp)
-    val CouponCard   = RoundedCornerShape(14.dp)
+    val CouponCard   = RoundedCornerShape(BrandDimensions.CardRadius)
     val Pill         = RoundedCornerShape(percent = 50)
 
     // Backwards compatibility for existing consumers
@@ -299,7 +311,7 @@ object BrandSpacing {
 
 object BrandStroke {
     val Hairline = 1.dp
-    val Focused = 1.5.dp
+    val Focused = BrandInteraction.FocusWidth
     val Selected = 2.dp
 }
 

@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandType
 import android.content.res.Configuration
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -8,22 +9,19 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CenterAlignedTopAppBar
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
-import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 
 /**
  * BrandTopBar — flush, no elevation, editorial title.
  *
  * Vault top bar that sits on the theme background with no surface tint and no
- * elevation overlay. Title uses [BrandTypography.HeadlineSmall] in the Display family
- * for an editorial feel; action icons fall back to the theme's secondary content so
+ * elevation overlay. Title uses [BrandType.Title], and action icons fall back to the theme's secondary content so
  * they read as secondary affordances next to the title.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -40,7 +38,7 @@ fun BrandTopBar(
         title = {
             Text(
                 text = title,
-                style = BrandTypography.HeadlineSmall,
+                style = BrandType.Title,
                 color = colors.onBackground,
             )
         },
@@ -67,7 +65,7 @@ private fun BrandTopBarPreview() {
                 .fillMaxWidth(),
             title = "Vault",
             navigationIcon = {
-                IconButton(onClick = {}) {
+                BrandIconAction(onClick = {}) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",

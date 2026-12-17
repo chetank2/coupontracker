@@ -1,5 +1,11 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.LocalBrandPalette
+import com.example.coupontracker.ui.theme.brandFocus
+import com.example.coupontracker.ui.theme.BrandDimensions
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
+import androidx.compose.foundation.layout.heightIn
 import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
@@ -25,19 +31,22 @@ fun BrandFilterChip(
 ) {
     val colors = MaterialTheme.colorScheme
     val disabledContainer = colors.onSurface.copy(alpha = BrandOpacity.DisabledContainer)
-    val disabledContent = colors.onSurface.copy(alpha = BrandOpacity.DisabledContent)
+    val disabledContent = LocalBrandPalette.current.Disabled
+    val source = remember { MutableInteractionSource() }
     FilterChip(
+        interactionSource = source,
         selected = selected,
         onClick = onClick,
         label = { Text(label) },
-        modifier = modifier,
+        modifier = modifier.heightIn(min = BrandDimensions.TouchTarget)
+            .brandFocus(BrandShapes.PillShape, source, enabled),
         enabled = enabled,
         leadingIcon = if (selected) {
             {
                 Icon(
                     imageVector = Icons.Default.Check,
                     contentDescription = null,
-                    modifier = Modifier.size(FilterChipDefaults.IconSize),
+                    modifier = Modifier.size(BrandDimensions.IconAction),
                 )
             }
         } else null,

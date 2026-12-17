@@ -1,9 +1,12 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.brandClickable
+import com.example.coupontracker.ui.theme.brandFocus
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import com.example.coupontracker.ui.theme.BrandDimensions
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -16,7 +19,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Card
 import androidx.compose.material3.DatePicker
 import androidx.compose.material3.DatePickerDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -39,7 +41,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import coil.compose.AsyncImage
 import coil.request.ImageRequest
 import com.example.coupontracker.R
@@ -289,7 +290,7 @@ internal fun pickerDateFormat() = SimpleDateFormat("MM/dd/yyyy", Locale.getDefau
 @Composable
 internal fun CouponTaskFormTopBar(title: String, onBack: () -> Unit) {
     TopAppBar(
-        title = { Text(title, style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold)) },
+        title = { Text(title, style = BrandType.Title) },
         navigationIcon = {
             BrandIconButton(
                 painterResource(R.drawable.ticket_wallet_back),
@@ -332,9 +333,11 @@ internal fun CouponExpiryPanel(
     val missing = review && date.isBlank()
     val warning = BrandColors.Warning
     val colors = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
     Surface(
+        interactionSource = source,
         onClick = onClick,
-        modifier = modifier.heightIn(min = BrandDimensions.FormField),
+        modifier = modifier.heightIn(min = BrandDimensions.FormField).brandFocus(BrandShapes.InputShape, source),
         shape = BrandShapes.InputShape,
         color = colors.surface,
         contentColor = colors.onSurface,
@@ -353,9 +356,9 @@ internal fun CouponExpiryPanel(
                 val label = SimpleDateFormat("d MMM yyyy, h:mm a", Locale.getDefault()).format(Date(suggestedInstant))
                 Text(
                     "Use $label",
-                    modifier = Modifier.clickable { useInstant(suggestedInstant) },
+                    modifier = Modifier.brandClickable { useInstant(suggestedInstant) },
                     style = BrandTypography.BodyLarge,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = BrandType.Emphasis
                 )
             }
             Text(
@@ -366,7 +369,7 @@ internal fun CouponExpiryPanel(
                 },
                 style = BrandTypography.BodyLarge,
                 color = if (missing) warning else colors.onSurface,
-                fontWeight = if (missing) FontWeight.SemiBold else null
+                fontWeight = if (missing) BrandType.Emphasis else null
             )
         }
     }
@@ -374,7 +377,7 @@ internal fun CouponExpiryPanel(
 
 @Composable
 private fun CouponFormImage(uri: Uri) {
-    Card(
+    BrandCard(
         modifier = Modifier.fillMaxWidth().height(BrandDimensions.Preview),
         shape = BrandShapes.CardShapeSmall,
     ) {

@@ -1,11 +1,14 @@
 package com.example.coupontracker.ui.modelsettings
 
+import com.example.coupontracker.ui.components.BrandSwitch
+import com.example.coupontracker.ui.theme.brandSelectable
+import com.example.coupontracker.ui.components.BrandAction
+import com.example.coupontracker.ui.components.BrandButtonTier
+import com.example.coupontracker.ui.components.BrandOutlinedField
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.Switch
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.heightIn
@@ -18,13 +21,9 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -94,36 +93,36 @@ internal fun TextModelPanel(
         if (choice.progress != null) {
             LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Text(choice.progressLabel())
-            TextButton(onClick = onCancel) { Text("Cancel") }
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onCancel) { Text("Cancel") }
         } else {
             (notice ?: choice.notice())?.let { SetupMessage(it) }
             if (model != null) {
-                OutlinedButton(onClick = { onSelect(!model.selected) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
+                BrandAction(tier = BrandButtonTier.Secondary, onClick = { onSelect(!model.selected) }, enabled = enabled, modifier = Modifier.fillMaxWidth()) {
                     Text(if (model.selected) "Use default reader" else "Use this model")
                 }
-                TextButton(onClick = { expanded = !expanded }, enabled = enabled) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = { expanded = !expanded }, enabled = enabled) {
                     Text(if (expanded) "Close" else "Replace model")
                 }
-                TextButton(onClick = { confirmRemove = true }, enabled = enabled) { Text("Remove model") }
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = { confirmRemove = true }, enabled = enabled) { Text("Remove model") }
             }
             if (expanded) {
                 Text(
                     "Choose a trusted MediaPipe .task or .bin file up to 4 GiB. This phone tests it before switching.",
                     style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-                OutlinedTextField(
+                BrandOutlinedField(
                     value = checksum, onValueChange = onChecksumChange, enabled = enabled,
                     label = { Text("SHA-256 (optional)") },
                     shape = BrandShapes.InputShape, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
                 BrandButton("Import from Files", onClick = onFiles, enabled = enabled, modifier = Modifier.fillMaxWidth())
-                OutlinedTextField(
+                BrandOutlinedField(
                     value = address, onValueChange = { address = it }, enabled = enabled,
                     label = { Text("Public model link") },
                     supportingText = { Text("Direct HTTPS file from Hugging Face or GitHub") },
                     shape = BrandShapes.InputShape, singleLine = true, modifier = Modifier.fillMaxWidth(),
                 )
-                OutlinedButton(
+                BrandAction(tier = BrandButtonTier.Secondary,
                     onClick = { onDownload(address) },
                     enabled = enabled && address.isNotBlank(), modifier = Modifier.fillMaxWidth(),
                 ) { Text("Download and test") }
@@ -136,9 +135,9 @@ internal fun TextModelPanel(
             title = { Text("Remove text model?") },
             text = { Text("The default reader will handle future coupons.") },
             confirmButton = {
-                TextButton(enabled = enabled, onClick = { confirmRemove = false; onRemove() }) { Text("Remove") }
+                BrandAction(tier = BrandButtonTier.Tertiary, enabled = enabled, onClick = { confirmRemove = false; onRemove() }) { Text("Remove") }
             },
-            dismissButton = { TextButton(onClick = { confirmRemove = false }) { Text("Cancel") } },
+            dismissButton = { BrandAction(tier = BrandButtonTier.Tertiary, onClick = { confirmRemove = false }) { Text("Cancel") } },
         )
     }
 }
@@ -179,7 +178,7 @@ internal fun VisionModelPicker(viewModel: ModelImportViewModel) {
         if (selected.active != null) {
             Row(full, verticalAlignment = Alignment.CenterVertically) {
                 Text("Use image checks", Modifier.weight(1f))
-                Switch(state.enabled, viewModel::setCustomVisionEnabled, enabled = idle)
+                BrandSwitch(state.enabled, viewModel::setCustomVisionEnabled, enabled = idle)
             }
             if (model?.capability == VisionCapability.OFFER_ONLY) {
                 Text("Suggests a printed discount for you to confirm on an isolated coupon. Other checks use OCR.")
@@ -189,19 +188,19 @@ internal fun VisionModelPicker(viewModel: ModelImportViewModel) {
         if (state.progress != null) {
             LinearProgressIndicator(modifier = full)
             Text(state.progress.orEmpty())
-            TextButton(onClick = viewModel::cancelInstall) { Text("Cancel") }
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = viewModel::cancelInstall) { Text("Cancel") }
         } else {
             state.message?.let { Text(it) }
             notice?.let { SetupMessage(it) }
-            if (selected.custom) OutlinedButton(onClick = { viewModel.useDefaultVision(false) }, enabled = idle, modifier = full) {
+            if (selected.custom) BrandAction(tier = BrandButtonTier.Secondary, onClick = { viewModel.useDefaultVision(false) }, enabled = idle, modifier = full) {
                 Text("Use default image reader")
             }
             if (model != null) {
-                OutlinedButton(onClick = { viewModel.recheckVision(model.capability) }, enabled = idle, modifier = full) {
+                BrandAction(tier = BrandButtonTier.Secondary, onClick = { viewModel.recheckVision(model.capability) }, enabled = idle, modifier = full) {
                     Text(if (model.selected) "Recheck model" else "Check and use local model")
                 }
             }
-            TextButton(onClick = { expanded = !expanded }, enabled = idle) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = { expanded = !expanded }, enabled = idle) {
                 Text(if (expanded) "Close setup" else if (model == null) "Add a vision model" else "Replace vision model")
             }
             if (expanded) {
@@ -210,7 +209,7 @@ internal fun VisionModelPicker(viewModel: ModelImportViewModel) {
                 Column(full.selectableGroup()) {
                     VisionCapability.entries.forEach { option ->
                         Row(
-                            full.heightIn(min = BrandDimensions.TouchTarget).selectable(role == option, enabled = idle, role = Role.RadioButton,
+                            full.heightIn(min = BrandDimensions.TouchTarget).brandSelectable(role == option, enabled = idle, role = Role.RadioButton,
                                 onClick = { role = option }),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
@@ -220,17 +219,17 @@ internal fun VisionModelPicker(viewModel: ModelImportViewModel) {
                         }
                     }
                 }
-                OutlinedTextField(checksum, { checksum = it }, modifier = full, enabled = idle,
+                BrandOutlinedField(checksum, { checksum = it }, modifier = full, enabled = idle,
                     label = { Text("SHA-256 (optional)") }, singleLine = true, shape = BrandShapes.InputShape)
-                Button(onClick = { notice = launchSetupAction(SetupNotice.FILES) { files.launch(arrayOf("*/*")) } },
+                BrandAction(onClick = { notice = launchSetupAction(SetupNotice.FILES) { files.launch(arrayOf("*/*")) } },
                     modifier = full, enabled = idle) { Text("Import and test") }
-                OutlinedTextField(address, { address = it }, modifier = full, enabled = idle, singleLine = true,
+                BrandOutlinedField(address, { address = it }, modifier = full, enabled = idle, singleLine = true,
                     label = { Text("Direct HTTPS link") }, supportingText = { Text("Hugging Face or GitHub") },
                     shape = BrandShapes.InputShape)
-                OutlinedButton(onClick = { viewModel.addVision(address, null, checksum, role) },
+                BrandAction(tier = BrandButtonTier.Secondary, onClick = { viewModel.addVision(address, null, checksum, role) },
                     modifier = full, enabled = idle && address.isNotBlank()) { Text("Download and test") }
             }
-            if (model != null) TextButton(onClick = { remove = true }, enabled = idle) { Text("Remove vision model") }
+            if (model != null) BrandAction(tier = BrandButtonTier.Tertiary, onClick = { remove = true }, enabled = idle) { Text("Remove vision model") }
         }
     }
     if (remove) AlertDialog(
@@ -238,8 +237,8 @@ internal fun VisionModelPicker(viewModel: ModelImportViewModel) {
         title = { Text("Remove local vision model?") },
         text = { Text("This returns image checks to Gemma Vision. Your coupons stay on this device.") },
         confirmButton = {
-            TextButton(onClick = { remove = false; viewModel.useDefaultVision(true) }, enabled = idle) { Text("Remove") }
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = { remove = false; viewModel.useDefaultVision(true) }, enabled = idle) { Text("Remove") }
         },
-        dismissButton = { TextButton(onClick = { remove = false }) { Text("Cancel") } }
+        dismissButton = { BrandAction(tier = BrandButtonTier.Tertiary, onClick = { remove = false }) { Text("Cancel") } }
     )
 }

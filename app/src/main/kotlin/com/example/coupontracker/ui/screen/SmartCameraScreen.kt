@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandStroke
+import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.components.BrandFilterChip
 import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.activity.compose.BackHandler
@@ -10,7 +12,6 @@ import androidx.camera.core.ImageCapture
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowBack
 import androidx.compose.material.icons.filled.Camera
@@ -19,7 +20,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.navigation.compose.hiltViewModel
 import com.example.coupontracker.camera.CaptureReadiness
 import com.example.coupontracker.ui.components.BrandTopBar
@@ -66,7 +66,7 @@ fun SmartCameraScreen(
             BrandTopBar(
                 title = "Smart capture",
                 navigationIcon = {
-                    IconButton(onClick = ::back) {
+                    BrandIconAction(onClick = ::back) {
                         Icon(Icons.Default.ArrowBack, "Back")
                     }
                 },
@@ -126,15 +126,15 @@ fun SmartCameraScreen(
                         Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
                         // Capture button
-                        Button(
+                        BrandAction(
                             onClick = {
-                                val capture = imageCapture ?: return@Button
+                                val capture = imageCapture ?: return@BrandAction
                                 attempt.take {
                                     viewModel.capturePhoto(attempt, capture, smartCropEnabled)
                                 }
                             },
                             modifier = Modifier.size(BrandDimensions.Shutter),
-                            shape = CircleShape,
+                            shape = BrandShapes.PillShape,
                             colors = ButtonDefaults.buttonColors(
                                 contentColor = if (captureReadiness == CaptureReadiness.READY) {
                                     BrandColors.Surface
@@ -184,8 +184,8 @@ fun TextDetectionOverlay(
             
             val topLeft = androidx.compose.ui.geometry.Offset(rect.left.toFloat(), rect.top.toFloat())
             val size = androidx.compose.ui.geometry.Size(rect.width().toFloat(), rect.height().toFloat())
-            drawRect(backing, topLeft, size, style = Stroke(width = 8f))
-            drawRect(ink, topLeft, size, style = Stroke(width = 4f))
+            drawRect(backing, topLeft, size, style = Stroke(width = BrandDimensions.GuideStroke.toPx()))
+            drawRect(ink, topLeft, size, style = Stroke(width = BrandStroke.Selected.toPx()))
         }
     }
 }
@@ -210,13 +210,13 @@ fun ReadinessIndicator(readiness: CaptureReadiness) {
         Box(
             modifier = Modifier
                 .size(BrandDimensions.Indicator)
-                .background(color, CircleShape)
+                .background(color, BrandShapes.PillShape)
         )
         Spacer(modifier = Modifier.width(BrandSpacing.Inline))
         Text(
             text = text,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = BrandType.Emphasis,
             color = BrandColors.OnSurface
         )
     }

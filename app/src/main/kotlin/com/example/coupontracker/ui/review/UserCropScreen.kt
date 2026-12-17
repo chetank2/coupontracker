@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.review
 
+import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.MediaOverlay
@@ -46,14 +47,12 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.BrandIconButton
 import com.example.coupontracker.ui.theme.BrandSpacing
-import com.example.coupontracker.ui.theme.BrandTypography
 import kotlin.math.roundToInt
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandColors
@@ -76,7 +75,7 @@ fun UserCropScreen(
                 title = {
                     Text(
                         stringResource(R.string.ticket_wallet_crop_title),
-                        style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
+                        style = BrandType.Title,
                     )
                 },
                 navigationIcon = {

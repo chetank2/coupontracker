@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.BrandFloatingAction
+import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.components.*
 import androidx.compose.foundation.background
@@ -7,7 +9,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Camera
@@ -15,9 +16,7 @@ import androidx.compose.material.icons.filled.Done
 import androidx.compose.material.icons.filled.PhotoCamera
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.ExtendedFloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -76,13 +75,13 @@ fun UnifiedCameraScreen(
             BrandTopBar(
                 title = if (uiState.isBatchMode) "Batch capture" else "Camera capture",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
                     // Toggle between single and batch mode
-                    IconButton(
+                    BrandIconAction(
                         enabled = !uiState.busy,
                         onClick = { viewModel.toggleBatchMode() }
                     ) {
@@ -104,12 +103,10 @@ fun UnifiedCameraScreen(
             if (uiState.isBatchMode && uiState.capturedBatchImages.isNotEmpty() && !uiState.busy &&
                 !uiState.preparationFailed && !uiState.captureFailed
             ) {
-                ExtendedFloatingActionButton(
+                BrandFloatingAction(
                     onClick = viewModel::processBatchImages,
                     icon = { Icon(Icons.Default.Done, contentDescription = null) },
                     text = { Text("Process ${uiState.capturedBatchImages.size} Images") },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             }
         }
@@ -134,7 +131,7 @@ fun UnifiedCameraScreen(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = if (uiState.capturedBatchImages.isEmpty()) BrandSpacing.Major else BrandSpacing.CameraTrayClearance)
                 ) {
-                    IconButton(
+                    BrandIconAction(
                         enabled = !uiState.busy && !attempt.taking,
                         onClick = {
                             attempt.take {
@@ -148,7 +145,7 @@ fun UnifiedCameraScreen(
                             .size(BrandDimensions.Shutter)
                             .background(
                                 color = MaterialTheme.colorScheme.primary,
-                                shape = CircleShape
+                                shape = BrandShapes.PillShape
                             )
                             .padding(BrandSpacing.SurfaceInset)
                     ) {
@@ -170,7 +167,7 @@ fun UnifiedCameraScreen(
                             .size(BrandDimensions.TouchTarget)
                             .background(
                                 color = MaterialTheme.colorScheme.primary,
-                                shape = CircleShape
+                                shape = BrandShapes.PillShape
                             ),
                         contentAlignment = Alignment.Center
                     ) {

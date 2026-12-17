@@ -4,23 +4,23 @@
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:layout_margin="8dp"
-    app:cardCornerRadius="8dp"
-    app:cardElevation="4dp"
+    android:layout_margin="@dimen/spacing_inline"
+    app:cardCornerRadius="@dimen/ticket_radius"
+    app:cardElevation="@dimen/card_elevation"
     android:foreground="?android:attr/selectableItemBackground">
 
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:orientation="horizontal"
-        android:padding="16dp">
+        android:padding="@dimen/spacing_inset">
 
         <!-- Coupon Image -->
         <androidx.cardview.widget.CardView
-            android:layout_width="80dp"
-            android:layout_height="80dp"
-            app:cardCornerRadius="4dp"
-            app:cardElevation="2dp">
+            android:layout_width="@dimen/illustration_small"
+            android:layout_height="@dimen/illustration_small"
+            app:cardCornerRadius="@dimen/card_corner_radius"
+            app:cardElevation="@dimen/card_elevation">
 
             <ImageView
                 android:id="@+id/coupon_image_view"
@@ -37,7 +37,7 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:layout_marginStart="16dp"
+            android:layout_marginStart="@dimen/spacing_inset"
             android:orientation="vertical">
 
             <!-- Header Row -->
@@ -53,7 +53,7 @@
                     android:layout_height="wrap_content"
                     android:layout_weight="1"
                     android:text="Coupon 1"
-                    android:textSize="16sp"
+                    android:textSize="@dimen/text_size_body"
                     android:textStyle="bold"
                     android:textColor="@color/on_surface"
                     tools:text="Coupon 1" />
@@ -62,7 +62,7 @@
                     android:id="@+id/selection_checkbox"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="8dp" />
+                    android:layout_marginStart="@dimen/spacing_inline" />
 
             </LinearLayout>
 
@@ -72,11 +72,11 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Complete"
-                android:textSize="12sp"
-                android:textColor="@color/success"
+                android:textSize="@dimen/text_size_label"
+                android:textColor="@color/on_primary"
                 android:background="@drawable/bg_status_complete"
-                android:padding="4dp"
-                android:layout_marginTop="4dp"
+                android:padding="@dimen/spacing_related"
+                android:layout_marginTop="@dimen/spacing_related"
                 tools:text="Complete" />
 
             <!-- Fields Count -->
@@ -85,9 +85,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="5 fields detected"
-                android:textSize="12sp"
+                android:textSize="@dimen/text_size_label"
                 android:textColor="@color/on_surface_variant"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="@dimen/spacing_related"
                 tools:text="5 fields detected" />
 
             <!-- Confidence -->
@@ -96,9 +96,9 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:text="Confidence: 85.2%"
-                android:textSize="12sp"
+                android:textSize="@dimen/text_size_label"
                 android:textColor="@color/on_surface_variant"
-                android:layout_marginTop="2dp"
+                android:layout_marginTop="@dimen/spacing_related"
                 tools:text="Confidence: 85.2%" />
 
             <!-- Detected Fields -->
@@ -107,9 +107,9 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:text="Code, Benefit, Expiry, App"
-                android:textSize="11sp"
+                android:textSize="@dimen/text_size_label_small"
                 android:textColor="@color/on_surface_variant"
-                android:layout_marginTop="4dp"
+                android:layout_marginTop="@dimen/spacing_related"
                 android:maxLines="2"
                 android:ellipsize="end"
                 tools:text="Code, Benefit, Expiry, App, Terms" />
@@ -121,12 +121,12 @@
             android:id="@+id/process_button"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginStart="8dp"
+            android:layout_marginStart="@dimen/spacing_inline"
             android:text="Process"
-            android:textSize="12sp"
+            android:textSize="@dimen/text_size_label"
             style="@style/Widget.Material3.Button.OutlinedButton"
             android:minWidth="0dp"
-            android:padding="8dp" />
+            android:padding="@dimen/spacing_inline" />
 
     </LinearLayout>
 

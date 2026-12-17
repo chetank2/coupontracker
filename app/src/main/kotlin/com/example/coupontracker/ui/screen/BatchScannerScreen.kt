@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.BrandFloatingAction
+import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.components.*
 import androidx.compose.foundation.rememberScrollState
@@ -113,13 +115,13 @@ fun BatchScannerScreen(
             BrandTopBar(
                 title = "Batch scanner",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
                     if (canScan) {
-                        IconButton(
+                        BrandIconAction(
                             onClick = { viewModel.clearImages() }
                         ) {
                             Icon(Icons.Default.Clear, contentDescription = "Clear All")
@@ -130,12 +132,10 @@ fun BatchScannerScreen(
         },
         floatingActionButton = {
             if (canScan) {
-                ExtendedFloatingActionButton(
+                BrandFloatingAction(
                     onClick = { viewModel.processImages() },
                     icon = { Icon(Icons.Default.Scanner, contentDescription = null) },
                     text = { Text("Scan All") },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             }
         }
@@ -241,7 +241,7 @@ fun BatchScannerScreen(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                     uiState.processingSessionIds.forEachIndexed { index, sessionId ->
-                                        OutlinedButton(
+                                        BrandAction(tier = BrandButtonTier.Secondary,
                                             onClick = {
                                                 navController.navigate(Screen.CandidateSession.createRoute(sessionId))
                                             },
@@ -322,7 +322,7 @@ fun BatchScannerScreen(
 
 @Composable
 fun BatchScanningFallbackBanner(modifier: Modifier = Modifier) {
-    Card(
+    BrandCard(
         modifier = modifier,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer
@@ -346,7 +346,7 @@ fun BatchScanningFallbackBanner(modifier: Modifier = Modifier) {
                 Text(
                     text = "Batch reader limited",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                    fontWeight = BrandType.Emphasis
                 )
                 Spacer(modifier = Modifier.height(BrandSpacing.Related))
                 Text(
@@ -395,7 +395,7 @@ fun BatchScanningUnavailableWarning(
         
         Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         
-        Card(
+        BrandCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.errorContainer
@@ -417,7 +417,7 @@ fun BatchScanningUnavailableWarning(
                 Text(
                     text = "Please use:",
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
                 Text(
                     text = "• Scan individual coupons\n• Upload clear screenshots\n• Use manual entry for bulk additions",
@@ -428,7 +428,7 @@ fun BatchScanningUnavailableWarning(
         
         Spacer(modifier = Modifier.height(BrandSpacing.Section))
         
-        Button(
+        BrandAction(
             onClick = onUseSingleScan,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -439,7 +439,7 @@ fun BatchScanningUnavailableWarning(
         
         Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         
-        OutlinedButton(
+        BrandAction(tier = BrandButtonTier.Secondary,
             onClick = onClearImages,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -497,7 +497,7 @@ fun EmptyBatchScannerView(
         Spacer(modifier = Modifier.height(BrandSpacing.Major))
 
         // Option buttons
-        Button(
+        BrandAction(
             onClick = onAddFromGallery,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -508,7 +508,7 @@ fun EmptyBatchScannerView(
 
         Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
-        Button(
+        BrandAction(
             onClick = onAddFromCamera,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -519,7 +519,7 @@ fun EmptyBatchScannerView(
 
         Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
-        Button(
+        BrandAction(
             onClick = onAddFromPdf,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -551,7 +551,7 @@ fun SelectedImagesView(
                 style = MaterialTheme.typography.titleMedium
             )
 
-            Button(
+            BrandAction(
                 onClick = onAddMore,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -588,7 +588,7 @@ fun ImageItem(
     image: SelectedImage,
     onRemove: () -> Unit
 ) {
-    Card(
+    BrandCard(
         modifier = Modifier
             .fillMaxWidth()
             .height(BrandDimensions.ThumbnailHeight),
@@ -627,12 +627,12 @@ fun ImageItem(
             }
 
             // Remove button
-            IconButton(
+            BrandIconAction(
                 onClick = onRemove,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(BrandSpacing.Related)
-                    .size(BrandDimensions.IconTile)
+                    .size(BrandDimensions.TouchTarget)
                     .background(
                         color = MaterialTheme.colorScheme.surface,
                         shape = BrandShapes.PillShape
@@ -690,7 +690,7 @@ fun ProcessedCouponsView(
                 style = MaterialTheme.typography.titleMedium
             )
 
-            Button(
+            BrandAction(
                 onClick = onScanMore,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -727,7 +727,7 @@ fun ProcessedCouponsView(
 
         Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
-        Button(
+        BrandAction(
             onClick = onSaveAll,
             modifier = Modifier.fillMaxWidth()
         ) {
@@ -744,7 +744,7 @@ fun CouponItem(
     onEdit: () -> Unit,
     onRemove: () -> Unit
 ) {
-    Card(
+    BrandCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(vertical = BrandSpacing.Related),
@@ -796,9 +796,9 @@ fun CouponItem(
                     )
 
                     Row {
-                        IconButton(
+                        BrandIconAction(
                             onClick = onEdit,
-                            modifier = Modifier.size(BrandDimensions.IconTile)
+                            modifier = Modifier.size(BrandDimensions.TouchTarget)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
@@ -808,9 +808,9 @@ fun CouponItem(
                             )
                         }
 
-                        IconButton(
+                        BrandIconAction(
                             onClick = onRemove,
-                            modifier = Modifier.size(BrandDimensions.IconTile)
+                            modifier = Modifier.size(BrandDimensions.TouchTarget)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
@@ -871,7 +871,7 @@ fun CouponItem(
 
 @Composable
 fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
-    Card(
+    BrandCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant

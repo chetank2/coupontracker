@@ -23,11 +23,9 @@ import androidx.compose.material.icons.filled.Image
 import androidx.compose.material.icons.filled.PhotoLibrary
 import androidx.compose.material.icons.filled.PictureAsPdf
 import androidx.compose.material.icons.filled.Upload
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -136,7 +134,7 @@ fun UnifiedUploadScreen(
             BrandTopBar(
                 title = "Upload coupon",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
@@ -183,7 +181,7 @@ fun UnifiedUploadScreen(
                 ScreenMessage("Couldn’t open the upload", "Check file access or choose a different file.")
             }
             // Single image upload button
-            Button(
+            BrandAction(
                 onClick = { choice.open { singleImagePickerLauncher.launch("image/*") } },
                 enabled = !uiState.isProcessing,
                 modifier = Modifier.fillMaxWidth()
@@ -196,7 +194,7 @@ fun UnifiedUploadScreen(
             Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
             
             // Multiple images upload button
-            Button(
+            BrandAction(
                 onClick = { choice.open { multipleImagePickerLauncher.launch(arrayOf("image/*")) } },
                 enabled = !uiState.isProcessing,
                 modifier = Modifier.fillMaxWidth()
@@ -209,7 +207,7 @@ fun UnifiedUploadScreen(
             Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
             
             // PDF upload button
-            Button(
+            BrandAction(
                 onClick = { choice.open { pdfPickerLauncher.launch("application/pdf") } },
                 enabled = !uiState.isProcessing,
                 modifier = Modifier.fillMaxWidth()

@@ -24,7 +24,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -33,7 +32,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -180,11 +178,11 @@ fun ImagePreviewDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Close button
-                IconButton(
+                BrandIconAction(
                     onClick = onDismiss,
                     modifier = Modifier
                         .size(BrandDimensions.TouchTarget)
-                        .background(MediaOverlay.Scrim, shape = CircleShape)
+                        .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -195,11 +193,11 @@ fun ImagePreviewDialog(
 
                 // Share button (if provided)
                 if (onShare != null) {
-                    IconButton(
+                    BrandIconAction(
                         onClick = onShare,
                         modifier = Modifier
                             .size(BrandDimensions.TouchTarget)
-                            .background(MediaOverlay.Scrim, shape = CircleShape)
+                            .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
@@ -235,7 +233,7 @@ fun ImagePreviewDialog(
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     // Zoom out button
-                    IconButton(
+                    BrandIconAction(
                         onClick = {
                             scale = (scale * 0.8f).coerceIn(1f, 5f)
                             if (scale <= 1f) {
@@ -246,7 +244,7 @@ fun ImagePreviewDialog(
                         },
                         modifier = Modifier
                             .size(BrandDimensions.TouchTarget)
-                            .background(MediaOverlay.Scrim, shape = CircleShape)
+                            .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Remove,
@@ -256,7 +254,7 @@ fun ImagePreviewDialog(
                     }
 
                     // Reset zoom button
-                    IconButton(
+                    BrandIconAction(
                         onClick = {
                             scale = 1f
                             offsetX = 0f
@@ -265,7 +263,7 @@ fun ImagePreviewDialog(
                         },
                         modifier = Modifier
                             .size(BrandDimensions.TouchTarget)
-                            .background(MediaOverlay.Scrim, shape = CircleShape)
+                            .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -275,7 +273,7 @@ fun ImagePreviewDialog(
                     }
 
                     // Zoom in button
-                    IconButton(
+                    BrandIconAction(
                         onClick = {
                             scale = (scale * 1.2f).coerceIn(1f, 5f)
                             if (scale > 1f) {
@@ -284,7 +282,7 @@ fun ImagePreviewDialog(
                         },
                         modifier = Modifier
                             .size(BrandDimensions.TouchTarget)
-                            .background(MediaOverlay.Scrim, shape = CircleShape)
+                            .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,

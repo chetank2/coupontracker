@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.BrandShutter
 import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.material3.IconButtonDefaults
 import com.example.coupontracker.ui.components.*
@@ -37,15 +38,10 @@ import com.example.coupontracker.ui.components.RepairNeededDialog
 import com.example.coupontracker.data.util.DescriptionUtils
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FloatingActionButton
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -163,7 +159,7 @@ fun ScannerScreen(
             BrandTopBar(
                 title = "Scan coupon",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
@@ -229,7 +225,7 @@ fun ScannerScreen(
                             ScreenMessage("Couldn’t finish scanning", "Check the Vault before scanning again or choose another image.")
                         }
                         // Image capture options
-                        Card(
+                        BrandCard(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(bottom = BrandSpacing.SurfaceInset)
@@ -249,7 +245,7 @@ fun ScannerScreen(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceEvenly
                                 ) {
-                                    Button(
+                                    BrandAction(
                                         onClick = { showCamera = true }
                                     ) {
                                         Icon(Icons.Default.CameraAlt, contentDescription = "Camera")
@@ -257,7 +253,7 @@ fun ScannerScreen(
                                         Text("Camera")
                                     }
 
-                                    Button(
+                                    BrandAction(
                                         onClick = { choice.open { imagePickerLauncher.launch("image/*") } }
                                     ) {
                                         Icon(Icons.Default.Image, contentDescription = "Gallery")
@@ -291,7 +287,7 @@ fun ScannerScreen(
                         }
 
                         // Form for coupon details
-                        Card(
+                        BrandCard(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
@@ -303,7 +299,7 @@ fun ScannerScreen(
                                     modifier = Modifier.padding(bottom = BrandSpacing.SurfaceInset)
                                 )
 
-                                OutlinedTextField(
+                                BrandOutlinedField(
                                     value = code,
                                     onValueChange = { code = it },
                                     label = { Text("Coupon Code") },
@@ -315,7 +311,7 @@ fun ScannerScreen(
 
                                 Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
-                                OutlinedTextField(
+                                BrandOutlinedField(
                                     value = storeName,
                                     onValueChange = { storeName = it },
                                     label = { Text("Store Name") },
@@ -327,7 +323,7 @@ fun ScannerScreen(
 
                                 Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
-                                OutlinedTextField(
+                                BrandOutlinedField(
                                     value = description,
                                     onValueChange = { description = it },
                                     label = { Text("Description") },
@@ -339,7 +335,7 @@ fun ScannerScreen(
 
                                 Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
-                                OutlinedTextField(
+                                BrandOutlinedField(
                                     value = expiryDateString,
                                     onValueChange = { expiryDateString = it },
                                     label = { Text("Expiry Date (MM/DD/YYYY)") },
@@ -351,7 +347,7 @@ fun ScannerScreen(
 
                                 Spacer(modifier = Modifier.height(BrandSpacing.Section))
 
-                                Button(
+                                BrandAction(
                                     onClick = {
                                         val parsedDate = try {
                                             expiryDateString.takeIf { it.isNotBlank() }?.let {
@@ -512,12 +508,12 @@ private fun NavController.navigateToCouponForm(
 private fun CameraView(onImageCaptured: (Uri) -> Unit, onCancel: () -> Unit) {
     val context = LocalContext.current
     CameraSurface("Back to image choices", onCancel) { attempt, capture ->
-        IconButton(
+        BrandIconAction(
             onClick = onCancel,
             modifier = Modifier.align(Alignment.TopEnd).padding(BrandSpacing.SurfaceInset),
             colors = IconButtonDefaults.filledIconButtonColors(),
         ) { Icon(Icons.Default.Close, "Cancel") }
-        FloatingActionButton(
+        BrandShutter(
             onClick = {
                 attempt.take {
                     val file = File(
@@ -537,7 +533,6 @@ private fun CameraView(onImageCaptured: (Uri) -> Unit, onCancel: () -> Unit) {
                 }
             },
             modifier = Modifier.align(Alignment.BottomCenter).padding(BrandSpacing.SurfaceInset).size(BrandDimensions.Shutter),
-            containerColor = MaterialTheme.colorScheme.primary,
         ) {
             Icon(Icons.Default.Camera, "Take Photo", tint = MaterialTheme.colorScheme.onPrimary)
         }

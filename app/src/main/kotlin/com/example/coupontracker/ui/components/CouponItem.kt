@@ -1,11 +1,13 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.brandClickable
+import com.example.coupontracker.ui.theme.BrandElevation
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandOpacity
 import com.example.coupontracker.ui.theme.BrandStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,15 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -37,7 +36,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
@@ -81,13 +79,13 @@ fun CouponItem(
     }
     val statusText = DateFormatter.getExpiryText(coupon.expiryDate)
 
-    Card(
+    BrandCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.ExtraSmall),
-        shape = BrandShapes.CardShape,
-        elevation = CardDefaults.cardElevation(defaultElevation = BrandSpacing.Tiny),
+            .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline),
+        onClick = onClick,
+        shape = BrandShapes.CouponCard,
+        elevation = CardDefaults.cardElevation(defaultElevation = BrandElevation.RaisedCard),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         )
@@ -108,7 +106,7 @@ fun CouponItem(
                     Box(
                         modifier = Modifier
                             .size(BrandDimensions.IconTile)
-                            .clip(CircleShape)
+                            .clip(BrandShapes.PillShape)
                             .background(MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.Tint)),
                         contentAlignment = Alignment.Center
                     ) {
@@ -158,12 +156,12 @@ fun CouponItem(
                     overflow = if (descriptionExpanded.value) TextOverflow.Clip else TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .clickable { descriptionExpanded.value = !descriptionExpanded.value }
+                        .brandClickable { descriptionExpanded.value = !descriptionExpanded.value }
                 )
 
-                IconButton(
+                BrandIconAction(
                     onClick = { descriptionExpanded.value = !descriptionExpanded.value },
-                    modifier = Modifier.size(BrandDimensions.IconTile)
+                    modifier = Modifier.size(BrandDimensions.TouchTarget)
                 ) {
                     Icon(
                         imageVector = if (descriptionExpanded.value) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -207,9 +205,9 @@ fun CouponItem(
                         )
 
                         if (actionableCode != null) {
-                            IconButton(
+                            BrandIconAction(
                                 onClick = { clipboardManager.setText(AnnotatedString(actionableCode)) },
-                                modifier = Modifier.size(BrandDimensions.Icon)
+                                modifier = Modifier.size(BrandDimensions.TouchTarget)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
@@ -231,7 +229,7 @@ fun CouponItem(
                     ) {
                         Text(
                             text = cashbackDisplayText, // Shows "75%" or "₹500" correctly
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            style = BrandType.Label,
                             color = MaterialTheme.colorScheme.primary,
                             modifier = Modifier.padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related)
                         )

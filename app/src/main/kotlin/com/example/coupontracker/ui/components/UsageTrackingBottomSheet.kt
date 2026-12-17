@@ -58,7 +58,7 @@ fun UsageTrackingBottomSheet(
             }
             
             // Amount saved input
-            OutlinedTextField(
+            BrandOutlinedField(
                 value = amountSaved,
                 onValueChange = { amountSaved = it },
                 label = { Text("Amount Saved") },
@@ -69,7 +69,7 @@ fun UsageTrackingBottomSheet(
             Spacer(modifier = Modifier.height(BrandSpacing.Section))
             
             // Track usage button
-            Button(
+            BrandAction(
                 onClick = {
                     val amount = amountSaved.toDoubleOrNull() ?: 0.0
                     onTrackUsage(amount)

@@ -30,10 +30,8 @@ internal object BrandDimensions {
     val Icon = 24.dp
     val PlaceholderChipHeight = 24.dp
     val GlassBlur = 24.dp
-    val IconLeading = 28.dp
     val InputLine = 32.dp
     val IconTile = 32.dp
-    val CompactChip = 32.dp
     val PlaceholderRow = 34.dp
     val BrandMark = 34.dp
     val IconLarge = 36.dp
@@ -84,7 +82,6 @@ internal object BrandDimensions {
 internal object BrandOpacity {
     const val InactiveCard = 0.78f
     const val DisabledContainer = 0.12f
-    const val DisabledContent = 0.38f
     const val Illustration = 0.6f
     const val CardOutline = 0.32f
     const val SkeletonBase = 0.11f
@@ -97,8 +94,6 @@ internal object BrandOpacity {
     const val GlassFallback = 0.92f
     const val Noise = 0.06f
     const val Backdrop = 0.5f
-    const val Shadow = 0.05f
-    const val TicketOutline = 0.14f
     const val Subtle = 0.15f
     const val Track = 0.16f
     const val MetricBackground = 0.35f
@@ -113,6 +108,19 @@ internal object PreviewSwatches {
 }
 
 internal object SkeletonGeometry {
+    const val PulseFloor = 0.32f
+    const val PulseCeiling = 0.72f
+    const val PulseMillis = 1_200
+    const val ValueWidth = 0.56f
+    const val CodeWidth = 0.38f
+    const val SweepMillis = 1536
+    const val CodeStart = 0.28f
+    const val CodeEnd = 0.72f
+    const val BrandEnd = 0.38f
+    const val BadgeStart = 0.73f
+    const val OfferEnd = 0.61f
+    const val DescriptionEnd = 0.76f
+    const val Spread = 0.24f
     val RowRadius = 5.dp
     val LabelRadius = 6.dp
     val OfferRadius = 7.dp
@@ -128,6 +136,8 @@ internal object SkeletonGeometry {
 }
 
 internal object WalkthroughGeometry {
+    const val TitleWidth = 0.72f
+    const val CaptionWidth = 0.47f
     val CaptionHeight = 6.dp
     val DotSize = 7.dp
     val PagerHeight = 16.dp

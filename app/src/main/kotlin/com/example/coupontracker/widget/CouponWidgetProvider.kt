@@ -93,9 +93,9 @@ internal fun updateAppWidget(
                 
                 // Set urgency color
                 val textColor = when {
-                    counts.expiringCount == 0 -> android.graphics.Color.parseColor("#4CAF50") // Green
-                    counts.expiringCount <= 3 -> android.graphics.Color.parseColor("#FF9800") // Orange
-                    else -> android.graphics.Color.parseColor("#F44336") // Red
+                    counts.expiringCount == 0 -> context.getColor(R.color.success)
+                    counts.expiringCount <= 3 -> context.getColor(R.color.warning)
+                    else -> context.getColor(R.color.error)
                 }
                 setTextColor(R.id.widget_expiring_count, textColor)
                 

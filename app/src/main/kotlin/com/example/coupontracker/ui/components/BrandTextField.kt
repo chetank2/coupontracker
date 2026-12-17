@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.LocalBrandPalette
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandOpacity
 import android.content.res.Configuration
@@ -59,7 +60,7 @@ fun BrandTextField(
     val isFocused by interactionSource.collectIsFocusedAsState()
     val colors = MaterialTheme.colorScheme
     val focused = enabled && isFocused
-    val disabledContent = colors.onSurface.copy(alpha = BrandOpacity.DisabledContent)
+    val disabledContent = LocalBrandPalette.current.Disabled
     val labelColor = if (enabled) colors.onSurfaceVariant else disabledContent
     val borderColor = when {
         !enabled -> colors.onSurface.copy(alpha = BrandOpacity.DisabledContainer)
@@ -102,7 +103,7 @@ fun BrandTextField(
             interactionSource = interactionSource,
             cursorBrush = SolidColor(colors.primary),
             textStyle = BrandTypography.BodyLarge.copy(color = if (enabled) colors.onSurface else disabledContent),
-            modifier = inputModifier.fillMaxWidth().then(if (contained) Modifier.heightIn(min = BrandDimensions.InputLine) else panel),
+            modifier = inputModifier.fillMaxWidth().then(if (contained) Modifier.heightIn(min = BrandDimensions.InputLine) else Modifier.heightIn(min = BrandDimensions.FormField).then(panel)),
             decorationBox = { innerTextField ->
                 val content: @Composable () -> Unit = {
                     if (value.isEmpty() && placeholder != null) {

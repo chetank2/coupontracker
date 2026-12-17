@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.settings
 
+import com.example.coupontracker.ui.theme.brandToggleable
+import com.example.coupontracker.ui.components.BrandSwitch
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.brandClickable
 import com.example.coupontracker.ui.components.BrandButtonTier
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.BrandIconButton
@@ -17,15 +21,12 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -116,7 +117,7 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
                 val checked = settings.notificationsEnabled && permissionGranted
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.SettingsRow)
-                        .toggleable(checked, role = Role.Switch, onValueChange = { enabled ->
+                        .brandToggleable(checked, role = Role.Switch, onValueChange = { enabled ->
                             permissionGranted = hasNotificationPermission(context)
                             if (enabled && !permissionGranted) {
                                 requestNotifications()
@@ -133,7 +134,7 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
                         subtitle = stringResource(R.string.settings_expiry_reminders_hint),
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(checked = checked, onCheckedChange = null)
+                    BrandSwitch(checked = checked, onCheckedChange = null)
                 }
                 if (showDenied && !permissionGranted) PermissionHelp("Reminders need notification access", ::requestNotifications)
             }
@@ -283,7 +284,7 @@ internal fun SettingsPage(
                 title = {
                     Text(
                         title,
-                        style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
+                        style = BrandType.Title,
                         modifier = Modifier.semantics { heading() },
                     )
                 },
@@ -344,7 +345,7 @@ private fun SettingsPanel(content: @Composable ColumnScope.() -> Unit) {
 private fun SettingsLinkRow(title: String, subtitle: String, icon: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.SettingsLink).clickable(role = Role.Button, onClick = onClick)
+        modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.SettingsLink).brandClickable(role = Role.Button, onClick = onClick)
             .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
         horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
@@ -390,7 +391,7 @@ private fun SettingsRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.brandClickable(onClick = onClick) else Modifier)
             .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Sibling),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
@@ -448,7 +449,7 @@ internal fun VerifierStatus(text: String, runtimeReady: Boolean) {
         text = text,
         style = MaterialTheme.typography.bodyMedium,
         color = if (runtimeReady) BrandColors.Success else BrandColors.OnSurfaceVariant,
-        fontWeight = FontWeight.Bold,
+        fontWeight = BrandType.Emphasis,
     )
 }
 
@@ -545,7 +546,7 @@ internal fun VisionModelPanel(
             }
             if (vision.gemmaRuntimeCheckRunning) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
             Row(
-                Modifier.fillMaxWidth().toggleable(
+                Modifier.fillMaxWidth().brandToggleable(
                     value = status == VisionStatus.ENABLED,
                     role = Role.Switch,
                     enabled = idle && status.ready,
@@ -554,10 +555,10 @@ internal fun VisionModelPanel(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text("Use Gemma for image checks", Modifier.weight(1f), style = BrandTypography.BodyMedium)
-                Switch(checked = status == VisionStatus.ENABLED, onCheckedChange = null, enabled = idle && status.ready)
+                BrandSwitch(checked = status == VisionStatus.ENABLED, onCheckedChange = null, enabled = idle && status.ready)
             }
             BrandButton("Check", onClick = onCheck, enabled = idle, modifier = Modifier.fillMaxWidth(), tier = BrandButtonTier.Secondary)
-            TextButton(
+            BrandAction(tier = BrandButtonTier.Tertiary,
                 onClick = onRemove, enabled = idle,
                 colors = ButtonDefaults.textButtonColors(contentColor = BrandColors.Error),
             ) { Text("Remove") }
@@ -565,7 +566,7 @@ internal fun VisionModelPanel(
             Text("The download is about 3.1 GB. Check the provider’s terms before downloading.", style = BrandTypography.BodySmall)
             BrandButton("Download Gemma Vision", onClick = onDownload, enabled = idle, modifier = Modifier.fillMaxWidth())
             BrandButton("Import .task or setup zip", onClick = onFiles, enabled = idle, modifier = Modifier.fillMaxWidth(), tier = BrandButtonTier.Secondary)
-            TextButton(onClick = onPage, enabled = idle) { Text("Open Gemma model page") }
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onPage, enabled = idle) { Text("Open Gemma model page") }
         }
     }
 }
@@ -623,7 +624,7 @@ private fun BackupRestoreCard(
                 Text(
                     text = "Backup & Restore",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
             }
 
@@ -641,7 +642,7 @@ private fun BackupRestoreCard(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
             ) {
-                OutlinedButton(
+                BrandAction(tier = BrandButtonTier.Secondary,
                     onClick = {
                         val timestamp = System.currentTimeMillis()
                         choose { exportDataLauncher.launch("coupons_export_$timestamp.json") }
@@ -669,7 +670,7 @@ private fun BackupRestoreCard(
                     Text("Export JSON")
                 }
 
-                Button(
+                BrandAction(
                     onClick = {
                         choose { importLauncher.launch(arrayOf("application/octet-stream", "*/*")) }
                     },
@@ -697,7 +698,7 @@ private fun BackupRestoreCard(
 
             Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
-            OutlinedButton(
+            BrandAction(tier = BrandButtonTier.Secondary,
                 onClick = {
                     val timestamp = System.currentTimeMillis()
                     choose { exportEncryptedBackupLauncher.launch("coupons_backup_$timestamp.ctbackup") }

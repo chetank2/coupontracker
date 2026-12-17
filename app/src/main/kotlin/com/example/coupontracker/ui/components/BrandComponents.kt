@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.LocalBrandPalette
+import com.example.coupontracker.ui.theme.brandClickable
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandElevation
 import com.example.coupontracker.ui.theme.BrandOpacity
@@ -15,10 +17,7 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -55,14 +54,14 @@ fun OutlinedBrandButton(
     loading: Boolean = false,
     leadingIcon: ImageVector? = null
 ) {
-    OutlinedButton(
+    BrandAction(tier = BrandButtonTier.Secondary,
         onClick = onClick,
         modifier = modifier,
         enabled = enabled && !loading,
         shape = BrandShapes.ButtonShape,
         colors = ButtonDefaults.outlinedButtonColors(
             contentColor = MaterialTheme.colorScheme.primary,
-            disabledContentColor = MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.DisabledContent)
+            disabledContentColor = LocalBrandPalette.current.Disabled
         ),
         border = BorderStroke(
             width = BrandStroke.Hairline,
@@ -102,14 +101,14 @@ fun TextBrandButton(
     leadingIcon: ImageVector? = null,
     contentColor: Color = MaterialTheme.colorScheme.primary
 ) {
-    TextButton(
+    BrandAction(tier = BrandButtonTier.Tertiary,
         onClick = onClick,
         modifier = modifier,
         enabled = enabled && !loading,
         shape = BrandShapes.ButtonShape,
         colors = ButtonDefaults.textButtonColors(
             contentColor = contentColor,
-            disabledContentColor = contentColor.copy(alpha = BrandOpacity.DisabledContent)
+            disabledContentColor = LocalBrandPalette.current.Disabled
         )
     ) {
         if (loading) {
@@ -141,6 +140,7 @@ fun BrandCard(
     onClick: (() -> Unit)? = null,
     elevation: CardElevation = CardDefaults.cardElevation(defaultElevation = BrandElevation.RaisedCard),
     shape: Shape = BrandShapes.CardShape,
+    border: BorderStroke? = null,
     colors: CardColors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface
@@ -150,12 +150,13 @@ fun BrandCard(
     Card(
         modifier = modifier.then(
             if (onClick != null) {
-                Modifier.clickable(onClick = onClick)
+                Modifier.brandClickable(shape = shape, onClick = onClick)
             } else {
                 Modifier
             }
         ),
         shape = shape,
+        border = border,
         elevation = elevation,
         colors = colors,
         content = content
@@ -369,10 +370,9 @@ fun EnhancedCouponCard(
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     }
 
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
+    BrandCard(
+        modifier = modifier.fillMaxWidth(),
+        onClick = onClick,
         shape = BrandShapes.CouponCard,
         elevation = CardDefaults.cardElevation(defaultElevation = BrandElevation.None),
         border = BorderStroke(BrandStroke.Hairline, MaterialTheme.colorScheme.outline),
@@ -473,9 +473,9 @@ fun EnhancedCouponCard(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
-                            IconButton(
+                            BrandIconAction(
                                 onClick = { onCopyCode(code) },
-                                modifier = Modifier.size(BrandDimensions.IconLeading)
+                                modifier = Modifier.size(BrandDimensions.TouchTarget)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,

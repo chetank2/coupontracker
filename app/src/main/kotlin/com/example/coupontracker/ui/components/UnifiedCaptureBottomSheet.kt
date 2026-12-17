@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -18,23 +19,19 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.QrCode
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -84,7 +81,7 @@ fun UnifiedCaptureBottomSheet(
             Spacer(modifier = Modifier.height(BrandSpacing.Medium))
             
             // Main unified capture button
-            Button(
+            BrandAction(
                 onClick = { 
                     // Toggle quick options or go directly to camera if options are already shown
                     if (showQuickOptions) {
@@ -122,7 +119,7 @@ fun UnifiedCaptureBottomSheet(
                 enter = fadeIn() + expandVertically(),
                 exit = fadeOut() + shrinkVertically()
             ) {
-                Card(
+                BrandCard(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(vertical = BrandSpacing.Small),
@@ -191,7 +188,7 @@ fun UnifiedCaptureBottomSheet(
             // Manual entry text link (always visible)
             if (!showQuickOptions) {
                 Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
-                TextButton(
+                BrandAction(tier = BrandButtonTier.Tertiary,
                     onClick = {
                         onManualEntry()
                         scope.launch { sheetState.hide() }.invokeOnCompletion {
@@ -210,7 +207,7 @@ fun UnifiedCaptureBottomSheet(
             Spacer(modifier = Modifier.height(BrandSpacing.Section))
             
             // Close button
-            Button(
+            BrandAction(
                 onClick = {
                     scope.launch { sheetState.hide() }.invokeOnCompletion {
                         if (!sheetState.isVisible) onDismiss()
@@ -248,7 +245,7 @@ private fun QuickOptionButton(
         Box(
             modifier = Modifier
                 .size(BrandDimensions.TouchTarget)
-                .clip(CircleShape)
+                .clip(BrandShapes.PillShape)
                 .background(MaterialTheme.colorScheme.secondary)
                 .padding(BrandSpacing.Sibling),
             contentAlignment = Alignment.Center

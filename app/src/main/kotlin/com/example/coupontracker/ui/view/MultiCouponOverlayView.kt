@@ -3,7 +3,7 @@ package com.example.coupontracker.ui.view
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
-import android.graphics.Color
+import com.example.coupontracker.R
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
@@ -38,23 +38,15 @@ class MultiCouponOverlayView @JvmOverloads constructor(
     private val bitmapBounds = RectF()
 
     private val outlinePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.WHITE
+        color = context.getColor(R.color.on_media)
         style = Paint.Style.STROKE
-        strokeWidth = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            2f,
-            resources.displayMetrics,
-        )
+        strokeWidth = resources.getDimension(R.dimen.stroke_selected)
     }
 
     private val activeCouponPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = Color.parseColor("#4CAF50")
+        color = context.getColor(R.color.crop_active)
         style = Paint.Style.STROKE
-        strokeWidth = TypedValue.applyDimension(
-            TypedValue.COMPLEX_UNIT_DIP,
-            3f,
-            resources.displayMetrics,
-        )
+        strokeWidth = resources.getDimension(R.dimen.stroke_active)
     }
 
     private val minimumSelectionSizePx = TypedValue.applyDimension(

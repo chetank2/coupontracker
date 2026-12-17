@@ -1,5 +1,8 @@
 package com.example.coupontracker.ui.details
 
+import com.example.coupontracker.ui.components.BrandMenuItem
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.brandClickable
 import com.example.coupontracker.ui.components.brandGutter
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandOpacity
@@ -17,10 +20,8 @@ import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -34,7 +35,6 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.core.content.FileProvider
 import com.example.coupontracker.ui.components.CouponSourcePreview
 import com.example.coupontracker.ui.components.ImagePreviewDialog
@@ -106,7 +106,7 @@ fun CouponDetailScreen(
                 title = {
                     Text(
                         stringResource(R.string.coupon_details_title),
-                        style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
+                        style = BrandType.Title,
                     )
                 },
                 navigationIcon = {
@@ -134,16 +134,16 @@ fun CouponDetailScreen(
                             onClick = { menuExpanded = true },
                         )
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                            DropdownMenuItem(
+                            BrandMenuItem(
                                 text = { Text(stringResource(R.string.content_clean_coupon)) },
                                 enabled = !verificationRunning,
                                 onClick = { menuExpanded = false; viewModel.verifyCoupon() },
                             )
-                            DropdownMenuItem(
+                            BrandMenuItem(
                                 text = { Text(stringResource(R.string.content_share_coupon)) },
                                 onClick = { menuExpanded = false; shareCoupon(context, coupon) },
                             )
-                            DropdownMenuItem(
+                            BrandMenuItem(
                                 text = { Text(stringResource(R.string.content_delete)) },
                                 onClick = {
                                     menuExpanded = false
@@ -274,7 +274,7 @@ private fun CouponDetailContent(
 
         // Coupon code
         if (!coupon.redeemCode.isNullOrEmpty() || codeStateText != null) {
-            Card(
+            BrandCard(
                 modifier = Modifier.fillMaxWidth(),
                 shape = BrandShapes.CardShape,
                 border = decorativeCardBorder(),
@@ -299,7 +299,7 @@ private fun CouponDetailContent(
                             modifier = Modifier.weight(1f),
                         )
                         if (codeIsActionable) {
-                            Button(
+                            BrandAction(
                                 onClick = {
                                     val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
                                     val clip = ClipData.newPlainText("Coupon code", coupon.redeemCode)
@@ -378,7 +378,7 @@ private fun CouponDetailContent(
                     label = stringResource(R.string.coupon_original_screenshot)
                 )
                 var showCrop by remember(savedImageUri) { mutableStateOf(false) }
-                TextButton(onClick = { showCrop = true }) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = { showCrop = true }) {
                     Text(stringResource(R.string.coupon_view_crop))
                 }
                 if (showCrop) {
@@ -520,7 +520,7 @@ private fun CouponStructuredFieldsCard(
     discountText: String?,
     minimumOrderText: String?,
 ) {
-    Card(
+    BrandCard(
         modifier = Modifier.fillMaxWidth(),
         shape = BrandShapes.CardShape,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
@@ -605,7 +605,7 @@ private fun CouponReminderControls(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.weight(1f),
         )
-        TextButton(onClick = { showReminder = true }, enabled = canOpenReminder) {
+        BrandAction(tier = BrandButtonTier.Tertiary, onClick = { showReminder = true }, enabled = canOpenReminder) {
             Text(coupon.reminderDate?.let(DateFormatter::formatShort) ?: stringResource(R.string.ticket_wallet_set_reminder))
         }
     }
@@ -738,7 +738,7 @@ private fun CleanupStatusCard(
                         else -> stringResource(R.string.coupon_cleaning_default_title)
                     },
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = BrandType.Emphasis
                 )
                 Text(
                     text = liveQueueState?.bodyText() ?: when (coupon.cleanupStatus) {
@@ -845,7 +845,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
     val progress = (score / 100f).coerceIn(0f, 1f)
     var expanded by rememberSaveable { mutableStateOf(false) }
 
-    Card(
+    BrandCard(
         modifier = Modifier
             .fillMaxWidth()
             .animateContentSize(),
@@ -858,7 +858,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
+                    .brandClickable { expanded = !expanded }
                     .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -866,7 +866,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                     Text(
                         text = "Quality score",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = BrandType.Emphasis
                     )
                     Spacer(modifier = Modifier.height(BrandSpacing.Related))
                     Text(
@@ -906,7 +906,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                 text = insights.status.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = statusColor,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = BrandType.Emphasis
                             )
                         }
                     }
@@ -938,7 +938,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                             Text(
                                 text = score.toString(),
                                 style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = BrandType.Emphasis,
                                 color = statusColor
                             )
 
@@ -1011,7 +1011,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
-                                    shape = CircleShape,
+                                    shape = BrandShapes.PillShape,
                                     color = if (metric.isAchieved) {
                                         metricColor.copy(alpha = BrandOpacity.Subtle)
                                     } else {
@@ -1033,7 +1033,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                     Text(
                                         text = metric.label,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (metric.isAchieved) FontWeight.SemiBold else FontWeight.Normal
+                                        fontWeight = if (metric.isAchieved) BrandType.Emphasis else BrandType.Regular
                                     )
                                     Text(
                                         text = metric.description,
@@ -1046,7 +1046,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                     text = "${metric.earnedPoints}/${metric.maxPoints}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = metricColor,
-                                    fontWeight = if (metric.isAchieved) FontWeight.SemiBold else FontWeight.Normal
+                                    fontWeight = if (metric.isAchieved) BrandType.Emphasis else BrandType.Regular
                                 )
                             }
                         }

@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -9,11 +10,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandSpacing
 
@@ -28,13 +27,13 @@ fun DataSafetyDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) {
                 Text(stringResource(id = R.string.common_close))
             }
         },
         dismissButton = {
             if (onLearnMore != null) {
-                TextButton(onClick = onLearnMore) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = onLearnMore) {
                     Text(stringResource(id = R.string.data_safety_privacy_policy))
                 }
             }
@@ -43,7 +42,7 @@ fun DataSafetyDialog(
             Text(
                 text = stringResource(id = R.string.data_safety_title),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = BrandType.Emphasis
             )
         },
         text = {
@@ -99,7 +98,7 @@ private fun DialogBulletPoint(
         Text(
             text = title,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = BrandType.Emphasis
         )
         Text(
             text = description,

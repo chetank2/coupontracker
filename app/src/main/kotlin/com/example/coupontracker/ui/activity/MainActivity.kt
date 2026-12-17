@@ -1,9 +1,10 @@
 package com.example.coupontracker.ui.activity
 
+import com.example.coupontracker.ui.components.BrandAction
+import com.example.coupontracker.ui.components.BrandButtonTier
 import androidx.compose.runtime.*
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import android.content.Intent
 import android.os.Bundle
 import android.util.Log
@@ -137,6 +138,6 @@ internal fun ShareFailureDialog(dismiss: () -> Unit) {
         onDismissRequest = dismiss,
         title = { Text("Couldn’t open the share") },
         text = { Text("Share it again from the original app or add the coupon manually in the Vault.") },
-        confirmButton = { TextButton(onClick = dismiss) { Text("Dismiss") } },
+        confirmButton = { BrandAction(tier = BrandButtonTier.Tertiary, onClick = dismiss) { Text("Dismiss") } },
     )
 }

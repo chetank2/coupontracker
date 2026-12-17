@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.components.BrandAction
+import com.example.coupontracker.ui.components.BrandCard
+import com.example.coupontracker.ui.components.BrandIconAction
 import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
@@ -9,7 +13,6 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
@@ -51,7 +54,7 @@ fun ExtractionDashboardScreen(
             BrandTopBar(
                 title = "Extraction performance",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Default.ArrowBack, contentDescription = "Back")
                     }
                 }
@@ -113,7 +116,7 @@ fun ExtractionDashboardScreen(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
                             Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
-                            Button(
+                            BrandAction(
                                 onClick = { viewModel.refreshData() }
                             ) {
                                 Text("Retry")
@@ -131,7 +134,7 @@ fun ExtractionDashboardScreen(
                         .padding(BrandSpacing.SurfaceInset),
                     contentAlignment = Alignment.Center
                 ) {
-                    Card(
+                    BrandCard(
                         colors = CardDefaults.cardColors(
                             containerColor = MaterialTheme.colorScheme.surface.copy(alpha = BrandOpacity.Overlay)
                         )
@@ -145,7 +148,7 @@ fun ExtractionDashboardScreen(
                             Text(
                                 text = uiState.optimizationStatus ?: "Optimizing system...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = BrandType.Medium
                             )
                         }
                     }

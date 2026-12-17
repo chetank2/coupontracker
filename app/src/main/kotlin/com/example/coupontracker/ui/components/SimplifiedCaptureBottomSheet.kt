@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.brandFocus
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.remember
 import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -80,7 +84,7 @@ fun SimplifiedCaptureBottomSheet(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = stringResource(R.string.ticket_wallet_add_coupon),
-                    style = BrandTypography.HeadlineSmall.copy(fontWeight = androidx.compose.ui.text.font.FontWeight.Bold),
+                    style = BrandType.Title,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 BrandIconButton(
@@ -127,21 +131,23 @@ private fun CaptureMethodRow(
     emphasized: Boolean = false,
 ) {
     val colors = MaterialTheme.colorScheme
+    val source = remember { MutableInteractionSource() }
     Surface(
+        interactionSource = source,
         onClick = onClick,
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth().brandFocus(BrandShapes.CardShape, source),
         shape = BrandShapes.CardShape,
         color = if (emphasized) colors.secondaryContainer else colors.surface,
         contentColor = if (emphasized) colors.onSecondaryContainer else colors.onSurface,
         border = if (emphasized) null else BorderStroke(BrandStroke.Hairline, colors.outlineVariant),
     ) {
         Row(
-            modifier = Modifier.heightIn(min = BrandSpacing.Giant).padding(BrandSpacing.Small),
+            modifier = Modifier.heightIn(min = BrandDimensions.SettingsRow).padding(BrandSpacing.Small),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             Box(
-                modifier = Modifier.size(BrandSpacing.ExtraLarge).background(
+                modifier = Modifier.size(BrandDimensions.IconTile).background(
                     color = if (emphasized) colors.surface else colors.secondaryContainer,
                     shape = BrandShapes.Small,
                 ),
@@ -167,7 +173,7 @@ private fun CaptureMethodRow(
                 painter = painterResource(R.drawable.ticket_wallet_add_right),
                 contentDescription = null,
                 tint = colors.onSurfaceVariant,
-                modifier = Modifier.size(BrandSpacing.Medium),
+                modifier = Modifier.size(BrandDimensions.IconChevron),
             )
         }
     }

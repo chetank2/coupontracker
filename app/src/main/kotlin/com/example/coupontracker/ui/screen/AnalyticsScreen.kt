@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.components.brandGutter
 import com.example.coupontracker.ui.components.*
 import kotlinx.coroutines.flow.flow
@@ -17,12 +18,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -33,7 +31,6 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
@@ -70,12 +67,12 @@ fun AnalyticsScreen(
             BrandTopBar(
                 title = "Analytics",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(
+                    BrandIconAction(
                         enabled = read is ScreenRead.Loaded,
                         onClick = ::clear,
                     ) {
@@ -109,7 +106,7 @@ fun AnalyticsScreen(
                     Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                     
                     // Event counts
-                    Card(
+                    BrandCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -135,7 +132,7 @@ fun AnalyticsScreen(
                                         Text(formatEventName(event))
                                         Text(
                                             text = count.toString(),
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = BrandType.Emphasis
                                         )
                                     }
                                 }
@@ -146,7 +143,7 @@ fun AnalyticsScreen(
                     Spacer(modifier = Modifier.height(BrandSpacing.Medium))
                     
                     // Processing times
-                    Card(
+                    BrandCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
@@ -172,7 +169,7 @@ fun AnalyticsScreen(
                                         Text(formatOperationName(operation))
                                         Text(
                                             text = "${time}ms",
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = BrandType.Emphasis
                                         )
                                     }
                                 }
@@ -201,7 +198,7 @@ fun AnalyticsScreen(
                 item {
                     Spacer(modifier = Modifier.height(BrandSpacing.Section))
                     
-                    Button(
+                    BrandAction(
                         onClick = ::clear,
                         modifier = Modifier.fillMaxWidth()
                     ) {
@@ -217,7 +214,7 @@ fun AnalyticsScreen(
 
 @Composable
 private fun EventCard(event: JSONObject) {
-    Card(
+    BrandCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
@@ -230,7 +227,7 @@ private fun EventCard(event: JSONObject) {
                 Text(
                     text = formatEventName(event.optString("event_type")),
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
                 
                 Text(
@@ -261,7 +258,7 @@ private fun EventCard(event: JSONObject) {
                     Text(
                         text = properties.optString(key),
                         style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = BrandType.Medium
                     )
                 }
             }

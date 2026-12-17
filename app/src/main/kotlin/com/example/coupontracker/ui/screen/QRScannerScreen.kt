@@ -104,7 +104,7 @@ fun QRScannerScreen(
             BrandTopBar(
                 title = "QR scanner",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
@@ -162,7 +162,7 @@ fun QRScannerScreen(
                         .fillMaxWidth()
                         .padding(BrandSpacing.SurfaceInset)
                 ) {
-                    Card(
+                    BrandCard(
                         shape = BrandShapes.CardShape,
                         modifier = Modifier.fillMaxWidth(),
                         colors = CardDefaults.cardColors(

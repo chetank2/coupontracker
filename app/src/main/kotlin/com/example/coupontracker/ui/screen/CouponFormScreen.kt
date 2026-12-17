@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.BrandAction
+import com.example.coupontracker.ui.components.BrandIconAction
 import com.example.coupontracker.ui.components.BrandButtonTier
 import com.example.coupontracker.ui.components.brandGutter
 import com.example.coupontracker.ui.theme.BrandDimensions
@@ -24,10 +26,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -52,7 +52,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -273,7 +272,7 @@ fun CouponFormScreen(
                     BrandTopBar(
                         title = "Check coupon",
                         navigationIcon = {
-                            IconButton(onClick = { navController.popBackStack() }) {
+                            BrandIconAction(onClick = { navController.popBackStack() }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                             }
                         }
@@ -548,14 +547,14 @@ private fun CodeSuggestionActions(draft: ReviewCodeDraft, onConfirm: () -> Unit,
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
         if (draft.count > 1) {
             val next = stringResource(R.string.review_next_code, draft.index + 1, draft.count)
-            TextButton(onClick = draft::next, modifier = Modifier.semantics { contentDescription = next }) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = draft::next, modifier = Modifier.semantics { contentDescription = next }) {
                 Text("${draft.index + 1}/${draft.count}")
             }
         }
-        IconButton(onClick = onConfirm) {
+        BrandIconAction(onClick = onConfirm) {
             Icon(painterResource(R.drawable.ticket_wallet_check), stringResource(R.string.review_confirm_code))
         }
-        IconButton(onClick = onDismiss) {
+        BrandIconAction(onClick = onDismiss) {
             Icon(Icons.Default.Close, stringResource(R.string.review_dismiss_code))
         }
     }
@@ -568,14 +567,14 @@ private fun CodeAbsenceDialog(onDismiss: () -> Unit, onChoose: (CandidateReviewC
         title = { Text(stringResource(R.string.review_missing_code)) },
         text = {
             Column {
-                TextButton(onClick = { onChoose(CandidateReviewCodeAbsence.NOT_VISIBLE) }) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = { onChoose(CandidateReviewCodeAbsence.NOT_VISIBLE) }) {
                     Text(stringResource(R.string.review_not_visible))
                 }
-                TextButton(onClick = { onChoose(CandidateReviewCodeAbsence.NO_CODE_NEEDED) }) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = { onChoose(CandidateReviewCodeAbsence.NO_CODE_NEEDED) }) {
                     Text(stringResource(R.string.review_no_code))
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+        confirmButton = { BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
     )
 }

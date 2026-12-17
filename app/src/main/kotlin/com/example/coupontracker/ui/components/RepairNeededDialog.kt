@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandType
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -7,10 +8,8 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Divider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.ui.theme.BrandSpacing
 
@@ -28,7 +27,7 @@ fun RepairNeededDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = {
                 onAcknowledge()
                 onDismiss()
             }) {
@@ -36,7 +35,7 @@ fun RepairNeededDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) {
                 Text("Later")
             }
         },
@@ -52,7 +51,7 @@ fun RepairNeededDialog(
                 Text(
                     text = "Detected value: ${coupon.storeName}",
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = BrandType.Emphasis,
                     modifier = Modifier.padding(top = BrandSpacing.Inline)
                 )
 

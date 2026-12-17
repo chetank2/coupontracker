@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandInteraction
+import com.example.coupontracker.ui.theme.BrandLayout
 import com.example.coupontracker.ui.theme.BrandElevation
 import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.animation.AnimatedVisibility
@@ -20,7 +22,6 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -67,8 +68,8 @@ fun TooltipOverlay(
     val transition = updateTransition(visibleState, label = "tooltip")
     val alpha by transition.animateFloat(
         label = "alpha",
-        transitionSpec = { tween(durationMillis = 500) }
-    ) { if (it) 0.9f else 0f }
+        transitionSpec = { tween(durationMillis = BrandInteraction.HintMillis) }
+    ) { if (it) BrandInteraction.HintOpacity else BrandOpacity.Clear }
     
     Box(
         modifier = Modifier
@@ -78,18 +79,18 @@ fun TooltipOverlay(
     ) {
         AnimatedVisibility(
             visibleState = visibleState,
-            enter = fadeIn(animationSpec = tween(500)) + 
+            enter = fadeIn(animationSpec = tween(BrandInteraction.HintMillis)) +
                    slideInVertically(animationSpec = spring(stiffness = Spring.StiffnessLow)),
-            exit = fadeOut(animationSpec = tween(500)) + 
-                   slideOutVertically(animationSpec = tween(500)),
+            exit = fadeOut(animationSpec = tween(BrandInteraction.HintMillis)) +
+                   slideOutVertically(animationSpec = tween(BrandInteraction.HintMillis)),
             modifier = Modifier
                 .align(targetAlignment)
                 .offset { IntOffset(0, offsetY) }
         ) {
-            Card(
+            BrandCard(
                 modifier = Modifier
                     .padding(BrandSpacing.SurfaceInset)
-                    .fillMaxWidth(0.8f),
+                    .fillMaxWidth(BrandLayout.HintWidth),
                 shape = BrandShapes.CardShape,
                 colors = CardDefaults.cardColors(
                     containerColor = MaterialTheme.colorScheme.surface
@@ -139,7 +140,7 @@ fun PulsatingHighlight(
                 stiffness = Spring.StiffnessLow
             ) 
         }
-    ) { if (it) 1.1f else 0.9f }
+    ) { if (it) BrandInteraction.PulseEnd else BrandInteraction.PulseStart }
     
     LaunchedEffect(pulsating) {
         if (visible) {

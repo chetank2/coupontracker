@@ -1,5 +1,10 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandLayout
+import com.example.coupontracker.ui.theme.SkeletonGeometry
+import com.example.coupontracker.ui.theme.brandFocus
+import com.example.coupontracker.ui.theme.BrandInteraction
+import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandOpacity
 import com.example.coupontracker.ui.theme.MediaOverlay
@@ -54,7 +59,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.tooling.preview.Preview
 import com.example.coupontracker.R
-import com.example.coupontracker.ui.theme.BrandAnimationDuration
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
@@ -81,7 +85,7 @@ fun CouponCard(
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (pressed) 0.97f else 1f,
+        targetValue = if (pressed) BrandInteraction.PressScale else 1f,
         animationSpec = BrandSpring.Press,
         label = "coupon-card-press",
     )
@@ -101,6 +105,7 @@ fun CouponCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .brandFocus(BrandShapes.CouponCard, interactionSource, enabled = state != CouponCardState.Loading)
                 .clip(BrandShapes.CouponCard)
                 .background(if (isHero) colors.surfaceContainerHighest else colors.surface)
                 .then(
@@ -174,7 +179,7 @@ private fun CouponCardContent(
         ) {
             Box(
                 modifier = Modifier
-                    .size(BrandSpacing.ExtraLarge)
+                    .size(BrandDimensions.IconTile)
                     .clip(BrandShapes.Small)
                     .background(model.brandColor ?: colors.secondaryContainer),
                 contentAlignment = Alignment.Center,
@@ -200,7 +205,7 @@ private fun CouponCardContent(
                     ) {
                         if (model.statusInProgress) {
                             CircularProgressIndicator(
-                                modifier = Modifier.size(BrandSpacing.Small),
+                                modifier = Modifier.size(BrandDimensions.Indicator),
                                 strokeWidth = BrandStroke.Focused,
                                 color = colors.primary,
                             )
@@ -223,7 +228,7 @@ private fun CouponCardContent(
 
         Text(
             text = model.valueLabel.ifBlank { "Saved" },
-            style = BrandTypography.HeadlineMedium,
+            style = BrandType.Offer,
             color = colors.onSurface,
         )
         HorizontalDivider(color = colors.outlineVariant)
@@ -276,10 +281,10 @@ private fun CouponCardSkeleton(headerAction: (@Composable () -> Unit)?) {
     val colors = MaterialTheme.colorScheme
     val transition = rememberInfiniteTransition(label = "coupon-skeleton")
     val alpha by transition.animateFloat(
-        initialValue = 0.32f,
-        targetValue = 0.72f,
+        initialValue = SkeletonGeometry.PulseFloor,
+        targetValue = SkeletonGeometry.PulseCeiling,
         animationSpec = infiniteRepeatable(
-            animation = tween(1_200),
+            animation = tween(SkeletonGeometry.PulseMillis),
             repeatMode = RepeatMode.Reverse,
         ),
         label = "coupon-skeleton-alpha",
@@ -311,7 +316,7 @@ private fun CouponCardSkeleton(headerAction: (@Composable () -> Unit)?) {
             Box(
                 Modifier
                     .height(BrandDimensions.PlaceholderOfferHeight)
-                    .fillMaxWidth(0.56f)
+                    .fillMaxWidth(SkeletonGeometry.ValueWidth)
                     .clip(BrandShapes.Small)
                     .background(colors.surfaceVariant.copy(alpha = alpha)),
             )
@@ -319,7 +324,7 @@ private fun CouponCardSkeleton(headerAction: (@Composable () -> Unit)?) {
                 Box(
                     Modifier
                         .height(BrandDimensions.PlaceholderRow)
-                        .fillMaxWidth(0.38f)
+                        .fillMaxWidth(SkeletonGeometry.CodeWidth)
                         .clip(BrandShapes.Small)
                         .background(colors.surfaceVariant.copy(alpha = alpha)),
                 )
@@ -343,7 +348,7 @@ private fun BoxScope.CouponWatermark(text: String, color: Color) {
         color = color.copy(alpha = BrandOpacity.CardOutline),
         modifier = Modifier
             .align(Alignment.Center)
-            .rotate(-18f)
+            .rotate(BrandLayout.StampAngle)
             .alpha(BrandOpacity.InactiveCard),
     )
 }
@@ -365,7 +370,7 @@ private fun Modifier.drawWithCacheCompat(color: Color): Modifier =
     drawWithCache {
         val stroke = Stroke(
             width = BrandStroke.Hairline.toPx(),
-            pathEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 8f), 0f),
+            pathEffect = PathEffect.dashPathEffect(FloatArray(2) { BrandLayout.DashLength.toPx() }, 0f),
         )
         onDrawWithContent {
             drawContent()

@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.components.BrandIconButton
 import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.foundation.layout.*
@@ -14,7 +15,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.CouponCardState
@@ -28,7 +28,7 @@ import com.example.coupontracker.ui.theme.BrandShapes
 internal fun UploadTaskHeader(title: String, onBack: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     TopAppBar(
-        title = { Text(title, style = BrandTypography.HeadlineSmall, fontWeight = FontWeight.Bold) },
+        title = { Text(title, style = BrandTypography.HeadlineSmall, fontWeight = BrandType.Emphasis) },
         navigationIcon = {
             BrandIconButton(
                 painter = painterResource(R.drawable.ticket_wallet_back),
@@ -78,7 +78,7 @@ internal fun CouponReadingScreen(
             Text(
                 stringResource(status),
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
-                style = BrandTypography.TitleLarge, fontWeight = FontWeight.Bold,
+                style = BrandTypography.TitleLarge, fontWeight = BrandType.Emphasis,
             )
             Text(
                 stringResource(if (continuing) R.string.reading_return else R.string.reading_details),
@@ -90,7 +90,7 @@ internal fun CouponReadingScreen(
                     Column(Modifier.fillMaxWidth().padding(BrandSpacing.SurfaceInset), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
                             Icon(painterResource(R.drawable.ticket_wallet_clock), null, Modifier.size(BrandDimensions.IconAction))
-                            Text(stringResource(R.string.reading_leave), style = BrandTypography.LabelLarge, fontWeight = FontWeight.Bold)
+                            Text(stringResource(R.string.reading_leave), style = BrandTypography.LabelLarge, fontWeight = BrandType.Emphasis)
                         }
                         Text(stringResource(R.string.reading_return), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
                     }

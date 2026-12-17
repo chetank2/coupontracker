@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.components.brandGutter
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandStroke
@@ -30,7 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -52,7 +52,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.navigation.NavController
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.BrandButton
@@ -108,7 +107,7 @@ fun OnboardingScreen(navController: NavController) {
                     )
                     Text(
                         stringResource(title),
-                        style = BrandTypography.HeadlineMedium.copy(fontWeight = FontWeight.Bold),
+                        style = BrandType.Offer,
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
@@ -136,7 +135,7 @@ fun OnboardingScreen(navController: NavController) {
                         repeat(walkthrough.size) { index ->
                             Box(
                                 Modifier.size(width = if (index == step) WalkthroughGeometry.ActiveDotWidth else WalkthroughGeometry.DotSize, height = WalkthroughGeometry.DotSize)
-                                    .background(if (index == step) colors.primary else colors.outlineVariant, CircleShape),
+                                    .background(if (index == step) colors.primary else colors.outlineVariant, BrandShapes.PillShape),
                             )
                         }
                     }
@@ -172,7 +171,7 @@ private fun WalkthroughHeader(firstStep: Boolean, onBack: () -> Unit, onSkip: ()
             )
             Text(
                 stringResource(R.string.ticket_wallet_onboarding_brand),
-                style = BrandTypography.TitleSmall.copy(fontWeight = FontWeight.Bold),
+                style = BrandTypography.TitleSmall,
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -254,8 +253,8 @@ private fun AddCouponExample() {
                     }
                 }
                 Spacer(Modifier.height(BrandSpacing.Inline))
-                Box(Modifier.fillMaxWidth(0.72f).height(WalkthroughGeometry.DotSize).background(BrandColors.Stroke, CircleShape))
-                Box(Modifier.fillMaxWidth(0.47f).height(WalkthroughGeometry.CaptionHeight).background(BrandColors.Divider, CircleShape))
+                Box(Modifier.fillMaxWidth(WalkthroughGeometry.TitleWidth).height(WalkthroughGeometry.DotSize).background(BrandColors.Stroke, BrandShapes.PillShape))
+                Box(Modifier.fillMaxWidth(WalkthroughGeometry.CaptionWidth).height(WalkthroughGeometry.CaptionHeight).background(BrandColors.Divider, BrandShapes.PillShape))
                 Spacer(Modifier.height(BrandSpacing.Related))
             }
         }

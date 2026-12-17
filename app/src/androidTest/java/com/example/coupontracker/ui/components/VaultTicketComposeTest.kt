@@ -102,7 +102,7 @@ class VaultTicketComposeTest {
         }
         for (night in listOf(false, true)) {
             val palette = if (night) BrandColors.Dark else BrandColors.Light
-            assertEquals(palette.OnSurface.copy(alpha = 0.08f), palette.CardKeyline)
+            assertEquals(palette.OnSurface.copy(alpha = if (night) 0.08f else 0.06f), palette.CardKeyline)
             assertTrue(palette.CardKeyline != palette.Stroke && palette.CardKeyline != palette.Divider)
             val theme = if (night) "dark" else "light"
             compose.runOnIdle { dark.value = night; large.value = false; sample.value = null }
@@ -180,9 +180,12 @@ class VaultTicketComposeTest {
         val menu = compose.onNodeWithContentDescription("Coupon actions for Atlas")
             .captureToImage().asAndroidBitmap().pixels()
         assertTrue("$state menu icon", palette.OnSurface.toArgb() in menu)
-        assertTrue("$state supporting text", palette.OnSurfaceVariant.toArgb() in pixels)
+        val history = state == CouponCardState.Expired || state == CouponCardState.Redeemed
+        val supporting = if (history) palette.HistoryText else palette.OnSurfaceVariant
+        val headline = if (history) palette.HistoryOffer else palette.OnSurface
+        assertTrue("$state supporting text", supporting.toArgb() in pixels)
         val offer = compose.onNodeWithText("₹300 off", useUnmergedTree = true).captureToImage().asAndroidBitmap()
-        assertTrue("$state offer", palette.OnSurface.toArgb() in offer.pixels())
+        assertTrue("$state offer", headline.toArgb() in offer.pixels())
     }
 
     private fun Bitmap.pixels() = IntArray(width * height).also {

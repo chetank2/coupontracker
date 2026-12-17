@@ -1,8 +1,8 @@
 package com.example.coupontracker.ui.components
 
-import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandType
 import android.content.res.Configuration
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,23 +13,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.painter.Painter
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.tooling.preview.Preview
-import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
-import com.example.coupontracker.ui.theme.BrandStroke
-import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 
 enum class BrandButtonTier { Primary, Secondary, Tertiary }
@@ -50,48 +43,13 @@ fun BrandButton(
     } else {
         PaddingValues(horizontal = BrandSpacing.ButtonHorizontal, vertical = BrandSpacing.ButtonPadding)
     }
-    val colors = MaterialTheme.colorScheme
-    when (tier) {
-        BrandButtonTier.Primary -> Button(
-            onClick = onClick,
-            modifier = modifier,
-            enabled = enabled,
-            shape = BrandShapes.ButtonShape,
-            colors = ButtonDefaults.buttonColors(
-                containerColor = colors.primary,
-                contentColor = colors.onPrimary,
-                disabledContainerColor = colors.onSurface.copy(alpha = BrandOpacity.DisabledContainer),
-                disabledContentColor = colors.onSurface.copy(alpha = BrandOpacity.DisabledContent),
-            ),
-            contentPadding = padding,
-        ) { BrandButtonContent(text, leadingIcon, leadingPainter) }
-        BrandButtonTier.Secondary -> OutlinedButton(
-            onClick = onClick,
-            modifier = modifier,
-            enabled = enabled,
-            shape = BrandShapes.ButtonShape,
-            border = BorderStroke(
-                BrandStroke.Hairline,
-                if (enabled) colors.outline else colors.onSurface.copy(alpha = BrandOpacity.DisabledContainer),
-            ),
-            colors = ButtonDefaults.outlinedButtonColors(
-                contentColor = colors.onSurface,
-                disabledContentColor = colors.onSurface.copy(alpha = BrandOpacity.DisabledContent),
-            ),
-            contentPadding = padding,
-        ) { BrandButtonContent(text, leadingIcon, leadingPainter) }
-        BrandButtonTier.Tertiary -> TextButton(
-            onClick = onClick,
-            modifier = modifier,
-            enabled = enabled,
-            shape = BrandShapes.ButtonShape,
-            colors = ButtonDefaults.textButtonColors(
-                contentColor = colors.primary,
-                disabledContentColor = colors.onSurface.copy(alpha = BrandOpacity.DisabledContent),
-            ),
-            contentPadding = padding,
-        ) { BrandButtonContent(text, leadingIcon, leadingPainter) }
-    }
+    BrandAction(
+        onClick = onClick,
+        modifier = modifier,
+        enabled = enabled,
+        tier = tier,
+        contentPadding = padding,
+    ) { BrandButtonContent(text, leadingIcon, leadingPainter) }
 }
 
 @Composable
@@ -102,17 +60,17 @@ private fun BrandButtonContent(
 ) {
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (leadingPainter != null) {
-            Icon(leadingPainter, null, Modifier.size(ButtonDefaults.IconSize))
+            Icon(leadingPainter, null, Modifier.size(BrandDimensions.IconAction))
             Spacer(modifier = Modifier.width(BrandSpacing.Inline))
         } else if (leadingIcon != null) {
             Icon(
                 imageVector = leadingIcon,
                 contentDescription = null,
-                modifier = Modifier.size(ButtonDefaults.IconSize),
+                modifier = Modifier.size(BrandDimensions.IconAction),
             )
             Spacer(modifier = Modifier.width(BrandSpacing.Inline))
         }
-        Text(text, style = BrandTypography.LabelLarge)
+        Text(text, style = BrandType.Action)
     }
 }
 

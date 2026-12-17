@@ -1,7 +1,10 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandLayout
+import com.example.coupontracker.ui.theme.LocalBrandPalette
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.brandSelectable
 import com.example.coupontracker.ui.theme.BrandDimensions
-import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -13,17 +16,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -39,7 +39,6 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
@@ -67,7 +66,7 @@ fun MarkCouponUsedSheet(
     }
     CouponActionSheet(
         title = stringResource(if (recordingAnotherUse) R.string.ticket_wallet_used_again_title else R.string.ticket_wallet_mark_used_title),
-        heightFraction = 0.34f,
+        heightFraction = BrandLayout.ActionSheet,
         onDismiss = onDismiss,
         actions = {
             Row(
@@ -80,10 +79,10 @@ fun MarkCouponUsedSheet(
                     tier = BrandButtonTier.Secondary,
                     modifier = Modifier.weight(1f).heightIn(min = BrandDimensions.TouchTarget),
                 )
-                Button(
+                BrandAction(
                     onClick = onConfirm,
                     enabled = enabled,
-                    modifier = Modifier.weight(1.65f).heightIn(min = BrandDimensions.TouchTarget),
+                    modifier = Modifier.weight(BrandLayout.PrimaryWeight).heightIn(min = BrandDimensions.TouchTarget),
                     shape = BrandShapes.ButtonShape,
                     contentPadding = PaddingValues(
                         horizontal = BrandSpacing.Small,
@@ -144,7 +143,7 @@ fun CouponExpiryReminderSheet(
 
     CouponActionSheet(
         title = stringResource(R.string.ticket_wallet_expiry_reminder_title),
-        heightFraction = 0.54f,
+        heightFraction = BrandLayout.ChoiceSheet,
         onDismiss = onDismiss,
         actions = {
             BrandButton(
@@ -172,7 +171,7 @@ fun CouponExpiryReminderSheet(
                 val date = dateForLead(lead)
                 ReminderLeadRow(lead, date, selectedLead == lead, date.after(now)) { selectedLead = lead }
             }
-            TextButton(onClick = { showMore = !showMore }) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = { showMore = !showMore }) {
                 Text(stringResource(if (showMore) R.string.ticket_wallet_reminder_fewer_options else R.string.ticket_wallet_reminder_more_options))
             }
             if (showMore) {
@@ -181,7 +180,7 @@ fun CouponExpiryReminderSheet(
                     ReminderLeadRow(lead, date, selectedLead == lead, date.after(now)) { selectedLead = lead }
                 }
                 if (savedLead != null) {
-                    TextButton(onClick = onRemoveReminder) {
+                    BrandAction(tier = BrandButtonTier.Tertiary, onClick = onRemoveReminder) {
                         Text(stringResource(R.string.ticket_wallet_remove_reminder))
                     }
                 }
@@ -208,16 +207,16 @@ private fun ReminderLeadRow(
         7 * DAY_MINUTES -> stringResource(R.string.ticket_wallet_reminder_seven_days)
         else -> stringResource(R.string.ticket_wallet_reminder_minutes, lead)
     }
-    val color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = BrandOpacity.DisabledContent)
+    val color = if (enabled) colors.onSurface else LocalBrandPalette.current.Disabled
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
+            .brandSelectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
         shape = BrandShapes.ButtonShape,
         color = if (selected) colors.secondaryContainer else colors.surface,
         border = BorderStroke(BrandStroke.Hairline, if (selected) colors.outline else colors.outlineVariant),
     ) {
         Row(
             modifier = Modifier
-                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
                 .heightIn(min = BrandDimensions.ChoiceRow)
                 .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
             horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
@@ -272,7 +271,7 @@ private fun CouponActionSheet(
                 Text(
                     title,
                     modifier = Modifier.weight(1f).semantics { heading() },
-                    style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
+                    style = BrandType.Title,
                 )
                 BrandIconButton(
                     painterResource(R.drawable.ticket_wallet_add_close),

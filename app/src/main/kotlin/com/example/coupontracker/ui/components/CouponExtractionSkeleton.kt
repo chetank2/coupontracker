@@ -40,7 +40,7 @@ internal fun rememberExtractionPhase(active: Boolean): State<Float>? {
     return rememberInfiniteTransition(label = "Extracting coupon").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(1536, easing = LinearEasing)),
+        animationSpec = infiniteRepeatable(tween(SkeletonGeometry.SweepMillis, easing = LinearEasing)),
         label = "Field highlight",
     )
 }
@@ -66,14 +66,14 @@ internal fun BoxScope.CouponExtractionSkeleton(stub: Boolean, phase: State<Float
             ))
         }
         if (stub) {
-            field(0.28f, 0.72f, size.height / 2, SkeletonGeometry.LabelHeight.toPx(), SkeletonGeometry.LabelRadius.toPx())
+            field(SkeletonGeometry.CodeStart, SkeletonGeometry.CodeEnd, size.height / 2, SkeletonGeometry.LabelHeight.toPx(), SkeletonGeometry.LabelRadius.toPx())
         } else {
-            field(0f, 0.38f, SkeletonGeometry.HeaderTop.toPx(), SkeletonGeometry.MerchantHeight.toPx(), SkeletonGeometry.RowRadius.toPx())
-            field(0.73f, 1f, SkeletonGeometry.HeaderTop.toPx(), SkeletonGeometry.BadgeHeight.toPx(), SkeletonGeometry.BadgeRadius.toPx())
-            field(0f, 0.61f, SkeletonGeometry.OfferTop.toPx(), SkeletonGeometry.OfferHeight.toPx(), SkeletonGeometry.OfferRadius.toPx())
-            field(0f, 0.76f, SkeletonGeometry.FooterTop.toPx(), SkeletonGeometry.FooterHeight.toPx(), SkeletonGeometry.RowRadius.toPx())
+            field(0f, SkeletonGeometry.BrandEnd, SkeletonGeometry.HeaderTop.toPx(), SkeletonGeometry.MerchantHeight.toPx(), SkeletonGeometry.RowRadius.toPx())
+            field(SkeletonGeometry.BadgeStart, 1f, SkeletonGeometry.HeaderTop.toPx(), SkeletonGeometry.BadgeHeight.toPx(), SkeletonGeometry.BadgeRadius.toPx())
+            field(0f, SkeletonGeometry.OfferEnd, SkeletonGeometry.OfferTop.toPx(), SkeletonGeometry.OfferHeight.toPx(), SkeletonGeometry.OfferRadius.toPx())
+            field(0f, SkeletonGeometry.DescriptionEnd, SkeletonGeometry.FooterTop.toPx(), SkeletonGeometry.FooterHeight.toPx(), SkeletonGeometry.RowRadius.toPx())
         }
-        val spread = size.width * 0.24f
+        val spread = size.width * SkeletonGeometry.Spread
         val clear = highlight.copy(alpha = BrandOpacity.Clear)
         val light = Brush.linearGradient(
             listOf(clear, highlight, clear),

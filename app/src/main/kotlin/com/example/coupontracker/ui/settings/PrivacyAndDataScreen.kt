@@ -1,8 +1,8 @@
 package com.example.coupontracker.ui.settings
 
+import com.example.coupontracker.ui.theme.brandClickable
 import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.annotation.DrawableRes
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -64,7 +64,7 @@ fun PrivacyAndDataScreen(navController: NavController) {
             description = stringResource(R.string.privacy_backup_hint),
         )
         Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.TouchTarget).clickable(role = Role.Button) {
+            modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.TouchTarget).brandClickable(role = Role.Button) {
                 navController.navigate(Screen.PrivacyPolicy.route)
             },
             verticalAlignment = Alignment.CenterVertically,

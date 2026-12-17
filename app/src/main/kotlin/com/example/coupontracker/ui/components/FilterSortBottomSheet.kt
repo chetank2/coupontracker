@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandLayout
+import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -14,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -30,7 +31,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
 import com.example.coupontracker.data.SortOrder
@@ -71,7 +71,7 @@ fun FilterSortBottomSheet(
 
     val canReset = selectedSortOrder != SortOrder.EXPIRY_DATE || currentSortOrder != SortOrder.EXPIRY_DATE ||
         selectedFilterState.hasActiveFilters() || currentFilterState.hasActiveFilters()
-    val sheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.82f
+    val sheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * BrandLayout.FilterSheet
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -90,7 +90,7 @@ fun FilterSortBottomSheet(
             ) {
                 Text(
                     stringResource(R.string.ticket_wallet_filter_title),
-                    style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
+                    style = BrandType.Title,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 BrandIconButton(
@@ -213,7 +213,7 @@ fun FilterSortBottomSheet(
                 BrandButton(
                     text = stringResource(R.string.ticket_wallet_filter_apply),
                     onClick = { onApply(selectedSortOrder, selectedFilterState.normalizeRange()) },
-                    modifier = Modifier.weight(1.65f).heightIn(min = BrandDimensions.TouchTarget),
+                    modifier = Modifier.weight(BrandLayout.PrimaryWeight).heightIn(min = BrandDimensions.TouchTarget),
                 )
             }
         }
@@ -245,13 +245,13 @@ private fun ValueRangeSection(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
-            OutlinedTextField(
+            BrandOutlinedField(
                 value = minValueText,
                 onValueChange = onMinChange,
                 label = { Text(stringResource(R.string.ticket_wallet_filter_min)) },
                 modifier = Modifier.weight(1f),
             )
-            OutlinedTextField(
+            BrandOutlinedField(
                 value = maxValueText,
                 onValueChange = onMaxChange,
                 label = { Text(stringResource(R.string.ticket_wallet_filter_max)) },
