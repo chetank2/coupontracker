@@ -1,166 +1,110 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Coupon Tracker for Android</title>
-    <meta name="description" content="Turn coupon screenshots into offers you can find in your Vault. Check the details and confirm the code before you save.">
-    <style>
-        * { box-sizing: border-box; }
-        body {
-            max-width: 1140px;
-            margin: auto;
-            padding: 0 6%;
-            background: #fafaf8;
-            color: #171717;
-            font: 1rem/1.55 system-ui, sans-serif;
-        }
-        header, .hero, .ticket-top {
-            display: flex;
-            align-items: center;
-            justify-content: space-between;
-            gap: 1rem;
-        }
-        header {
-            padding: 1.4rem 0;
-            border-bottom: 1px solid #ccc;
-            flex-wrap: wrap;
-        }
-        header strong { font-size: 1.2rem; letter-spacing: -.04em; }
-        a { color: inherit; text-underline-offset: .24em; }
-        a:hover { text-decoration-thickness: 2px; }
-        a:focus-visible { outline: 3px solid; outline-offset: 4px; }
-        h1, h2, p, ol, dl, dd { margin: 0; }
-        h1, h2 { line-height: 1.06; letter-spacing: -.055em; }
-        h1 { font-size: clamp(2.7rem, 6vw, 4.8rem); margin: .24em 0; }
-        h2 { font-size: 2rem; }
-        p, dt { color: #535353; }
-        .hero { padding: clamp(3rem, 7vw, 6rem) 0; gap: 3rem; }
-        .intro { max-width: 31rem; }
-        .intro p { font-size: 1.15rem; }
-        .caption, li::before {
-            font: bold .8rem/1.5 ui-monospace, monospace;
-            text-transform: uppercase;
-            letter-spacing: .1em;
-        }
-        .ticket {
-            width: min(100%, 21rem);
-            flex: none;
-            margin: 0 2% 0 0;
-            background: #171717;
-            color: white;
-            border-radius: 1.2rem;
-            transform: rotate(5deg);
-            box-shadow: 0 1rem 2rem #0002, -.6rem .6rem 0 #d6d6d3;
-        }
-        .ticket-top { padding: 1.5rem 1.5rem 0; }
-        .discount {
-            display: block;
-            padding: .6rem 1.5rem 1.5rem;
-            font-size: clamp(2.6rem, 7vw, 4rem);
-            letter-spacing: -.06em;
-        }
-        .stub {
-            position: relative;
-            padding: 1.5rem;
-            border-top: 2px dashed #999;
-            text-align: center;
-        }
-        .stub::before, .stub::after {
-            content: "";
-            position: absolute;
-            top: -.8rem;
-            width: 1.5rem;
-            height: 1.5rem;
-            border-radius: 50%;
-            background: #fafaf8;
-        }
-        .stub::before { left: -.75rem; }
-        .stub::after { right: -.75rem; }
-        .bars {
-            height: 2rem;
-            margin-bottom: .5rem;
-            background: repeating-linear-gradient(90deg, white 0 2px, transparent 2px 5px,
-                white 5px 6px, transparent 6px 8px, white 8px 13px, transparent 13px 17px);
-        }
-        .guide, footer { border-top: 1px solid #ccc; padding: 2.5rem 0; }
-        ol {
-            list-style: none;
-            counter-reset: step;
-            display: grid;
-            grid-template-columns: repeat(3, 1fr);
-            gap: 2rem;
-            padding: 2rem 0;
-        }
-        li::before { counter-increment: step; content: counter(step, decimal-leading-zero); }
-        h3 { margin: .45rem 0; letter-spacing: -.03em; }
-        .note { font-size: .94rem; border-top: 1px dashed #bbb; padding-top: 1.5rem; }
-        footer p { margin: 1rem 0; }
-        dl { display: grid; grid-template-columns: auto 1fr; gap: .75rem 2rem; overflow-wrap: anywhere; }
-        @media (max-width: 850px) {
-            .hero { flex-direction: column; align-items: start; }
-            .ticket { width: min(92%, 21rem); margin: auto; }
-            ol, dl { grid-template-columns: 1fr; }
-            dl { gap: 0; }
-            dd { margin-bottom: 1rem; }
-        }
-    </style>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Coupon Tracker for Android</title>
+  <meta name="description" content="Save coupon screenshots, check the offer and find your code at checkout with Coupon Tracker for Android.">
+  <link rel="stylesheet" href="./coupon-studio.css">
+  <script src="./coupon-studio.js" defer></script>
 </head>
 <body>
-    <header>
-        <strong>Coupon Tracker</strong>
-        <a href="./privacy.html">Privacy Policy</a>
-    </header>
-    <main>
-        <section class="hero">
-            <div class="intro">
-                <span class="caption">For Android</span>
-                <h1>From screenshot to Vault.</h1>
-                <p>Keep your coupons together so you can find the right code at checkout. Get reminders before your offers expire.</p>
+  <svg class="sprites" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
+    <symbol id="ticket" viewBox="0 0 32 32">
+      <path fill="currentColor" d="M2 6Q2 4 4 4H28Q30 4 30 6V13A3 3 0 0 0 30 19V26Q30 28 28 28H4Q2 28 2 26V19A3 3 0 0 0 2 13Z"/>
+      <path stroke="#fff" stroke-dasharray="3 2" stroke-width="1.6" d="M21 4V28"/>
+    </symbol>
+    <symbol id="coffee" viewBox="0 0 108 112" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M27 77C-12 82 7 102 57 102C106 102 119 79 71 77M14 86Q42 100 85 88"/>
+      <path d="M15 46Q17 91 48 91Q78 91 81 46M80 52C110 38 108 77 72 77M80 58C101 47 96 70 76 71"/>
+      <ellipse cx="48" cy="46" rx="33" ry="10"/>
+      <path fill="currentColor" d="M19 50C23 40 72 40 77 50Q50 61 19 50"/>
+      <path d="M35 30C21 19 44 19 35 8M50 31C33 17 64 21 50 3M63 29C56 23 70 20 64 14M24 61Q27 78 41 84M85 25V37M79 31H91M11 28V36M7 32H15"/>
+    </symbol>
+    <symbol id="status" viewBox="0 0 55 15" fill="currentColor">
+      <path d="M0 4Q9-3 18 4L9 14ZM21 13L34 1V13ZM42 3H53V14H42ZM45 1H50V4H45Z"/>
+    </symbol>
+  </svg>
+  <main>
+    <section class="studio" id="top">
+      <div class="hero">
+        <div class="intro">
+          <div class="brand"><svg aria-hidden="true"><use href="#ticket"/></svg>Coupon Tracker</div>
+          <h1>Save the offer.<br>Find it in time.</h1>
+          <p>Turn screenshots into coupons you can find at checkout. Keep codes handy and get expiry reminders on Android.</p>
+          <a class="button" href="#walkthrough">See how it works <span aria-hidden="true">↓</span></a>
+        </div>
+        <div class="product" aria-hidden="true">
+          <div class="phone">
+            <div class="glass">
+              <div class="status">9:41 <svg><use href="#status"/></svg></div>
+              <div class="vault"><svg><use href="#ticket"/></svg> Vault <span>☼</span></div>
+              <div class="search"><i></i> Search coupons <b></b></div>
+              <div class="tabs"><span>Active &nbsp;3</span><span>In queue</span><span>History</span></div>
+              <div class="coupon">
+                <div class="merchant">Corner Café <small>3 days left</small></div>
+                <svg class="coffee"><use href="#coffee"/></svg>
+                <div class="discount">20% off</div>
+                <div>On your next coffee</div>
+                <div class="stub"><strong>BREW20</strong><i></i></div>
+              </div>
+              <h3>More saved coupons</h3>
+              <div class="row"><i>F</i><div>Fold Studio<strong>₹500 off</strong></div><time>18 Dec</time></div>
+              <div class="row"><i>M</i><div>Market Lane<strong>15% off</strong></div><time>28 Dec</time></div>
+              <div class="add">＋ &nbsp;Add coupon</div>
             </div>
-            <div class="ticket" aria-hidden="true">
-                <div class="ticket-top caption"><span>Corner Café</span><span>Sample</span></div>
-                <strong class="discount">20% off</strong>
-                <div class="stub caption">
-                    <div class="bars"></div>
-                    SAMPLE20
-                </div>
+          </div>
+        </div>
+      </div>
+      <a href="#walkthrough" class="scroll">Scroll to explore &nbsp;↓</a>
+    </section>
+    <section id="walkthrough" aria-label="How Coupon Tracker works">
+      <div class="preview" data-step="0" aria-hidden="true">
+        <div class="phone">
+          <div class="glass">
+            <div class="status">9:41 <svg><use href="#status"/></svg></div>
+            <div class="scene">
+              <div class="mini"><svg><use href="#coffee"/></svg>Corner Café<strong>20% off</strong>On your next coffee</div>
+              <div class="sheet"><h3>Add coupon</h3><div>Upload screenshot <b>›</b></div><div>Scan with camera <b>›</b></div><div>Enter manually <b>›</b></div></div>
             </div>
-        </section>
-        <section class="guide">
-            <h2>How it works</h2>
-            <ol>
-                <li>
-                    <h3>Upload a screenshot</h3>
-                    <p>If Coupon Tracker detects several coupons in one image, you can review each one separately.</p>
-                </li>
-                <li>
-                    <h3>Check the details</h3>
-                    <p>Fit the preview to the screen width or open it full screen. Compare the suggested store, offer and expiry date with the original.</p>
-                </li>
-                <li>
-                    <h3>Confirm and save</h3>
-                    <p>If the code is uncertain, tap ✓ to accept it or × to clear it and type the correct code in the same field. Save the coupon to your Vault.</p>
-                </li>
-            </ol>
-            <p class="note">Confirm coupon terms with the issuing merchant before redeeming. Coupon Tracker cannot guarantee that a coupon is valid, will be accepted or will produce savings.</p>
-        </section>
-    </main>
-    <footer>
-        <h2>Support</h2>
-        <p>For support, privacy questions or grievances, contact the developer.</p>
-        <dl>
-            <dt>Developer</dt>
-            <dd>Chetan K / chetank2</dd>
-            <dt>Developer and Grievance Officer email</dt>
-            <dd><a href="mailto:mymailchetan25@gmail.com">mymailchetan25@gmail.com</a></dd>
-            <dt>Support contact</dt>
-            <dd><a href="https://github.com/chetank2/coupontracker/issues">GitHub issues</a></dd>
-            <dt>Website</dt>
-            <dd><a href="https://chetank2.github.io/coupontracker/">Coupon Tracker</a></dd>
-            <dt>Privacy</dt>
-            <dd><a href="https://chetank2.github.io/coupontracker/privacy.html">Privacy Policy</a></dd>
-        </dl>
-    </footer>
+            <div class="scene light">
+              <h3>← &nbsp; Review coupon</h3>
+              <div class="mini">Corner Café<strong>20% off</strong>On your next coffee</div>
+              <div class="field">Store<strong>Corner Café</strong></div>
+              <div class="field">Offer<strong>20% off your next coffee</strong></div>
+              <div class="field">Redeem code<strong>BREW20 <b>✓ &nbsp; ×</b></strong></div>
+              <div class="field">Expiry date<strong>12 Dec</strong></div>
+              <div class="add">✓ &nbsp;Save coupon</div>
+            </div>
+            <div class="scene">
+              <h3>← &nbsp; Coupon details</h3>
+              <div class="mini"><svg><use href="#coffee"/></svg>Corner Café<strong>20% off</strong>On your next coffee</div>
+              <div class="field">Redeem code<strong>BREW20 <b>Copy code</b></strong></div>
+              <div class="field">Expires<strong>12 Dec</strong></div>
+              <div class="add">✓ &nbsp;Mark used</div>
+            </div>
+          </div>
+        </div>
+      </div>
+      <div class="steps">
+        <article><h2>Start with a screenshot.</h2><p>Choose an image from your gallery or scan a paper coupon. If Coupon Tracker finds several offers, you can check each one separately.</p></article>
+        <article><h2>Give it a quick check.</h2><p>Compare the store, offer and expiry with the original. Tap the tick to accept a suggested code or the cross to clear it and type your own.</p></article>
+        <article><h2>Ready for checkout.</h2><p>Save the coupon to your Vault. Search by store, open the offer and copy the code. Once you’ve redeemed it, mark it used.</p></article>
+      </div>
+    </section>
+    <section class="faq">
+      <h2>Common questions</h2>
+      <details><summary>Can I see the original screenshot?</summary><p>During review, fit the preview to the screen width or open it full screen to check the fine print.</p></details>
+      <details><summary>What if a detail is missing?</summary><p>You can fill in a missing date or correct a suggestion before saving. You can also enter a coupon manually.</p></details>
+      <details><summary>Why does the app offer Gemma Vision?</summary><p>The optional model runs on your device to help check which details belong to each coupon in a screenshot. If it fails or you prefer to leave it off, you can still enter coupons manually and use your saved Vault.</p></details>
+      <details><summary>Where are my screenshots processed?</summary><p>Coupon Tracker reads the images you choose on your Android device. See the <a href="./privacy.html">Privacy Policy</a> for details.</p></details>
+      <details><summary>Will a saved coupon always work?</summary><p>Confirm coupon terms with the issuing merchant before redeeming. Coupon Tracker cannot guarantee that a coupon is valid, will be accepted or will produce savings.</p></details>
+    </section>
+  </main>
+  <footer>
+    <div class="brand"><svg aria-hidden="true"><use href="#ticket"/></svg>Coupon Tracker</div>
+    <div><strong>Support and privacy</strong><br>Developer and Grievance Officer<br>Chetan K / chetank2<br><a href="mailto:mymailchetan25@gmail.com">mymailchetan25@gmail.com</a></div>
+    <nav><a href="https://chetank2.github.io/coupontracker/">Coupon Tracker website</a><a href="https://github.com/chetank2/coupontracker/issues">GitHub issues</a><a href="./privacy.html">Privacy Policy</a><a href="#top">Back to top ↑</a></nav>
+  </footer>
 </body>
 </html>
