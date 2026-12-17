@@ -629,22 +629,11 @@ fun ImageItem(
             // Remove button
             BrandIconAction(
                 onClick = onRemove,
-                insetInk = MaterialTheme.colorScheme.onSurface,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(BrandSpacing.Related)
-                    .size(BrandDimensions.TouchTarget)
-                    .background(
-                        color = MaterialTheme.colorScheme.surface,
-                        shape = BrandShapes.PillShape
-                    )
+                insetFocus = true,
+                overMedia = true,
+                modifier = Modifier.align(Alignment.TopEnd).padding(BrandSpacing.Related),
             ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Remove",
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(BrandDimensions.IconSmall)
-                )
+                MediaIcon(Icons.Default.Close, "Remove", BrandDimensions.IconSmall)
             }
 
             Box(

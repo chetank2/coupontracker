@@ -142,14 +142,12 @@
                             android:textAppearance="?attr/textAppearanceBodyLarge"
                             android:textColor="@color/text_primary" />
 
-                        <ImageButton
+                        <ImageButton style="@style/GhostIcon"
                             android:id="@+id/mistralInfoButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:src="@drawable/ic_info"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Information about the advanced reader"
-                            android:padding="@dimen/spacing_inline" />
+                            android:contentDescription="Information about the advanced reader" />
 
                         <com.google.android.material.switchmaterial.SwitchMaterial
                             android:id="@+id/mistralApiSwitch"
@@ -218,14 +216,12 @@
                             android:textAppearance="?attr/textAppearanceBodyLarge"
                             android:textColor="@color/text_primary" />
 
-                        <ImageButton
+                        <ImageButton style="@style/GhostIcon"
                             android:id="@+id/llmInfoButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:src="@drawable/ic_info"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Information about offline scanning"
-                            android:padding="@dimen/spacing_inline" />
+                            android:contentDescription="Information about offline scanning" />
 
                         <com.google.android.material.switchmaterial.SwitchMaterial
                             android:id="@+id/llmOcrSwitch"

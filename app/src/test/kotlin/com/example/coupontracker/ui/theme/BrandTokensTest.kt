@@ -11,6 +11,12 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrandTokensTest {
+    @Test fun redeemBandIsBlackWithHighContrastCopyInk() {
+        assertEquals(Color.Black, RedeemBand.Surface)
+        assertEquals(Color.White, RedeemBand.Ink)
+        assertTrue(contrast(RedeemBand.Surface, RedeemBand.Ink) >= 7f)
+    }
+
     @Test fun cameraAndTicketTimingRemainIndependent() {
         assertEquals(1_000L, CaptureHints.ModeDelayMillis)
         assertEquals(5_000L, CaptureHints.DismissMillis)

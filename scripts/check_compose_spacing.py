@@ -46,12 +46,13 @@ VISIBILITY = re.compile(r"\bAnimatedVisibility\s*\(")
 SHARED = "components/BrandControls.kt"
 OWNERS = {
     "FlowRow": "components/BrandLayout.kt",
-    "FilledTonalIconButton": "components/BrandIconButton.kt",
+    "FilledTonalIconButton": None,
+    "FloatingActionButton": None,
     "FilterChip": "components/BrandFilterChip.kt",
     "BasicTextField": "components/BrandTextField.kt",
     "Card": "components/BrandComponents.kt",
     **dict.fromkeys(("Button", "IconButton", "OutlinedTextField", "AssistChip", "Switch",
-                     "DropdownMenuItem", "FloatingActionButton", "ExtendedFloatingActionButton"), SHARED),
+                     "DropdownMenuItem", "ExtendedFloatingActionButton"), SHARED),
     **dict.fromkeys(("TextButton", "OutlinedButton", "ElevatedButton", "FilledTonalButton",
                      "FilledIconButton", "OutlinedIconButton", "ElevatedCard", "OutlinedCard",
                      "TextField", "InputChip", "SuggestionChip", "SmallFloatingActionButton",
@@ -82,20 +83,43 @@ def code(text):
     return text
 
 
-def call_args(text, start):
+def call_args(text, start, opening="(", closing=")"):
     # The target may contain an if-condition or a nested call before the spec.
     depth = 1
     for i in range(start, len(text)):
-        if text[i] == "(":
+        if text[i] == opening:
             depth += 1
-        elif text[i] == ")":
+        elif text[i] == closing:
             depth -= 1
             if depth == 0:
                 return text[start:i]
     return text[start:]
 
 
+GHOST_ACTION = re.compile(r"\b(?:BrandIcon(?:Button|Action)|BrandShutter)\s*\(")
+ICON_COLORS = re.compile(r"\b(?:filled(?:Tonal)?IconButtonColors|iconButtonColors|IconButtonColors)\s*\(")
+
+
 def violations(path, text):
+    # All icon-only controls go through the transparent Material owner. An outer
+    # background would bypass the owner even if the icon itself stayed transparent.
+    for match in GHOST_ACTION.finditer(text):
+        args = call_args(text, match.end())
+        if re.search(r"\.(?:background|shadow|paint)\s*\(|\b(?:colors|containerColor)\s*=", args):
+            yield match
+    for match in re.finditer(r"\bBrandAction\s*\(", text):
+        args = call_args(text, match.end())
+        tail = text[match.end() + len(args) + 1:].lstrip()
+        if tail.startswith("{"):
+            body = call_args(tail, 1, "{", "}")
+            if re.search(r"\b(?:MediaIcon|Icon)\s*\(", body) and not re.search(r"\bText\s*\(", body):
+                yield match
+    for match in ICON_COLORS.finditer(text):
+        args = call_args(text, match.end())
+        if (path != SHARED or not match[0].startswith("iconButtonColors") or
+                not all(re.search(rf"\b{key}\s*=\s*Color\.Transparent\s*[,)]", args + ")")
+                        for key in ("containerColor", "disabledContainerColor"))):
+            yield match
     yield from FIXED.finditer(text)
     yield from DIMENSION.finditer(text)
     yield from PRESENTATION.finditer(text)
@@ -151,9 +175,22 @@ def resource_errors(style):
         elif path.parent.name != "layout" and path.name not in {"themes.xml", "styles.xml"}:
             continue
         for node in ET.parse(path).iter():
+            tag = node.tag.split(".")[-1]
+            ghost = {"FloatingActionButton": "GhostFab", "ImageButton": "GhostIcon"}.get(tag)
+            if ghost and (node.get("style") != f"@style/{ghost}" or
+                          any(k.split("}")[-1] in {"background", "backgroundTint", "elevation"}
+                              for k in node.attrib)):
+                yield f"{path.relative_to(RES)} use {ghost} without per-button fills"
             for value in [*node.attrib.values(), (node.text or "").strip()]:
                 if VISUAL_XML.fullmatch(value):
                     yield f"{path.relative_to(RES)} use a resource role for {value}"
+    styles = {node.get("name"): {item.get("name"): item.text for item in node}
+              for node in ET.parse(RES / "values/styles.xml").getroot()}
+    fab = styles.get("GhostFab", {})
+    if fab.get("backgroundTint") != "@color/transparent" or fab.get("elevation") != "@dimen/elevation_none":
+        yield "GhostFab must remain transparent and flat"
+    if styles.get("GhostIcon", {}).get("android:background") != "?attr/selectableItemBackgroundBorderless":
+        yield "GhostIcon must remain borderless"
     # The XML palettes are consumed even when there is no Compose runtime (RemoteViews).
     pairs = dict(primary="Accent", primary_variant="AccentVariant", on_primary="OnAccent",
                  background="Background", surface="Surface", secondary="AccentContainer",
@@ -206,6 +243,13 @@ def self_test():
         "easing = LinearEasing", "repeatMode = RepeatMode.Reverse",
         "Modifier.animateContentSize()", "AnimatedVisibility(visible = expanded) { Text(label) }",
         "fadeIn()", "slideOutVertically()", "builder.crossfade(true)",
+        "BrandIconAction(modifier = Modifier.size(target).background(fill), onClick = click)",
+        "BrandIconButton(image, label, onClick, modifier = Modifier.background(ink))",
+        "BrandShutter(modifier = Modifier.shadow(depth))",
+        "BrandAction(onClick = { capture() }) { Icon(camera, label) }",
+        "BrandIconAction(colors = localColors, onClick = click)",
+        "IconButtonDefaults.filledIconButtonColors()", "IconButtonDefaults.filledTonalIconButtonColors()",
+        "IconButtonDefaults.iconButtonColors(containerColor = surface)",
         *(name + "(" for name in [*OWNERS, *NATIVE]),
     ):
         assert list(violations("screen.kt", code(snippet))), snippet
@@ -223,7 +267,7 @@ def self_test():
         AnimatedVisibility(visible = expanded, enter = BrandMotion.Expand, exit = BrandMotion.Collapse)
         builder.crossfade(BrandMotion.ImageCrossfade)
         Modifier.animateContentSize(BrandMotion.ContentSize)
-        BrandAction(onClick = save) { Text(label) }
+        BrandAction(onClick = save) { Icon(camera, null); Text(label) }
         Stroke(width = 2 * BrandInteraction.FocusWidth.toPx())'''
     assert not list(violations("screen.kt", code(good)))
     scanner = "screen/ScannerScreen.kt"
@@ -234,6 +278,9 @@ def self_test():
     assert list(violations("viewmodel/ExtractionDashboardViewModel.kt", "delay(3000)\nshowTooltip()"))
     assert not list(violations(OWNERS["FlowRow"], "FlowRow("))
     assert not list(violations(SHARED, "Button("))
+    assert list(violations(SHARED, "FloatingActionButton(onClick = shutter)"))
+    assert list(violations(SHARED, "iconButtonColors(containerColor = Color.Transparent, disabledContainerColor = fill)"))
+    assert not list(violations(SHARED, "iconButtonColors(containerColor = Color.Transparent, disabledContainerColor = Color.Transparent)"))
     assert list(violations("components/VaultTicket.kt", "Modifier.clickable(onClick = save)"))
     assert list(violations(NATIVE["RadioButton"][0], "RadioButton(role == option, onClick = choose)"))
     assert list(unused_roles("object A { val B = 0.dp }", code("// A.B")))

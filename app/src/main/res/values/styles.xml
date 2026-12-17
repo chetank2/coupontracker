@@ -1,5 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <style name="GhostIcon" parent="Widget.AppCompat.ImageButton">
+        <item name="android:minWidth">@dimen/touch_target</item>
+        <item name="android:minHeight">@dimen/touch_target</item>
+        <item name="android:padding">@dimen/spacing_inline</item>
+        <item name="android:background">?attr/selectableItemBackgroundBorderless</item>
+        <item name="tint">?attr/colorOnSurface</item>
+    </style>
+    <style name="GhostFab" parent="Widget.MaterialComponents.FloatingActionButton">
+        <item name="backgroundTint">@color/transparent</item>
+        <item name="fabCustomSize">@dimen/fab_size</item>
+        <item name="elevation">@dimen/elevation_none</item>
+        <item name="hoveredFocusedTranslationZ">@dimen/elevation_none</item>
+        <item name="pressedTranslationZ">@dimen/elevation_none</item>
+        <item name="borderWidth">@dimen/elevation_none</item>
+        <item name="tint">?attr/colorOnSurface</item>
+    </style>
+
     <!-- Material Typography styles -->
     <style name="TextAppearance.CouponTracker.Headline1" parent="TextAppearance.MaterialComponents.Headline1">
         <item name="fontFamily">@font/dm_sans_variable</item>

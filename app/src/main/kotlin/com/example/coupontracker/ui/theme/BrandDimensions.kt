@@ -86,7 +86,6 @@ internal object BrandOpacity {
     const val SkeletonHighlight = 0.74f
     const val Clear = 0f
     const val Tint = 0.1f
-    const val ImageControl = 0.94f
     const val Muted = 0.3f
     const val Glass = 0.72f
     const val GlassFallback = 0.92f

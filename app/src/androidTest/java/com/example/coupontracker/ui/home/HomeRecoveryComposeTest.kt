@@ -1,5 +1,13 @@
 package com.example.coupontracker.ui.home
 
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.performSemanticsAction
+import androidx.compose.ui.text.TextLayoutResult
+import androidx.compose.ui.unit.dp
+import androidx.compose.foundation.layout.padding
+import com.example.coupontracker.ui.theme.BrandType
+import org.junit.Assert.assertEquals
 import android.graphics.Bitmap
 import android.net.Uri
 import androidx.compose.ui.semantics.SemanticsProperties
@@ -25,6 +33,33 @@ import org.junit.Test
 class HomeRecoveryComposeTest {
     @get:Rule
     val composeRule = createComposeRule()
+
+    @Test
+    fun vaultSectionHeadingsHaveOneGutterAndMatchingType() {
+        composeRule.setContent {
+            CouponTrackerTheme {
+                Column {
+                    Column(Modifier.padding(horizontal = 20.dp)) {
+                        VaultCouponHeading("Saved coupons", "Date added") {}
+                        QueueHeading(2)
+                        VaultStateHeading("Coupon history", "Past coupons")
+                    }
+                    VaultSearchResultsHeading(2, true, false) {}
+                }
+            }
+        }
+        for (label in listOf("Saved coupons", "2 items in queue", "Coupon history", "2 matching coupons")) {
+            val layout = mutableListOf<TextLayoutResult>()
+            val node = composeRule.onNodeWithText(label, useUnmergedTree = true)
+            node.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+            val style = layout.single().layoutInput.style
+            assertEquals(label, BrandType.Heading.fontSize, style.fontSize)
+            assertEquals(label, BrandType.Heading.fontFamily, style.fontFamily)
+            assertEquals(label, BrandType.Heading.fontWeight, style.fontWeight)
+            assertEquals(label, with(composeRule.density) { 20.dp.roundToPx().toFloat() },
+                node.fetchSemanticsNode().boundsInRoot.left, 1f)
+        }
+    }
 
     @Test
     fun remainingAreaRequiresExplicitConfirmation() {

@@ -56,7 +56,6 @@ import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
-import com.example.coupontracker.ui.theme.BrandTypography
 import com.example.coupontracker.ui.theme.LocalBrandPalette
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -128,7 +127,7 @@ internal fun VaultCouponCard(
                         if (model.statusInProgress) {
                             CircularProgressIndicator(Modifier.size(BrandDimensions.IconTiny), color = BrandColors.OnSurfaceVariant, strokeWidth = BrandStroke.Selected)
                         }
-                        Text(it, style = BrandTypography.BodySmall, color = BrandColors.OnSurfaceVariant)
+                        Text(it, style = BrandType.Support, color = BrandColors.OnSurfaceVariant)
                     }
                 }
             }
@@ -160,7 +159,7 @@ private fun TicketHeader(brand: String, label: String, state: CouponCardState, a
             style = BrandType.Label, color = foreground,
         )
     }
-    BoxWithConstraints(Modifier.fillMaxWidth().padding(end = if (action == null) BrandSpacing.SurfaceInset else BrandSpacing.Related)) {
+    BoxWithConstraints(Modifier.fillMaxWidth().padding(end = if (action == null) BrandSpacing.SurfaceInset else BrandSpacing.Inline)) {
         val stacked = maxWidth < BrandDimensions.StackedActions * LocalDensity.current.fontScale
         Column {
             Row(

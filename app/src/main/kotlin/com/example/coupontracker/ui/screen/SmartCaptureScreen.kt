@@ -289,17 +289,8 @@ private fun QuickModeButton(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        BrandIconAction(
-            onClick = onClick,
-            insetInk = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.size(BrandDimensions.TouchTarget)
-                .background(MaterialTheme.colorScheme.secondaryContainer, BrandShapes.PillShape)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer
-            )
+        BrandIconAction(onClick = onClick, overMedia = true) {
+            MediaIcon(icon, label)
         }
 
         Spacer(modifier = Modifier.height(BrandSpacing.Related))
@@ -323,25 +314,15 @@ private fun CaptureButton(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        BrandIconAction(
-            onClick = onClick,
-            enabled = !isProcessing,
-            insetInk = MaterialTheme.colorScheme.onPrimary,
-            modifier = Modifier.size(BrandDimensions.Shutter)
-                .background(MaterialTheme.colorScheme.primary, BrandShapes.PillShape)
-        ) {
+        BrandShutter(onClick = onClick, enabled = !isProcessing) {
             if (isProcessing) {
                 CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(BrandDimensions.IconLarge)
+                    color = MediaOverlay.OnScrim,
+                    trackColor = MediaOverlay.Backdrop,
+                    modifier = Modifier.size(BrandDimensions.IconLarge),
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Default.Camera,
-                    contentDescription = "Capture",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(BrandDimensions.IconLarge)
-                )
+                MediaIcon(Icons.Default.Camera, "Capture", BrandDimensions.IconLarge)
             }
         }
 

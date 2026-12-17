@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.components
 
+import androidx.compose.ui.platform.LocalDensity
+import com.example.coupontracker.ui.theme.BrandType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
 import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.theme.LocalBrandPalette
 import com.example.coupontracker.ui.theme.brandClickable
@@ -173,20 +177,31 @@ fun SectionHeader(
     modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    // The list or page provides the gutter once, including when there is a trailing action.
+    val label: @Composable (Modifier) -> Unit = { slot ->
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground
+            modifier = slot.semantics { heading() },
+            style = BrandType.Heading,
+            color = MaterialTheme.colorScheme.onBackground,
         )
-
-        action?.invoke()
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        if (action != null && maxWidth < BrandDimensions.StackedActions * LocalDensity.current.fontScale) {
+            Column {
+                label(Modifier)
+                action()
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
+            ) {
+                label(Modifier.weight(1f))
+                action?.invoke()
+            }
+        }
     }
 }
 

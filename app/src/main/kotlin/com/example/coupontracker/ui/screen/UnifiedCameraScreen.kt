@@ -131,7 +131,7 @@ fun UnifiedCameraScreen(
                         .align(Alignment.BottomCenter)
                         .padding(bottom = if (uiState.capturedBatchImages.isEmpty()) BrandSpacing.Major else BrandSpacing.CameraTrayClearance)
                 ) {
-                    BrandIconAction(
+                    BrandShutter(
                         enabled = !uiState.busy && !attempt.taking,
                         onClick = {
                             attempt.take {
@@ -141,19 +141,11 @@ fun UnifiedCameraScreen(
                                 )
                             }
                         },
-                        insetInk = MaterialTheme.colorScheme.onPrimary,
-                        modifier = Modifier.size(BrandDimensions.Shutter)
-                            .background(MaterialTheme.colorScheme.primary, BrandShapes.PillShape)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Camera,
-                            contentDescription = "Capture",
-                            tint = MaterialTheme.colorScheme.onPrimary,
-                            modifier = Modifier.size(BrandDimensions.IconLarge)
-                        )
+                        MediaIcon(Icons.Default.Camera, "Capture", BrandDimensions.IconLarge)
                     }
                 }
-                
+
                 // Batch image counter
                 if (uiState.isBatchMode && uiState.capturedBatchImages.isNotEmpty()) {
                     Box(

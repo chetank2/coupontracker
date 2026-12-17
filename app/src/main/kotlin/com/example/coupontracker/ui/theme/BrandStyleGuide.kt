@@ -181,6 +181,12 @@ private fun variableFont(resourceId: Int, weight: FontWeight) = Font(
     variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
 )
 
+/** The redeem band is independent of the page theme. */
+internal object RedeemBand {
+    val Surface = Color.Black
+    val Ink = Color.White
+}
+
 /** Fixed contrast over user images, independent of the surrounding theme. */
 internal object MediaOverlay {
     val Backdrop = Color.Black

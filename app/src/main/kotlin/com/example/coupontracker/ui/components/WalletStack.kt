@@ -13,7 +13,6 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -22,7 +21,6 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
-import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 
@@ -59,13 +57,7 @@ fun WalletStack(
                 {
                     Box {
                         val label = "Coupon actions for ${model.brandName.ifBlank { "Coupon" }}"
-                        if (ticketWallet) {
-                            BrandIconAction(onClick = { menuExpanded = true }) {
-                                Icon(Icons.Default.MoreVert, label, tint = BrandColors.OnSurface)
-                            }
-                        } else {
-                            BrandIconButton(Icons.Default.MoreVert, label, onClick = { menuExpanded = true })
-                        }
+                        BrandIconButton(Icons.Default.MoreVert, label, onClick = { menuExpanded = true })
                         DropdownMenu(
                             expanded = menuExpanded,
                             onDismissRequest = { menuExpanded = false }

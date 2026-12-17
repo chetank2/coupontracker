@@ -130,7 +130,10 @@ class BrandInteractionComposeTest {
                 })
                 tab.assertIsSelected()
                 disabled.assertIsNotEnabled().assert(!isFocused())
-                if (node != icon) {
+                if (node == icon) {
+                    assertEquals("Transparent ghost face", bg, image.getPixel(left + (8 * density).roundToInt(), center))
+                }
+                run {
                     val pressX = left + (8 * density).roundToInt()
                     node.performTouchInput { down(this.center) }
                     // A scrollable tab strip can defer delivery of the press.
@@ -146,6 +149,41 @@ class BrandInteractionComposeTest {
         }
         button.focus()
         button.performKeyInput { pressKey(Key.Enter) }
+        compose.runOnIdle { assertEquals(1, clicks) }
+    }
+
+    @Test fun iconActionsHaveNoPersistentFillEvenWhenDisabledOrOverMedia() {
+        var dark by mutableStateOf(false)
+        var clicks = 0
+        compose.setContent {
+            GeometryTheme(dark) {
+                val backdrop = if (dark) androidx.compose.ui.graphics.Color.Black else androidx.compose.ui.graphics.Color.White
+                Row(
+                    Modifier.testTag("fixture").background(backdrop).padding(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    BrandIconButton(Icons.Default.Add, "Add", { clicks++ })
+                    BrandIconButton(Icons.Default.Add, "Unavailable", { clicks++ }, enabled = false)
+                    BrandShutter(onClick = { clicks++ }) { MediaIcon(Icons.Default.Add, "Shutter") }
+                }
+            }
+        }
+        for (night in listOf(false, true)) {
+            compose.runOnIdle { dark = night }
+            val image = capture(if (night) "dark-ghost" else "light-ghost")
+            val background = image.getPixel(0, 0)
+            for (label in listOf("Add", "Unavailable", "Shutter")) {
+                val icon = compose.onNodeWithContentDescription(label)
+                val target = if (label == "Shutter") 72.dp else 48.dp
+                icon.assertWidthIsAtLeast(target).assertHeightIsAtLeast(target)
+                val bitmap = icon.captureToImage().asAndroidBitmap()
+                val line = bitmap.height / 2
+                assertEquals(label, background, bitmap.getPixel((6 * density).roundToInt(), line))
+                assertTrue(label, (0 until bitmap.width).any { bitmap.getPixel(it, line) != background })
+            }
+            compose.onNodeWithContentDescription("Unavailable").assertIsNotEnabled()
+        }
+        compose.onNodeWithContentDescription("Shutter").performClick()
         compose.runOnIdle { assertEquals(1, clicks) }
     }
 

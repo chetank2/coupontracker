@@ -294,7 +294,6 @@ internal fun SettingsPage(
                         contentDescription = stringResource(R.string.content_back),
                         onClick = onBack,
                         modifier = Modifier.padding(start = BrandSpacing.Medium),
-                        onSurface = true,
                     )
                 },
                 actions = actions,

@@ -171,7 +171,7 @@ fun ImagePreviewDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (reviewLayout) Modifier else Modifier.statusBarsPadding())
+                    .then(if (reviewLayout) Modifier else Modifier.background(MediaOverlay.Scrim).statusBarsPadding())
                     .padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Inline),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
@@ -179,9 +179,7 @@ fun ImagePreviewDialog(
                 // Close button
                 BrandIconAction(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .size(BrandDimensions.TouchTarget)
-                        .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
+                    ink = MediaOverlay.OnScrim,
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
@@ -194,9 +192,7 @@ fun ImagePreviewDialog(
                 if (onShare != null) {
                     BrandIconAction(
                         onClick = onShare,
-                        modifier = Modifier
-                            .size(BrandDimensions.TouchTarget)
-                            .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
+                        ink = MediaOverlay.OnScrim,
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
@@ -241,9 +237,7 @@ fun ImagePreviewDialog(
                                 doubleTapScale = false
                             }
                         },
-                        modifier = Modifier
-                            .size(BrandDimensions.TouchTarget)
-                            .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
+                        ink = MediaOverlay.OnScrim,
                     ) {
                         Icon(
                             imageVector = Icons.Default.Remove,
@@ -260,9 +254,7 @@ fun ImagePreviewDialog(
                             offsetY = 0f
                             doubleTapScale = false
                         },
-                        modifier = Modifier
-                            .size(BrandDimensions.TouchTarget)
-                            .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
+                        ink = MediaOverlay.OnScrim,
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -279,9 +271,7 @@ fun ImagePreviewDialog(
                                 doubleTapScale = true
                             }
                         },
-                        modifier = Modifier
-                            .size(BrandDimensions.TouchTarget)
-                            .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
+                        ink = MediaOverlay.OnScrim,
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
@@ -323,7 +313,7 @@ fun ImagePreviewDialog(
             Box(Modifier.fillMaxSize().background(MediaOverlay.Backdrop)) {
                 previewImage(Modifier.clip(RectangleShape))
                 topActions()
-                zoomControls(Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                zoomControls(Modifier.align(Alignment.BottomCenter).background(MediaOverlay.Scrim).navigationBarsPadding())
                 zoomHint(Modifier.align(Alignment.Center))
             }
         }

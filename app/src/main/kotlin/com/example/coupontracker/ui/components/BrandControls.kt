@@ -1,5 +1,12 @@
 package com.example.coupontracker.ui.components
 
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.rememberVectorPainter
+import androidx.compose.ui.unit.Dp
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.PaddingValues
@@ -72,22 +79,53 @@ internal fun BrandIconAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    insetInk: Color? = null,
-    colors: IconButtonColors = IconButtonDefaults.iconButtonColors(
-        disabledContentColor = LocalBrandPalette.current.Disabled,
-    ),
+    ink: Color = MaterialTheme.colorScheme.onSurface,
+    overMedia: Boolean = false,
+    insetFocus: Boolean = false,
     content: @Composable () -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
-    // Constrain the Material face itself, so its circular outline fills the 48 dp target.
+    val foreground = if (overMedia) MediaOverlay.OnScrim else ink
     IconButton(
         onClick = onClick,
         modifier = modifier.sizeIn(minWidth = BrandDimensions.TouchTarget, minHeight = BrandDimensions.TouchTarget)
-            .brandFocus(BrandShapes.PillShape, source, enabled, insetInk = insetInk),
+            .brandFocus(
+                BrandShapes.PillShape, source, enabled, stateInk = foreground,
+                focusInk = foreground, insetInk = if (insetFocus) foreground else null,
+                focusBacking = if (overMedia) MediaOverlay.Backdrop else null,
+            ),
         enabled = enabled,
-        colors = colors,
+        colors = IconButtonDefaults.iconButtonColors(
+            containerColor = Color.Transparent,
+            disabledContainerColor = Color.Transparent,
+            contentColor = foreground,
+            disabledContentColor = if (overMedia) BrandColors.Dark.OnSurfaceVariant else LocalBrandPalette.current.Disabled,
+        ),
         interactionSource = source,
         content = content,
+    )
+}
+
+/** Trace just the glyph over unpredictable camera pixels, leaving the button face clear. */
+@Composable
+internal fun MediaIcon(
+    imageVector: ImageVector,
+    contentDescription: String,
+    size: Dp = BrandDimensions.Icon,
+) {
+    val painter = rememberVectorPainter(imageVector)
+    val outline = remember { ColorFilter.tint(MediaOverlay.Backdrop) }
+    Icon(
+        imageVector, contentDescription,
+        Modifier.size(size).drawBehind {
+            val width = BrandStroke.Hairline.toPx()
+            val glyph = this.size
+            for (x in -1..1) for (y in -1..1) {
+                if (x != 0 || y != 0) translate(width * x, width * y) {
+                    with(painter) { draw(glyph, colorFilter = outline) }
+                }
+            }
+        },
     )
 }
 
@@ -144,16 +182,13 @@ internal fun BrandAssistChip(
 @Composable
 internal fun BrandShutter(
     onClick: () -> Unit,
-    modifier: Modifier,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
     content: @Composable () -> Unit,
 ) {
-    val source = remember { MutableInteractionSource() }
-    FloatingActionButton(
-        onClick = onClick, interactionSource = source,
-        modifier = modifier.brandFocus(BrandShapes.PillShape, source),
-        shape = BrandShapes.PillShape,
-        containerColor = MaterialTheme.colorScheme.primary, contentColor = MaterialTheme.colorScheme.onPrimary,
-        content = content,
+    BrandIconAction(
+        onClick = onClick, modifier = modifier.size(BrandDimensions.Shutter),
+        enabled = enabled, overMedia = true, content = content,
     )
 }
 

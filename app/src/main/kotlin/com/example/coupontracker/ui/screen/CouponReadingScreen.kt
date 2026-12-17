@@ -35,7 +35,6 @@ internal fun UploadTaskHeader(title: String, onBack: () -> Unit) {
                 contentDescription = stringResource(R.string.content_back),
                 onClick = onBack,
                 modifier = Modifier.padding(start = BrandSpacing.Sibling),
-                onSurface = true,
             )
         },
         colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),

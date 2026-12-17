@@ -3,7 +3,6 @@ package com.example.coupontracker.ui.screen
 import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.components.BrandShutter
 import com.example.coupontracker.ui.theme.BrandDimensions
-import androidx.compose.material3.IconButtonDefaults
 import com.example.coupontracker.ui.components.*
 import android.content.Context
 import android.net.Uri
@@ -512,8 +511,8 @@ private fun CameraView(onImageCaptured: (Uri) -> Unit, onCancel: () -> Unit) {
         BrandIconAction(
             onClick = onCancel,
             modifier = Modifier.align(Alignment.TopEnd).padding(BrandSpacing.SurfaceInset),
-            colors = IconButtonDefaults.filledIconButtonColors(),
-        ) { Icon(Icons.Default.Close, "Cancel") }
+            overMedia = true,
+        ) { MediaIcon(Icons.Default.Close, "Cancel") }
         BrandShutter(
             onClick = {
                 attempt.take {
@@ -533,9 +532,9 @@ private fun CameraView(onImageCaptured: (Uri) -> Unit, onCancel: () -> Unit) {
                     )
                 }
             },
-            modifier = Modifier.align(Alignment.BottomCenter).padding(BrandSpacing.SurfaceInset).size(BrandDimensions.Shutter),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(BrandSpacing.SurfaceInset),
         ) {
-            Icon(Icons.Default.Camera, "Take Photo", tint = MaterialTheme.colorScheme.onPrimary)
+            MediaIcon(Icons.Default.Camera, "Take Photo")
         }
     }
 }

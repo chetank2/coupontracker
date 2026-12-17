@@ -126,27 +126,13 @@ fun SmartCameraScreen(
                         Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
                         // Capture button
-                        BrandAction(
+                        BrandShutter(
                             onClick = {
-                                val capture = imageCapture ?: return@BrandAction
+                                val capture = imageCapture ?: return@BrandShutter
                                 attempt.take {
                                     viewModel.capturePhoto(attempt, capture, smartCropEnabled)
                                 }
                             },
-                            modifier = Modifier.size(BrandDimensions.Shutter),
-                            shape = BrandShapes.PillShape,
-                            colors = ButtonDefaults.buttonColors(
-                                contentColor = if (captureReadiness == CaptureReadiness.READY) {
-                                    BrandColors.Surface
-                                } else {
-                                    MaterialTheme.colorScheme.onPrimary
-                                },
-                                disabledContainerColor = MaterialTheme.colorScheme.primary,
-                                containerColor = when (captureReadiness) {
-                                    CaptureReadiness.READY -> BrandColors.Success
-                                    else -> MaterialTheme.colorScheme.primary
-                                }
-                            ),
                             enabled = !attempt.taking && uiState !is CameraUiState.Capturing &&
                                      uiState !is CameraUiState.Processing
                         ) {
@@ -154,14 +140,11 @@ fun SmartCameraScreen(
                                 uiState is CameraUiState.Processing) {
                                 CircularProgressIndicator(
                                     modifier = Modifier.size(BrandDimensions.Icon),
-                                    color = MaterialTheme.colorScheme.onPrimary
+                                    color = MediaOverlay.OnScrim,
+                                    trackColor = MediaOverlay.Backdrop,
                                 )
                             } else {
-                                Icon(
-                                    imageVector = Icons.Default.Camera,
-                                    contentDescription = "Capture",
-                                    modifier = Modifier.size(BrandDimensions.IconTile)
-                                )
+                                MediaIcon(Icons.Default.Camera, "Capture", BrandDimensions.IconTile)
                             }
                         }
                     }

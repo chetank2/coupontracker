@@ -106,13 +106,11 @@
                             android:textIsSelectable="true"
                             tools:text="8CREDDR25WDH9QDHDK4" />
 
-                        <ImageButton
+                        <ImageButton style="@style/GhostIcon"
                             android:id="@+id/copyButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:background="?attr/selectableItemBackgroundBorderless"
                             android:contentDescription="Copy code"
-                            android:padding="@dimen/spacing_inline"
                             android:src="@drawable/ic_copy" />
                     </LinearLayout>
 

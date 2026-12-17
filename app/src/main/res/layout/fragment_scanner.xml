@@ -37,6 +37,7 @@
         app:layout_constraintStart_toStartOf="parent" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
+        style="@style/GhostFab"
         android:id="@+id/captureButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -45,9 +46,11 @@
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:srcCompat="@android:drawable/ic_menu_camera" />
+        app:tint="@null"
+        app:srcCompat="@drawable/ghost_camera" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
+        style="@style/GhostFab"
         android:id="@+id/closeButton"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
@@ -55,7 +58,8 @@
         android:contentDescription="Close scanner"
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toTopOf="parent"
-        app:srcCompat="@android:drawable/ic_menu_close_clear_cancel" />
+        app:tint="@null"
+        app:srcCompat="@drawable/ghost_close" />
 
     <ProgressBar
         android:id="@+id/progressBar"

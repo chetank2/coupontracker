@@ -3,7 +3,6 @@ package com.example.coupontracker.ui.components
 import com.example.coupontracker.ui.theme.BrandLayout
 import com.example.coupontracker.ui.theme.brandClickable
 import com.example.coupontracker.ui.theme.BrandDimensions
-import com.example.coupontracker.ui.theme.BrandOpacity
 import com.example.coupontracker.ui.theme.MediaOverlay
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.BorderStroke
@@ -13,7 +12,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Canvas
@@ -125,26 +123,26 @@ fun CouponSourcePreview(
     val openImage = stringResource(R.string.ticket_wallet_view_source)
     if (review) {
         var width by remember(imageUri, selection) { mutableStateOf(false) }
-        Surface(
-            modifier = modifier.fillMaxWidth().aspectRatio(BrandLayout.SourceAspect),
-            color = colors.surfaceVariant,
-            shape = BrandShapes.InputShape,
-            border = BorderStroke(BrandStroke.Hairline, colors.outlineVariant)
-        ) {
-            Box {
-                FittedCouponSourceImage(imageUri, label, selection, Modifier.fillMaxSize(), fitWidth = width)
-                Row(Modifier.align(Alignment.TopEnd).padding(BrandSpacing.Related)) {
-                    val buttons = IconButtonDefaults.iconButtonColors(containerColor = colors.surface.copy(alpha = BrandOpacity.ImageControl))
-                    BrandIconAction(onClick = { showViewer = true }, colors = buttons, insetInk = colors.onSurface) {
-                        Icon(Icons.Outlined.OpenInFull, openImage, Modifier.size(BrandDimensions.IconAction))
-                    }
-                    BrandIconAction(onClick = { width = !width }, colors = buttons, insetInk = colors.onSurface) {
-                        Icon(
-                            if (width) Icons.Outlined.FitScreen else Icons.Outlined.SwapHoriz,
-                            stringResource(if (width) R.string.review_fit_height else R.string.review_fit_width),
-                            Modifier.size(BrandDimensions.IconFit)
-                        )
-                    }
+        // Keep the controls outside the fitted pixels, including the four image corners.
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
+            FittedCouponSourceImage(
+                imageUri, label, selection, Modifier.fillMaxWidth().aspectRatio(BrandLayout.SourceAspect),
+                fitWidth = width,
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label, Modifier.weight(1f).clearAndSetSemantics {},
+                    style = BrandTypography.LabelLarge, color = colors.onSurfaceVariant,
+                )
+                BrandIconAction(onClick = { showViewer = true }) {
+                    Icon(Icons.Outlined.OpenInFull, openImage, Modifier.size(BrandDimensions.IconAction))
+                }
+                BrandIconAction(onClick = { width = !width }) {
+                    Icon(
+                        if (width) Icons.Outlined.FitScreen else Icons.Outlined.SwapHoriz,
+                        stringResource(if (width) R.string.review_fit_height else R.string.review_fit_width),
+                        Modifier.size(BrandDimensions.IconFit),
+                    )
                 }
             }
         }

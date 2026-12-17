@@ -114,15 +114,14 @@
         tools:listitem="@layout/item_coupon" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
+        style="@style/GhostFab"
         android:id="@+id/addCouponFab"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_margin="@dimen/spacing_inset"
         android:contentDescription="Add Coupon"
         android:src="@drawable/ic_add"
-        app:backgroundTint="?attr/colorSecondary"
         app:layout_constraintBottom_toBottomOf="parent"
-        app:layout_constraintEnd_toEndOf="parent"
-        app:tint="?attr/colorOnSecondary" />
+        app:layout_constraintEnd_toEndOf="parent" />
 
 </androidx.constraintlayout.widget.ConstraintLayout> 

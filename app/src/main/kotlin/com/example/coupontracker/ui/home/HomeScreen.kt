@@ -592,10 +592,10 @@ private fun LifecycleEmptyState(tab: HomeLifecycleTab) {
 }
 
 @Composable
-private fun VaultStateHeading(title: String, description: String, modifier: Modifier = Modifier) {
+internal fun VaultStateHeading(title: String, description: String, modifier: Modifier = Modifier) {
     Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
-        Text(title, style = BrandTypography.TitleLarge, modifier = Modifier.semantics { heading() })
-        Text(description, style = BrandTypography.BodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        SectionHeader(title)
+        Text(description, style = BrandType.Support, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -717,7 +717,7 @@ internal fun CandidateSessionCard(
         Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
             VaultTicket(state = CouponCardState.Loading, animateLoading = true)
             Text(
-                stringResource(title), style = BrandTypography.TitleSmall,
+                stringResource(title), style = BrandType.Heading,
                 color = MaterialTheme.colorScheme.onBackground,
                 modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
@@ -735,9 +735,9 @@ internal fun CandidateSessionCard(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
-                        Text(stringResource(title), style = BrandTypography.TitleMedium, color = colors.onSurface)
+                        Text(stringResource(title), style = BrandType.Heading, color = colors.onSurface)
                         hint?.let {
-                            Text(stringResource(it), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
+                            Text(stringResource(it), style = BrandType.Support, color = colors.onSurfaceVariant)
                         }
                     }
                     session.sourceUri?.takeIf(String::isNotBlank)?.let { source ->
@@ -798,7 +798,7 @@ internal fun CandidateSessionCard(
                         tint = colors.onSecondaryContainer,
                     )
                 }
-                Text(stringResource(title), Modifier.weight(1f), style = BrandTypography.TitleSmall)
+                Text(stringResource(title), Modifier.weight(1f), style = BrandType.Heading)
                 session.sourceUri?.takeIf(String::isNotBlank)?.let { source ->
                     AsyncImage(
                         model = source,
@@ -808,7 +808,7 @@ internal fun CandidateSessionCard(
                     )
                 }
             }
-            hint?.let { Text(stringResource(it), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant) }
+            hint?.let { Text(stringResource(it), style = BrandType.Support, color = colors.onSurfaceVariant) }
             if (!loading && actions.isNotEmpty()) {
                 Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
                     if (ProcessingHomeAction.REVIEW in actions) {
@@ -992,19 +992,13 @@ private fun VaultSearchField(
 }
 
 @Composable
-private fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFilters: Boolean, onFiltersClick: () -> Unit) {
+internal fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFilters: Boolean, onFiltersClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val filterColor = if (hasActiveFilters) colors.primary else colors.onSurfaceVariant
-    Row(
-        modifier = Modifier.fillMaxWidth().brandGutter(),
-        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
-        verticalAlignment = Alignment.CenterVertically,
+    SectionHeader(
+        title = pluralStringResource(if (hasQuery) R.plurals.ticket_wallet_search_results else R.plurals.search_scope_count, count, count),
+        modifier = Modifier.brandGutter(),
     ) {
-        Text(
-            pluralStringResource(if (hasQuery) R.plurals.ticket_wallet_search_results else R.plurals.search_scope_count, count, count),
-            style = BrandTypography.TitleSmall,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
         BrandAction(tier = BrandButtonTier.Tertiary, onClick = onFiltersClick) {
             Icon(
                 painterResource(R.drawable.ticket_wallet_vault_search_filter),
@@ -1019,12 +1013,12 @@ private fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFi
 }
 
 @Composable
-private fun VaultCouponHeading(title: String, sortLabel: String, onSort: () -> Unit) {
+internal fun VaultCouponHeading(title: String, sortLabel: String, onSort: () -> Unit) {
     SectionHeader(
         title = title,
         action = {
             BrandAction(tier = BrandButtonTier.Tertiary, onClick = onSort) {
-                Text(sortLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(sortLabel, style = BrandType.Action, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )

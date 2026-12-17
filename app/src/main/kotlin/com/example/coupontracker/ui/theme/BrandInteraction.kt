@@ -54,13 +54,15 @@ internal fun Modifier.brandFocus(
     enabled: Boolean = true,
     stateInk: Color? = null,
     insetInk: Color? = null,
+    focusInk: Color = BrandColors.OnSurface,
+    focusBacking: Color? = null,
 ): Modifier {
     val state = if (stateInk != null) source.controlState(enabled) else {
         ControlState(focused = source.collectIsFocusedAsState().value)
     }
     val (focused, ink) = state
     if (!enabled || (!focused && ink == BrandOpacity.Clear)) return this
-    val color = insetInk ?: BrandColors.OnSurface
+    val color = insetInk ?: focusInk
     return drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
         val stroke = Stroke(BrandInteraction.FocusWidth.toPx())
@@ -74,11 +76,13 @@ internal fun Modifier.brandFocus(
             drawContent()
             if (stateInk != null && ink > 0f) drawOutline(outline, stateInk.copy(alpha = ink))
             if (focused) {
-                drawRoundRect(
-                    color, topLeft = Offset(-offset, -offset),
-                    size = Size(size.width + 2 * offset, size.height + 2 * offset),
-                    cornerRadius = CornerRadius((radius + offset).coerceAtLeast(0f)), style = stroke,
-                )
+                val origin = Offset(-offset, -offset)
+                val bounds = Size(size.width + 2 * offset, size.height + 2 * offset)
+                val corner = CornerRadius((radius + offset).coerceAtLeast(0f))
+                if (focusBacking != null) {
+                    drawRoundRect(focusBacking, origin, bounds, corner, style = Stroke(stroke.width * 2))
+                }
+                drawRoundRect(color, origin, bounds, corner, style = stroke)
             }
         }
     }

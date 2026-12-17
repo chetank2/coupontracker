@@ -35,8 +35,10 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.FileProvider
-import androidx.compose.ui.semantics.Role
-import com.example.coupontracker.ui.theme.BrandLayout
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.example.coupontracker.ui.theme.RedeemBand
 import com.example.coupontracker.ui.components.ImagePreviewDialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -255,6 +257,7 @@ private fun CouponDetailContent(
     ) {
         Spacer(Modifier.height(BrandSpacing.Sibling))
         val saved = coupon.imageUri?.takeIf(String::isNotBlank)
+        val original = originalScreenshot?.uri?.takeIf(String::isNotBlank)
         // Keep the detail sheet attached, including for previously used coupons.
         VaultTicket(
             state = CouponCardState.Default,
@@ -263,38 +266,21 @@ private fun CouponDetailContent(
                 if (saved == null) {
                     CouponInformation(coupon, Modifier.padding(BrandSpacing.SurfaceInset))
                 } else {
-                    val label = stringResource(R.string.coupon_saved_image)
-                    var open by remember(coupon.id, saved) { mutableStateOf(false) }
-                    Box(
-                        Modifier.padding(BrandSpacing.Sibling)
-                            .brandClickable(
-                                shape = BrandShapes.Sharp,
-                                role = Role.Button,
-                                onClickLabel = stringResource(R.string.ticket_wallet_view_source),
-                            ) { open = true },
-                    ) {
-                        FittedCouponSourceImage(
-                            imageUri = saved,
-                            label = label,
-                            selection = null,
-                            modifier = Modifier.fillMaxWidth().aspectRatio(BrandLayout.SourceAspect),
-                        )
-                    }
-                    if (open) {
-                        ImagePreviewDialog(
-                            imageUri = saved,
-                            onDismiss = { open = false },
-                            onShare = { shareSavedCouponImage(context, saved) },
-                            reviewLabel = label,
-                        )
-                    }
+                    CouponSourcePreview(
+                        imageUri = original ?: saved,
+                        label = stringResource(
+                            if (original != null) R.string.coupon_original_screenshot else R.string.coupon_saved_image,
+                        ),
+                        modifier = Modifier.padding(BrandSpacing.Sibling),
+                        review = true,
+                        onShare = if (original == null) ({ shareSavedCouponImage(context, saved) }) else null,
+                    )
                 }
             },
             stub = {
-                Column(Modifier.fillMaxWidth().padding(BrandSpacing.SurfaceInset)) {
+                Column(Modifier.fillMaxWidth()) {
                     if (saved != null) {
-                        CouponInformation(coupon)
-                        Spacer(Modifier.height(BrandSpacing.Sibling))
+                        CouponInformation(coupon, Modifier.padding(BrandSpacing.SurfaceInset))
                     }
                     CouponCode(coupon, copyCode)
                 }
@@ -302,11 +288,10 @@ private fun CouponDetailContent(
         )
         if (saved != null) {
             Spacer(Modifier.height(BrandSpacing.Sibling))
-            val original = originalScreenshot?.uri
             if (originalScreenshot == null) {
                 CircularProgressIndicator()
             } else if (original != null) {
-                val label = stringResource(R.string.coupon_original_screenshot)
+                val label = stringResource(R.string.coupon_view_crop)
                 var open by remember(coupon.id, saved, original) { mutableStateOf(false) }
                 BrandAction(tier = BrandButtonTier.Tertiary, onClick = { open = true }) {
                     Icon(Icons.Default.OpenInFull, null, Modifier.size(BrandDimensions.IconAction))
@@ -314,7 +299,12 @@ private fun CouponDetailContent(
                     Text(label)
                 }
                 if (open) {
-                    ImagePreviewDialog(imageUri = original, onDismiss = { open = false }, reviewLabel = label)
+                    ImagePreviewDialog(
+                        imageUri = saved,
+                        onDismiss = { open = false },
+                        onShare = { shareSavedCouponImage(context, saved) },
+                        reviewLabel = stringResource(R.string.coupon_crop_image),
+                    )
                 }
             } else {
                 Text(
@@ -450,34 +440,37 @@ internal fun CouponCode(coupon: Coupon, onCopy: (String) -> Unit) {
     val codeIsOcrGuess = remember(coupon.fieldTrustJson) {
         FieldTrustSnapshot.trustFor(coupon.fieldTrustJson, CouponFieldKey.REDEEM_CODE) == FieldTrust.OCR_GUESS
     }
+    val label = stringResource(R.string.ticket_wallet_form_code)
     Row(
-        Modifier.fillMaxWidth(),
+        Modifier.fillMaxWidth().background(RedeemBand.Surface)
+            .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline)
+            .heightIn(min = BrandDimensions.TouchTarget),
         horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Column(Modifier.weight(1f, fill = false), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
             Text(
-                stringResource(R.string.ticket_wallet_form_code),
-                style = BrandType.Label,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                display,
+                modifier = Modifier.semantics { contentDescription = "$label, $display" },
+                style = if (code != null) BrandType.Title else BrandType.Support,
+                color = RedeemBand.Ink,
             )
-            Text(display, style = if (code != null) BrandType.Title else BrandType.Support)
+            if (code != null && codeIsOcrGuess) {
+                Text(
+                    "Scanned from image. Check code first.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RedeemBand.Ink,
+                )
+            }
         }
         if (code != null && !codeIsOcrGuess && coupon.cleanupStatus != Coupon.CleanupStatus.FAILED) {
             BrandIconButton(
                 Icons.Default.ContentCopy,
                 stringResource(R.string.ticket_wallet_copy_code),
                 onClick = { onCopy(code) },
+                ink = RedeemBand.Ink,
             )
         }
-    }
-    if (code != null && codeIsOcrGuess) {
-        Text(
-            "Scanned from image. Check code first.",
-            Modifier.padding(top = BrandSpacing.Related),
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-        )
     }
 }
 
