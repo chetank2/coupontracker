@@ -14,7 +14,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.InputMode
+import androidx.compose.ui.input.InputModeManager
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalInputModeManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.*
@@ -29,6 +33,7 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.model.FieldTrustSnapshot
 import com.example.coupontracker.ui.components.DateFormatter
 import com.example.coupontracker.ui.components.ScreenRead
+import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 import com.example.coupontracker.worker.CouponVerificationQueueState
 import io.mockk.every
@@ -37,6 +42,8 @@ import io.mockk.verify
 import java.io.File
 import java.util.Date
 import java.util.concurrent.TimeUnit
+import kotlin.math.floor
+import kotlin.math.roundToInt
 import kotlinx.coroutines.flow.MutableStateFlow
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -44,6 +51,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
 
+@OptIn(androidx.compose.ui.ExperimentalComposeUiApi::class, ExperimentalTestApi::class)
 @SdkSuppress(minSdkVersion = 28)
 class CouponDetailComposeTest {
     @get:Rule val compose = createComposeRule()
@@ -56,6 +64,7 @@ class CouponDetailComposeTest {
     private val screenshots = MutableStateFlow<DetailViewModel.OriginalScreenshot?>(null)
     private var night by mutableStateOf(false)
     private var narrow by mutableStateOf(false)
+    private lateinit var input: InputModeManager
     private val model = mockk<DetailViewModel>(relaxUnitFun = true) {
         every { lookup } returns records
         every { originalScreenshot } returns screenshots
@@ -66,6 +75,7 @@ class CouponDetailComposeTest {
     private fun screen() {
         compose.setContent {
             CouponTrackerTheme(darkTheme = night) {
+                input = LocalInputModeManager.current
                 val density = LocalDensity.current.density
                 CompositionLocalProvider(LocalDensity provides Density(density, if (narrow) 1.6f else 1f)) {
                     Box(Modifier.width(if (narrow) 320.dp else 460.dp).fillMaxHeight().testTag("details")) {
@@ -76,11 +86,12 @@ class CouponDetailComposeTest {
         }
     }
 
-    private fun capture(name: String) {
+    private fun capture(name: String): Bitmap {
         val bitmap = compose.onNodeWithTag("details").captureToImage().asAndroidBitmap()
         File(cache, "details-$name.png").outputStream().use {
             assertTrue(bitmap.compress(Bitmap.CompressFormat.PNG, 100, it))
         }
+        return bitmap
     }
 
     private fun image(name: String): String {
@@ -121,8 +132,8 @@ class CouponDetailComposeTest {
         for (dark in listOf(false, true)) {
             val theme = if (dark) "dark" else "light"
             compose.runOnIdle { night = dark; narrow = false }
-            waitForImage("Original screenshot")
-            val source = compose.onNodeWithContentDescription("Original screenshot").assertHasClickAction()
+            waitForImage("Saved coupon image")
+            val source = compose.onNodeWithContentDescription("Saved coupon image").assertHasClickAction()
             val store = compose.onNodeWithText(item.storeName)
             val offer = compose.onNodeWithText(item.description)
             val code = compose.onNodeWithText(item.redeemCode!!)
@@ -133,10 +144,10 @@ class CouponDetailComposeTest {
             compose.onNodeWithText("Copy code").assertDoesNotExist()
             compose.onNodeWithText("Set reminder").assertDoesNotExist()
             compose.onNodeWithText("Mark used").assertIsDisplayed()
-            capture(theme)
+            assertTicketSeam(capture(theme), source)
             compose.runOnIdle { narrow = true }
             source.assertIsDisplayed()
-            capture("$theme-narrow")
+            assertTicketSeam(capture("$theme-narrow"), source)
             val title = compose.onNodeWithText("Details", useUnmergedTree = true).assertIsDisplayed()
             val layout = mutableListOf<TextLayoutResult>()
             title.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
@@ -157,6 +168,94 @@ class CouponDetailComposeTest {
         verify(exactly = 1) { model.loadCoupon(item.id) }
     }
 
+    private fun assertTicketSeam(image: Bitmap, source: SemanticsNodeInteraction) = with(compose.density) {
+        val frame = compose.onNodeWithTag("details").fetchSemanticsNode().boundsInRoot
+        val media = source.fetchSemanticsNode().boundsInRoot.translate(-frame.topLeft)
+        val inset = 12.dp.roundToPx()
+        val seam = media.bottom.roundToInt() + inset
+        val left = media.left.roundToInt() - inset
+        val right = media.right.roundToInt() + inset
+        val span = right - left - 2 * 9.dp.toPx()
+        val count = (span / 8.dp.toPx()).roundToInt()
+        val start = left + 9.dp.toPx()
+        val background = image.getPixel(0, seam)
+        for (side in listOf(-1, 1)) {
+            val y = seam + floor(side * 0.8.dp.toPx()).toInt()
+            for (edge in listOf(left, right)) {
+                for (dx in -1..1) {
+                    assertEquals("Open notch at $edge", background, image.getPixel(edge + dx.dp.roundToPx(), y))
+                }
+            }
+            var bridges = 0
+            for (i in 0 until count) {
+                val x = floor(start + (i + 0.5f) * span / count).toInt()
+                assertEquals("Perforation $i at ($x,$y)", background, image.getPixel(x, y))
+                if (i > 0 && image.getPixel(floor(start + i * span / count).toInt(), y) != background) bridges++
+            }
+            assertTrue("Attached paper on side $side", bridges > count * 3 / 4)
+        }
+    }
+
+    @Test
+    fun usedTicketFitsTallSavedImageAndLeavesRoomForFocus() {
+        val tall = Bitmap.createBitmap(300, 960, Bitmap.Config.ARGB_8888)
+        val markers = listOf(android.graphics.Color.RED, android.graphics.Color.GREEN,
+            android.graphics.Color.BLUE, android.graphics.Color.YELLOW)
+        val canvas = Canvas(tall)
+        canvas.drawColor(android.graphics.Color.BLACK)
+        for ((index, color) in markers.withIndex()) {
+            val x = if (index % 2 == 0) 0f else 236f
+            val y = if (index < 2) 0f else 896f
+            canvas.drawRect(x, y, x + 64f, y + 64f, Paint().apply { this.color = color })
+        }
+        val file = File(cache, "synthetic-tall.png")
+        file.outputStream().use { assertTrue(tall.compress(Bitmap.CompressFormat.PNG, 100, it)) }
+        val saved = Uri.fromFile(file).toString()
+        records.value = ScreenRead.Loaded(item.copy(imageUri = saved, status = Coupon.Status.USED))
+        screenshots.value = DetailViewModel.OriginalScreenshot(item.id, saved, image("original"))
+        screen()
+        waitForImage("Saved coupon image")
+        val source = compose.onNodeWithContentDescription("Saved coupon image")
+        val copy = compose.onNodeWithContentDescription("Copy code")
+        val frame = compose.onNodeWithTag("details")
+        compose.runOnIdle { input.requestInputMode(InputMode.Keyboard) }
+        for (dark in listOf(false, true)) {
+            val theme = if (dark) "dark" else "light"
+            compose.runOnIdle { night = dark }
+            source.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            val image = capture("$theme-tall")
+            assertTicketSeam(image, source)
+            val media = source.captureToImage().asAndroidBitmap()
+            val scale = media.height / 960f
+            for ((index, marker) in markers.withIndex()) {
+                val x = media.width / 2f + (if (index % 2 == 0) -118 else 118) * scale
+                val y = (if (index < 2) 32 else 928) * scale
+                assertEquals("Fitted corner $index", marker, media.getPixel(x.roundToInt(), y.roundToInt()))
+            }
+            fun assertFocus(bitmap: Bitmap, node: SemanticsNodeInteraction) {
+                val bounds = node.fetchSemanticsNode().boundsInRoot.translate(-frame.fetchSemanticsNode().boundsInRoot.topLeft)
+                val x = (bounds.left - 4 * compose.density.density).roundToInt()
+                val ink = if (dark) BrandColors.Dark.OnSurface else BrandColors.Light.OnSurface
+                assertEquals("Focus inside ticket", ink.toArgb(), bitmap.getPixel(x, bounds.center.y.roundToInt()))
+            }
+            assertFocus(image, source)
+            copy.performScrollTo().performSemanticsAction(SemanticsActions.RequestFocus).assertIsFocused()
+            assertFocus(capture("$theme-copy-focus"), copy)
+        }
+        compose.runOnIdle {
+            narrow = true
+            records.value = ScreenRead.Loaded(item.copy(imageUri = saved, redeemCode = "TRAIL-AB03-".repeat(4)))
+        }
+        copy.performScrollTo().assertIsDisplayed()
+        val code = compose.onNodeWithText("TRAIL-AB03-".repeat(4))
+        val layout = mutableListOf<TextLayoutResult>()
+        code.performSemanticsAction(SemanticsActions.GetTextLayoutResult) { it(layout) }
+        assertTrue(layout.single().lineCount > 1)
+        assertFalse(layout.single().multiParagraph.didExceedMaxLines)
+        assertTrue(code.fetchSemanticsNode().boundsInRoot.right <= copy.fetchSemanticsNode().boundsInRoot.left)
+        capture("long-code")
+    }
+
     @Test
     fun matchingSourceAndOnlySavedImageCanBeShared() {
         val saved = image("crop")
@@ -168,30 +267,36 @@ class CouponDetailComposeTest {
             DetailViewModel.OriginalScreenshot(item.id, original, original),
         )) {
             compose.runOnIdle { screenshots.value = wrong }
-            compose.onNodeWithText("View coupon crop").assertDoesNotExist()
+            compose.onNodeWithText("Original screenshot").assertDoesNotExist()
             compose.onNodeWithContentDescription("Original screenshot").assertDoesNotExist()
         }
         compose.runOnIdle { screenshots.value = DetailViewModel.OriginalScreenshot(item.id, saved, original) }
+        compose.onNodeWithText("Original screenshot").performScrollTo().performClick()
         waitForImage("Original screenshot")
-        compose.onNodeWithContentDescription("Original screenshot").performClick()
         compose.onNodeWithContentDescription("Close").assertIsDisplayed()
         compose.onNodeWithContentDescription("Share").assertDoesNotExist()
         compose.onNodeWithContentDescription("Close").performClick()
-        compose.onNodeWithText("View coupon crop").performClick()
-        waitForImage("Coupon crop")
+        waitForImage("Saved coupon image")
+        compose.onNodeWithContentDescription("Saved coupon image").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Share").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.runOnIdle { screenshots.value = DetailViewModel.OriginalScreenshot(item.id, saved, null) }
         waitForImage("Saved coupon image")
-        compose.onNodeWithText("Original screenshot unavailable").assertIsDisplayed()
-        compose.onNodeWithContentDescription("Saved coupon image").performClick()
+        compose.onNodeWithText("Original screenshot unavailable").performScrollTo().assertIsDisplayed()
+        compose.onNodeWithContentDescription("Saved coupon image").performScrollTo().performClick()
         compose.onNodeWithContentDescription("Share").assertIsDisplayed()
         compose.onNodeWithContentDescription("Close").performClick()
         compose.runOnIdle { records.value = ScreenRead.Loaded(item) }
         compose.onNodeWithContentDescription("Saved coupon image").assertDoesNotExist()
         compose.onNodeWithText("Original screenshot unavailable").assertDoesNotExist()
         compose.onNodeWithText(item.storeName).assertIsDisplayed()
-        capture("manual")
+        val manual = capture("manual")
+        val store = compose.onNodeWithText(item.storeName).fetchSemanticsNode().boundsInRoot
+        val code = compose.onNodeWithText(item.redeemCode!!).fetchSemanticsNode().boundsInRoot
+        val header = compose.onNodeWithContentDescription("Edit Coupon").fetchSemanticsNode().boundsInRoot
+        assertTrue("No empty media area", store.top - header.bottom < with(compose.density) { 80.dp.toPx() })
+        assertTrue(code.top > store.bottom)
+        assertTrue(manual.height > code.top)
     }
 
     @Test
