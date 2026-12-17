@@ -32,7 +32,7 @@ internal enum class SetupNotice(val message: String, val isError: Boolean = true
     STORAGE("Free up space on your phone, then try again."),
     COMPATIBILITY("This model didn’t pass the phone check. Try a smaller instruction model."),
     TEXT_FAILED("Couldn’t set up the text model. Check the connection, file access and storage. Retry or choose another file."),
-    VISION_FILE("Choose a complete Gemma Vision .task file or setup zip."),
+    VISION_FILE("Choose a complete Gemma Vision .task file or setup zip, or go back to continue without Gemma."),
     VISION_FAILED("Gemma Vision setup failed. Check your connection and storage, then retry or import the file."),
     ACCESS("Access restricted. Open the Gemma model page, sign in and review the terms. If granted access, download the .task file there and import it here."),
     DELETE("Removal was incomplete. Try removing the model again."),
@@ -98,10 +98,12 @@ internal fun ModelImportUiState.notice(): SetupNotice? = when {
     importError == null -> null
     importError.contains("deletion was incomplete") -> SetupNotice.DELETE
     importError.contains("secure", true) -> SetupNotice.SETTINGS
+    // Access guidance may also mention the .task file that can be imported instead.
+    importError.contains("401") || importError.contains("403") ||
+        importError.contains("Hugging Face access", true) -> SetupNotice.ACCESS
     importError.contains("incomplete", true) || importError.contains("task file", true) ||
         importError.contains("read selected", true) -> SetupNotice.VISION_FILE
     importError.contains("storage", true) || importError.contains("space", true) -> SetupNotice.STORAGE
-    importError.contains("401") || importError.contains("403") || importError.contains("access", true) -> SetupNotice.ACCESS
     else -> SetupNotice.VISION_FAILED
 }
 

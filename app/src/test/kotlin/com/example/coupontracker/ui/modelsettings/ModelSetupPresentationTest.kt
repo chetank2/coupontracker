@@ -67,9 +67,12 @@ class ModelSetupPresentationTest {
     }
 
     @Test fun restrictedDownloadsExplainAuthorizedFileImport() {
-        for (error in listOf("HTTP 401", "HTTP 403", "Gemma Vision download requires Hugging Face access")) {
+        val restricted = "Gemma Vision download requires Hugging Face access to google/gemma-3n-E2B-it-litert-preview. " +
+            "Accept the Gemma license in Hugging Face, or import the downloaded .task file manually."
+        for (error in listOf("HTTP 401", "HTTP 403", restricted)) {
             assertEquals(SetupNotice.ACCESS, ModelImportUiState(importError = error).notice())
         }
+        assertEquals(SetupNotice.VISION_FILE, ModelImportUiState(importError = "Cannot access selected .task file").notice())
         org.junit.Assert.assertTrue(SetupNotice.ACCESS.message.contains(".task"))
         org.junit.Assert.assertTrue(VisionStatus.FAILED.help.contains("without Gemma"))
     }

@@ -265,7 +265,21 @@ class ModelImportViewModel @Inject constructor(
 
     fun setGemmaVisionEnabled(enabled: Boolean) {
         if (setupBusy()) return
-        val control = gemmaVisionControl.setEnabled(enabled)
+        if (enabled && uiState.value.gemmaRuntimeState != GemmaVisionRuntimeState.READY) return
+        val control = try {
+            gemmaVisionControl.setEnabled(enabled)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            _uiState.update {
+                it.copy(
+                    gemmaControlState = GemmaVisionControlState.UNAVAILABLE,
+                    gemmaControlReason = GemmaVisionControlReason.SECURE_SETTING_WRITE_FAILED,
+                    importError = "Secure settings unavailable."
+                )
+            }
+            return
+        }
         _uiState.value = _uiState.value.copy(
             gemmaControlState = control.state,
             gemmaControlReason = control.reason,

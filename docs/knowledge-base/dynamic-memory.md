@@ -14,6 +14,7 @@ known current bugs, and open follow-ups.
 - Incident and why — Indus reported a confusing model prompt and failed self-test. The historical APK and its exact failure are unconfirmed.
 - First loss — Settings set the check flag before reading runtime health without guaranteeing a terminal UI state on exceptions.
 - Root cause — A returned failure was handled, but a thrown probe, control read or preference write could escape. Download progress was posted by detached jobs and the restricted-download hint implied retrying the same request would grant access.
+- Follow-up — The real publisher refusal mentions a .task file. Earlier tests shortened the refusal, obscuring that file guidance won over access guidance. ModelSetupPresentation now prioritizes the publisher refusal. ModelSetupPresentationTest covers the full response and a local file error. ModelImportViewModelGemmaSetupTest checks stale switch actions and preference exceptions after retry.
 - Why previous checks missed it — A successful check on an existing model skips restricted first downloads. Presentation tests supplied settled states.
 - Prevention added — Reserve setup synchronously, scope progress to the operation, clear busy flags on exit and report secure-setting failure separately. Settings explains Back, optional matching and authorized file import. OCR, manual entry and validator rules are unchanged.
 - How good it is — Good for recoverable settings errors. A failure to persist a preference cannot guarantee that subsequent sessions read a disabled preference.

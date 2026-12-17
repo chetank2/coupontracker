@@ -63,6 +63,22 @@ class ModelImportViewModelGemmaSetupTest {
         verify(exactly = 0) { prefs.setGemmaVisionVerifierEnabled(true) }
     }
 
+    @Test fun staleToggleAfterFailureDoesNotEnableAndControlExceptionsAreRecoverable() = runTest {
+        val vm = create()
+        coEvery { runtime.runHealthCheck() } throws IllegalStateException()
+        vm.runGemmaVisionHealthCheck()
+        runCurrent()
+        vm.setGemmaVisionEnabled(true)
+        verify(exactly = 0) { control.setEnabled(true) }
+        coEvery { runtime.runHealthCheck() } returns ready
+        vm.runGemmaVisionHealthCheck()
+        runCurrent()
+        every { control.setEnabled(true) } throws IllegalStateException()
+        vm.setGemmaVisionEnabled(true)
+        assertEquals(VisionStatus.UNAVAILABLE, vm.uiState.value.status())
+        assertEquals(SetupNotice.SETTINGS, vm.uiState.value.notice())
+    }
+
     @Test fun failedCheckCannotClaimDisabledWhenSecureSettingsFail() = runTest {
         val vm = create()
         every { prefs.setGemmaVisionVerifierEnabled(false) } returns SecureWriteResult.REJECTED
