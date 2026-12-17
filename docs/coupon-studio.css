@@ -25,12 +25,12 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #926120; outline-off
 h1, h2 { font: 400 min(7.2vw, 110px)/.98 'Times New Roman', serif; letter-spacing: -.063em; margin: .52em 0 .32em }
 p { font-size: clamp(17px, 1.43vw, 22px); line-height: 1.5; color: #49463e; letter-spacing: -.02em; max-width: 23em; margin: 0 }
 .actions { display: flex; flex-wrap: wrap; align-items: center; gap: .85em; margin-top: 2em; font-size: clamp(14px, 1.1vw, 16px) }
-.button { display: inline-flex; gap: .7em; align-items: center; padding: 0 1.6em; min-height: 3.45em; padding-block: .65em; background: var(--ink); color: white; text-decoration: none; border-radius: 5em; font-weight: 600 }
-.button span { font-size: 1.35em }
+.button { display: inline-flex; gap: .7em; align-items: center; padding-inline: 1.1em; min-height: 3.45em; padding-block: .65em; background: var(--ink); color: white; text-decoration: none; border-radius: 5em; font-weight: 600 }
 .button[href]:hover { background: #403828 }
-.walkthrough-link { display: inline-flex; align-items: center; min-height: 44px; padding-inline: .5em; font-weight: 600 }
-.walkthrough-link:hover { text-decoration-thickness: 2px }
-.store { position: relative; width: fit-content; max-width: 100%; margin-top: 12px; font-size: 14px; line-height: 1.5; color: #504d46 }
+.store { position: relative; max-width: 100% }
+.store .button { flex-direction: column; justify-content: center; gap: .12em; padding-block: .35em; line-height: 1.15; border: 1px solid currentColor; color: var(--ink); background: transparent }
+.store .button[href]:hover { background: #fff8 }
+.store small { font-size: .82em; font-weight: 400; color: #504d46 }
 .scan { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: .65em; z-index: 3 }
 .scan svg { display: block; background: white; width: 188px; height: 188px; border-radius: .8em; box-shadow: 0 8px 36px #18171433 }
 @media (hover: none), (max-width: 760px), (max-height: 520px) {
@@ -182,8 +182,8 @@ nav { display: grid; gap: .25em }
   .intro .brand { justify-content: center; font-size: 18px }
   h1 { font-size: min(12.4vw, 76px) }
   .intro p { margin: auto; max-width: 21em }
-  .store { margin-inline: auto }
-  .actions { margin-top: 1.5em; justify-content: center }
+  .actions { margin-top: 1.5em; flex-direction: column }
+  .actions .button { width: min(15em, 80vw); justify-content: center }
   .product { --unit: min(3.6vw, 14px) }
   .studio::after { top: 86% }
   .scroll { display: none }

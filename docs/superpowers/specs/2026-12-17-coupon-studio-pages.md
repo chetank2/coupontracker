@@ -49,3 +49,9 @@ Before publishing, compare both public downloads with the original APK digest 78
 From 3a14ac8162b9aa3d5e9d91db89230f469742908a, keep the APK and walkthrough as the hero actions. A second row made a pending store listing look actionable. Show “Coming soon on PhonePe Appstore” as a small note, centered on mobile, with no destination until a verified listing exists. Keep the hidden QR container.
 
 Pair GitHub Release and SHA-256 checksum in the visible v1.1.30 entry so visitors can verify the file from its release context. Preserve all destinations and earlier milestones. Check fragments, mobile wrapping, keyboard access, hidden QR and script-free downloads. Prior publication and rollback gates apply.
+
+## Revision 9 · Paired download options
+
+From 4a5f6b236e1df59fcf76b6e729abb1a206188f8d, group Android distribution options together. Replace the walkthrough action and detached status note with a secondary outlined PhonePe Appstore control alongside the APK. Keep “Coming soon” inside it, with no destination and a hidden QR until a verified listing exists. Center and stack both options on mobile.
+
+Keep Scroll to explore and all release verification links. Check equal control heights, responsive wrapping, keyboard access and unchanged destinations. Previous approval and rollback gates apply.
