@@ -66,6 +66,14 @@ class ModelSetupPresentationTest {
         assertEquals(VisionStatus.FAILED, ready.copy(gemmaRuntimeState = GemmaVisionRuntimeState.FAILED).status())
     }
 
+    @Test fun restrictedDownloadsExplainAuthorizedFileImport() {
+        for (error in listOf("HTTP 401", "HTTP 403", "Gemma Vision download requires Hugging Face access")) {
+            assertEquals(SetupNotice.ACCESS, ModelImportUiState(importError = error).notice())
+        }
+        org.junit.Assert.assertTrue(SetupNotice.ACCESS.message.contains(".task"))
+        org.junit.Assert.assertTrue(VisionStatus.FAILED.help.contains("without Gemma"))
+    }
+
     @Test fun missingExternalAppsAreRecoverable() {
         assertNull(launchSetupAction(SetupNotice.FILES) {})
         assertEquals(SetupNotice.FILES, launchSetupAction(SetupNotice.FILES) { throw SecurityException() })

@@ -34,7 +34,7 @@ internal enum class SetupNotice(val message: String, val isError: Boolean = true
     TEXT_FAILED("Couldn’t set up the text model. Check the connection, file access and storage. Retry or choose another file."),
     VISION_FILE("Choose a complete Gemma Vision .task file or setup zip."),
     VISION_FAILED("Gemma Vision setup failed. Check your connection and storage, then retry or import the file."),
-    ACCESS("Check your access on the Gemma model page, then download again or import the file."),
+    ACCESS("Access restricted. Open the Gemma model page, sign in and review the terms. If granted access, download the .task file there and import it here."),
     DELETE("Removal was incomplete. Try removing the model again."),
     SETTINGS("Couldn’t update secure settings. Unlock your phone and try again."),
 }
@@ -112,9 +112,9 @@ internal enum class VisionStatus(val title: String, val help: String, val ready:
     ENABLED("Ready · verification on", "Gemma can check which details belong to a coupon.", true),
     OFF("Ready · verification off", "Turn on image verification to use Gemma.", true),
     UNAVAILABLE("Installed · verification unavailable", "Check the model again before enabling verification."),
-    RECOVERY("Installed · recovery required", "Run a check to recover image verification."),
-    FAILED("Image check failed", "Run the check again. If it keeps failing, remove the model and import a complete file."),
-    INCOMPATIBLE("Incompatible model", "Remove this model and try a compatible Gemma Vision file."),
+    RECOVERY("Installed · recovery required", "Retry Check or go back to continue without Gemma."),
+    FAILED("Image check failed", "Try Check again or go back to keep using coupons without Gemma."),
+    INCOMPATIBLE("Incompatible model", "Go back to continue without Gemma or try a compatible file."),
 }
 
 internal fun ModelImportUiState.status(): VisionStatus = when {

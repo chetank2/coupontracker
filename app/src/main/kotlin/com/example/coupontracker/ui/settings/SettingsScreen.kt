@@ -184,7 +184,7 @@ fun OfflineReaderSettingsScreen(navController: NavController, viewModel: ModelIm
     val choice by viewModel.visionChoice.collectAsState()
     SettingsPage(stringResource(R.string.settings_offline_reader), onBack = { navController.popBackStack() }) {
         Text(
-            "Coupon scanning uses on-device OCR. You can add optional image and text checks.",
+            "Your phone can read coupon text without a model. Image and text checks are optional.",
             style = BrandTypography.BodyMedium,
             color = MaterialTheme.colorScheme.onBackground,
         )
@@ -525,7 +525,7 @@ internal fun VisionModelPanel(
         verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
         Text("Gemma Vision", style = BrandTypography.TitleMedium)
-        Text("Optional image verification checks which details belong to each coupon.", style = BrandTypography.BodyMedium)
+        Text("Gemma can help match offers and codes to the right coupon on your device. Use Back to keep scanning, entering and saving coupons without Gemma.", style = BrandTypography.BodyMedium)
         if (vision.isImporting) {
             val percent = vision.importProgress
             if (percent in 1..100) {
@@ -563,7 +563,7 @@ internal fun VisionModelPanel(
                 colors = ButtonDefaults.textButtonColors(contentColor = BrandColors.Error),
             ) { Text("Remove") }
         } else {
-            Text("The download is about 3.1 GB. Check the provider’s terms before downloading.", style = BrandTypography.BodySmall)
+            Text("Optional download · about 3.1 GB. The publisher may require sign-in and acceptance of its terms on the Gemma model page.", style = BrandTypography.BodySmall)
             BrandButton("Download Gemma Vision", onClick = onDownload, enabled = idle, modifier = Modifier.fillMaxWidth())
             BrandButton("Import .task or setup zip", onClick = onFiles, enabled = idle, modifier = Modifier.fillMaxWidth(), tier = BrandButtonTier.Secondary)
             BrandAction(tier = BrandButtonTier.Tertiary, onClick = onPage, enabled = idle) { Text("Open Gemma model page") }

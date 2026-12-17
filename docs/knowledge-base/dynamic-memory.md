@@ -8,6 +8,17 @@ here. Dynamic memory should capture dated fixes, commit summaries, device/logcat
 observations, failed approaches, regression tests added, installed APK evidence,
 known current bugs, and open follow-ups.
 
+## 2026-12-17 · Optional image verification setup
+
+- Files changed — ModelImportViewModel, ModelSetupPresentation, SettingsScreen, model settings tests and Indus optional Gemma spec revision 1.
+- Incident and why — Indus reported a confusing model prompt and failed self-test. The historical APK and its exact failure are unconfirmed.
+- First loss — Settings set the check flag before reading runtime health without guaranteeing a terminal UI state on exceptions.
+- Root cause — A returned failure was handled, but a thrown probe, control read or preference write could escape. Download progress was posted by detached jobs and the restricted-download hint implied retrying the same request would grant access.
+- Why previous checks missed it — A successful check on an existing model skips restricted first downloads. Presentation tests supplied settled states.
+- Prevention added — Reserve setup synchronously, scope progress to the operation, clear busy flags on exit and report secure-setting failure separately. Settings explains Back, optional matching and authorized file import. OCR, manual entry and validator rules are unchanged.
+- How good it is — Good for recoverable settings errors. A failure to persist a preference cannot guarantee that subsequent sessions read a disabled preference.
+- Tests and follow-up — Run the modelsettings JVM suite for failure, cancellation, retry and success. The remaining prevention gap is real first installation on supported hardware. Confirm offline and restricted download recovery, verified model activation and saved records independently before resubmitting.
+
 ## 2026-12-16 · Grounded offer review in Gallery
 
 - Files changed — CouponFieldHarness, HybridCandidateAdapter, CropOcr, OfferCompletenessPolicy, CandidateCropExtractionService, CandidateCropVisualStateVerifier, the adapter and policy tests, and unfamiliar-coupon-review revision 10.
