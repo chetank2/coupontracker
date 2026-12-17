@@ -41,10 +41,12 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.coupontracker.debug.ExtractionDebugSnapshot
+import com.example.coupontracker.ui.model.calendarDaysUntil
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import java.text.SimpleDateFormat
+import java.time.ZoneId
 import java.util.*
 
 /**
@@ -335,27 +337,27 @@ object DateFormatter {
     fun formatShort(date: Date?): String = date?.let(shortDateFormat::format) ?: UNKNOWN_EXPIRY_TEXT
     fun formatMonthDay(date: Date?): String = date?.let(monthDayFormat::format) ?: UNKNOWN_EXPIRY_TEXT
 
-    fun getExpiryStatus(expiryDate: Date?): StatusType {
+    @JvmOverloads
+    fun getExpiryStatus(expiryDate: Date?, now: Date = Date(), zone: ZoneId = ZoneId.systemDefault()): StatusType {
         val date = expiryDate ?: return StatusType.INFO
-        val now = Calendar.getInstance().time
-        val daysUntilExpiry = ((date.time - now.time) / (1000 * 60 * 60 * 24)).toInt()
+        val daysUntilExpiry = calendarDaysUntil(now, date, zone)
 
         return when {
-            date.before(now) -> StatusType.ERROR
+            !date.after(now) -> StatusType.ERROR
             daysUntilExpiry <= 7 -> StatusType.WARNING
             else -> StatusType.SUCCESS
         }
     }
 
-    fun getExpiryText(expiryDate: Date?): String {
+    @JvmOverloads
+    fun getExpiryText(expiryDate: Date?, now: Date = Date(), zone: ZoneId = ZoneId.systemDefault()): String {
         val date = expiryDate ?: return UNKNOWN_EXPIRY_TEXT
-        val now = Calendar.getInstance().time
-        val daysUntilExpiry = ((date.time - now.time) / (1000 * 60 * 60 * 24)).toInt()
+        val daysUntilExpiry = calendarDaysUntil(now, date, zone)
 
         return when {
-            date.before(now) -> "Expired"
-            daysUntilExpiry == 0 -> "Expires today"
-            daysUntilExpiry == 1 -> "Expires tomorrow"
+            !date.after(now) -> "Expired"
+            daysUntilExpiry == 0L -> "Expires today"
+            daysUntilExpiry == 1L -> "Expires tomorrow"
             daysUntilExpiry <= 7 -> "Expires in $daysUntilExpiry days"
             else -> "Expires ${formatShort(date)}"
         }

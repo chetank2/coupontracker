@@ -69,7 +69,7 @@ private fun Coupon.codeDisplayText(actionable: Boolean): String {
 }
 
 @Composable
-private fun Coupon.expiryDisplayText(now: Date): String {
+internal fun Coupon.expiryDisplayText(now: Date): String {
     return when {
         expiryDate != null && !expiryDate.after(now) -> stringResource(R.string.ticket_wallet_vault_expired)
         expiryDate != null -> when (val days = calendarDaysUntil(now, expiryDate)) {

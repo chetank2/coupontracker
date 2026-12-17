@@ -8,6 +8,15 @@ here. Dynamic memory should capture dated fixes, commit summaries, device/logcat
 observations, failed approaches, regression tests added, installed APK evidence,
 known current bugs, and open follow-ups.
 
+## 2026-12-17 · Consistent expiry countdown for Indus 1.1.30
+
+- Incident — A coupon dated December 20 showed three days left in Vault and two in Details on December 17.
+- First loss — Details formatted a saved date using complete elapsed 24-hour intervals. It also suppressed badges beyond the seven-day warning threshold.
+- Root cause — Vault and Details used different day arithmetic and the Details warning was also its display gate.
+- Why missed — The earlier tests checked reminder and history behavior without comparing countdowns near midnight or outside the warning window.
+- Prevention added — Reuse Vault's dated badge text and calendar-day calculation. Details passes one instant for state, warning and badge. DateFormatterTest exercises fixed local times, exact expiry, absent dates, daylight saving and seven versus eight days. CouponDetailComposeTest covers the ticket at three and eight days, Used, Expired and absent dates.
+- Remaining prevention gap — Rendering reflects the instant sampled on composition. This change adds no timer to refresh a screen left open across midnight. Parsing, stored dates and reminders are unchanged.
+
 ## 2026-12-17 · Indus universal APK compatibility
 
 - Incident — An APK named universal excluded ARMv7 and x86_64 and included ARM64 libraries unsafe on 16 KiB devices.

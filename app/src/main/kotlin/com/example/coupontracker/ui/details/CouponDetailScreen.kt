@@ -58,6 +58,7 @@ import com.example.coupontracker.ui.components.ExtractionDebugPanel
 import com.example.coupontracker.ui.components.MarkCouponUsedSheet
 import com.example.coupontracker.ui.components.StatusType
 import com.example.coupontracker.ui.model.cardState
+import com.example.coupontracker.ui.model.expiryDisplayText
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
@@ -392,15 +393,21 @@ private fun DetailRow(label: String, value: String) {
 }
 
 @Composable
-internal fun CouponOfferTicket(coupon: Coupon, offer: String, discount: String?, storeIsOcrGuess: Boolean) {
+internal fun CouponOfferTicket(
+    coupon: Coupon,
+    offer: String,
+    discount: String?,
+    storeIsOcrGuess: Boolean,
+    now: Date = Date(),
+) {
     val colors = MaterialTheme.colorScheme
-    val state = coupon.cardState()
+    val state = coupon.cardState(now)
     val warning = state == CouponCardState.Default &&
-        DateFormatter.getExpiryStatus(coupon.expiryDate) == StatusType.WARNING
+        DateFormatter.getExpiryStatus(coupon.expiryDate, now) == StatusType.WARNING
     val badge = when {
         state == CouponCardState.Redeemed -> stringResource(R.string.ticket_wallet_vault_used)
         state == CouponCardState.Expired -> stringResource(R.string.ticket_wallet_vault_expired)
-        warning -> DateFormatter.getExpiryText(coupon.expiryDate)
+        coupon.expiryDate != null -> coupon.expiryDisplayText(now)
         else -> null
     }
     Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {

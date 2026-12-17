@@ -41,6 +41,8 @@ import io.mockk.every
 import io.mockk.mockk
 import io.mockk.verify
 import java.io.File
+import java.time.LocalDateTime
+import java.time.ZoneId
 import java.util.Date
 import java.util.concurrent.TimeUnit
 import kotlin.math.floor
@@ -372,6 +374,31 @@ class CouponDetailComposeTest {
         }
         compose.onNodeWithText("Scanned from image. Check code first.").assertDoesNotExist()
         assertEquals(1, copies.size)
+    }
+
+    @Test
+    fun expiryBadgeMatchesVaultAcrossWarningWindowAndHistoryStates() {
+        val zone = ZoneId.systemDefault()
+        val evening = LocalDateTime.of(2026, 12, 17, 20, 0)
+        val now = Date.from(evening.atZone(zone).toInstant())
+        fun afterDays(days: Long) = Date.from(evening.toLocalDate().plusDays(days).atStartOfDay(zone).toInstant())
+        var current by mutableStateOf(item.copy(expiryDate = afterDays(3)))
+        compose.setContent {
+            CouponTrackerTheme {
+                CouponOfferTicket(current, "Offer", null, false, now)
+            }
+        }
+        compose.onNodeWithText(context.getString(R.string.ticket_wallet_in_days, 3)).assertIsDisplayed()
+        compose.runOnIdle { current = item.copy(expiryDate = afterDays(8)) }
+        compose.onNodeWithText(context.getString(R.string.ticket_wallet_in_days, 8)).assertIsDisplayed()
+        compose.runOnIdle { current = item.copy(expiryDate = now) }
+        compose.onNodeWithText("Expired").assertIsDisplayed()
+        compose.runOnIdle { current = current.copy(status = Coupon.Status.USED) }
+        compose.onNodeWithText("Used").assertIsDisplayed()
+        compose.onNodeWithText("Expired").assertDoesNotExist()
+        compose.runOnIdle { current = item.copy(expiryDate = null) }
+        compose.onAllNodes(hasText(item.storeName) or hasText("Offer")).assertCountEquals(2)
+        compose.onAllNodes(hasText("", substring = true)).assertCountEquals(2)
     }
 
     @Test
