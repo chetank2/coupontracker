@@ -103,6 +103,12 @@ class BrandInteractionComposeTest {
             val palette = if (dark) BrandColors.Dark else BrandColors.Light
             val theme = if (dark) "dark" else "light"
             for ((name, node) in listOf("pill" to tab, "button" to button, "icon" to icon)) {
+                if (node == icon) {
+                    // A focused Material icon has a state layer even with a transparent container.
+                    val resting = icon.assert(!isFocused()).captureToImage().asAndroidBitmap()
+                    assertEquals("Transparent ghost face", palette.Background.toArgb(),
+                        resting.getPixel((8 * density).roundToInt(), resting.height / 2))
+                }
                 val bounds = node.focus()
                 val image = capture("$theme-$name")
                 val left = bounds.left.roundToInt()
@@ -130,9 +136,6 @@ class BrandInteractionComposeTest {
                 })
                 tab.assertIsSelected()
                 disabled.assertIsNotEnabled().assert(!isFocused())
-                if (node == icon) {
-                    assertEquals("Transparent ghost face", bg, image.getPixel(left + (8 * density).roundToInt(), center))
-                }
                 run {
                     val pressX = left + (8 * density).roundToInt()
                     node.performTouchInput { down(this.center) }
