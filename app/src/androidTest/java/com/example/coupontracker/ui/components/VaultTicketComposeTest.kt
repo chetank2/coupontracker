@@ -221,10 +221,11 @@ class VaultTicketComposeTest {
     fun perforationsExposeTheParentAcrossBothEdges() {
         val state = mutableStateOf<CouponCardState>(CouponCardState.Default)
         val bodyHeight = mutableStateOf(146.dp)
+        val dark = mutableStateOf(false)
         val left = Color.Magenta
         val right = Color.Cyan
         compose.setContent {
-            CouponTrackerTheme(darkTheme = false) {
+            CouponTrackerTheme(darkTheme = dark.value) {
                 Box(
                     Modifier.testTag("sample").width(362.dp).drawBehind {
                         drawRect(left)
@@ -244,13 +245,15 @@ class VaultTicketComposeTest {
         }
         with(compose.density) {
             val inset = 12.dp.roundToPx()
-            for ((name, current) in listOf(
+            val states = listOf(
                 "active" to CouponCardState.Default,
                 "expired" to CouponCardState.Expired,
                 "loading" to CouponCardState.Loading,
                 "used" to CouponCardState.Redeemed,
-            )) {
-                compose.runOnIdle { state.value = current }
+            )
+            for (night in listOf(false, true)) for ((label, current) in states) {
+                compose.runOnIdle { dark.value = night; state.value = current }
+                val name = if (night) "dark-$label" else label
                 val image = capture("holes-$name")
                 val width = image.width - 2 * inset
                 val body = 146.dp.roundToPx()
@@ -262,9 +265,9 @@ class VaultTicketComposeTest {
                 assertEquals(name, 52.dp.roundToPx(), stub)
 
                 // Sample in each piece's local coordinates, including the detached edge.
-                fun checkPixel(x: Float, lower: Boolean, opening: Boolean) {
+                fun checkPixel(x: Float, lower: Boolean, opening: Boolean, distance: Float = 0.8.dp.toPx()) {
                     val radians = if (lower) angle else 0.0
-                    val y = if (lower) 0.8.dp.toPx() else -0.8.dp.toPx()
+                    val y = if (lower) distance else -distance
                     val px = inset + floor(x * cos(radians) - y * sin(radians)).toInt()
                     val py = inset + body + (if (lower) gap else 0) +
                         floor(x * sin(radians) + y * cos(radians)).toInt()
@@ -281,6 +284,12 @@ class VaultTicketComposeTest {
                 val span = width - 2 * notch
                 val count = (span / 8.dp.toPx()).roundToInt()
                 for (lower in listOf(false, true)) {
+                    // A shadow can close the mouth outside the card while the inner cut stays clear.
+                    for (edge in listOf(0f, width.toFloat())) {
+                        for (offset in -2..2) for (depth in listOf(1, 3, 5)) {
+                            checkPixel(edge + offset.dp.toPx(), lower, opening = true, distance = depth.dp.toPx())
+                        }
+                    }
                     for (index in 0 until count) {
                         checkPixel(notch + (index + 0.5f) * span / count, lower, opening = true)
                         if (index > 0) checkPixel(notch + index * span / count, lower, opening = false)

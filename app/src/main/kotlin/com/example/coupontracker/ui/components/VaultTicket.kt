@@ -284,9 +284,12 @@ private fun Modifier.ticketPiece(
         val spread = ambient.width
         clipRect(-spread, if (stub) 0f else -spread, size.width + spread, if (stub) size.height + spread else size.height) {
             clipPath(exterior, ClipOp.Difference) {
-                translate(top = BrandDimensions.ShadowOffset.toPx()) {
-                    drawPath(exterior, shade.copy(alpha = depth.ambient), style = ambient)
-                    drawPath(exterior, shade.copy(alpha = depth.contact), style = contact)
+                // Keep the openings fixed to the paper while the shadow moves.
+                clipPath(notches, ClipOp.Difference) {
+                    translate(top = BrandDimensions.ShadowOffset.toPx()) {
+                        drawPath(exterior, shade.copy(alpha = depth.ambient), style = ambient)
+                        drawPath(exterior, shade.copy(alpha = depth.contact), style = contact)
+                    }
                 }
             }
         }
