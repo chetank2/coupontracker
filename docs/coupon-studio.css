@@ -24,9 +24,18 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #926120; outline-off
 .brand img { width: 1.65em; height: 1.65em; border-radius: 50% }
 h1, h2 { font: 400 min(7.2vw, 110px)/.98 'Times New Roman', serif; letter-spacing: -.063em; margin: .52em 0 .32em }
 p { font-size: clamp(17px, 1.43vw, 22px); line-height: 1.5; color: #49463e; letter-spacing: -.02em; max-width: 23em; margin: 0 }
-.button { display: inline-flex; gap: 1.4em; align-items: center; padding: 0 1.6em; height: 3.45em; margin-top: 2em; background: var(--ink); color: white; text-decoration: none; border-radius: 5em; font-weight: 600 }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: .85em; margin-top: 2em; font-size: clamp(14px, 1.1vw, 16px) }
+.button { display: inline-flex; gap: .7em; align-items: center; padding: 0 1.6em; min-height: 3.45em; padding-block: .65em; background: var(--ink); color: white; text-decoration: none; border-radius: 5em; font-weight: 600 }
 .button span { font-size: 1.35em }
-.button:hover { background: #403828 }
+.button[href]:hover { background: #403828 }
+.button.ghost { background: transparent; color: var(--ink); border: 1px solid #18171478 }
+.button.ghost:hover { background: #ffffff80 }
+.store { position: relative; max-width: 100% }
+.scan { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: .65em; z-index: 3 }
+.scan svg { display: block; background: white; width: 188px; height: 188px; border-radius: .8em; box-shadow: 0 8px 36px #18171433 }
+@media (hover: none), (max-width: 760px), (max-height: 520px) {
+  .scan { display: none }
+}
 .scroll { position: absolute; bottom: 4%; left: 50%; transform: translateX(-50%); text-decoration: none; font-size: 13px; color: #514d46 }
 
 /* Both illustrations share a proportional coordinate system based on a 20em chassis. */
@@ -112,7 +121,11 @@ p { font-size: clamp(17px, 1.43vw, 22px); line-height: 1.5; color: #49463e; lett
 article { min-height: 82svh; padding: 3em 13%; display: flex; flex-direction: column; justify-content: center }
 article::before { counter-increment: steps; content: "0" counter(steps) "   /   03"; font: 600 13px Arial; white-space: pre; letter-spacing: .07em }
 h2 { font-size: clamp(48px, 5.5vw, 86px); margin: .36em 0 }
-.faq { width: min(86%, 900px); margin: clamp(72px,10vw,160px) auto }
+.changelog p { margin-bottom: 1.5em }
+.changelog a { display: flex; gap: 1em; align-items: center; padding: 1.4em 0; border-top: 1px solid #ccc8be; font-size: clamp(17px, 1.5vw, 22px); text-decoration: none }
+.changelog time { margin-left: auto; font-size: .85em; color: #49463e }
+.changelog a:hover { text-decoration: underline }
+.changelog, .faq { width: min(86%, 900px); margin: clamp(72px,10vw,160px) auto }
 .faq h2 { margin: 0 0 .8em }
 details { border-top: 1px solid #ccc8be }
 details:last-child { border-bottom: 1px solid #ccc8be }
@@ -128,7 +141,7 @@ nav { display: grid; gap: .25em }
   .intro .brand { justify-content: center; font-size: 18px }
   h1 { font-size: min(12.4vw, 76px) }
   .intro p { margin: auto; max-width: 21em }
-  .button { margin-top: 1.5em; font-size: 15px }
+  .actions { margin-top: 1.5em; justify-content: center }
   .product { --unit: min(3.6vw, 14px) }
   .studio::after { top: 86% }
   .scroll { display: none }
