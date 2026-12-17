@@ -6,7 +6,6 @@ import com.example.coupontracker.model.VisionSelection
 import android.content.Context
 import com.example.couponprototype.CandidateReviewOutcome
 import com.example.couponprototype.FieldDiagnosticState
-import com.example.couponprototype.FieldFailureReason
 import com.example.couponprototype.CandidateCropFieldParser
 import android.graphics.Bitmap
 import android.graphics.Rect
@@ -15,6 +14,7 @@ import com.example.couponprototype.CandidateResult
 import com.example.couponprototype.CouponPipeline
 import com.example.couponprototype.CouponRegionDetector
 import com.example.couponprototype.CropOcr
+import com.example.couponprototype.FieldFailureReason
 import com.example.couponprototype.DisputedAmount
 import com.example.couponprototype.OcrEvidenceRef
 import com.example.couponprototype.FieldAdmission
@@ -113,6 +113,9 @@ class HybridCandidateAdapter @Inject constructor(
             }, readAmount = { box, digits ->
                 if (currentReader() && leases.stillOwns(verification, owner))
                     CropOcr(context).reviewAmount(crop.bitmap, box, digits) else null
+            }, readCode = { box ->
+                if (currentReader() && leases.stillOwns(verification, owner))
+                    CropOcr(context).reviewCode(bitmap, box) else emptyList()
             }, reviewWord = { cell ->
                 if (currentReader() && leases.stillOwns(verification, owner)) pipeline.reviewWord(bitmap, cell) else null
             }) { request ->
@@ -395,6 +398,7 @@ class HybridCandidateAdapter @Inject constructor(
             singleCard: Boolean = false,
             separatePeers: Boolean = false,
             reviewWord: suspend (Rect) -> String? = { null },
+            readCode: suspend (Rect) -> List<String> = { emptyList() },
             provePrice: suspend (DisputedAmount) -> OcrEvidenceRef? = { null },
             readAmount: suspend (Rect, String) -> String? = { _, _ -> null },
             provider: CouponFieldProvider
@@ -489,8 +493,18 @@ class HybridCandidateAdapter @Inject constructor(
                         ?.singleOrNull { Rect.intersects(it.bounds, token.bounds) }
                         ?.takeIf { line.bounds.contains(it.bounds.centerX(), it.bounds.centerY()) &&
                             token.bounds.contains(it.bounds.centerX(), it.bounds.centerY()) }?.text
-                    if (reading != null && CandidateFieldReviewPolicy.lookalikeAlternative(value, reading)) {
-                        notes += ReviewReading("CODE", reading, listOf(refs[index].id), focusedCode = true)
+                    if (line.tokens.any { it !== token && Rect.intersects(it.bounds, token.bounds) }) return@let
+                    val focused = try {
+                        readCode(token.bounds)
+                    } catch (e: kotlinx.coroutines.CancellationException) {
+                        throw e
+                    } catch (_: Exception) {
+                        emptyList()
+                    }
+                    (focused + listOfNotNull(reading)).distinct().filter {
+                        CandidateFieldReviewPolicy.lookalikeAlternative(value, it)
+                    }.forEach {
+                        notes += ReviewReading("CODE", it, listOf(refs[index].id), focusedCode = true)
                     }
                 }
             }
@@ -536,18 +550,29 @@ class HybridCandidateAdapter @Inject constructor(
                     else -> emptyMap()
                 }
                 // The model may locate the complete offer but cannot settle any price.
+                val dispute = d.description.amountDispute
+                val slot = dispute?.amounts?.singleOrNull()
+                val currencyOnly = slot != null && slot.positions.isEmpty() &&
+                    slot.currencyCandidates.all { it.isEmpty() || it == "₹" }
                 val priceRows = when {
-                    focus != null && d.description.amountDispute == null &&
-                        d.description.failure != FieldFailureReason.DESCRIPTION_AMOUNT_DISAGREEMENT &&
-                        (identity != null || picks["description"] == focus ||
-                            store?.equals(witnessed.merchant, ignoreCase = true) == true) -> focus
+                    !currencyOnly && (dispute != null ||
+                        d.description.failure == FieldFailureReason.DESCRIPTION_AMOUNT_DISAGREEMENT) -> emptyList()
+                    notes.any { it.visualAmount } -> emptyList()
+                    focus != null -> focus
+                    isolatedReview && offer == null -> OfferCompletenessPolicy.awardRows(
+                        result.mlkit.lines, available.toSet()
+                    ).takeIf { rows -> offerIds.isEmpty() || rows.map { refs[it].id } == offerIds }.orEmpty()
                     isolatedReview && offer != null && '₹' in offer &&
                         ids.getValue("OFFER").none { id -> '₹' in refs.single { it.id == id }.text } ->
-                        byIndex.keys.filter { byIndex.getValue(it).id in ids.getValue("OFFER") }
+                        OfferCompletenessPolicy.awardRows(result.mlkit.lines,
+                            available.toSet() + byIndex.keys.filter { byIndex.getValue(it).id in ids.getValue("OFFER") }
+                        ).ifEmpty { byIndex.keys.filter { byIndex.getValue(it).id in ids.getValue("OFFER") } }
                     else -> emptyList()
                 }
                 if (priceRows.isNotEmpty()) {
-                    val verified = OfferCompletenessPolicy.reread(result.mlkit.lines, priceRows, w, h, readAmount)
+                    val verified = OfferCompletenessPolicy.reread(result.mlkit.lines, priceRows, w, h) { box, digits ->
+                        if (slot == null || slot.digitTemplate == digits) readAmount(box, digits) else null
+                    }
                     if (verified != null && (offer == null || verified == offer)) {
                         val rawIds = priceRows.map { byIndex.getValue(it).id }
                         if (identity == null && offer == null) notes += ReviewReading("OFFER",

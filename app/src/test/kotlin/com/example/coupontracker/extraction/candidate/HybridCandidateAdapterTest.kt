@@ -62,6 +62,13 @@ class HybridCandidateAdapterTest {
         val input = row.copy(mlkit = OcrRead("mlkit", local),
             tesseract = OcrRead(CropOcr.TESSERACT_ID, listOf(OcrLine("ABC7-123", bounds))),
             diagnostics = row.diagnostics.copy(redeemCode = unknown, redeemCodeState = null, redeemCodeEvidenceText = null))
+        val focused = HybridCandidateAdapter.project(input.copy(tesseract = OcrRead("tess", emptyList())),
+            session, "review", singleCard = true, readCode = { box ->
+                assertEquals(bounds, box)
+                listOf("ABC7-123", "ABC7-125", "ABCZ-123")
+            }) { null } as CandidateCropReadyAnalysis
+        assertEquals("ABC7-123", focused.reviewReadings.single { it.focusedCode }.text)
+        assertFalse(focused.codeSupported)
         val result = HybridCandidateAdapter.project(input, session, "crop", singleCard = true) { null } as CandidateCropReadyAnalysis
         assertNull(result.code)
         assertEquals("ABC7-123", result.reviewReadings.single { it.focusedCode }.text)

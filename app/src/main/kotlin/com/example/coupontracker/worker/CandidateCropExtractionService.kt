@@ -498,7 +498,7 @@ class CandidateCropExtractionService @Inject constructor(
             offerDecision.allSupportedProposalsContaminated
         ) "" else deterministicInfo.description
         val reviewHint = if (block?.truncated == true && effectiveSpanRefs == spanRefs && finalOffer == block.text) {
-            ReviewReading("OFFER", block.text, block.refs.map { it.id })
+            ReviewReading("OFFER", block.reviewText, block.refs.map { it.id })
         } else if (block != null && reviewContext != null && effectiveSpanRefs == spanRefs &&
             finalOffer == block.text && !offerDecision.allSupportedProposalsContaminated
         ) {
@@ -674,9 +674,11 @@ class CandidateCropExtractionService @Inject constructor(
                     spans.none { other -> other !== word && Rect.intersects(it.bounds, other.boundingBox) }
             }?.text
         }
-        if (focused != null && CandidateFieldReviewPolicy.lookalikeAlternative(code, focused)) {
-            add(ReviewReading("CODE", focused, listOf(token.id), focusedCode = true))
-        }
+        val isolated = spans.none { it !== word && Rect.intersects(it.boundingBox, rect) }
+        val readings = if (isolated) optionalRead { ocr.reviewCode(bitmap, rect) }.orEmpty() else emptyList()
+        (readings + listOfNotNull(focused)).distinct().filter {
+            CandidateFieldReviewPolicy.lookalikeAlternative(code, it)
+        }.forEach { add(ReviewReading("CODE", it, listOf(token.id), focusedCode = true)) }
     }
 
     private suspend fun <T> optionalRead(read: suspend () -> T?): T? = try {

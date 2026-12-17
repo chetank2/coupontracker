@@ -66,8 +66,22 @@ internal class CropOcr(private val context: Context) {
         }.singleOrNull() ?: return null
         val digits = original.takeLast(count - 1)
         val band = Rect(bounds).apply { left = mark.right }
-        return confirmedDigits(bitmap, band, digits)?.let { "₹$digits" }
+        if (confirmedDigits(bitmap, band, digits) != null) return "₹$digits"
+        // Sparse text can miss a tightly cropped number. Require two fresh engines on the digit band.
+        return withOwnedBand(bitmap, band) { image ->
+            if (mlkit(image).lines.singleOrNull()?.text != digits) return@withOwnedBand null
+            val word = recognizeTesseract(image, TessBaseAPI.PageSegMode.PSM_SINGLE_WORD, 3f)
+            "₹$digits".takeIf { word.fullText.trim() == digits && word.lines.singleOrNull()?.text == digits }
+        }
     }
+
+    /** A second segmentation for a whole labelled token, never used for automatic agreement. */
+    fun reviewCode(bitmap: Bitmap, bounds: Rect): List<String> =
+        withOwnedBand(bitmap, bounds) { band ->
+            val alternate = recognizeTesseract(band, TessBaseAPI.PageSegMode.PSM_SINGLE_WORD, 3f)
+            val primary = mlkit(band).lines.singleOrNull()?.text
+            listOfNotNull(primary, alternate.fullText.trim()).mapNotNull(RedeemCodeOcrProbe::parseToken).distinct()
+        }.orEmpty()
 
     private suspend fun confirmedDigits(bitmap: Bitmap, bounds: Rect, target: String): OcrEvidenceRef? =
         withOwnedBand(bitmap, bounds) { band ->

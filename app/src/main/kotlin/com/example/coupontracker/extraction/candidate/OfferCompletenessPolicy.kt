@@ -7,11 +7,47 @@ import kotlinx.coroutines.CancellationException
 
 /** A complete review block must be reproducible from one contiguous group of crop rows. */
 internal object OfferCompletenessPolicy {
-    data class Block(val text: String, val refs: List<CandidateOcrSpanRef>, val truncated: Boolean)
+    data class Block(val text: String, val refs: List<CandidateOcrSpanRef>, val truncated: Boolean) {
+        val reviewText: String get() = if (truncated && text.endsWith("..."))
+            text.dropLast(3).trimEnd() + " ..." else text
+    }
 
     private val price = Regex("""(?i)\b(?:worth|at(?: just)?|for|only|won(?=\s+\d+\s+off\b))\s+([^\s\p{N}\p{Sc}]?([0-9]{2,6}))(?=\s|$)""")
 
     private fun priceSlot(rows: List<OcrLine>) = price.findAll(rows.joinToString(" ") { it.text }).singleOrNull()
+
+    private val award = Regex("""(?i)^you(?:['’]ve| have)? won\b""")
+
+    /** Recover a single price-bearing award even when its merchant caption was unreadable. */
+    fun awardRows(lines: List<OcrLine>, available: Set<Int>): List<Int> {
+        val start = lines.indices.singleOrNull { award.containsMatchIn(lines[it].text) } ?: return emptyList()
+        val anchor = lines[start].bounds
+        // A side logo may be interleaved in OCR order. Only follow the award column.
+        val column = (start..lines.lastIndex).filter { index ->
+            val box = lines[index].bounds
+            box.right > anchor.left && box.left < anchor.right
+        }
+        val rows = mutableListOf<Int>()
+        for ((position, index) in column.withIndex()) {
+            val line = lines[index]
+            if (index !in available || CouponOcrRoleClassifier.isOfferExcluded(line.text) ||
+                CouponOcrRoleClassifier.redemptionAction(line.text) != null ||
+                CandidateCropFieldResolver.hasExpiryLine(line.text)) return emptyList()
+            if (index > start) {
+                val above = lines[rows.last()].bounds
+                if (line.bounds.top - above.bottom !in 0..maxOf(line.bounds.height(), above.height()) ||
+                    line.bounds.left >= above.right || line.bounds.right <= above.left) return emptyList()
+            }
+            rows += index
+            val next = column.getOrNull(position + 1)?.let(lines::get) ?: return emptyList()
+            val gap = next.bounds.top - line.bounds.bottom
+            if (gap < 0) return emptyList()
+            if (gap > line.bounds.height() || CouponOcrRoleClassifier.isOfferExcluded(next.text)) {
+                return if (priceSlot(rows.map(lines::get)) != null) rows else emptyList()
+            }
+        }
+        return emptyList()
+    }
 
     suspend fun reread(
         lines: List<OcrLine>, rows: List<Int>, width: Int, height: Int,

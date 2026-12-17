@@ -68,6 +68,7 @@ class OfferCompletenessPolicyTest {
             row("Bright Premium...", 361)
         val offer = OfferCompletenessPolicy.find(rows, 460, null, null, true)
         assertEquals("Get 2 Months Bright Premium...", offer?.text)
+        assertEquals("Get 2 Months Bright Premium ...", offer?.reviewText)
         assertTrue(offer?.truncated == true)
         assertNull(OfferCompletenessPolicy.find(rows + row("Get 30% Off", 408), 460, null, null, true))
         assertNull(block(rows))
@@ -83,5 +84,20 @@ class OfferCompletenessPolicyTest {
         assertNull(read("₹2800"))
         assertNull(read("₹80"))
         assertNull(read("₹280", lines + OcrLine("Code: OTHER", Rect(0, 75, 41, 120))))
+    }
+
+    @Test fun missingMerchantKeepsOnlyUniqueContainedAward() {
+        val lines = listOf(OcrLine("You won a pass", Rect(40, 12, 450, 52)),
+            OcrLine("at just 85", Rect(40, 60, 340, 98)),
+            OcrLine("Unreadable", Rect(100, 192, 300, 225)))
+        fun rows(input: List<OcrLine>) = OfferCompletenessPolicy.awardRows(input, input.indices.toSet())
+        assertEquals(listOf(0, 1), rows(lines))
+        val interleaved = listOf(OcrLine("You won 85 off", Rect(60, 12, 450, 52)),
+            OcrLine("Logo", Rect(5, 47, 50, 76)), OcrLine("on membership", Rect(65, 60, 335, 98)), lines.last())
+        assertEquals(listOf(0, 2), rows(interleaved))
+        assertTrue(rows(lines + lines.first()).isEmpty())
+        assertTrue(rows(lines.take(2)).isEmpty())
+        assertTrue(OfferCompletenessPolicy.awardRows(lines, setOf(1, 2)).isEmpty())
+        assertTrue(rows(lines.take(2) + OcrLine("on large orders", Rect(30, 100, 290, 146))).isEmpty())
     }
 }

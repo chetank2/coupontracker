@@ -9260,3 +9260,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added. Vault tickets use the same top inset for short and long content. All Queue states share the existing perforated renderer and policy-controlled actions. The skeleton composites its masks over its actual paper. Dark active and Queue use #363636, History uses #303030 with #A0A0A0 supporting text and the canvas remains #141414. Light colors, the neutral Details and reading screens and the black code band are unchanged.
 - Evidence. MCP status available. The Kotlin graph returned no matching symbols, so source established the paths. Six token tests passed including contrast and fill checks. Java 17 recorded 1,709 tests passed, seven skipped and zero failures or errors. Both debug assemblies, Android style guard, candidate invariants and whitespace checks passed. Added phone fixtures for offer offsets, lifecycle colors and pending, ready, area, failed and recovery ticket geometry.
 - Remaining prevention gap. Device comparisons across the three tabs and both themes are pending. This presentation change leaves persistence, extraction and action policy untouched. Revert the scoped commit to roll back.
+
+## 2026-12-17 · Layout reply format and focused crop review
+
+- Incident. One layout reply was malformed, six offers needed edits, and two codes had a lookalike without the correct option in the Moto run.
+- First loss. The request showed unquoted placeholders. Focused offers depended on merchant recognition or incomplete row references. A page reading could miss the entire alternative code.
+- Root cause. The model template violated the response syntax, though the exact malformed output was unavailable. Text order mixed logos into offers. Sparse OCR and whole-page segmentation struggled on isolated numbers and codes.
+- Why previous checks missed it. Tests locked the previous prompt, assumed contiguous lines and exercised a pre-read alternative.
+- Prevention added. Use a valid neutral JSON template and strict parser. Check contiguous rows in one column, preserve matched digits and independently verify currency. Reread the isolated code as a word and expose only observed lookalikes. Preserve the raw clipped offer and space its terminal dots in the review hint.
+- Evidence. 123 focused tests passed. Java 17 ran 1,717 tests with 1,710 passes and seven skips. Both debug assemblies, candidate invariants, spacing and whitespace checks passed.
+- Remaining prevention gap. Model output can still be malformed. OCR engines can agree incorrectly or fail to see the currency. Verify the nine affected images and four controls on the Moto. Review actions stay explicit.

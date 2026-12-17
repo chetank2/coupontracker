@@ -139,3 +139,9 @@ Cover field conflicts and replay order in local host checks and build both debug
 Revision 11 amendment. Apply compact badge ownership only on a verified isolated review grid. Recompute from the complete chosen OCR snapshot, including alternate reads. Require the same action and bundle ownership as labelled expiry.
 
 Revision 11 amendment. An isolated full date with an attached time after an action remains unowned. Allow only a rejected review hint on a clean single section, with explicit selection of the displayed instant as a user correction. A manual date choice replaces it. No background selection.
+
+## Revision 12 · Focused layout and reading recovery · 17 December 2026
+
+**HIGH risk.** The owner requests a generic fix for one malformed layout result, six offer corrections and two code corrections from the Gallery run. Provide a legal neutral JSON example without changing layout authority or request budgets. Allow explicit confirmation of uniquely bounded award rows with independent symbol and matching digit evidence, observed whole-token alternatives, and readable spacing before a clipped grid ellipsis. Preserve all rejected, mixed and conflicting evidence safeguards. No automatic save, schema or provider-specific changes.
+
+Check only the nine affected screenshots and four relevant controls on the Moto with sealed answers, isolated storage, readback and replay. Local branch codex/gemma-layout-performance from 50d388d8b. Revert the scoped commit to roll back.

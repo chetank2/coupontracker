@@ -26,18 +26,18 @@ object GemmaVisionPrompts {
         require(proposalIds.isNotEmpty())
         require(proposalIds.containsAll(offerEvidenceIds))
         val rows = proposalIds.joinToString(",") { id ->
-            """{"id":"$id","r":ROLE,"c":EDGES,"f":false,"m":false}"""
+            """{"id":"$id","r":null,"c":"OCCLUDED","f":false,"m":false}"""
         }
         val evidence = if (offerEvidenceIds.isEmpty()) "" else
             "Local OCR confirmed an offer in ${offerEvidenceIds.joinToString(",")}. " +
                 "Use that text evidence when small print is hard to read. "
-        return """Return JSON only. Replace uppercase placeholders in {"v":3,"p":[$rows]}. """ +
+        return """Return JSON only. Classify each ID. Update the values in {"v":3,"p":[$rows]}. """ +
             "Inspect each crop. Use SCREEN for clipping and foreground. " +
             "r is a JSON boolean: true for discounts, cashback, vouchers or special-price rewards. " +
             "Use false for menus, unrelated dialogs, ordinary listings or artwork/controls alone. " +
             "An offer card can lead to details or redemption elsewhere. " +
             "Use JSON null only for unclear roles. " + evidence +
-            "Judge c independently of r from visible edges: COMPLETE, PARTIAL_TOP, PARTIAL_BOTTOM or OCCLUDED. " +
+            "Set c to a quoted string based only on visible edges: COMPLETE, PARTIAL_TOP, PARTIAL_BOTTOM or OCCLUDED. " +
             "f and m are booleans for foreground and modal. " +
             "Keep each ID once. Never create IDs or return coordinates, text, or prose."
     }
