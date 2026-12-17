@@ -153,3 +153,9 @@ Check only the nine affected screenshots and four relevant controls on the Moto 
 Verify position, agreement and refusal controls locally and run affected images and controls only in the disposable Moto install. Local codex/gemma-layout-performance from 10ededc5b. Revert the scoped commit to roll back.
 
 For an isolated labelled code with exactly one O or 0, allow an additional choice only when the whole token agrees, disconnected ink aligns one to one including hyphens, and unrestricted single-character OCR independently returns the same alternative at both scales. The original stays visible and the user decides. Abstain on missing or merged ink, disagreement, or crossing. Never synthesize an alternative from the text.
+
+## Revision 14 · Show visible edges during single proposal verification
+
+**HIGH risk.** On repeat, one measured coupon was classified as obscured after an earlier complete classification. For a single measured proposal, show real surrounding pixels where available, keep the guide and label outside the card, and ask for a completeness decision without a prefilled answer. Require visible obstruction for occlusion. Preserve clipped source edges, multiple proposals, the strict response parser, one request, selection, ownership, review and saving rules.
+
+Verify pixel placement, clipped edges, unchanged multi-card behavior and malformed responses locally. Device verification remains limited to the affected screen and relevant controls. Local codex/gemma-layout-performance from d9bb8edf6c. Revert the scoped commit to roll back.

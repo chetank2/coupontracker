@@ -155,19 +155,43 @@ class MeasuredCropVerificationRenderer @Inject constructor() {
             canvas.save()
             canvas.clipRect(0f, 0f, CONTEXT_WIDTH, MAX_IMAGE_EDGE.toFloat())
             canvas.drawRect(mapBounds, outline)
-            val mapLabel = RectF(
-                mapBounds.left, mapBounds.top,
-                mapBounds.left + label.measureText(proposal.proposalId) + 4f, mapBounds.top + 22f
-            )
-            canvas.drawRect(mapLabel, image)
-            canvas.drawText(proposal.proposalId, mapLabel.left + 2f, mapLabel.top + 18f, label)
+            if (proposals.size > 1) {
+                val mapLabel = RectF(
+                    mapBounds.left, mapBounds.top,
+                    mapBounds.left + label.measureText(proposal.proposalId) + 4f, mapBounds.top + 22f
+                )
+                canvas.drawRect(mapLabel, image)
+                canvas.drawText(proposal.proposalId, mapLabel.left + 2f, mapLabel.top + 18f, label)
+            }
             canvas.restore()
 
             val left = CONTEXT_WIDTH + (index % columns) * cellWidth
             val top = (index / columns) * cellHeight
             val cell = RectF(left + 8f, top + 32f, left + cellWidth - 8f, top + cellHeight - 8f)
             canvas.drawText(proposal.proposalId, cell.left, top + 24f, label)
-            canvas.drawBitmap(source, pixels, fit(pixels.width(), pixels.height(), cell), image)
+            if (proposals.size > 1) {
+                canvas.drawBitmap(source, pixels, fit(pixels.width(), pixels.height(), cell), image)
+            } else {
+                // A tight crop hides the transition between the card and its background.
+                // Keep source clipping visible. Draw guides only where real margin exists.
+                val margin = maxOf(1, minOf(pixels.width(), pixels.height()) / 16)
+                val window = Rect(pixels).apply {
+                    inset(-margin, -margin)
+                    intersect(0, 0, source.width, source.height)
+                }
+                val frame = fit(window.width(), window.height(), cell)
+                canvas.drawBitmap(source, window, frame, image)
+                val scale = frame.width() / window.width()
+                val x1 = frame.left + (pixels.left - window.left) * scale
+                val x2 = frame.left + (pixels.right - window.left) * scale
+                val y1 = frame.top + (pixels.top - window.top) * scale
+                val y2 = frame.top + (pixels.bottom - window.top) * scale
+                val gap = 2f * outline.strokeWidth
+                if (x1 - frame.left > gap * 2) canvas.drawLine(x1 - gap, y1, x1 - gap, y2, outline)
+                if (frame.right - x2 > gap * 2) canvas.drawLine(x2 + gap, y1, x2 + gap, y2, outline)
+                if (y1 - frame.top > gap * 2) canvas.drawLine(x1, y1 - gap, x2, y1 - gap, outline)
+                if (frame.bottom - y2 > gap * 2) canvas.drawLine(x1, y2 + gap, x2, y2 + gap, outline)
+            }
         }
         return output
     }

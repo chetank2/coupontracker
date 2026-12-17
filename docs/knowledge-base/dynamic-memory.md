@@ -9280,3 +9280,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added. Carry a single aligned currency proof, check the entire digit band independently and restrict margins to owned space. Require ordered disconnected components, matching separators and two matching unrestricted single-character readings before offering one alternative. Keep both choices under explicit review.
 - Evidence. Host geometry reproduced 18 distinct components and one isolated ambiguous glyph in the affected token. All 127 focused tests passed. Java 17 ran 1,720 tests with 1,713 passes and seven skips. Debug and instrumentation assemblies, candidate invariants, spacing and diff checks passed.
 - Remaining prevention gap. Host OCR cannot establish on-device recovery. Merged glyphs or differing engine outputs may still require typing. Verify affected images and controls on the Moto. Automatic saving remains unchanged.
+
+## 2026-12-17 · Measured card edge context
+
+- Incident. A previously complete coupon was classified as occluded on repeat, leaving the layout unresolved.
+- First loss. The model received a tight crop without surrounding edge contrast and a prefilled occlusion answer.
+- Root cause. The enlarged view hid the visible transition from card to background. The request template supplied a decision before inspection. Which signal affected this inference remains unknown.
+- Why previous checks missed it. The renderer test checked central pixels and the prompt test preserved the prior template. Neither required visible exterior evidence.
+- Prevention added. Show only available surrounding source pixels for a single proposal. Position the guide and label outside the enlarged card, preserve clipping and require an explicit completeness choice. A copied template is rejected. Multi-card rendering, selection, the parser and save policy stay unchanged.
+- Evidence. All 61 focused tests passed. Java 17 ran 1,721 tests with 1,714 passes and seven skips. Both debug assemblies, candidate invariants, spacing and diff checks passed.
+- Remaining prevention gap. A model may still misunderstand the visible edges or return malformed JSON. Check the affected layout and controls on the Moto before claiming recovery.

@@ -81,8 +81,15 @@ class VisionVerificationPromptsTest {
 
         val one = listOf("R1")
         val both = listOf("R1", "R2")
-        assertEquals(original(first), GemmaVisionPrompts.layoutAdjudication(one))
-        assertEquals(original(first, hint), GemmaVisionPrompts.layoutAdjudication(one, setOf("R1")))
+        for (ids in listOf(emptySet(), setOf("R1"))) {
+            val prompt = GemmaVisionPrompts.layoutAdjudication(one, ids)
+            val shape = prompt.substringAfter("Update the values in ").substringBefore(". Inspect")
+            assertEquals("""{"v":3,"p":[{"id":"R1","r":null,"c":"","f":false,"m":false}]}""", shape)
+            assertTrue(prompt.contains("OCCLUDED only if another object covers the card"))
+            assertTrue(prompt.contains("PARTIAL_TOP or PARTIAL_BOTTOM for clipping"))
+            assertEquals(ids.isNotEmpty(), prompt.contains(hint))
+            assertTrue(runCatching { LayoutAdjudicationJsonParser().parse(shape, one.toSet()) }.isFailure)
+        }
         assertEquals(original("$first,$second"), GemmaVisionPrompts.layoutAdjudication(both))
         assertEquals(original("$first,$second", hint), GemmaVisionPrompts.layoutAdjudication(both, setOf("R1")))
     }
