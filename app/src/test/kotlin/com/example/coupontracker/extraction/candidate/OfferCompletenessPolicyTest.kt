@@ -81,7 +81,7 @@ class OfferCompletenessPolicyTest {
             OfferCompletenessPolicy.reread(input, listOf(0, 1), 500, 180) { _, _ -> value }
         assertEquals("You won 3 items for ₹280 on Bright", read("₹280"))
         OfferCompletenessPolicy.reread(lines, listOf(0, 1), 500, 180) { box, _ ->
-            assertTrue(box.right > lines.last().tokens.single().bounds.right)
+            assertTrue(box.bounds.right > lines.last().tokens.single().bounds.right)
             null
         }
         assertNull(read("₹280", lines + OcrLine("Other", Rect(131, 60, 150, 98))))

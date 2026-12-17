@@ -2,6 +2,7 @@ package com.example.coupontracker.extraction.candidate
 
 import android.graphics.Rect
 import com.example.couponprototype.OcrLine
+import com.example.couponprototype.ReviewPriceBand
 import com.example.coupontracker.ocr.BoundedOcrTextReconstructor
 import kotlinx.coroutines.CancellationException
 
@@ -51,7 +52,7 @@ internal object OfferCompletenessPolicy {
 
     suspend fun reread(
         lines: List<OcrLine>, rows: List<Int>, width: Int, height: Int,
-        read: suspend (Rect, String) -> String?
+        read: suspend (ReviewPriceBand, String) -> String?
     ): String? {
         val selected = rows.map { lines[it] }
         val match = priceSlot(selected) ?: return null
@@ -72,7 +73,7 @@ internal object OfferCompletenessPolicy {
             lines.any { it !== line && Rect.intersects(bounds, it.bounds) } ||
             line.tokens.any { it !== word && Rect.intersects(bounds, it.bounds) }) return null
         val value = try {
-            read(bounds, digits)
+            read(ReviewPriceBand(bounds, word.bounds.left, previous?.bounds), digits)
         } catch (e: CancellationException) {
             throw e
         } catch (_: Exception) {

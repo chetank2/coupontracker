@@ -16,6 +16,36 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [33])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VisualAmountReviewTest {
+    @Test fun onlyPreviousWordInkInsideAddedMarginCanBeRemoved() {
+        val bitmap = Bitmap.createBitmap(180, 60, Bitmap.Config.ARGB_8888)
+        val box = Rect(40, 10, 170, 50)
+        val window = ReviewPriceBand(box, 70, Rect(5, 10, 40, 50))
+        val canvas = Canvas(bitmap)
+        try {
+            canvas.drawColor(Color.WHITE)
+            canvas.drawRect(Rect(40, 19, 43, 36), Paint())
+            assertEquals(box, GlyphEvidence.priceWindow(bitmap, window))
+            canvas.drawRect(Rect(32, 19, 40, 36), Paint())
+            assertEquals(Rect(43, 10, 170, 50), GlyphEvidence.priceWindow(bitmap, window))
+            assertEquals(box, GlyphEvidence.priceWindow(bitmap, window.copy(previous = null)))
+            assertEquals(box, GlyphEvidence.priceWindow(bitmap, window.copy(tokenLeft = 42)))
+            canvas.drawRect(Rect(45, 19, 68, 36), Paint())
+            assertEquals(box, GlyphEvidence.priceWindow(bitmap, window))
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test fun independentWholeNumberReadingsMustAgreeExactly() {
+        fun reading(value: String) = OcrRead(CropOcr.TESSERACT_ID, listOf(OcrLine(value, Rect(3, 4, 88, 42))), value)
+        val native = reading("808")
+        assertEquals("₹808", CropOcr.agreedPrice("808", native, native))
+        for (other in listOf("", "80", "809", "8O8", "£808")) {
+            assertNull(CropOcr.agreedPrice("808", native, reading(other)))
+            assertNull(CropOcr.agreedPrice("808", reading(other), native))
+        }
+    }
+
     @Test fun codeChoiceRequiresAnIsolatedCharacterAndAllSeparators() {
         val image = Bitmap.createBitmap(120, 40, Bitmap.Config.ARGB_8888)
         try {

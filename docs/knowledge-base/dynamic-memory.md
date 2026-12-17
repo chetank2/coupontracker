@@ -9290,3 +9290,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added. Show only available surrounding source pixels for a single proposal. Position the guide and label outside the enlarged card, preserve clipping and require an explicit completeness choice. A copied template is rejected. Multi-card rendering, selection, the parser and save policy stay unchanged.
 - Evidence. All 61 focused tests passed. Java 17 ran 1,721 tests with 1,714 passes and seven skips. Both debug assemblies, candidate invariants, spacing and diff checks passed.
 - Remaining prevention gap. A model may still misunderstand the visible edges or return malformed JSON. Check the affected layout and controls on the Moto before claiming recovery.
+
+## 2026-12-17 · Price window and disputed prefix recovery
+
+- Incident. Four offers still needed price edits in the targeted run.
+- First loss. On two crops, the first visible ink was a sliver from the preceding word. Touching digits failed confirmation on a third. The fourth passed a direct reread but one OCR prefix blocked projection.
+- Root cause. Word boxes can end before their final stroke. Column counts conflate touching digits, and a single unsupported secondary prefix was treated as corroborated currency.
+- Why previous checks missed it. Text fixtures passed resolved prices and isolated synthetic signs. They lacked neighbouring overhang and a secondary foreign prefix with matching digits.
+- Prevention added. In the focused offer path, trim only ink connected to the previous word within the added margin, before blank columns. Require a positive sign match and exact whole numbers at two scales and segmentation modes. Permit a secondary foreign prefix only with a bare primary number, matched digits, no positive competing proof and isolated review.
+- Evidence. The private Android probe separated projection and OCR failures. All 131 focused tests passed. Java 17 ran 1,724 tests with 1,717 passes and seven skips. Both debug assemblies, candidate invariants, spacing and diff checks passed.
+- Remaining prevention gap. Two configurations of one engine can agree incorrectly. Keep the suggestion editable, require a user decision and probe the four affected crops before the targeted Gallery test.

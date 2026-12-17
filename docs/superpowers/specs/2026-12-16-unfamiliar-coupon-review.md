@@ -159,3 +159,9 @@ For an isolated labelled code with exactly one O or 0, allow an additional choic
 **HIGH risk.** On repeat, one measured coupon was classified as obscured after an earlier complete classification. For a single measured proposal, show real surrounding pixels where available, keep the guide and label outside the card, and ask for a completeness decision without a prefilled answer. Require visible obstruction for occlusion. Preserve clipped source edges, multiple proposals, the strict response parser, one request, selection, ownership, review and saving rules.
 
 Verify pixel placement, clipped edges, unchanged multi-card behavior and malformed responses locally. Device verification remains limited to the affected screen and relevant controls. Local codex/gemma-layout-performance from d9bb8edf6c. Revert the scoped commit to roll back.
+
+## Revision 15 · Isolate the price sign and verify the entire number
+
+**HIGH risk.** Four isolated price offers still needed edits. Trim a preceding word's connected ink only inside the added left margin and only before clear whitespace. Preserve every original token pixel. Verify the separated sign and the complete unchanged digit string at two scales and segmentation modes. A single disputed prefix can be reviewed if the primary reading has no foreign currency, the digits agree, and no positive competing proof exists. Never resolve disputed digits, replace the original evidence, or promote the reading beyond editable review.
+
+Test clipping, separation, contamination, conflicting prefixes and exact digit agreement. Probe only the affected trusted crops on the disposable Moto before Gallery verification with relevant controls. Local codex/gemma-layout-performance from 27e7878424. Revert the scoped commit to roll back.

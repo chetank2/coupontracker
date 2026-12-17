@@ -42,6 +42,34 @@ internal object GlyphEvidence {
         return rupeeMark(mark)
     }
 
+    /** Trim only a narrow intrusion connected to ink inside the previous word. */
+    fun priceWindow(bitmap: Bitmap, window: ReviewPriceBand): Rect {
+        val bounds = window.bounds
+        val previous = window.previous ?: return bounds
+        val gap = maxOf(2, bounds.height() / 6)
+        if (previous.right > bounds.left || previous.right <= 0 ||
+            bounds.left - previous.right > gap || window.tokenLeft <= bounds.left ||
+            previous.top >= bounds.bottom || previous.bottom <= bounds.top) return bounds
+        val left = previous.right - 1
+        val width = minOf(window.tokenLeft - left, bounds.left - left + 2 * gap)
+        if (width <= gap) return bounds
+        val pixels = IntArray(width * bounds.height())
+        bitmap.getPixels(pixels, 0, width, left, bounds.top, width, bounds.height())
+        val light = pixels.map { (Color.red(it) * 3 + Color.green(it) * 6 + Color.blue(it)) / 10 }
+        val background = light.maxOrNull() ?: return bounds
+        if (background < 175) return bounds
+        fun ink(x: Int, y: Int) = light[y * width + x] < background - 85
+        val start = maxOf(previous.top - bounds.top, 0)
+        val end = minOf(previous.bottom - bounds.top, bounds.height())
+        val overhang = (1 until width).firstOrNull { x -> (0 until bounds.height()).none { y -> ink(x, y) } }
+            ?: return bounds
+        if (left + overhang - bounds.left !in 1..gap || overhang + gap > width ||
+            (start until end).none { y -> (0 until overhang).all { x -> ink(x, y) } } ||
+            (overhang until overhang + gap).any { x -> (0 until bounds.height()).any { y -> ink(x, y) } }
+        ) return bounds
+        return Rect(left + overhang, bounds.top, bounds.right, bounds.bottom)
+    }
+
     /** Only the leading sign must be separate. Touching digits are read as a whole by OCR. */
     fun reviewRupee(bitmap: Bitmap, bounds: Rect): Rect? {
         val runs = glyphMasks(bitmap, bounds)

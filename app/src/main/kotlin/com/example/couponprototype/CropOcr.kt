@@ -43,6 +43,8 @@ internal data class AbsorbedCurrencyGlyph(val bounds: Rect, val amountRange: Int
 
 internal data class FocusedStoreRead(val mlkit: List<OcrLine>, val tesseract: List<OcrLine>)
 
+internal data class ReviewPriceBand(val bounds: Rect, val tokenLeft: Int, val previous: Rect?)
+
 internal class CropOcr(private val context: Context) {
     /** Isolate the digits only after segmenting the mark. Require agreement at both scales with
      * the crop's original digit sequence (a fused prefix is excluded only by the measured run count). */
@@ -54,6 +56,26 @@ internal class CropOcr(private val context: Context) {
         if (!target.all(Char::isDigit)) return null
         if (slot.reads.first().text != target && slot.reads.last().text.drop(1) != target) return null
         return confirmedDigits(bitmap, bounds, target)
+    }
+
+    /** Focused award review has the original token. Never remove or substitute a digit. */
+    suspend fun reviewPrice(bitmap: Bitmap, window: ReviewPriceBand, digits: String): String? {
+        val box = window.bounds
+        if (!box.fitsInside(bitmap.width, bitmap.height) || maxOf(box.width(), box.height()) > 1900 / 3 ||
+            digits.isEmpty() || !digits.all(Char::isDigit)) return null
+        val bounds = GlyphEvidence.priceWindow(bitmap, window)
+        val mark = GlyphEvidence.confirmedRupee(bitmap, bounds, digits.length + 1)
+            ?: GlyphEvidence.reviewRupee(bitmap, bounds) ?: return null
+        return withOwnedBand(bitmap, Rect(bounds).apply { left = mark.right }) { band ->
+            withWhiteMargin(band) { padded ->
+                if (maxOf(padded.width, padded.height) > 1900 / 3) return@withOwnedBand null
+                currentCoroutineContext().ensureActive()
+                val line = recognizeTesseract(padded, TessBaseAPI.PageSegMode.PSM_SINGLE_LINE, 2f)
+                currentCoroutineContext().ensureActive()
+                val word = recognizeTesseract(padded, TessBaseAPI.PageSegMode.PSM_SINGLE_WORD, 3f)
+                agreedPrice(digits, line, word)
+            }
+        }
     }
 
     /** Only a measured run count permits stripping a fused first digit. */
@@ -758,6 +780,13 @@ internal class CropOcr(private val context: Context) {
     }
 
     companion object {
+        internal fun agreedPrice(digits: String, line: OcrRead, word: OcrRead): String? =
+            "₹$digits".takeIf {
+                digits.isNotEmpty() && digits.all(Char::isDigit) && listOf(line, word).all { read ->
+                    read.fullText.trim() == digits && read.lines.singleOrNull()?.text == digits
+                }
+            }
+
         /**
          * R75: maps an ML Kit box from the (possibly upscaled) recognizer input back to the bitmap that was
          * read and clamps it to that bitmap's `[0,width]×[0,height]`. ML Kit can report a box that extends

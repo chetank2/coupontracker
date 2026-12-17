@@ -183,6 +183,20 @@ class HybridCandidateAdapterTest {
         })
     }
 
+    @Test fun onlyAnUncorroboratedSecondaryPrefixCanReachReview() {
+        val box = Rect(4, 5, 70, 52)
+        fun slot(primary: String, alternate: String) = DisputedAmount(
+            1, AmountDisputeKind.CURRENCY_UNPROVEN, box, box,
+            listOf(CodeDisputeRead("MLKIT", primary), CodeDisputeRead("TESSERACT", alternate)),
+            listOf("", "$", "₹"), "83", emptyList()
+        )
+        assertTrue(HybridCandidateAdapter.reviewableCurrency(slot("83", "$83")))
+        assertFalse(HybridCandidateAdapter.reviewableCurrency(slot("$83", "$83")))
+        assertFalse(HybridCandidateAdapter.reviewableCurrency(slot("783", "$83")))
+        assertFalse(HybridCandidateAdapter.reviewableCurrency(slot("83", "$85")))
+        assertFalse(HybridCandidateAdapter.reviewableCurrency(slot("83", "83")))
+    }
+
     @Test fun priceSuggestionPreservesRawSpansWithoutCallingEitherModel() = runTest {
         val raw = line("Save 7200", 100)
         val ref = OcrEvidenceRef(OcrEvidenceKind.MLKIT_LINE, raw.text, raw.bounds, 1)

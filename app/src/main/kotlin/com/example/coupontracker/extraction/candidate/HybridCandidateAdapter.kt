@@ -16,6 +16,9 @@ import com.example.couponprototype.CouponRegionDetector
 import com.example.couponprototype.CropOcr
 import com.example.couponprototype.FieldFailureReason
 import com.example.couponprototype.DisputedAmount
+import com.example.couponprototype.AmountDisputeKind
+import com.example.couponprototype.AmountDispute
+import com.example.couponprototype.ReviewPriceBand
 import com.example.couponprototype.OcrEvidenceRef
 import com.example.couponprototype.FieldAdmission
 import com.example.couponprototype.FieldDiagnostic
@@ -112,7 +115,7 @@ class HybridCandidateAdapter @Inject constructor(
                 CropOcr(context).confirmedAmount(crop.bitmap, slot)
             }, readAmount = { box, digits ->
                 if (currentReader() && leases.stillOwns(verification, owner))
-                    CropOcr(context).reviewAmount(crop.bitmap, box, digits) else null
+                    CropOcr(context).reviewPrice(crop.bitmap, box, digits) else null
             }, readCode = { box, token ->
                 if (currentReader() && leases.stillOwns(verification, owner))
                     CropOcr(context).reviewCode(bitmap, box, token) else emptyList()
@@ -392,6 +395,16 @@ class HybridCandidateAdapter @Inject constructor(
             return hints.distinct()
         }
 
+        internal fun reviewableCurrency(slot: DisputedAmount): Boolean {
+            if (slot.kind != AmountDisputeKind.CURRENCY_UNPROVEN || slot.positions.isNotEmpty()) return false
+            val digits = slot.digitTemplate
+            val primary = slot.reads.first().text
+            if (slot.currencyCandidates.all { it.isEmpty() || it == "₹" }) return true
+            val mark = slot.currencyCandidates.singleOrNull { it in AmountDispute.FOREIGN_SIGNS } ?: return false
+            return slot.currencyCandidates.size == 3 && digits.all(Char::isDigit) &&
+                primary == digits && slot.reads.last().text == mark + digits
+        }
+
         /** Keep the parser's proof only when the full review text differs by one sign. */
         internal fun recoveredPrice(result: CandidateResult, rows: List<Int>, offer: String): Boolean {
             val description = result.diagnostics.description
@@ -429,7 +442,7 @@ class HybridCandidateAdapter @Inject constructor(
             reviewWord: suspend (Rect) -> String? = { null },
             readCode: suspend (Rect, String) -> List<String> = { _, _ -> emptyList() },
             provePrice: suspend (DisputedAmount) -> OcrEvidenceRef? = { null },
-            readAmount: suspend (Rect, String) -> String? = { _, _ -> null },
+            readAmount: suspend (ReviewPriceBand, String) -> String? = { _, _ -> null },
             provider: CouponFieldProvider
         ): CandidateCropAnalysis {
             val w = result.proposal.bounds.width()
@@ -581,8 +594,9 @@ class HybridCandidateAdapter @Inject constructor(
                 // The model may locate the complete offer but cannot settle any price.
                 val dispute = d.description.amountDispute
                 val slot = dispute?.amounts?.singleOrNull()
-                val currencyOnly = slot != null && slot.positions.isEmpty() &&
-                    slot.currencyCandidates.all { it.isEmpty() || it == "₹" }
+                val currencyOnly = slot != null && reviewableCurrency(slot) &&
+                    (slot.currencyCandidates.size == 2 || isolatedReview &&
+                        d.description.evidence.none { it.kind == OcrEvidenceKind.PIXEL_CURRENCY_RECOVERY })
                 val priceRows = when {
                     !currencyOnly && (dispute != null ||
                         d.description.failure == FieldFailureReason.DESCRIPTION_AMOUNT_DISAGREEMENT) -> emptyList()
