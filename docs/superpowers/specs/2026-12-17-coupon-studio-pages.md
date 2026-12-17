@@ -19,3 +19,9 @@ The local Android reference is dae09bfa1. AndroidManifest.xml points to drawable
 From daaa5cb13f4db4cf0e7e3b7b9191ae4906299cbc, add a primary Indus Appstore action and an outlined walkthrough link. Without a verified public listing show Coming soon on Indus Appstore with no link or QR. Before activating the action, verify the owner-supplied public HTTPS listing and package against Android and set verifiedListing in coupon-studio.js. The URL check validates the route and package, not store availability. Review the allowlist if Indus changes the canonical format or Android package.
 
 For a verified listing, use the same link for direct navigation and desktop QR generation. Bundle MIT-licensed qrcode-generator 1.4.4 locally. Check hover, keyboard focus, Escape, touch navigation, malformed and unrelated addresses, the unavailable state and operation without JavaScript. Verify historical dates and tags against GitHub releases, and use only the confirmed developer profiles. Keep privacy, grievance contact, launcher and walkthrough intact. The site makes no claim about an Android launch. Medium risk and the previous approval, testing and rollback rules continue to apply.
+
+## Revision 4 · Project history
+
+The two GitHub releases alone omitted the documented app, model and training milestones. Restore the fourteen dated entries from docs/index.html at 1e3c5ea908d9a20545d93a6107fa56b59e8815a3, newest first. Preserve both December 13 entries and all 26 source references. These are historical milestones and do not establish the current Android version.
+
+Keep three entries visible, with eleven in a native Show more disclosure that can be closed using Show less. Keep the old #history and current #changelog destinations and all-releases link. Check source parity, published commit ancestry, public releases, keyboard use and mobile wrapping. Start from a43176612d229b307ddf398aed55c26c07aa121c. Keep previous publication and rollback gates.

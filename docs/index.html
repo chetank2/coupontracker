@@ -132,10 +132,43 @@
       </div>
     </section>
     <section class="changelog" id="changelog">
-      <h2>Changelog</h2>
-      <p>Earlier Android releases on GitHub</p>
-      <a href="https://github.com/chetank2/coupontracker/releases/tag/v1.0-qwen25">v1.0-qwen25 <time datetime="2025-10-03">3 Oct 2025</time></a>
-      <a href="https://github.com/chetank2/coupontracker/releases/tag/v1.0-minicpm">v1.0-minicpm <time datetime="2025-09-27">27 Sep 2025</time></a>
+      <h2 id="history">Changelog</h2>
+      <p>Milestones in the Android app, on-device models and training tools.</p>
+      <dl>
+        <dt>Dec 14–15, 2026</dt>
+        <dd><strong>Corrections and training data</strong><p>Users could <a href="https://github.com/chetank2/coupontracker/commit/0d88a9908b4696f2cf0a5f6c1c00ba1530feea8c">confirm or correct a code</a> in the same field. Training tools began <a href="https://github.com/chetank2/coupontracker/commit/af922ead61fdbc14b85beabe1426a674e0874b26">grouping identical images</a> so copies could not appear in both training and evaluation.</p></dd>
+        <dt>Dec 13, 2026</dt>
+        <dd><strong>A choice of on-device models</strong><p>Users could <a href="https://github.com/chetank2/coupontracker/commit/e77e820985745cca64b130212c283003026bbe00">select a compatible MediaPipe model</a> for text suggestions. The app checks imported <code>.task</code> or <code>.bin</code> files before switching.</p></dd>
+        <dt>Dec 13, 2026</dt>
+        <dd><strong>OCR, rules and Gemma together</strong><p>Android <a href="https://github.com/chetank2/coupontracker/commit/5191e3e247f3bd82a00aa553337e1d12497be10f">adopted the prototype’s reader</a>. OCR and rules read the cropped text, and Gemma could point to a possible reading for an uncertain field. The <a href="https://github.com/chetank2/coupontracker/commit/4fbb3643c3d010784eb4c013b513838bf401b304">extraction harness</a> began handling several uncertain fields across multiple coupons.</p></dd>
+      </dl>
+      <details>
+        <summary><span class="expand">Show more</span><span class="collapse">Show less</span></summary>
+        <dl>
+          <dt>Aug–Nov, 2026</dt>
+          <dd><strong>Testing each coupon in isolation</strong><p>The app began <a href="https://github.com/chetank2/coupontracker/commit/8c36a9da150c8f85e6c2305fb1e7f146ad65fbdd">tracking each detected coupon</a> before saving it. A separate prototype tested deterministic rules for reading individual fields from each crop.</p></dd>
+          <dt>Jun 17–Jul 4, 2026</dt>
+          <dd><strong>Which code belongs to which offer?</strong><p>The reader began <a href="https://github.com/chetank2/coupontracker/commit/46bbd2ddcac43ad1960f2cd5531f7f1b1127f12c">cropping each coupon first</a>. <a href="https://github.com/chetank2/coupontracker/commit/baf0e4d04f361f3956ad85c4d39e043d06dd9ba6">Gemma Vision checks</a> helped keep a nearby card’s code or expiry date out of the result.</p></dd>
+          <dt>Jun 13–17, 2026</dt>
+          <dd><strong>Android v1.1.21 to v1.1.29</strong><p><a href="https://github.com/chetank2/coupontracker/commit/c8163273a8c5b9a9d9abbf7f26f59cea46870a53">v1.1.21</a> updated the wallet and scan flow. <a href="https://github.com/chetank2/coupontracker/commit/ff49493219487b6bc068aaa07fb16db1fbc05846">v1.1.28</a> refined store matching. <a href="https://github.com/chetank2/coupontracker/commit/36923226c273e5c9af424435ebf7026d5e312497">v1.1.29</a> added a verification step for extracted details.</p></dd>
+          <dt>Apr 26, 2026</dt>
+          <dd><strong>Repeatable tests on Mac</strong><p>A <a href="https://github.com/chetank2/coupontracker/commit/996286209f4104c483029cc7291429deaf216892">Python test harness</a> and a <a href="https://github.com/chetank2/coupontracker/commit/9b70791c703f9787b12267461e767c883bf3db7f">single Mac command</a> let developers run the same screenshots through the reader after each change.</p></dd>
+          <dt>Apr 19, 2026</dt>
+          <dd><strong>Several coupons in one image</strong><p><a href="https://github.com/chetank2/coupontracker/commit/1c2154ce8d2b1eaa2109a7840ce4a9cee6de9023">Gemma Vision</a> joined the on-device reader. A <a href="https://github.com/chetank2/coupontracker/commit/c47e226bf8c7b1d5575f215ef8b65bc96eefbedb">new review screen</a> let users check each offer separately.</p></dd>
+          <dt>Oct 21, 2025</dt>
+          <dd><strong>Android v1.1.2</strong><p>Users could <a href="https://github.com/chetank2/coupontracker/commit/b66b6abe13388835146ebfbe4bc2a10d2abc5cb3">schedule a reminder</a> while editing a coupon. Android builds began reading their <a href="https://github.com/chetank2/coupontracker/commit/b05ec28eb4366f06daf24e1989d62e8e176bce0a">version number</a> from one shared file.</p></dd>
+          <dt>Oct 19, 2025</dt>
+          <dd><strong>One screenshot, four fields</strong><p><a href="https://github.com/chetank2/coupontracker/commit/d15710de85d27a95b2d8c3d76d150b8002edee7f">Single-coupon screenshots</a> got a dedicated path for extracting the store, offer, redeem code and expiry date.</p></dd>
+          <dt>Oct 1–3, 2025</dt>
+          <dd><strong>From pixels to structured text</strong><p>A <a href="https://github.com/chetank2/coupontracker/commit/96227a44e145769ee614726ba174b8c2a10104a9">native bridge</a> connected Android to the vision model. The switch from <a href="https://github.com/chetank2/coupontracker/commit/04b3517885d7bcdee4b23d5cfd845fc059b92899">Qwen2</a> to <a href="https://github.com/chetank2/coupontracker/commit/a6df2287a97e332ac769934d5a6819cf825bd2ce">Qwen2.5-1.5B-Instruct</a> aimed to return structured coupon fields more consistently. The <a href="https://github.com/chetank2/coupontracker/releases/tag/v1.0-qwen25">Qwen2.5 model release</a> followed on October 3.</p></dd>
+          <dt>Sep 27–28, 2025</dt>
+          <dd><strong>The first on-device language model</strong><p>A day after the <a href="https://github.com/chetank2/coupontracker/releases/tag/v1.0-minicpm">MiniCPM-Llama3-V2.5 model release</a>, the <a href="https://github.com/chetank2/coupontracker/commit/1ae2d2c19ac923098a00d70e7980f0373812e8a3">Android app</a> began testing whether a language model could read coupon images on the phone.</p></dd>
+          <dt>May 2, 2025</dt>
+          <dd><strong>A training tool for the web</strong><p>A <a href="https://github.com/chetank2/coupontracker/commit/6b014a578a5d64b077a6f6bf5d227f6d2343a320">browser interface</a> let contributors train and test coupon recognition models on sample images.</p></dd>
+          <dt>Apr 27, 2025</dt>
+          <dd><strong>Android v1.0</strong><p>The <a href="https://github.com/chetank2/coupontracker/commit/f950255f4050dcbeae4d82faa3123f60e14d76e6">first Android app</a> used optical character recognition (OCR) to read coupons and kept them in a local database.</p></dd>
+        </dl>
+      </details>
       <a href="https://github.com/chetank2/coupontracker/releases">All releases on GitHub ↗</a>
     </section>
     <section class="faq">

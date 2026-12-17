@@ -121,10 +121,21 @@ p { font-size: clamp(17px, 1.43vw, 22px); line-height: 1.5; color: #49463e; lett
 article { min-height: 82svh; padding: 3em 13%; display: flex; flex-direction: column; justify-content: center }
 article::before { counter-increment: steps; content: "0" counter(steps) "   /   03"; font: 600 13px Arial; white-space: pre; letter-spacing: .07em }
 h2 { font-size: clamp(48px, 5.5vw, 86px); margin: .36em 0 }
-.changelog p { margin-bottom: 1.5em }
-.changelog a { display: flex; gap: 1em; align-items: center; padding: 1.4em 0; border-top: 1px solid #ccc8be; font-size: clamp(17px, 1.5vw, 22px); text-decoration: none }
-.changelog time { margin-left: auto; font-size: .85em; color: #49463e }
-.changelog a:hover { text-decoration: underline }
+.changelog > p { margin-bottom: 1.5em; max-width: none }
+.changelog dl { margin: 0; display: grid; grid-template-columns: 23% 1fr }
+.changelog dt, .changelog dd { margin: 0; padding: 1.6em 0; border-top: 1px solid #ccc8be }
+.changelog dt { color: #605d54; line-height: 1.65 }
+.changelog strong { font-size: clamp(19px, 1.6vw, 23px); letter-spacing: -.03em }
+.changelog dd p { margin: .5em 0 0; max-width: none; font-size: clamp(16px, 1.25vw, 19px) }
+.changelog a { color: var(--ink); text-decoration-color: #928976 }
+.changelog a:hover { text-decoration-color: currentColor }
+.changelog > a { display: block; padding-top: 1.5em; border-top: 1px solid #ccc8be }
+.changelog details:not([open]) .collapse, .changelog details[open] .expand { display: none }
+@media (max-width: 760px) {
+  .changelog dl { display: block }
+  .changelog dt { font-size: 14px; padding-bottom: .5em }
+  .changelog dd { border: 0; padding-top: 0 }
+}
 .changelog, .faq { width: min(86%, 900px); margin: clamp(72px,10vw,160px) auto }
 .faq h2 { margin: 0 0 .8em }
 details { border-top: 1px solid #ccc8be }
