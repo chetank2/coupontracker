@@ -163,6 +163,17 @@ class CandidateFieldOwnershipPolicyTest {
         assertEquals("PRIMARY_FIELDS_DIFFERENT_COUPON_BUNDLE", decision.reason)
     }
 
+    @Test fun compactExpiryNeedsIsolatedGridAndSameSection() {
+        fun owned(grid: Boolean, vararg rows: Pair<String, Int>) = CandidateFieldOwnershipPolicy.evaluate(
+            spans(*rows), listOf("Store"), null, true, reviewDayBadge = grid
+        ).expiryOwned
+        assertTrue(owned(true, "8 4d" to 10, "Store" to 30))
+        assertFalse(owned(false, "8 4d" to 10, "Store" to 30))
+        assertFalse(owned(true, "Store" to 10, "4d" to 30))
+        assertFalse(owned(true, "4d" to 10, "Redeem now" to 30, "Store" to 50))
+        assertFalse(owned(true, "4d" to 10, "Store" to 30, "5d" to 50))
+    }
+
     private fun spans(vararg rows: Pair<String, Int>): List<OcrTextSpan> = rows.map { (text, top) ->
         OcrTextSpan(text, Rect(10, top, 300, top + 12), 0.95f)
     }

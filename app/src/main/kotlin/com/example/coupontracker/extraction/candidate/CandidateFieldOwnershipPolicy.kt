@@ -13,7 +13,8 @@ object CandidateFieldOwnershipPolicy {
         spans: List<OcrTextSpan>,
         anchorValues: List<String>,
         code: String?,
-        expiryPresent: Boolean
+        expiryPresent: Boolean,
+        reviewDayBadge: Boolean = false
     ): CandidateFieldOwnershipDecision {
         val lines = BoundedOcrTextReconstructor.lines(spans)
         val values = anchorValues.map(::normalize).filter { it.length >= MIN_VALUE_LENGTH }
@@ -44,7 +45,10 @@ object CandidateFieldOwnershipPolicy {
         val codeIndexes = code?.let(::normalize)?.let { exactCode ->
             lines.indices.filter { normalize(lines[it].text).contains(exactCode) }
         }.orEmpty()
-        val expiryIndexes = lines.indices.filter { EXPIRY_SIGNAL.containsMatchIn(lines[it].text) }
+        val expiryIndexes = if (reviewDayBadge) {
+            if (CandidateExpiryResolutionPolicy.dayBadge(lines.joinToString("\n") { it.text }) != null) listOf(0)
+            else emptyList()
+        } else lines.indices.filter { EXPIRY_SIGNAL.containsMatchIn(lines[it].text) }
         val bundles = if (spans.isEmpty()) emptyList() else CouponBundleSeedGenerator.generate(
             spans = spans,
             sourceWidth = spans.maxOf { it.boundingBox.right }.coerceAtLeast(1),

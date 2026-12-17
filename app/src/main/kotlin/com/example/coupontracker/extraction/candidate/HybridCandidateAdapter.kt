@@ -468,11 +468,32 @@ class HybridCandidateAdapter @Inject constructor(
             val ownership = CandidateFieldOwnershipPolicy.evaluate(anchorsForValidation, anchors, code, printed != null)
             if (!ownership.primaryFieldsOwned || identity != null && !ownership.expiryOwned) return refuse(CandidateCropBoundaryValidator.MIXED_CANDIDATE_CROP, count)
             val capture = session.captureTimestamp?.let(::Date)
+            val expiryLine = ids["EXPIRY"]?.singleOrNull()?.let { id -> refs.singleOrNull { it.id == id }?.text }
+                ?.takeIf { isolatedReview && printed != null && it.contains(printed, ignoreCase = true) &&
+                    CandidateExpiryResolutionPolicy.ABSOLUTE_DATE.containsMatchIn(printed) }
+                ?: printed
             val expiry = CandidateExpiryResolutionPolicy.resolve(
-                printed.orEmpty(), printed?.let { TextExtractor().extractCouponInfo(it, capture).expiryDate },
+                expiryLine.orEmpty(), printed?.let { TextExtractor().extractCouponInfo(it, capture).expiryDate },
                 capture, session.timestampSource, session.timestampConfidence
             )
             val notes = mutableListOf<ReviewReading>()
+            if (isolatedReview && ownership.codeOwned && code == null && fields.redeemCode.absenceReason == null) {
+                val lines = result.mlkit.lines
+                CandidateFieldReviewPolicy.labelledCode(lines.map { it.text })?.let { (index, value) ->
+                    val line = lines[index]
+                    val token = line.tokens.singleOrNull { it.text == value } ?: return@let
+                    if (!CandidateFieldReviewPolicy.hasLookalikes(value) || token.bounds.isEmpty ||
+                        !line.bounds.contains(token.bounds) || lines.any { it !== line && Rect.intersects(it.bounds, token.bounds) }
+                    ) return@let
+                    val reading = result.tesseract.takeIf { it.engine == CropOcr.TESSERACT_ID }?.lines
+                        ?.singleOrNull { Rect.intersects(it.bounds, token.bounds) }
+                        ?.takeIf { line.bounds.contains(it.bounds.centerX(), it.bounds.centerY()) &&
+                            token.bounds.contains(it.bounds.centerX(), it.bounds.centerY()) }?.text
+                    if (reading != null && CandidateFieldReviewPolicy.lookalikeAlternative(value, reading)) {
+                        notes += ReviewReading("CODE", reading, listOf(refs[index].id), focusedCode = true)
+                    }
+                }
+            }
             if (printed != null && ownership.expiryOwned) {
                 notes += ReviewReading("EXPIRY_WORDING", printed, ids.getValue("EXPIRY"))
             }

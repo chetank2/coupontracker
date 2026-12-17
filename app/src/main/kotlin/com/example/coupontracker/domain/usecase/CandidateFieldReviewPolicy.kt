@@ -172,6 +172,7 @@ object CandidateFieldReviewPolicy {
 
     private val pricedRow = Regex("""(?i)\d[^\n]*\b(?:off|back|cashback)\b""")
     private val minimumRow = Regex("""(?i)^(min(?:imum)?)\s+order\b.*\d""")
+    private val about = Regex("""(?:\S{1,2}\s+)?About\s+(\p{Lu}\p{Ll}+(?:\s+\p{Lu}\p{Ll}+){1,3})(?:\s+[v⌄▼])?""")
     private val domain = Regex("""(?:[\p{L}][\p{L}-]*\.)+[\p{L}]{2,}""")
     private val captionWord = Regex("""\p{Lu}\p{Ll}{1,}""")
     private val nonMerchant = Regex(
@@ -193,6 +194,15 @@ object CandidateFieldReviewPolicy {
         val lines = text.lineSequence().map(String::trim).filter(String::isNotBlank).toList()
         val spending = lines.any { minimumRow.find(it)?.groupValues?.get(1)?.equals(name, true) == true }
         val check = current.copy(label = FieldReviewLabel.CHECK_THIS, prefill = null)
+        val covered = raw.spanIds().size.let { count ->
+            count == lines.size || count == lines.sumOf { it.split(Regex("""\s+""")).size }
+        }
+        if (!spending && covered && lines.count { it.contains("About ", ignoreCase = true) } == 1) {
+            val caption = about.matchEntire(lines.last())?.groupValues?.get(1)
+            if (caption != null && caption.startsWith("$name ", ignoreCase = true) &&
+                !nonMerchant.containsMatchIn(caption) && caption.split(' ').all { captionWord.matches(it) }
+            ) return check.copy(suggestion = caption)
+        }
         val unresolved = if (spending) check else current
         val index = lines.indices.singleOrNull { pricedRow.containsMatchIn(lines[it]) } ?: return unresolved
         // A second header, a separate grid caption or intervening text defeats the join.
@@ -275,13 +285,13 @@ object CandidateFieldReviewPolicy {
     }
 
     internal fun hasLookalikes(value: String) =
-        value.any(Char::isLetter) && value.any(Char::isDigit) && value.any { it in "O0I1" }
+        value.any(Char::isLetter) && (value.any(Char::isDigit) || '-' in value) && value.any { it in "O0I17Z" }
 
     internal fun lookalikeAlternative(original: String, reading: String) =
         original != reading && original.length == reading.length && original.indices.all { i ->
             val a = original[i]
             val b = reading[i]
-            a == b || (a in "O0" && b in "O0") || (a in "I1" && b in "I1")
+            a == b || (a in "O0" && b in "O0") || (a in "I1" && b in "I1") || (a in "7Z" && b in "7Z")
         }
 
     private fun List<CouponCandidateFieldEvidence>.focused(field: String, strategy: String): List<String> {
@@ -305,6 +315,16 @@ object CandidateFieldReviewPolicy {
         emptySet()
     }
 
+    private val CODE_LABEL = Regex("""(?i)\bcode\s*:""")
+    private val CODE_LINE = Regex("""(?i)code\s*:\s*([a-z0-9]+(?:-[a-z0-9]+)*)(?:\s+copy)?""")
+
+    internal fun labelledCode(lines: List<String>): Pair<Int, String>? {
+        val index = lines.indices.singleOrNull { CODE_LABEL.containsMatchIn(lines[it]) } ?: return null
+        val value = CODE_LINE.matchEntire(lines[index].trim())?.groupValues?.get(1) ?: return null
+        if (value.length !in 6..48 || value.none(Char::isLetter) || value.none(Char::isDigit) && '-' !in value) return null
+        return index to value
+    }
+
     private fun List<CouponCandidateFieldEvidence>.boxedCode(): CandidateCodeReviewClass.Disputed? {
         val raw = singleOrNull { it.fieldType == "RAW_CROP_OCR" && it.status == "ACCEPTED" } ?: return null
         val ids = raw.spanIds()
@@ -312,6 +332,18 @@ object CandidateFieldReviewPolicy {
         if (raw.source != "OCR" || raw.extractionStrategy != "candidate_crop_deterministic" ||
             ids.size != lines.size || any { it.fieldType == "CODE" && it.status == "ACCEPTED" }
         ) return null
+        if (lines.any { CODE_LABEL.containsMatchIn(it) }) {
+            val (index, value) = labelledCode(lines) ?: return null
+            val alternatives = filter {
+                it.fieldType == "CODE" && it.extractionStrategy == "FOCUSED_CODE_OCR" && it.status == "REJECTED" &&
+                    it.source == "OCR" && it.reason == "CONFIRM_CROP_READING" && it.sessionId == raw.sessionId &&
+                    it.candidateId == raw.candidateId && it.spanIds().singleOrNull() == ids.elementAt(index) &&
+                    lookalikeAlternative(value, it.proposedValue.orEmpty())
+            }.map { CandidateCodeAlternative(requireNotNull(it.proposedValue), setOf(it.extractionStrategy)) }.distinct()
+            return CandidateCodeReviewClass.Disputed(
+                listOf(CandidateCodeAlternative(value, setOf(raw.extractionStrategy))) + alternatives
+            )
+        }
         val primary = singleOrNull { it.fieldType == "CODE" && it.extractionStrategy == "HYBRID_CODE_TOKEN" }
             ?: return null
         val id = primary.spanIds().singleOrNull() ?: return null

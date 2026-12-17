@@ -117,7 +117,9 @@ class CommitProcessingCandidateUseCase @Inject constructor(
         evidenceDao.supersedeAcceptedExtractionEvidence(sessionId, candidateId, now)
         evidenceDao.insertAll(userEvidence)
         failIfRequested(failAt, ReviewCommitFailurePoint.AFTER_EVIDENCE)
-        val couponId = repository.saveOrMergeCoupon(
+        val sibling = reviewedSibling(session, coupon)
+        val reuse = sibling?.takeIf { it.expiryDate != null && coupon.expiryDate == null }
+        val couponId = reuse?.id ?: repository.saveOrMergeCoupon(
             coupon,
             CouponDedupUtils.normalizeDescription(coupon.description),
             null,
@@ -125,7 +127,8 @@ class CommitProcessingCandidateUseCase @Inject constructor(
         )
         failIfRequested(failAt, ReviewCommitFailurePoint.AFTER_REPOSITORY_SAVE)
         val stored = requireNotNull(repository.getCouponById(couponId))
-        require(repositoryPreservedAcceptedFields(coupon, stored)) {
+        require(sibling == null || sibling.id == couponId)
+        require(repositoryPreservedAcceptedFields(reuse ?: coupon, stored)) {
             "Repository sanitation downgraded an accepted candidate field"
         }
         val owned = requireNotNull(candidateDao.get(sessionId, candidateId))
@@ -143,6 +146,25 @@ class CommitProcessingCandidateUseCase @Inject constructor(
         )
         database.settleCandidateReview(session, now)
         CandidateCommitResult(couponId, alreadyCommitted = false)
+    }
+
+    private suspend fun reviewedSibling(session: CouponProcessingSession, coupon: Coupon): Coupon? {
+        if (session.rolloutMode != CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name ||
+            session.sourceType != "GALLERY" || coupon.redeemCode != null ||
+            coupon.codeState !in setOf(Coupon.CodeState.NOT_VISIBLE, Coupon.CodeState.NO_CODE_NEEDED)
+        ) return null
+        val matches = candidateDao.getForRevision(session.sessionId, session.layoutRevision)
+            .filter { it.status == "COMMITTED" && it.bundleValidationReason == "USER_CONFIRMED" }
+            .mapNotNull { it.selectedCouponId }.distinct()
+            .mapNotNull { repository.getCouponById(it) }
+            .filter { it.redeemCode == null && it.codeState == coupon.codeState &&
+                it.storeName == coupon.storeName && it.description == coupon.description }
+        require(matches.size <= 1) { "Multiple matching reviewed coupons" }
+        val sibling = matches.singleOrNull() ?: return null
+        require(sibling.expiryDate == null || coupon.expiryDate == null || datesEqual(sibling.expiryDate, coupon.expiryDate)) {
+            "Reviewed coupons have conflicting expiries"
+        }
+        return sibling
     }
 
     private fun failIfRequested(

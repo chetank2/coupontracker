@@ -113,4 +113,31 @@ class CandidateExpiryResolutionPolicyTest {
         assertEquals(CandidateExpirySignalState.CONFLICTING, result.signalState)
         assertEquals("EXPIRY_SIGNALS_CONFLICT", result.reviewReason)
     }
+
+    @Test fun labelledClockMustAgreeWithTheParsedDay() {
+        val midnight = Calendar.getInstance().apply { clear(); set(2027, Calendar.JUNE, 12) }
+        fun result(clock: String) = CandidateExpiryResolutionPolicy.resolve(
+            "© Expires on 12 Jun, 2027, $clock", midnight.time, null, "", 0.0
+        ).date
+        assertEquals(midnight.time, result("12:00 AM"))
+        assertEquals(midnight.timeInMillis + 12 * 3600000L, result("12:00 PM")?.time)
+        assertEquals(midnight.timeInMillis + 1439 * 60000L, result("11:59 PM")?.time)
+        assertNull(result("13:12 AM"))
+        assertNull(result("11:59 PM or 10:00 AM"))
+        midnight.add(Calendar.DAY_OF_YEAR, 1)
+        assertNull(result("11:59 PM"))
+    }
+
+    @Test fun compactDayBadgeNeedsReviewGridHeaderAndCapture() {
+        val capture = Date(1_700_000_000_000L)
+        fun result(text: String, grid: Boolean = true, source: String = "EXIF_HIGH") =
+            CandidateExpiryResolutionPolicy.resolve(text, null, capture, source, 1.0, grid).date
+        val text = "8 4d\nMerchant\nSave 20%"
+        assertEquals(Calendar.getInstance().apply { time = capture; add(Calendar.DATE, 4) }.time, result(text))
+        assertNull(result(text, false))
+        assertNull(result(text, source = "IMPORT_TIME_LOW"))
+        assertNull(result("Merchant\n4d"))
+        assertNull(result("4d\n2d\nMerchant"))
+        assertNull(result("4d trial\nMerchant"))
+    }
 }

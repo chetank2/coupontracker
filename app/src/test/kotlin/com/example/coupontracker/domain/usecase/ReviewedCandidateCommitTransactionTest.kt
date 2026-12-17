@@ -155,8 +155,8 @@ class ReviewedCandidateCommitTransactionTest {
         assertTrue(database.couponCandidateFieldEvidenceDao().getForCandidate("s", "c").none { it.source == "USER" })
     }
 
-    private suspend fun insertReviewState(sessionId: String, candidateId: String, index: Int) {
-        database.couponProcessingSessionDao().insert(
+    private suspend fun insertReviewState(sessionId: String, candidateId: String, index: Int, sibling: Boolean = false) {
+        if (!sibling) database.couponProcessingSessionDao().insert(
             CouponProcessingSession(
                 sessionId = sessionId,
                 sourceUri = "file://source",
@@ -265,4 +265,23 @@ class ReviewedCandidateCommitTransactionTest {
             status = "ACCEPTED"
         )
     )
+
+    @Test fun missingExpiryAfterDatedSiblingPreservesTheRecordAndConflictsRollBack() = runBlocking {
+        insertReviewState("grid", "a", 1)
+        insertReviewState("grid", "b", 1, sibling = true)
+        insertReviewState("grid", "c", 2, sibling = true)
+        val sessions = database.couponProcessingSessionDao()
+        sessions.update(requireNotNull(sessions.getById("grid")).copy(
+            rolloutMode = "AUTHORITATIVE_REVIEW_ONLY", totalItems = 3, reviewCandidateCount = 3))
+        val rich = coupon(1).copy(redeemCode = null, codeState = Coupon.CodeState.NOT_VISIBLE)
+        val empty = rich.copy(expiryDate = null, expiryState = Coupon.ExpiryState.UNKNOWN)
+        val id = commit.commitReviewed("grid", "a", rich, userEvidence("grid", "a", 1)).couponId
+        assertEquals(id, commit.commitReviewed("grid", "b", empty, userEvidence("grid", "b", 1)).couponId)
+        assertTrue(commit.commitReviewed("grid", "b", empty, userEvidence("grid", "b", 1)).alreadyCommitted)
+        assertTrue(runCatching {
+            commit.commitReviewed("grid", "c", rich.copy(expiryDate = coupon(2).expiryDate), userEvidence("grid", "c", 2))
+        }.isFailure)
+        assertEquals("REVIEW_REQUIRED", database.couponProcessingCandidateDao().get("grid", "c")?.status)
+        assertEquals(rich.expiryDate, database.couponDao().getAllCoupons().first().single().expiryDate)
+    }
 }

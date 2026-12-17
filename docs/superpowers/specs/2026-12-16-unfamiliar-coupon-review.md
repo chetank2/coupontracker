@@ -129,3 +129,13 @@ Verify both corrected partitions, mismatched references, stale or mixed crops, f
 **HIGH risk.** Gallery users need complete coupon wording before saving. Thirteen development offers needed edits despite available crop evidence. Review missing, contradictory and partial offers through the selected field reader, including expiry-only identity recovery. Require contained evidence, role separation and independent price proof. Preserve primary OCR, locked fields, mixed-crop refusal and automatic-save gates. No provider-specific recovery, UI, database or save-policy changes.
 
 Measure on the same 23 Moto screenshots with isolated Gallery intake. Freeze before comparing answers. Distinguish untouched, confirmations, typed edits and misses across 24 targets. Verify persisted records, duplicate handling and both zero-write controls. Local codex/gemma-layout-performance from d23720ce7 only. Roll back by scoped revert.
+
+## Revision 11 · Review fidelity and sibling replay · 17 December 2026
+
+**HIGH risk.** Gallery users need the printed time, complete merchant and literal code choices when reviewing owned crops. The previous 23 development images also exposed two matching no-code tiles with complementary expiry evidence. Preserve explicit clock precision, restrict compact day badges to isolated review grids with reliable capture metadata, and keep ambiguous code and merchant readings editable. Never invent alternatives or allow a poorer matching sibling to erase an existing date. Refuse differing known dates. Keep eligibility, ownership, denied fragments, automatic gates and schema unchanged.
+
+Cover field conflicts and replay order in local host checks and build both debug artifacts. The Moto comparison is deferred by the owner. No publication. Local codex/gemma-layout-performance from 2f9f3966e. Roll back by scoped revert.
+
+Revision 11 amendment. Apply compact badge ownership only on a verified isolated review grid. Recompute from the complete chosen OCR snapshot, including alternate reads. Require the same action and bundle ownership as labelled expiry.
+
+Revision 11 amendment. An isolated full date with an attached time after an action remains unowned. Allow only a rejected review hint on a clean single section, with explicit selection of the displayed instant as a user correction. A manual date choice replaces it. No background selection.

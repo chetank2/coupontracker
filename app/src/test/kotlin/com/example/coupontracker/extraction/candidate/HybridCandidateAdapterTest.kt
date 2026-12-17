@@ -56,6 +56,17 @@ class HybridCandidateAdapterTest {
         RedeemCodeState.NOT_VISIBLE, "Use now"
     ), OcrRead("mlkit", lines), OcrRead("tess", lines))
 
+    @Test fun labelledCodeCanOnlySuggestAnObservedSameTokenAlternative() = runTest {
+        val bounds = Rect(160, 300, 340, 335)
+        val local = lines.take(3) + line("Code: ABCZ-123", 300).copy(tokens = listOf(OcrToken("ABCZ-123", bounds)))
+        val input = row.copy(mlkit = OcrRead("mlkit", local),
+            tesseract = OcrRead(CropOcr.TESSERACT_ID, listOf(OcrLine("ABC7-123", bounds))),
+            diagnostics = row.diagnostics.copy(redeemCode = unknown, redeemCodeState = null, redeemCodeEvidenceText = null))
+        val result = HybridCandidateAdapter.project(input, session, "crop", singleCard = true) { null } as CandidateCropReadyAnalysis
+        assertNull(result.code)
+        assertEquals("ABC7-123", result.reviewReadings.single { it.focusedCode }.text)
+    }
+
     @Test fun textChoiceHasPriorityAndUnsupportedVisionNeverFallsBack() {
         assertEquals(FieldReader.GEMMA_VISION, FieldReader.choose(false, VisionSelection()))
         assertEquals(FieldReader.UNSUPPORTED, FieldReader.choose(false, VisionSelection(broken = true)))

@@ -3,6 +3,7 @@ package com.example.coupontracker.ui.components
 import com.example.coupontracker.ui.theme.BrandDimensions
 import android.net.Uri
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -81,6 +82,7 @@ fun UnifiedCouponForm(
     extraContentBeforeActions: (@Composable ColumnScope.() -> Unit)? = null,
     reviewFields: CandidateReviewFields? = null,
     onUseStoreReading: ((String) -> Unit)? = null,
+    onUseExpiryReading: ((Long) -> Unit)? = null,
     onUseOfferReading: ((String) -> Unit)? = null,
     suggestedCode: String? = null,
     codeInputModifier: Modifier = Modifier,
@@ -161,6 +163,10 @@ fun UnifiedCouponForm(
                         CouponExpiryPanel(
                             expiryDateString, Modifier.fillMaxWidth(), review = reviewContent != null,
                             hint = reviewFields?.expiry?.hint(expiryDateString),
+                            suggestedInstant = reviewFields?.expiry?.takeIf {
+                                it.label == FieldReviewLabel.CHECK_THIS && !isSaving && onUseExpiryReading != null
+                            }?.suggestion?.toLongOrNull(),
+                            useInstant = onUseExpiryReading,
                             onClick = { showDatePicker = true },
                         )
                     } else {
@@ -319,7 +325,10 @@ internal fun reviewDateLabel(date: String): String {
 }
 
 @Composable
-internal fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean, hint: String?, onClick: () -> Unit) {
+internal fun CouponExpiryPanel(
+    date: String, modifier: Modifier, review: Boolean, hint: String?,
+    suggestedInstant: Long? = null, useInstant: ((Long) -> Unit)? = null, onClick: () -> Unit
+) {
     val missing = review && date.isBlank()
     val warning = BrandColors.Warning
     val colors = MaterialTheme.colorScheme
@@ -340,6 +349,15 @@ internal fun CouponExpiryPanel(date: String, modifier: Modifier, review: Boolean
                 color = colors.onSurfaceVariant,
                 modifier = Modifier.padding(bottom = BrandSpacing.Related),
             )
+            if (missing && suggestedInstant != null && useInstant != null) {
+                val label = SimpleDateFormat("d MMM yyyy, h:mm a", Locale.getDefault()).format(Date(suggestedInstant))
+                Text(
+                    "Use $label",
+                    modifier = Modifier.clickable { useInstant(suggestedInstant) },
+                    style = BrandTypography.BodyLarge,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
             Text(
                 when {
                     missing -> stringResource(R.string.review_add_date)

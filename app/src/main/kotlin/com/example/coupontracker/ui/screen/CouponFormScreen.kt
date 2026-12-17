@@ -133,8 +133,9 @@ fun CouponFormScreen(
         val live = viewModel.uiState.value
         return reviewFields != null && stillCurrent() && !live.isSaving && live.candidateStage == CandidateFormStage.REVIEW
     }
-    var expiryDateString by remember(currentId, info) { mutableStateOf(initialExpiry) }
-    var pickerConfirmed by remember(currentId, info) { mutableStateOf(false) }
+    var expiryDateString by remember(session, currentId, info, reviewFields) { mutableStateOf(initialExpiry) }
+    var selectedInstant by remember(session, currentId, info, reviewFields) { mutableStateOf<Long?>(null) }
+    var pickerConfirmed by remember(session, currentId, info, reviewFields) { mutableStateOf(false) }
     var category by remember(currentId, info) { mutableStateOf(info?.category.orEmpty()) }
 
     LaunchedEffect(editCouponId) {
@@ -212,7 +213,7 @@ fun CouponFormScreen(
         }
         if (isEditing && !canSaveEdit(viewModel.uiState.value)) return@save
 
-        val expiryDate = try {
+        val expiryDate = selectedInstant?.let { java.util.Date(it) } ?: try {
             if (expiryDateString.isNotBlank()) {
                 val format = SimpleDateFormat("MM/dd/yyyy", Locale.getDefault())
                 format.parse(expiryDateString)
@@ -364,7 +365,17 @@ fun CouponFormScreen(
                         }
                     },
                     expiryDateString = expiryDateString,
+                    onUseExpiryReading = { instant ->
+                        if (canUseReading() && expiryDateString.isBlank() &&
+                            reviewFields?.expiry?.suggestion == instant.toString()
+                        ) {
+                            selectedInstant = instant
+                            expiryDateString = SimpleDateFormat("MM/dd/yyyy", Locale.getDefault()).format(java.util.Date(instant))
+                            pickerConfirmed = true
+                        }
+                    },
                     onExpiryDateStringChange = {
+                        selectedInstant = null
                         expiryDateString = it
                         pickerConfirmed = true
                     },

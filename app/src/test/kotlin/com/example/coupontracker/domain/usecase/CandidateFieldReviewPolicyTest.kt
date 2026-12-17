@@ -585,4 +585,46 @@ class CandidateFieldReviewPolicyTest {
             assertTrue(values(raw, bad, other).isEmpty())
         }
     }
+
+    @Test fun labelledCodeIsOnlyAnEditableLiteral() {
+        val raw = row("RAW_CROP_OCR", "Merchant\nCode: ABZZ-0033 COPY", strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["title","token"]""")
+        val extra = row("CODE", "ABZ7-0033", status = "REJECTED", strategy = "FOCUSED_CODE_OCR",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = """["token"]""")
+        fun read(vararg items: CouponCandidateFieldEvidence) = CandidateFieldReviewPolicy.derive(items.toList()).codeClass
+        assertEquals(listOf("ABZZ-0033", "ABZ7-0033"),
+            (read(raw, extra) as CandidateCodeReviewClass.Disputed).alternatives.map { it.value })
+        assertEquals(1, (read(raw, extra.copy(candidateId = "foreign")) as CandidateCodeReviewClass.Disputed).alternatives.size)
+        assertEquals(CandidateCodeReviewClass.Unreadable, read(raw.copy(proposedValue = "Code: ABC123\nCode: XY1223")))
+        assertEquals(CandidateCodeReviewClass.Unreadable, read(raw.copy(proposedValue = "Merchant\nCode: ABZ- 123")))
+        val letters = row("CODE", "ABC-DOO", strategy = "candidate_crop_deterministic")
+        assertTrue(read(raw.copy(proposedValue = "Merchant\nCode: ABC-DOO"), letters) is CandidateCodeReviewClass.Disputed)
+    }
+
+    @Test fun ownedFooterCanSuggestALongerNameButCannotReplaceTheStore() {
+        val store = row("STORE", "Nova").copy(ocrSpanIdsJson = """["a"]""")
+        fun review(footer: String) = CandidateFieldReviewPolicy.derive(listOf(
+            row("RAW_CROP_OCR", "Nova\nFlat 20% off\n$footer", strategy = "candidate_crop_deterministic")
+                .copy(ocrSpanIdsJson = """["a","b","c"]"""), store)).store
+        val words = row("RAW_CROP_OCR", "Nova\nFlat 20% off\nQ About Nova Leisure v", strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["a","b","c","d","e","f","g","h","i"]""")
+        assertEquals("Nova Leisure", CandidateFieldReviewPolicy.derive(listOf(words, store)).store.suggestion)
+        val check = review("Q About Nova Leisure v")
+        assertEquals("Nova Leisure", check.suggestion)
+        assertEquals(FieldReviewLabel.CHECK_THIS, check.label)
+        assertNull(check.prefill)
+        assertNull(review("About Nova Buy Now").suggestion)
+        assertNull(review("About Other Leisure").suggestion)
+    }
+
+    @Test fun clockSuggestionCannotPrefillAnExpiry() {
+        val raw = row("RAW_CROP_OCR", "Expires on 12 Jun, 2027, 11:59 PM", strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["clock"]""")
+        val hint = row("EXPIRY", "1812844740000", status = "REJECTED", strategy = "CROP_OCR_READING",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = """["clock"]""")
+        val field = CandidateFieldReviewPolicy.derive(listOf(raw, hint)).expiry
+        assertNull(field.prefill)
+        assertEquals("1812844740000", field.suggestion)
+        assertEquals(FieldReviewLabel.CHECK_THIS, field.label)
+    }
 }

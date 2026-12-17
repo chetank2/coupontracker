@@ -302,12 +302,14 @@ class CandidateCropExtractionService @Inject constructor(
             exactCropOwnedCode = exactCropOwnedCode
         )
         val offerArbitration = offerDecision.arbitration
+        val isolatedGrid = reviewGrid && reviewContext != null && boundaryValidated && !ownershipAmbiguous
         val expiryResolution = CandidateExpiryResolutionPolicy.resolve(
             cropOcr = cropOcr,
             parsedDate = parsedInfo.expiryDate,
             captureTimestamp = baseDate,
             timestampSource = timestampSource,
-            timestampConfidence = timestampConfidence
+            timestampConfidence = timestampConfidence,
+            isolatedReviewGrid = isolatedGrid
         )
         val deterministicInfo = parsedInfo.copy(
             storeName = storeArbitration.value.orEmpty(),
@@ -413,7 +415,8 @@ class CandidateCropExtractionService @Inject constructor(
                     parsedDate = alternateParsed.expiryDate,
                     captureTimestamp = baseDate,
                     timestampSource = timestampSource,
-                    timestampConfidence = timestampConfidence
+                    timestampConfidence = timestampConfidence,
+                    isolatedReviewGrid = isolatedGrid
                 )
                 visualVerification = visualStateVerifier.verify(
                     crop = bitmap,
@@ -566,6 +569,11 @@ class CandidateCropExtractionService @Inject constructor(
                 reason = "ISOLATED_BORDER_GLYPH"
             )
         }
+        val clockHint = if (reviewContext != null && !reviewGrid && boundaryValidated && !ownershipAmbiguous &&
+            finalExpiry.date != null && CandidateRepeatedSectionCounter.count(effectiveSpans, bitmap.width, bitmap.height) <= 1
+        ) {
+            actionExpiryHint(effectiveSpans, effectiveSpanRefs, listOf(info.storeName, finalOfferText), finalCode, finalExpiry.date)
+        } else null
         return CandidateCropReadyAnalysis(
             spans = effectiveSpans,
             cropOcr = effectiveCropOcr,
@@ -578,6 +586,8 @@ class CandidateCropExtractionService @Inject constructor(
             storeSupported = finalStoreSupported,
             offerText = finalOfferText,
             offerSupported = finalOfferSupported,
+            reviewDayBadge = isolatedGrid && roleExpiryResolution == null && finalExpiry.date != null &&
+                finalExpiry.relative && CandidateExpiryResolutionPolicy.dayBadge(effectiveCropOcr) != null,
             relativeExpiry = finalExpiry.relative,
             expirySupported = finalExpiry.date != null,
             expiryReviewReason = finalExpiry.reviewReason,
@@ -607,7 +617,7 @@ class CandidateCropExtractionService @Inject constructor(
             ocrEngineIdentity = effectiveOcrEngineIdentity,
             ocrAttempt = effectiveOcrAttempt,
             customVision = choice?.custom == true,
-            reviewReadings = if (reviewContext != null && boundaryValidated && !ownershipAmbiguous &&
+            reviewReadings = listOfNotNull(clockHint) + if (reviewContext != null && boundaryValidated && !ownershipAmbiguous &&
                 effectiveSpanRefs == spanRefs && boxedOcr.attempt.engines.any { it.engineIdentity == "MLKIT" }
             ) {
                 val currencyConflict = finalOfferProposals.any {
@@ -629,6 +639,18 @@ class CandidateCropExtractionService @Inject constructor(
         } catch (error: Throwable) {
             throw CandidateCropAttemptException(boxedOcr.attempt, error)
         }
+    }
+
+    // A date after an action cannot be accepted as owned. Keep the exact line for explicit review only.
+    internal fun actionExpiryHint(
+        spans: List<OcrTextSpan>, refs: List<CandidateOcrSpanRef>, anchors: List<String>, code: String?, date: Date
+    ): ReviewReading? {
+        if (spans.size != refs.size || CandidateFieldOwnershipPolicy.evaluate(spans, anchors, code, true).reason !=
+            "EXPIRY_CROSSES_ACTION_BOUNDARY") return null
+        val lines = BoundedOcrTextReconstructor.lines(spans)
+        if (CandidateExpiryResolutionPolicy.printedInstant(lines.joinToString("\n") { it.text }) != date) return null
+        val line = lines.singleOrNull { CandidateExpiryResolutionPolicy.ABSOLUTE_DATE.containsMatchIn(it.text) } ?: return null
+        return ReviewReading("EXPIRY", date.time.toString(), line.spanIndexes.map { refs[it].id })
     }
 
     // Reread only isolated price words and the exact code token. Never replace primary OCR evidence.
@@ -743,7 +765,8 @@ class CandidateCropExtractionService @Inject constructor(
                         CandidateExpiryResolutionPolicy.ABSOLUTE_DATE.containsMatchIn(line.text) ||
                             CandidateExpiryResolutionPolicy.RELATIVE_DAYS.containsMatchIn(line.text) ||
                             CandidateExpiryResolutionPolicy.RELATIVE_HOURS.containsMatchIn(line.text) ||
-                            CandidateExpiryResolutionPolicy.SHORT_DATE.containsMatchIn(line.text)
+                            CandidateExpiryResolutionPolicy.SHORT_DATE.containsMatchIn(line.text) ||
+                            CandidateExpiryResolutionPolicy.DAY_BADGE.matches(line.text.trim())
                     }
                     .flatMap { it.spanIndexes }
                     .distinct()
@@ -1005,7 +1028,8 @@ data class CandidateCropReadyAnalysis(
     val reviewReadings: List<ReviewReading> = emptyList(),
     val completeMeasuredFields: Boolean = false,
     val customVision: Boolean = false,
-    val reviewProjection: ReviewAnchorProjection? = null
+    val reviewProjection: ReviewAnchorProjection? = null,
+    val reviewDayBadge: Boolean = false
 ) : CandidateCropAnalysis
 
 /** Ephemeral inputs for an isolated Gallery review. Never an ownership verdict. */
@@ -1029,7 +1053,10 @@ internal fun CandidateCropReadyAnalysis.recheckOwnership(
     val values = listOf(info.storeName, offerText).filter { it.isNotBlank() }
     val supportedCode = code.takeIf { codeSupported }
     val projection = reviewProjection ?: return CandidateFieldOwnershipPolicy.evaluate(
-        spans, values, supportedCode, expirySupported
+        spans, values, supportedCode, expirySupported,
+        reviewDayBadge = reviewDayBadge && expirySupported && relativeExpiry &&
+            CandidateExpiryResolutionPolicy.dayBadge(cropOcr) ==
+            CandidateExpiryResolutionPolicy.dayBadge(BoundedOcrTextReconstructor.reconstruct(spans))
     )
     fun reject() = CandidateFieldOwnershipDecision(false, false, false, "STALE_REVIEW_ANCHORS")
     if (!initialGalleryReview || prefix != ocrSpanIdPrefix || width != projection.width || height != projection.height ||

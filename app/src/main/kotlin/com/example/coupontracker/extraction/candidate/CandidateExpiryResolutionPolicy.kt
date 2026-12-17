@@ -35,8 +35,15 @@ object CandidateExpiryResolutionPolicy {
         parsedDate: Date?,
         captureTimestamp: Date?,
         timestampSource: String,
-        timestampConfidence: Double
+        timestampConfidence: Double,
+        isolatedReviewGrid: Boolean = false
     ): CandidateExpiryResolution {
+        if (isolatedReviewGrid && parsedDate == null) {
+            dayBadge(cropOcr)?.let { amount ->
+                return relative(CandidateExpirySignals(CandidateExpirySignalState.RELATIVE_DAYS, 1, amount),
+                    captureTimestamp, timestampSource, timestampConfidence)
+            }
+        }
         val shortDate = SHORT_DATE.findAll(cropOcr).toList()
         if (shortDate.size == 1 && signals(cropOcr).count == 0) {
             val capture = captureTimestamp?.takeIf {
@@ -65,7 +72,7 @@ object CandidateExpiryResolutionPolicy {
                 reviewReason = "EXPIRY_SIGNALS_CONFLICT",
                 signalState = CandidateExpirySignalState.CONFLICTING
             )
-            CandidateExpirySignalState.ABSOLUTE_DATE -> return parsedDate?.let {
+            CandidateExpirySignalState.ABSOLUTE_DATE -> return withPrintedTime(cropOcr, parsedDate)?.let {
                 CandidateExpiryResolution(
                     date = it,
                     signalState = CandidateExpirySignalState.ABSOLUTE_DATE
@@ -77,6 +84,53 @@ object CandidateExpiryResolutionPolicy {
             CandidateExpirySignalState.RELATIVE_HOURS,
             CandidateExpirySignalState.RELATIVE_DAYS -> Unit
         }
+        return relative(signals, captureTimestamp, timestampSource, timestampConfidence)
+    }
+
+    // Keep the date parser's day. Only an attached labelled clock can refine its time.
+    private fun withPrintedTime(text: String, parsed: Date?): Date? {
+        if (parsed == null) return null
+        val row = text.lineSequence().singleOrNull { ABSOLUTE_DATE.containsMatchIn(it) } ?: return parsed
+        val suffix = row.substringAfter(ABSOLUTE_DATE.find(row)!!.value)
+        if (!CLOCK.containsMatchIn(suffix)) return parsed
+        if (!PRINTED_EXPIRY.containsMatchIn(row) || CLOCK.findAll(text).count() != 1) return null
+        val time = TIME_SUFFIX.matchEntire(suffix)?.groupValues ?: return null
+        val zone = ZoneId.systemDefault()
+        val date = parsed.toInstant().atZone(zone).toLocalDate()
+        val printed = ABSOLUTE_DATE.find(row)!!.value.replace(",", "")
+        val day = runCatching { LocalDate.parse(printed, SHORT_DATE_FORMAT) }.getOrNull()
+        if (date != day) return null
+        val hour = time[1].toInt() % 12 + if (time[3].equals("PM", true)) 12 else 0
+        val local = date.atTime(hour, time[2].toInt())
+        val offset = zone.rules.getValidOffsets(local).singleOrNull() ?: return null
+        return Date.from(local.toInstant(offset))
+    }
+
+    internal fun printedInstant(text: String): Date? {
+        if (signals(text).state != CandidateExpirySignalState.ABSOLUTE_DATE || !CLOCK.containsMatchIn(text)) return null
+        val line = text.lineSequence().singleOrNull { PRINTED_EXPIRY.containsMatchIn(it) } ?: return null
+        val literal = ABSOLUTE_DATE.find(line)?.value ?: return null
+        if (!TIME_SUFFIX.matches(line.substringAfter(literal))) return null
+        val date = runCatching { LocalDate.parse(literal.replace(",", ""), SHORT_DATE_FORMAT) }.getOrNull() ?: return null
+        return withPrintedTime(text, Date.from(date.atStartOfDay(ZoneId.systemDefault()).toInstant()))
+    }
+
+    private val CLOCK = Regex("""\d+:\d+""")
+    private val TIME_SUFFIX = Regex("""(?i)[,\s]+(?:at\s+)?(0?[1-9]|1[0-2]):([0-5]\d)\s*(AM|PM)\s*""")
+    internal fun dayBadge(text: String): Int? {
+        val header = DAY_BADGE.matchEntire(text.substringBefore('\n').trim()) ?: return null
+        if (signals(text).count != 0 || SHORT_DATE.containsMatchIn(text) || OTHER_EXPIRY.containsMatchIn(text) ||
+            COMPACT_DURATION.findAll(text).count() != 1) return null
+        return header.groupValues[1].toInt()
+    }
+
+    internal val DAY_BADGE = Regex("""(?:\d\s+)?([1-9]\d?)d""")
+    private val COMPACT_DURATION = Regex("""(?i)\b\d+[dhm]\b""")
+    private val OTHER_EXPIRY = Regex("""(?i)\b(?:expires?|expiry|valid|days?|hours?|months?)\b""")
+
+    private fun relative(
+        signals: CandidateExpirySignals, captureTimestamp: Date?, timestampSource: String, timestampConfidence: Double
+    ): CandidateExpiryResolution {
         val amount = signals.relativeAmount
         if (amount == null || amount <= 0) {
             return CandidateExpiryResolution(

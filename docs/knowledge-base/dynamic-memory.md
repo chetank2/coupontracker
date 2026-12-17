@@ -9160,3 +9160,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added. Brand dimensions and artwork roles now own geometry, with shared gutters, wrapping controls, button and chip reuse. The source guard checks literal styles, repeated controls and unused new roles. The Compose audit pins the content gutter, target, ticket stub and offer typography.
 - Evidence. Java 17 debug unit tests recorded 1686 tests, 7 skipped, zero failed. Both debug APK builds, the guard over 61 Compose files, candidate invariants and whitespace checks passed locally.
 - Remaining prevention gap. The scanner is lexical. It cannot prove visual consistency or understand every Kotlin expression. Independent rendered checks of narrow layouts, large text and both themes are still needed. Legacy XML and platform views are outside this revision. No extraction or save behavior changed.
+
+## 2026-12-17 · Review fidelity and sibling replay
+
+- Incident. The 23 development images included missing code options, a shortened store, midnight replacing a printed time and a no-code pair sharing one saved ID.
+- First loss. Expiry resolution kept only a calendar day. Field review discarded labelled tokens and ignored merchant footers. Reviewed readback expected an empty date even after a sibling already supplied one.
+- Root cause. OCR evidence can be line-based or token-based. The old checks assumed one format and treated the incoming review as the entire final record.
+- Why missed. Date-only and single-candidate checks could pass while losing clock precision or rejecting a richer existing record.
+- Prevention added. Bind a labelled clock to the parsed local day. Gate compact day headers on trusted review grids and reliable capture. Require explicit selection for an action-separated time, a longer merchant caption or disputed OCR alternatives. Reuse a richer exact reviewed sibling in the same revision and reject conflicting dates transactionally.
+- Evidence. 109 focused tests passed. Java 17 full host suite ran 1,709 tests with seven skipped and no failures. Both debug assemblies, candidate invariants, Compose spacing and whitespace checks passed locally.
+- Remaining prevention gap. Local coverage only. Verify real OCR segmentation, the time choice, review ordering and saved IDs on the original phone screenshots. Ambiguous glyphs still require review. Reject partial surfaces and leave automatic saves gated.
