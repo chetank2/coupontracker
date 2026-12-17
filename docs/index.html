@@ -41,7 +41,7 @@
               <a class="button" aria-disabled="true">Coming soon on Indus Appstore</a>
               <div class="scan" aria-hidden="true" hidden></div>
             </div>
-            <a class="button ghost" href="#walkthrough">See how it works <span aria-hidden="true">↓</span></a>
+            <a class="walkthrough-link" href="#walkthrough">See how it works</a>
           </div>
         </div>
         <div class="product" aria-hidden="true">
@@ -131,6 +131,20 @@
         <article><h2>Ready for checkout.</h2><p>Save the coupon to your Vault. Search by store, open the offer and copy the code. Once you’ve redeemed it, mark it used.</p></article>
       </div>
     </section>
+    <section class="developers" id="developers" aria-labelledby="developers-title">
+      <h2 id="developers-title">For developers</h2>
+      <p>Two coupons share a screenshot. On the first coupon, one reader sees ₹500 and another sees ₹300. How does Coupon Tracker decide what to save?</p>
+      <dl>
+        <dt>Separate the coupons</dt>
+        <dd>The Android app looks for individual coupons in the screenshot. It reads each region separately so a code from one offer stays with that offer.</dd>
+        <dt>Check the evidence</dt>
+        <dd>ML Kit and Tesseract read text on the device. Rules check the store, offer, expiry and redeem code against the text and its position within each coupon.</dd>
+        <dt>Ask the AI harness</dt>
+        <dd>When readings disagree, the harness can ask an optional model such as Gemma Vision to read the offer again. It checks the suggestion against the coupon. If the amount is still unclear, you choose the correct value in review.</dd>
+        <dt>Save on the device</dt>
+        <dd>The review screen uses Kotlin and Jetpack Compose to show the original image alongside editable fields. Room stores saved coupons locally. You can review and save without installing a model.</dd>
+      </dl>
+    </section>
     <section class="changelog" id="changelog">
       <h2 id="history">Changelog</h2>
       <p>Milestones in the Android app, on-device models and training tools.</p>
@@ -183,7 +197,7 @@
   <footer>
     <div class="brand"><img src="./coupon-launcher.png" alt="">Coupon Tracker</div>
     <div><strong>Support and privacy</strong><br>Developer and Grievance Officer<br>Chetan K / chetank2<br><a href="mailto:mymailchetan25@gmail.com">mymailchetan25@gmail.com</a></div>
-    <nav aria-label="Resources"><a href="#changelog">Changelog</a><a href="https://chetank2.github.io/coupontracker/">Coupon Tracker website</a><a href="https://github.com/chetank2/coupontracker/issues">GitHub issues</a><a href="./privacy.html">Privacy Policy</a><a href="#top">Back to top ↑</a></nav>
+    <nav aria-label="Resources"><a href="#changelog">Changelog</a><a href="#developers">For developers</a><a href="https://github.com/chetank2/coupontracker/issues">GitHub issues</a><a href="./privacy.html">Privacy Policy</a><a href="#top">Back to top ↑</a></nav>
     <nav aria-label="Developer profiles">
       <a href="https://x.com/kchetank19">X</a>
       <a href="https://linkedin.com/in/chetan-kumar25/">LinkedIn</a>

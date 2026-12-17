@@ -25,3 +25,9 @@ For a verified listing, use the same link for direct navigation and desktop QR g
 The two GitHub releases alone omitted the documented app, model and training milestones. Restore the fourteen dated entries from docs/index.html at 1e3c5ea908d9a20545d93a6107fa56b59e8815a3, newest first. Preserve both December 13 entries and all 26 source references. These are historical milestones and do not establish the current Android version.
 
 Keep three entries visible, with eleven in a native Show more disclosure that can be closed using Show less. Keep the old #history and current #changelog destinations and all-releases link. Check source parity, published commit ancestry, public releases, keyboard use and mobile wrapping. Start from a43176612d229b307ddf398aed55c26c07aa121c. Keep previous publication and rollback gates.
+
+## Revision 5 · For developers
+
+Starting at 1dbfbb7a775eb36406b0893bfcaa6562bbcf428e, explain the Android implementation to developers using one disputed amount. Follow the local app at 4ff8f4f2f, including CropOcr, CouponFieldHarness, HybridCandidateAdapter and CouponDatabase. Distinguish optional AI suggestions from evidence checks and user review. Keep the explanation visible without scripts before the changelog. Replace the footer self-link with a direct link to this section and make the walkthrough a text link without an arrow.
+
+Verify keyboard navigation, desktop and narrow screens, motion preferences, release history disclosure, privacy and store state. Keep previous publication and rollback gates. The Android app stays unchanged by this website update.
