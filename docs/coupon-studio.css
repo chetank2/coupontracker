@@ -30,7 +30,7 @@ p { font-size: clamp(17px, 1.43vw, 22px); line-height: 1.5; color: #49463e; lett
 .button[href]:hover { background: #403828 }
 .walkthrough-link { display: inline-flex; align-items: center; min-height: 44px; padding-inline: .5em; font-weight: 600 }
 .walkthrough-link:hover { text-decoration-thickness: 2px }
-.store { position: relative; max-width: 100% }
+.store { position: relative; width: fit-content; max-width: 100%; margin-top: 12px; font-size: 14px; line-height: 1.5; color: #504d46 }
 .scan { position: absolute; bottom: 100%; left: 50%; transform: translateX(-50%); padding-bottom: .65em; z-index: 3 }
 .scan svg { display: block; background: white; width: 188px; height: 188px; border-radius: .8em; box-shadow: 0 8px 36px #18171433 }
 @media (hover: none), (max-width: 760px), (max-height: 520px) {
@@ -182,6 +182,7 @@ nav { display: grid; gap: .25em }
   .intro .brand { justify-content: center; font-size: 18px }
   h1 { font-size: min(12.4vw, 76px) }
   .intro p { margin: auto; max-width: 21em }
+  .store { margin-inline: auto }
   .actions { margin-top: 1.5em; justify-content: center }
   .product { --unit: min(3.6vw, 14px) }
   .studio::after { top: 86% }

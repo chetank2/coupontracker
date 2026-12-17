@@ -43,3 +43,9 @@ From e08d64ec984ea3a37195355b36d677bd548c2e33, offer the signed v1.1.30 universa
 Explain why local processing avoids uploading screenshots to a hosted model and paying per request. Include device costs, optional review assistance and the limits of small models. Add the expiry fix to the three visible milestones and preserve all earlier entries.
 
 Before publishing, compare both public downloads with the original APK digest 782baad5a5e539e534d74442769b78de92b5be0a8fc6b64b1bde75215563efbb. Check mobile wrapping, keyboard access, script-free download, disclosure, walkthrough and privacy links. Withhold broken links. Previous approval and scoped rollback rules apply.
+
+## Revision 8 · Release verification links
+
+From 3a14ac8162b9aa3d5e9d91db89230f469742908a, keep the APK and walkthrough as the hero actions. A second row made a pending store listing look actionable. Show “Coming soon on PhonePe Appstore” as a small note, centered on mobile, with no destination until a verified listing exists. Keep the hidden QR container.
+
+Pair GitHub Release and SHA-256 checksum in the visible v1.1.30 entry so visitors can verify the file from its release context. Preserve all destinations and earlier milestones. Check fragments, mobile wrapping, keyboard access, hidden QR and script-free downloads. Prior publication and rollback gates apply.
