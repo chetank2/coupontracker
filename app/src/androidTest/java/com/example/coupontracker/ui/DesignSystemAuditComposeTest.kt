@@ -1,5 +1,11 @@
 package com.example.coupontracker.ui
 
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.foundation.layout.size
+import com.example.coupontracker.ui.screen.SmartCaptureGuide
+import com.example.coupontracker.ui.viewmodel.CaptureMode
 import android.app.Activity
 import android.graphics.Bitmap
 import android.net.Uri
@@ -198,6 +204,51 @@ class DesignSystemAuditComposeTest {
             save("$theme-dashboard", fixture())
             assertInk("81%", palette.Success)
             assertInk("80%", palette.Warning)
+        }
+    }
+
+    @Test
+    fun cameraGuideShowsForegroundAndBacking() {
+        var night by mutableStateOf(false)
+        var mode by mutableStateOf<CaptureMode?>(null)
+        compose.setContent {
+            CouponTrackerTheme(darkTheme = night) {
+                Box(Modifier.size(314.dp).testTag("fixture").drawBehind {
+                    drawRect(Color.White)
+                    val half = size.width / 2
+                    drawRect(Color.Black, Offset(half, 0f), Size(half, size.height))
+                }) {
+                    SmartCaptureGuide(mode)
+                }
+            }
+        }
+        for (dark in listOf(false, true)) {
+            val palette = if (dark) BrandColors.Dark else BrandColors.Light
+            val theme = if (dark) "dark" else "light"
+            compose.runOnIdle { night = dark; mode = null }
+            val background = fixture()
+            compose.runOnIdle { mode = CaptureMode.MANUAL }
+            assertTrue("No guide on manual entry", background.sameAs(fixture()))
+            for ((capture, ink) in listOf(
+                CaptureMode.SINGLE_COUPON to palette.Accent,
+                CaptureMode.MULTIPLE_COUPONS to palette.Warning,
+                CaptureMode.QR_CODE to palette.Success,
+            )) {
+                compose.runOnIdle { mode = capture }
+                val image = fixture()
+                save("$theme-guide-${capture.name.lowercase()}", image)
+                val padding = with(compose.density) { 32.dp.roundToPx() }
+                val side = minOf(image.height - 2 * padding, with(compose.density) { 250.dp.roundToPx() })
+                val top = (image.height - side + 1) / 2
+                val foreground = top + with(compose.density) { 1.dp.roundToPx() }
+                val backing = top + with(compose.density) { 3.dp.roundToPx() }
+                for (x in listOf(image.width / 3, 2 * image.width / 3)) {
+                    assertEquals("$theme $capture ink", ink.toArgb(), image.getPixel(x, foreground))
+                    assertEquals("$theme $capture backing", palette.Surface.toArgb(), image.getPixel(x, backing))
+                    val center = image.height / 2
+                    assertEquals("Uncovered center", background.getPixel(x, center), image.getPixel(x, center))
+                }
+            }
         }
     }
 

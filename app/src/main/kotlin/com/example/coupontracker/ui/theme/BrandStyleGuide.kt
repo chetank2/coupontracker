@@ -1,5 +1,16 @@
 package com.example.coupontracker.ui.theme
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.unit.IntSize
 import android.os.Build
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
@@ -345,6 +356,9 @@ object BrandAnimationDuration {
     const val Medium   = 280
     const val Slow     = 420
     const val VerySlow = 600
+    const val Hint = 500
+    const val CouponPulse = 1_200
+    const val ExtractionSweep = 1_536
 }
 
 object BrandEasing {
@@ -363,3 +377,34 @@ object BrandSpring {
         stiffness = Spring.StiffnessLow,
     )
 }
+
+
+/** Shared animation specs. Screens still own when each transition runs. */
+internal object BrandMotion {
+    const val ImageCrossfade = true
+    val ContentSize = spring<IntSize>(stiffness = Spring.StiffnessMediumLow)
+    val FadeIn = fadeIn()
+    val FadeOut = fadeOut()
+    val Expand = FadeIn + expandVertically()
+    val Collapse = FadeOut + shrinkVertically()
+    val HintScrim = tween<Float>(BrandAnimationDuration.Hint)
+    val HintEnter = fadeIn(HintScrim) + slideInVertically(spring(stiffness = Spring.StiffnessLow))
+    val HintExit = fadeOut(HintScrim) + slideOutVertically(tween(BrandAnimationDuration.Hint))
+    val HintPulse = spring<Float>(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessLow,
+    )
+    val CouponPulse = infiniteRepeatable(
+        animation = tween<Float>(BrandAnimationDuration.CouponPulse),
+        repeatMode = RepeatMode.Reverse,
+    )
+    val ExtractionSweep = infiniteRepeatable(
+        animation = tween<Float>(BrandAnimationDuration.ExtractionSweep, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart,
+    )
+}
+
+/** Presentation only. No contribution to review eligibility or extraction scoring. */
+internal fun BrandColors.Palette.rateInk(rate: Float) = if (rate > 0.8f) Success else Warning
+
+internal fun BrandColors.Palette.trendInk(change: Float) = if (change > 0f) Success else Error

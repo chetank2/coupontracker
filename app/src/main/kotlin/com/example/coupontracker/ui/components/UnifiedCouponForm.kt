@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.theme.brandClickable
 import com.example.coupontracker.ui.theme.brandFocus
@@ -382,7 +383,7 @@ private fun CouponFormImage(uri: Uri) {
         shape = BrandShapes.CardShapeSmall,
     ) {
         AsyncImage(
-            model = ImageRequest.Builder(LocalContext.current).data(uri).crossfade(true).build(),
+            model = ImageRequest.Builder(LocalContext.current).data(uri).crossfade(BrandMotion.ImageCrossfade).build(),
             contentDescription = "Coupon Image",
             contentScale = ContentScale.Crop,
             modifier = Modifier.fillMaxSize(),

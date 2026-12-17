@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandMotion
+import com.example.coupontracker.ui.theme.LocalBrandPalette
+import com.example.coupontracker.ui.theme.rateInk
+import com.example.coupontracker.ui.theme.trendInk
 import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandOpacity
@@ -150,8 +154,7 @@ internal fun SystemOverviewCards(systemPerformance: SystemPerformance) {
             title = "Success Rate",
             value = "${(systemPerformance.overallSuccessRate * 100).toInt()}%",
             icon = Icons.Default.CheckCircle,
-            color = if (systemPerformance.overallSuccessRate > 0.8f) 
-                BrandColors.Success else BrandColors.Warning,
+            color = LocalBrandPalette.current.rateInk(systemPerformance.overallSuccessRate),
             modifier = Modifier.weight(1f)
         )
 
@@ -216,8 +219,7 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
                     label = "Improvement",
                     value = "${(learningProgress.improvementRate * 100).toInt()}%",
                     icon = Icons.Default.TrendingUp,
-                    color = if (learningProgress.improvementRate > 0) 
-                        BrandColors.Success else BrandColors.Error
+                    color = LocalBrandPalette.current.trendInk(learningProgress.improvementRate)
                 )
             }
         }
@@ -279,7 +281,7 @@ private fun MethodPerformanceCard(
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(),
+            .animateContentSize(BrandMotion.ContentSize),
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) 
                 MaterialTheme.colorScheme.primaryContainer 
@@ -314,8 +316,7 @@ private fun MethodPerformanceCard(
                         text = "${(performance.successRate * 100).toInt()}%",
                         style = MaterialTheme.typography.titleLarge,
                         fontWeight = BrandType.Emphasis,
-                        color = if (performance.successRate > 0.8f) 
-                            BrandColors.Success else BrandColors.Warning
+                        color = LocalBrandPalette.current.rateInk(performance.successRate)
                     )
                     
                     Spacer(modifier = Modifier.width(BrandSpacing.Inline))
@@ -591,7 +592,7 @@ private fun FieldAccuracyBar(
         LinearProgressIndicator(
             progress = accuracy,
             modifier = Modifier.fillMaxWidth(),
-            color = if (accuracy > 0.8f) BrandColors.Success else BrandColors.Warning
+            color = LocalBrandPalette.current.rateInk(accuracy)
         )
         
         Spacer(modifier = Modifier.height(BrandSpacing.Inline))

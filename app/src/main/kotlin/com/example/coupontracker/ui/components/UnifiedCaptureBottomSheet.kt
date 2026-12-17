@@ -1,13 +1,9 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -116,8 +112,8 @@ fun UnifiedCaptureBottomSheet(
             // Quick options (shown after first tap)
             AnimatedVisibility(
                 visible = showQuickOptions,
-                enter = fadeIn() + expandVertically(),
-                exit = fadeOut() + shrinkVertically()
+                enter = BrandMotion.Expand,
+                exit = BrandMotion.Collapse
             ) {
                 BrandCard(
                     modifier = Modifier

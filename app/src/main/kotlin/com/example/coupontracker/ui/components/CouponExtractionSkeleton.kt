@@ -1,12 +1,10 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.theme.BrandOpacity
 import com.example.coupontracker.ui.theme.SkeletonGeometry
-import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.BoxScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.runtime.Composable
@@ -40,7 +38,7 @@ internal fun rememberExtractionPhase(active: Boolean): State<Float>? {
     return rememberInfiniteTransition(label = "Extracting coupon").animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(SkeletonGeometry.SweepMillis, easing = LinearEasing)),
+        animationSpec = BrandMotion.ExtractionSweep,
         label = "Field highlight",
     )
 }

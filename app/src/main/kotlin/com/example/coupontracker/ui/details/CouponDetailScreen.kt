@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.details
 
+import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.components.BrandMenuItem
 import com.example.coupontracker.ui.theme.BrandType
 import com.example.coupontracker.ui.theme.brandClickable
@@ -848,7 +849,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
     BrandCard(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(),
+            .animateContentSize(BrandMotion.ContentSize),
         shape = BrandShapes.CardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -919,7 +920,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                 }
             }
 
-            AnimatedVisibility(visible = expanded) {
+            AnimatedVisibility(visible = expanded, enter = BrandMotion.Expand, exit = BrandMotion.Collapse) {
                 Column(
                     modifier = Modifier.fillMaxWidth()
                 ) {

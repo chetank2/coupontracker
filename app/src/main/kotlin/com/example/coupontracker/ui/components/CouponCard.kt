@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.theme.BrandLayout
 import com.example.coupontracker.ui.theme.SkeletonGeometry
 import com.example.coupontracker.ui.theme.brandFocus
@@ -10,12 +11,9 @@ import com.example.coupontracker.ui.theme.BrandOpacity
 import com.example.coupontracker.ui.theme.MediaOverlay
 import com.example.coupontracker.ui.theme.PreviewSwatches
 import android.content.res.Configuration
-import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
@@ -283,10 +281,7 @@ private fun CouponCardSkeleton(headerAction: (@Composable () -> Unit)?) {
     val alpha by transition.animateFloat(
         initialValue = SkeletonGeometry.PulseFloor,
         targetValue = SkeletonGeometry.PulseCeiling,
-        animationSpec = infiniteRepeatable(
-            animation = tween(SkeletonGeometry.PulseMillis),
-            repeatMode = RepeatMode.Reverse,
-        ),
+        animationSpec = BrandMotion.CouponPulse,
         label = "coupon-skeleton-alpha",
     )
     Column(

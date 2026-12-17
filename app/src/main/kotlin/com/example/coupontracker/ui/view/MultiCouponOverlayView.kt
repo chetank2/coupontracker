@@ -7,7 +7,6 @@ import com.example.coupontracker.R
 import android.graphics.Paint
 import android.graphics.RectF
 import android.util.AttributeSet
-import android.util.TypedValue
 import android.view.View
 import java.util.EnumSet
 import java.util.LinkedHashSet
@@ -49,11 +48,7 @@ class MultiCouponOverlayView @JvmOverloads constructor(
         strokeWidth = resources.getDimension(R.dimen.stroke_active)
     }
 
-    private val minimumSelectionSizePx = TypedValue.applyDimension(
-        TypedValue.COMPLEX_UNIT_DIP,
-        48f,
-        resources.displayMetrics,
-    )
+    private val minimumSelectionSizePx = resources.getDimension(R.dimen.touch_target)
 
     private var activeResizeEdges: EnumSet<ResizeEdge> = EnumSet.noneOf(ResizeEdge::class.java)
     private var activeCouponId: String? = null

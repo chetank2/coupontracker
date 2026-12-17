@@ -110,10 +110,8 @@ internal object PreviewSwatches {
 internal object SkeletonGeometry {
     const val PulseFloor = 0.32f
     const val PulseCeiling = 0.72f
-    const val PulseMillis = 1_200
     const val ValueWidth = 0.56f
     const val CodeWidth = 0.38f
-    const val SweepMillis = 1536
     const val CodeStart = 0.28f
     const val CodeEnd = 0.72f
     const val BrandEnd = 0.38f

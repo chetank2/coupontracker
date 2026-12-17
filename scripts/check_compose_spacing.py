@@ -19,6 +19,30 @@ FIXED = re.compile(
     r"|\b(?:tween|rotate|aspectRatio|fillMaxHeight|fillMaxWidth|Stroke)\s*\(\s*(?:width\s*=\s*)?-?\d+(?:[._]\d+)*[fF]?(?![\w.]|\s*\*)"
     r"|\bandroid\.R\.color\."
 )
+# A default spec in a screen is just as local as a fixed duration. Keep timing,
+# curves, repetition and layering at the same boundary as the rest of the theme.
+MOTION = re.compile(
+    r"\b(?:spring|tween|infiniteRepeatable|repeatable|keyframes|snap|fadeIn|fadeOut|"
+    r"(?:expand|shrink)(?:In|Out|Vertically|Horizontally)|slide(?:In|Out)(?:Vertically|Horizontally)?|scaleIn|scaleOut|CubicBezierEasing)"
+    r"\s*(?:<[^>]+>)?\s*[(\{]"
+    r"|\b(?:RepeatMode|Spring)\s*\.|\b(?:Linear|FastOutSlowIn|FastOutLinearIn|LinearOutSlowIn)Easing\b"
+    r"|\b(?:crossfade|animateContentSize)\s*\((?!\s*(?:animationSpec\s*=\s*)?BrandMotion\.)"
+    r"|\b(?:zIndex\s*\(\s*(?:zIndex\s*=\s*)?|fontScale\s*[<>]=?\s*)[-+]?[\d.]"
+    r"|\boffset[XY]\s*=\s*[-+]?(?:[1-9]|0\.\d*[1-9])"
+    r"|\bIntOffset\s*\(\s*(?:(?:[xy]\s*=\s*)?-?[1-9]|(?:x\s*=\s*)?0\s*,\s*(?:y\s*=\s*)?-?[1-9])"
+)
+PRESENTATION = re.compile(
+    r"\bcolor\s*=\s*if\s*\(\s*[\w.]+\s*[<>]=?\s*\d"
+    r"|\bscale\s*=\s*(?:\d|\(\s*scale\s*\*\s*\d)"
+    r"|\bscale\s*=\s*[^;\n]*\.coerceIn\(\s*\d"
+)
+DIMENSION = re.compile(
+    r"\b(?:TypedValue\s*\.\s*)?applyDimension\s*\(\s*(?:[\w.]+\s*\.\s*)?COMPLEX_UNIT_(?:DIP|SP)\b"
+    r"|\b(?:scaledDensity|density)\s*\*\s*\d|\b\d+(?:\.\d+)?f?\s*\*\s*(?:\w+\.)*(?:density|scaledDensity)\b"
+)
+ANIMATE = re.compile(r"\b(?:animate(?:Float|Int|Dp|Color)(?:AsState)?|animateValueAsState)\s*\(")
+DELAY = re.compile(r"\bdelay\s*\(\s*(?:timeMillis\s*=\s*)?([\d_]+)[lL]?\s*\)")
+VISIBILITY = re.compile(r"\bAnimatedVisibility\s*\(")
 SHARED = "components/BrandControls.kt"
 OWNERS = {
     "FlowRow": "components/BrandLayout.kt",
@@ -58,8 +82,42 @@ def code(text):
     return text
 
 
+def call_args(text, start):
+    # The target may contain an if-condition or a nested call before the spec.
+    depth = 1
+    for i in range(start, len(text)):
+        if text[i] == "(":
+            depth += 1
+        elif text[i] == ")":
+            depth -= 1
+            if depth == 0:
+                return text[start:i]
+    return text[start:]
+
+
 def violations(path, text):
     yield from FIXED.finditer(text)
+    yield from DIMENSION.finditer(text)
+    yield from PRESENTATION.finditer(text)
+    yield from MOTION.finditer(text)
+    for match in ANIMATE.finditer(text):
+        args = call_args(text, match.end())
+        if not re.search(r"\b(?:animationSpec|transitionSpec)\s*=\s*\{?\s*Brand(?:Motion|Spring)\.", args):
+            yield match
+    for match in VISIBILITY.finditer(text):
+        args = call_args(text, match.end())
+        if not all(re.search(rf"\b{arg}\s*=\s*BrandMotion\.", args) for arg in ("enter", "exit")):
+            yield match
+    # Delayed navigation and clearing a ViewModel status are outside the renderer.
+    for match in DELAY.finditer(text):
+        tail = text[match.end():]
+        if path == "screen/ScannerScreen.kt" and match[1] in ("1500", "2000"):
+            if re.match(r"\s*navController\.popBackStack\(\)", tail):
+                continue
+        if path == "viewmodel/ExtractionDashboardViewModel.kt" and match[1] in ("3000", "5000"):
+            if re.match(r"\s*_uiState\.value = _uiState\.value\.copy\(optimizationStatus = null\)", tail):
+                continue
+        yield match
     native = set()
     for match in CONTROLS.finditer(text):
         control = match[1]
@@ -115,8 +173,10 @@ def resource_errors(style):
         if dims.get("spacing_" + name) != "@dimen/spacing_" + alias:
             yield f"Alias spacing_{name} to spacing_{alias}"
     dimensions = (UI / "theme/BrandDimensions.kt").read_text()
-    for name, field in dict(button_height="PrimaryAction", ticket_radius="CardRadius").items():
-        if not re.search(rf"val {field} = {dims[name][:-2]}\.dp\b", dimensions):
+    for name, field in dict(button_height="PrimaryAction", ticket_radius="CardRadius",
+                            touch_target="TouchTarget").items():
+        size = re.fullmatch(r"(\d+)dp", dims.get(name, ""))
+        if not size or not re.search(rf"val {field} = {size[1]}\.dp\b", dimensions):
             yield f"{name} must match BrandDimensions.{field}"
 
 
@@ -134,6 +194,18 @@ def self_test():
         "Color.parseColor(\"#abc\")", "android.R.color.white", "Color.WHITE",
         "fontWeight = FontWeight.Medium", "Modifier.rotate(-18f)", "tween(1_500)",
         "Stroke(width = 4f)", "heightFraction = 0.6f", "Modifier.fillMaxWidth(0.3f)",
+        "TypedValue.applyDimension(\nTypedValue.COMPLEX_UNIT_DIP, 48f, resources.displayMetrics)",
+        "applyDimension(COMPLEX_UNIT_SP, 12f, metrics)", "48f * resources.displayMetrics.density",
+        "metrics.density * 48", "Modifier.zIndex(10f)", "offsetY = -100", "IntOffset(0, -100)",
+        "IntOffset(x = 0, y = -100)", "Modifier.zIndex(0.5f)", "animateFloatAsState(value)",
+        "animateFloat(initialValue = 0f, targetValue = 1f)",
+        "scale = (scale * 1.2f).coerceIn(1f, 5f)", "scale = 2.5f",
+        "color = if (accuracy > 0.8f) palette.Success else palette.Warning",
+        "fontScale <= 1.2f", "delay(800)", "delay(timeMillis = 5_000L)",
+        "spring<Float>(stiffness = Spring.StiffnessLow)", "infiniteRepeatable(spec)",
+        "easing = LinearEasing", "repeatMode = RepeatMode.Reverse",
+        "Modifier.animateContentSize()", "AnimatedVisibility(visible = expanded) { Text(label) }",
+        "fadeIn()", "slideOutVertically()", "builder.crossfade(true)",
         *(name + "(" for name in [*OWNERS, *NATIVE]),
     ):
         assert list(violations("screen.kt", code(snippet))), snippet
@@ -143,9 +215,23 @@ def self_test():
         Modifier.padding(insets).height(size.toDp()).width(geometry.dp)
         Text(label, color = MaterialTheme.colorScheme.primary)
         Modifier.padding(BrandSpacing.Inline)
+        resources.getDimension(R.dimen.touch_target)
+        IntOffset(0, CaptureHints.ModeOffsetPx)
+        delay(CaptureHints.PulseMillis)
+        animateFloatAsState(targetValue = if (pressed) scale else 1f, animationSpec = BrandSpring.Press)
+        transition.animateFloat(transitionSpec = { BrandMotion.HintPulse })
+        AnimatedVisibility(visible = expanded, enter = BrandMotion.Expand, exit = BrandMotion.Collapse)
+        builder.crossfade(BrandMotion.ImageCrossfade)
+        Modifier.animateContentSize(BrandMotion.ContentSize)
         BrandAction(onClick = save) { Text(label) }
         Stroke(width = 2 * BrandInteraction.FocusWidth.toPx())'''
     assert not list(violations("screen.kt", code(good)))
+    scanner = "screen/ScannerScreen.kt"
+    assert not list(violations(scanner, "delay(1500)\nnavController.popBackStack()"))
+    assert list(violations(scanner, "delay(1500)\nshowTooltip()"))
+    assert list(violations(scanner, "delay(800)\nnavController.popBackStack()"))
+    assert list(violations("other.kt", "delay(1500)\nnavController.popBackStack()"))
+    assert list(violations("viewmodel/ExtractionDashboardViewModel.kt", "delay(3000)\nshowTooltip()"))
     assert not list(violations(OWNERS["FlowRow"], "FlowRow("))
     assert not list(violations(SHARED, "Button("))
     assert list(violations("components/VaultTicket.kt", "Modifier.clickable(onClick = save)"))

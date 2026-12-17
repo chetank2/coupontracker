@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.components.BrandShutter
 import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.material3.IconButtonDefaults
@@ -275,7 +276,7 @@ fun ScannerScreen(
                                         AsyncImage(
                                             model = ImageRequest.Builder(context)
                                                 .data(uri)
-                                                .crossfade(true)
+                                                .crossfade(BrandMotion.ImageCrossfade)
                                                 .build(),
                                             contentDescription = "Captured image",
                                             contentScale = ContentScale.Crop,

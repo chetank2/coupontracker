@@ -889,7 +889,7 @@ internal fun VaultHeader(
                 )
             } else {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
-                    if (LocalDensity.current.fontScale <= 1.2f) {
+                    if (LocalDensity.current.fontScale <= BrandLayout.LogoMaxFontScale) {
                         Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(BrandDimensions.BrandMark).clip(BrandShapes.PillShape))
                     }
                     Text(stringResource(R.string.ticket_wallet_vault), style = title)

@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.theme.LocalBrandPalette
 import com.example.coupontracker.ui.theme.brandClickable
 import com.example.coupontracker.ui.theme.BrandDimensions
@@ -393,7 +394,7 @@ fun EnhancedCouponCard(
                     AsyncImage(
                         model = ImageRequest.Builder(context)
                             .data(imageUri)
-                            .crossfade(true)
+                            .crossfade(BrandMotion.ImageCrossfade)
                             .build(),
                         contentDescription = "Coupon Image",
                         contentScale = ContentScale.Crop,

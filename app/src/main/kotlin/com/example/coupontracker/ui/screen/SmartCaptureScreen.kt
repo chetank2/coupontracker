@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.CaptureHints
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandStroke
 import androidx.activity.compose.BackHandler
@@ -84,7 +85,7 @@ fun SmartCaptureScreen(
     // Show mode tooltip after capture tooltip is dismissed
     LaunchedEffect(showCaptureTooltip) {
         if (!showCaptureTooltip) {
-            delay(1000)
+            delay(CaptureHints.ModeDelayMillis)
             showModeTooltip = sharedPreferences.getBoolean("show_mode_tooltip", true)
         }
     }
@@ -164,7 +165,7 @@ fun SmartCaptureScreen(
                         visible = true,
                         message = "You can also switch between different capture modes using these quick access buttons.",
                         targetAlignment = Alignment.BottomCenter,
-                        offsetY = -100,
+                        offsetY = CaptureHints.ModeOffsetPx,
                         onDismiss = {
                             showModeTooltip = false
                             sharedPreferences.edit().putBoolean("show_mode_tooltip", false).apply()
@@ -252,32 +253,30 @@ fun SmartCaptureScreen(
                     )
                 }
 
-                // Detection overlay
-                if (uiState.detectedMode != null && uiState.detectedMode != CaptureMode.MANUAL) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(BrandSpacing.Major),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(BrandDimensions.ScanFrame)
-                                .border(
-                                    width = BrandStroke.Selected,
-                                    color = when (uiState.detectedMode) {
-                                        CaptureMode.QR_CODE -> BrandColors.Success
-                                        CaptureMode.MULTIPLE_COUPONS -> BrandColors.Warning
-                                        else -> MaterialTheme.colorScheme.primary
-                                    },
-                                    shape = BrandShapes.CardShape
-                                )
-                                .border(BrandDimensions.GuideStroke, BrandColors.Surface, BrandShapes.CardShape)
-                        )
-                    }
-                }
+                SmartCaptureGuide(uiState.detectedMode)
             }
         }
+    }
+}
+
+@Composable
+internal fun SmartCaptureGuide(mode: CaptureMode?) {
+    val ink = when (mode) {
+        null, CaptureMode.MANUAL -> return
+        CaptureMode.QR_CODE -> BrandColors.Success
+        CaptureMode.MULTIPLE_COUPONS -> BrandColors.Warning
+        CaptureMode.SINGLE_COUPON -> MaterialTheme.colorScheme.primary
+    }
+    Box(
+        modifier = Modifier.fillMaxSize().padding(BrandSpacing.Major),
+        contentAlignment = Alignment.Center,
+    ) {
+        // The thinner foreground draws last over the wider backing on mixed camera imagery.
+        Box(
+            Modifier.size(BrandDimensions.ScanFrame)
+                .border(BrandStroke.Selected, ink, BrandShapes.CardShape)
+                .border(BrandDimensions.GuideStroke, BrandColors.Surface, BrandShapes.CardShape)
+        )
     }
 }
 

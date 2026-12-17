@@ -1,20 +1,15 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandMotion
+import com.example.coupontracker.ui.theme.CaptureHints
 import com.example.coupontracker.ui.theme.BrandInteraction
 import com.example.coupontracker.ui.theme.BrandLayout
 import com.example.coupontracker.ui.theme.BrandElevation
 import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.MutableTransitionState
-import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
 import androidx.compose.animation.core.updateTransition
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.slideInVertically
-import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -39,7 +34,6 @@ import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.zIndex
 import com.example.coupontracker.ui.theme.BrandSpacing
 import kotlinx.coroutines.delay
-import kotlin.math.roundToInt
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.MediaOverlay
 
@@ -59,8 +53,7 @@ fun TooltipOverlay(
     LaunchedEffect(visible) {
         visibleState.targetState = visible
         if (visible) {
-            // Auto-dismiss after 5 seconds
-            delay(5000)
+            delay(CaptureHints.DismissMillis)
             onDismiss()
         }
     }
@@ -68,21 +61,19 @@ fun TooltipOverlay(
     val transition = updateTransition(visibleState, label = "tooltip")
     val alpha by transition.animateFloat(
         label = "alpha",
-        transitionSpec = { tween(durationMillis = BrandInteraction.HintMillis) }
+        transitionSpec = { BrandMotion.HintScrim }
     ) { if (it) BrandInteraction.HintOpacity else BrandOpacity.Clear }
     
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(MediaOverlay.Backdrop.copy(alpha = alpha * BrandOpacity.Backdrop))
-            .zIndex(10f)
+            .zIndex(CaptureHints.Layer)
     ) {
         AnimatedVisibility(
             visibleState = visibleState,
-            enter = fadeIn(animationSpec = tween(BrandInteraction.HintMillis)) +
-                   slideInVertically(animationSpec = spring(stiffness = Spring.StiffnessLow)),
-            exit = fadeOut(animationSpec = tween(BrandInteraction.HintMillis)) +
-                   slideOutVertically(animationSpec = tween(BrandInteraction.HintMillis)),
+            enter = BrandMotion.HintEnter,
+            exit = BrandMotion.HintExit,
             modifier = Modifier
                 .align(targetAlignment)
                 .offset { IntOffset(0, offsetY) }
@@ -134,17 +125,12 @@ fun PulsatingHighlight(
     val transition = updateTransition(pulsating, label = "pulse")
     val scale by transition.animateFloat(
         label = "scale",
-        transitionSpec = { 
-            spring(
-                dampingRatio = Spring.DampingRatioMediumBouncy,
-                stiffness = Spring.StiffnessLow
-            ) 
-        }
+        transitionSpec = { BrandMotion.HintPulse },
     ) { if (it) BrandInteraction.PulseEnd else BrandInteraction.PulseStart }
     
     LaunchedEffect(pulsating) {
         if (visible) {
-            delay(800)
+            delay(CaptureHints.PulseMillis)
             pulsating = !pulsating
         }
     }

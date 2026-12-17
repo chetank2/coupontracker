@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.components.BrandAction
 import com.example.coupontracker.ui.components.BrandIconAction
 import com.example.coupontracker.ui.components.BrandButtonTier
@@ -523,7 +524,7 @@ private fun CandidateStatusPanel(
         imageUri?.takeIf { it.isNotBlank() }?.let { uri ->
             Spacer(modifier = Modifier.height(BrandSpacing.Section))
             AsyncImage(
-                model = ImageRequest.Builder(context).data(uri).crossfade(true).build(),
+                model = ImageRequest.Builder(context).data(uri).crossfade(BrandMotion.ImageCrossfade).build(),
                 contentDescription = "Coupon image",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier

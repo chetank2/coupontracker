@@ -11,7 +11,6 @@ internal object BrandInteraction {
     const val Press = 0.14f
     const val PressScale = 0.97f
     const val TransitionMillis = 140
-    const val HintMillis = 500
     const val HintOpacity = 0.9f
     const val PulseStart = 0.9f
     const val PulseEnd = 1.1f
@@ -57,10 +56,31 @@ internal object BrandLayout {
     const val ChoiceSheet = 0.54f
     const val FilterSheet = 0.82f
     const val FeedbackWeight = 2f
+    const val LogoMaxFontScale = 1.2f
     const val EmptyWidth = 0.9f
     const val HintWidth = 0.8f
     const val PrimaryWeight = 1.65f
     const val SourceAspect = 350f / 270f
     const val StampAngle = -18f
     val DashLength = 4.dp
+}
+
+
+internal object CaptureHints {
+    const val ModeDelayMillis = 1_000L
+    const val DismissMillis = 5_000L
+    const val PulseMillis = 800L
+    const val Layer = 10f
+    // TooltipOverlay forwards this physical offset to IntOffset. Do not scale it again.
+    const val ModeOffsetPx = -100
+}
+
+internal object PreviewZoom {
+    const val Fit = 1f
+    const val Max = 5f
+    const val DoubleTap = 2.5f
+    const val StepIn = 1.2f
+    const val StepOut = 0.8f
+
+    fun progress(scale: Float) = (scale - Fit) / (Max - Fit)
 }

@@ -1,5 +1,8 @@
 package com.example.coupontracker.ui.theme
 
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.TweenSpec
+import androidx.compose.animation.core.Spring
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.unit.dp
@@ -8,6 +11,41 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class BrandTokensTest {
+    @Test fun cameraAndTicketTimingRemainIndependent() {
+        assertEquals(1_000L, CaptureHints.ModeDelayMillis)
+        assertEquals(5_000L, CaptureHints.DismissMillis)
+        assertEquals(800L, CaptureHints.PulseMillis)
+        assertEquals(-100, CaptureHints.ModeOffsetPx)
+        assertEquals(10f, CaptureHints.Layer, 0f)
+        assertEquals(500, BrandMotion.HintScrim.durationMillis)
+        assertEquals(Spring.StiffnessMediumLow, BrandMotion.ContentSize.stiffness, 0f)
+        assertEquals(Spring.StiffnessLow, BrandMotion.HintPulse.stiffness, 0f)
+        assertEquals(Spring.DampingRatioMediumBouncy, BrandMotion.HintPulse.dampingRatio, 0f)
+        assertEquals(1_536, (BrandMotion.ExtractionSweep.animation as TweenSpec).durationMillis)
+        assertEquals(RepeatMode.Restart, BrandMotion.ExtractionSweep.repeatMode)
+        assertEquals(1_200, (BrandMotion.CouponPulse.animation as TweenSpec).durationMillis)
+        assertEquals(RepeatMode.Reverse, BrandMotion.CouponPulse.repeatMode)
+        assertTrue(BrandMotion.ImageCrossfade)
+    }
+
+    @Test fun presentationThresholdsPreserveBoundaryValues() {
+        assertEquals(1.2f, BrandLayout.LogoMaxFontScale, 0f)
+        assertEquals(0f, PreviewZoom.progress(1f), 0f)
+        assertEquals(1f, PreviewZoom.progress(5f), 0f)
+        assertEquals(2.5f, PreviewZoom.DoubleTap, 0f)
+        assertEquals(0.8f, PreviewZoom.StepOut, 0f)
+        assertEquals(1.2f, PreviewZoom.StepIn, 0f)
+        for (palette in listOf(BrandColors.Light, BrandColors.Dark)) with(palette) {
+            assertEquals(Warning, rateInk(0.8f))
+            assertEquals(Success, rateInk(0.81f))
+            assertEquals(Error, trendInk(0f))
+            assertEquals(Success, trendInk(0.01f))
+            assertTrue(contrast(Success, Surface) >= 3f)
+            assertTrue(contrast(Warning, Surface) >= 3f)
+            assertTrue(contrast(Accent, Surface) >= 3f)
+        }
+    }
+
     @Test fun visibleFacesAndTargetsAreIndependent() {
         assertEquals(36.dp, BrandDimensions.FilterHeight)
         assertEquals(48.dp, BrandDimensions.TouchTarget)
@@ -21,12 +59,13 @@ class BrandTokensTest {
         assertTrue(BrandInteraction.Press > BrandInteraction.Hover)
     }
 
+    private fun contrast(a: Color, b: Color): Float {
+        val x = a.luminance() + 0.05f
+        val y = b.luminance() + 0.05f
+        return maxOf(x, y) / minOf(x, y)
+    }
+
     @Test fun historyAndControlContrastAcrossThemes() {
-        fun contrast(a: Color, b: Color): Float {
-            val x = a.luminance() + 0.05f
-            val y = b.luminance() + 0.05f
-            return maxOf(x, y) / minOf(x, y)
-        }
         for (palette in listOf(BrandColors.Light, BrandColors.Dark)) with(palette) {
             for (surface in listOf(Surface, SurfaceVariant)) {
                 assertTrue(contrast(HistoryOffer, surface) >= 4.5f)

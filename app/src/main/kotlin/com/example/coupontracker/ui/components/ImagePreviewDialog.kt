@@ -1,12 +1,12 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.PreviewZoom
+import com.example.coupontracker.ui.theme.BrandMotion
 import com.example.coupontracker.ui.theme.BrandDimensions
 import com.example.coupontracker.ui.theme.BrandStroke
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -100,7 +100,7 @@ fun ImagePreviewDialog(
             }
         }
         // Image with zoom and pan
-        var scale by remember { mutableFloatStateOf(1f) }
+        var scale by remember { mutableFloatStateOf(PreviewZoom.Fit) }
         var offsetX by remember { mutableFloatStateOf(0f) }
         var offsetY by remember { mutableFloatStateOf(0f) }
         var doubleTapScale by remember { mutableStateOf(false) }
@@ -115,10 +115,10 @@ fun ImagePreviewDialog(
                     )
                     .pointerInput(Unit) {
                         detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            scale = (scale * zoom).coerceIn(PreviewZoom.Fit, PreviewZoom.Max)
 
                             // Only apply pan if zoomed in
-                            if (scale > 1f) {
+                            if (scale > PreviewZoom.Fit) {
                                 val maxX = (size.width * (scale - 1)) / 2
                                 val maxY = (size.height * (scale - 1)) / 2
 
@@ -136,14 +136,13 @@ fun ImagePreviewDialog(
                             onDoubleTap = { tapOffset ->
                                 doubleTapScale = !doubleTapScale
                                 if (doubleTapScale) {
-                                    // Zoom in to 2.5x
-                                    scale = 2.5f
+                                    scale = PreviewZoom.DoubleTap
                                     // Center the zoom on the tap location
                                     offsetX = (size.width / 2 - tapOffset.x) * scale / 2
                                     offsetY = (size.height / 2 - tapOffset.y) * scale / 2
                                 } else {
                                     // Reset to normal
-                                    scale = 1f
+                                    scale = PreviewZoom.Fit
                                     offsetX = 0f
                                     offsetY = 0f
                                 }
@@ -154,7 +153,7 @@ fun ImagePreviewDialog(
                 FittedCouponSourceImage(imageUri, reviewLabel, selection, zoomModifier, MediaOverlay.OnScrim, MediaOverlay.OnScrim)
             } else {
                 SubcomposeAsyncImage(
-                    model = ImageRequest.Builder(context).data(imageUri).crossfade(true).build(),
+                    model = ImageRequest.Builder(context).data(imageUri).crossfade(BrandMotion.ImageCrossfade).build(),
                     contentDescription = "Coupon Image Preview",
                     loading = {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
@@ -216,7 +215,7 @@ fun ImagePreviewDialog(
             ) {
                 // Zoom indicator
                 LinearProgressIndicator(
-                    progress = (scale - 1f) / 4f, // Scale range is 1f to 5f
+                    progress = PreviewZoom.progress(scale),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = BrandSpacing.Major, vertical = BrandSpacing.Inline)
@@ -235,8 +234,8 @@ fun ImagePreviewDialog(
                     // Zoom out button
                     BrandIconAction(
                         onClick = {
-                            scale = (scale * 0.8f).coerceIn(1f, 5f)
-                            if (scale <= 1f) {
+                            scale = (scale * PreviewZoom.StepOut).coerceIn(PreviewZoom.Fit, PreviewZoom.Max)
+                            if (scale <= PreviewZoom.Fit) {
                                 offsetX = 0f
                                 offsetY = 0f
                                 doubleTapScale = false
@@ -256,7 +255,7 @@ fun ImagePreviewDialog(
                     // Reset zoom button
                     BrandIconAction(
                         onClick = {
-                            scale = 1f
+                            scale = PreviewZoom.Fit
                             offsetX = 0f
                             offsetY = 0f
                             doubleTapScale = false
@@ -275,8 +274,8 @@ fun ImagePreviewDialog(
                     // Zoom in button
                     BrandIconAction(
                         onClick = {
-                            scale = (scale * 1.2f).coerceIn(1f, 5f)
-                            if (scale > 1f) {
+                            scale = (scale * PreviewZoom.StepIn).coerceIn(PreviewZoom.Fit, PreviewZoom.Max)
+                            if (scale > PreviewZoom.Fit) {
                                 doubleTapScale = true
                             }
                         },
@@ -296,9 +295,9 @@ fun ImagePreviewDialog(
         val zoomHint: @Composable (Modifier) -> Unit = { hintModifier ->
             // Hint text for double tap
             AnimatedVisibility(
-                visible = selection == null && !doubleTapScale && scale == 1f,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                visible = selection == null && !doubleTapScale && scale == PreviewZoom.Fit,
+                enter = BrandMotion.FadeIn,
+                exit = BrandMotion.FadeOut,
                 modifier = hintModifier
             ) {
                 Text(
