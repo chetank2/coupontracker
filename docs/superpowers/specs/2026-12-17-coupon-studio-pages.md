@@ -35,3 +35,11 @@ Verify keyboard navigation, desktop and narrow screens, motion preferences, rele
 ## Revision 6 · Developer trace
 
 From 7558648eee58aa035eb8f354d7dc1151f92f869b, present a static terminal-style example under For developers. Trace a disputed amount from an isolated crop through independent evidence checks. Explain the separate optional AI path and the debug-only gallery auto-save gate. Use Android 500a41f0c as the source reference. Preserve anchors and surrounding sections. Test the narrow layout, accessible disclosure, disabled JavaScript and keyboard use. Previous delivery and rollback rules apply.
+
+## Revision 7 · Direct Android download
+
+From e08d64ec984ea3a37195355b36d677bd548c2e33, offer the signed v1.1.30 universal APK and SHA-256 file on Pages and in the README. The disabled Indus action left visitors without an installer. Keep store availability separate from the static GitHub link. The tag represents the public snapshot, while the binary comes from local Android commit a300227695745de6e8e333f00a711b578cab3b94. Leave Android and model assets unchanged.
+
+Explain why local processing avoids uploading screenshots to a hosted model and paying per request. Include device costs, optional review assistance and the limits of small models. Add the expiry fix to the three visible milestones and preserve all earlier entries.
+
+Before publishing, compare both public downloads with the original APK digest 782baad5a5e539e534d74442769b78de92b5be0a8fc6b64b1bde75215563efbb. Check mobile wrapping, keyboard access, script-free download, disclosure, walkthrough and privacy links. Withhold broken links. Previous approval and scoped rollback rules apply.

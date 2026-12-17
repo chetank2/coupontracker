@@ -2,6 +2,16 @@
 
 CouponTracker is an Android app for keeping offers, redeem codes and expiry dates in a local Vault. It reads coupon images on the device. You can check the extracted details against the original screenshot before saving.
 
+[Download the signed Android APK · v1.1.30](https://github.com/chetank2/coupontracker/releases/download/v1.1.30/CouponTracker-1.1.30-10130-Indus-16KB-universal.apk) · [SHA-256 checksum](https://github.com/chetank2/coupontracker/releases/download/v1.1.30/CouponTracker-1.1.30-10130-Indus-16KB-universal.apk.sha256) · [Release notes](https://github.com/chetank2/coupontracker/releases/tag/v1.1.30)
+
+Build 10130 works without a login or model download. The APK comes from a local Android build. The public tag’s source archive differs from the code used to build it.
+
+## Why run a language model on a phone?
+
+I wanted my phone to read a redeem code without sending the screenshot to a cloud service or paying for every scan. In April 2025 I started with local OCR. By September I was testing MiniCPM on Android, then Qwen2.5 in October. The small models could read a discount and still pair it with the code on the next card.
+
+I changed the job I gave the model. The app isolates each coupon and checks its text first. Optional Gemma Vision can help with an uncertain field, and you can compare the suggestion with the original. That keeps recognition on the phone without a per-request API fee. The model still takes download data, storage and processing time. [Follow the experiments in the changelog](https://chetank2.github.io/coupontracker/#changelog).
+
 ## Add a screenshot
 
 1. Open **Vault → Add coupon → Upload screenshot** and choose an image. The app locates coupons automatically. You can also use **Scan with camera** or **Enter manually**.

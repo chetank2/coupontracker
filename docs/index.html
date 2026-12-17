@@ -37,11 +37,15 @@
           <h1>Save the offer.<br>Find it in time.</h1>
           <p>Turn screenshots into coupons you can find at checkout. Keep codes handy and get expiry reminders on Android.</p>
           <div class="actions">
+            <a class="button" href="https://github.com/chetank2/coupontracker/releases/download/v1.1.30/CouponTracker-1.1.30-10130-Indus-16KB-universal.apk">Download APK · 1.1.30</a>
+            <a class="walkthrough-link" href="#walkthrough">See how it works</a>
+          </div>
+          <div class="actions">
             <div class="store">
-              <a class="button" aria-disabled="true">Coming soon on Indus Appstore</a>
+              <a aria-disabled="true">Indus Appstore review pending</a>
               <div class="scan" aria-hidden="true" hidden></div>
             </div>
-            <a class="walkthrough-link" href="#walkthrough">See how it works</a>
+            <a href="https://github.com/chetank2/coupontracker/releases/download/v1.1.30/CouponTracker-1.1.30-10130-Indus-16KB-universal.apk.sha256">SHA-256 checksum</a>
           </div>
         </div>
         <div class="product" aria-hidden="true">
@@ -133,6 +137,8 @@
     </section>
     <section class="developers" id="developers" aria-labelledby="developers-title">
       <h2 id="developers-title">For developers</h2>
+      <p>Could a language model run on my Android phone so I could keep my screenshots private and skip the API fee for every scan? I started with local OCR in 2025, then tried MiniCPM and Qwen2.5. A small model could spot a discount and still pick the wrong card’s code.</p>
+      <p>Now the app separates the cards first. I gave optional Gemma Vision a smaller job, checking a doubtful reading against one card. That takes storage and processing time, so you can skip the download and review the image yourself.</p>
       <div class="terminal">
         <div class="terminal-bar"><strong><span aria-hidden="true">›_</span> coupon-tracker</strong><span>Android / Kotlin</span></div>
         <p class="query">Why did the app ask me to check ₹500?</p>
@@ -161,16 +167,18 @@
       <h2 id="history">Changelog</h2>
       <p>Milestones in the Android app, on-device models and training tools.</p>
       <dl>
+        <dt>Dec 18, 2026</dt>
+        <dd><strong>Android v1.1.30</strong><p>The <a href="https://github.com/chetank2/coupontracker/releases/tag/v1.1.30">signed Android release</a> uses the same local calendar dates in Vault and coupon details, so both show the same days left. You can review and save without a login or model download.</p></dd>
         <dt>Dec 14–15, 2026</dt>
         <dd><strong>Corrections and training data</strong><p>Users could <a href="https://github.com/chetank2/coupontracker/commit/0d88a9908b4696f2cf0a5f6c1c00ba1530feea8c">confirm or correct a code</a> in the same field. Training tools began <a href="https://github.com/chetank2/coupontracker/commit/af922ead61fdbc14b85beabe1426a674e0874b26">grouping identical images</a> so copies could not appear in both training and evaluation.</p></dd>
         <dt>Dec 13, 2026</dt>
         <dd><strong>A choice of on-device models</strong><p>Users could <a href="https://github.com/chetank2/coupontracker/commit/e77e820985745cca64b130212c283003026bbe00">select a compatible MediaPipe model</a> for text suggestions. The app checks imported <code>.task</code> or <code>.bin</code> files before switching.</p></dd>
-        <dt>Dec 13, 2026</dt>
-        <dd><strong>OCR, rules and Gemma together</strong><p>Android <a href="https://github.com/chetank2/coupontracker/commit/5191e3e247f3bd82a00aa553337e1d12497be10f">adopted the prototype’s reader</a>. OCR and rules read the cropped text, and Gemma could point to a possible reading for an uncertain field. The <a href="https://github.com/chetank2/coupontracker/commit/4fbb3643c3d010784eb4c013b513838bf401b304">extraction harness</a> began handling several uncertain fields across multiple coupons.</p></dd>
       </dl>
       <details>
         <summary><span class="expand">Show more</span><span class="collapse">Show less</span></summary>
         <dl>
+          <dt>Dec 13, 2026</dt>
+          <dd><strong>OCR, rules and Gemma together</strong><p>Android <a href="https://github.com/chetank2/coupontracker/commit/5191e3e247f3bd82a00aa553337e1d12497be10f">adopted the prototype’s reader</a>. OCR and rules read the cropped text, and Gemma could point to a possible reading for an uncertain field. The <a href="https://github.com/chetank2/coupontracker/commit/4fbb3643c3d010784eb4c013b513838bf401b304">extraction harness</a> began handling several uncertain fields across multiple coupons.</p></dd>
           <dt>Aug–Nov, 2026</dt>
           <dd><strong>Testing each coupon in isolation</strong><p>The app began <a href="https://github.com/chetank2/coupontracker/commit/8c36a9da150c8f85e6c2305fb1e7f146ad65fbdd">tracking each detected coupon</a> before saving it. A separate prototype tested deterministic rules for reading individual fields from each crop.</p></dd>
           <dt>Jun 17–Jul 4, 2026</dt>
