@@ -84,7 +84,7 @@ internal fun VaultCouponCard(
     modifier: Modifier,
 ) {
     if (state == CouponCardState.Loading) {
-        VaultTicket(state = state, modifier = modifier)
+        VaultTicket(state = state, modifier = modifier, inVault = true)
         return
     }
     val history = state == CouponCardState.Expired || state == CouponCardState.Redeemed
@@ -98,6 +98,7 @@ internal fun VaultCouponCard(
     }
     VaultTicket(
         state = state,
+        inVault = true,
         interaction = interactionSource.controlState(),
         modifier = modifier.clickable(
             interactionSource = interactionSource,
@@ -182,6 +183,7 @@ internal fun VaultTicket(
     state: CouponCardState,
     modifier: Modifier = Modifier,
     animateLoading: Boolean = false,
+    inVault: Boolean = false,
     interaction: ControlState = ControlState(),
     body: @Composable () -> Unit = {},
     stub: @Composable () -> Unit = {},
@@ -190,8 +192,14 @@ internal fun VaultTicket(
     val phase = rememberExtractionPhase(loading && animateLoading)
     val used = state == CouponCardState.Redeemed
     val palette = LocalBrandPalette.current
-    val bodyColor = if (state == CouponCardState.Expired) palette.SurfaceVariant else palette.Surface
-    val stubColor = if (used) palette.SurfaceVariant else bodyColor
+    // Details and the standalone reading screen share the silhouette on a neutral surface.
+    val bodyColor = when {
+        !inVault -> palette.Surface
+        used -> palette.tickets.usedBody
+        state == CouponCardState.Expired -> palette.tickets.history
+        else -> palette.tickets.active
+    }
+    val stubColor = if (inVault && used) palette.tickets.history else bodyColor
     val ink = remember(palette.Divider) { contourInk(palette.Divider) }
     val contour = painterResource(R.drawable.ticket_wallet_contour)
     Layout(
@@ -200,9 +208,9 @@ internal fun VaultTicket(
             Box(
                 Modifier.fillMaxWidth().heightIn(min = MinimumBody)
                     .ticketPiece(palette, bodyColor, contour, ink, interaction, used, stub = false),
-                contentAlignment = Alignment.CenterStart,
+                contentAlignment = if (inVault) Alignment.TopStart else Alignment.CenterStart,
             ) {
-                if (loading) CouponExtractionSkeleton(stub = false, phase = phase) else body()
+                if (loading) CouponExtractionSkeleton(stub = false, phase = phase, surface = bodyColor) else body()
             }
             val tilt = if (used) Modifier.graphicsLayer {
                 transformOrigin = TransformOrigin(0f, 0f)
@@ -213,7 +221,7 @@ internal fun VaultTicket(
                     .ticketPiece(palette, stubColor, contour, ink, interaction, used, stub = true),
                 propagateMinConstraints = true,
             ) {
-                if (loading) CouponExtractionSkeleton(stub = true, phase = phase) else stub()
+                if (loading) CouponExtractionSkeleton(stub = true, phase = phase, surface = stubColor) else stub()
             }
         },
     ) { pieces, constraints ->

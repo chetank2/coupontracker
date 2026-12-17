@@ -271,7 +271,8 @@ class BrandInteractionComposeTest {
             val seam = top + px(146f)
             val y = seam - px(1f)
             val firstHole = px(9f) + ((bounds.width - 2 * px(9f)) / (2 * ((bounds.width / density - 18f) / 8).roundToInt())).roundToInt()
-            assertNotEquals("soft lip", palette.Surface.toArgb(), resting.getPixel(left + px(10.5f), y))
+            val body = if (used) palette.tickets.usedBody else palette.tickets.active
+            assertNotEquals("soft lip", body.toArgb(), resting.getPixel(left + px(10.5f), y))
             assertEquals("corner", bg, focused.getPixel(left + px(1f), top + px(1f)))
             assertEquals("side", ink, focused.getPixel(left + px(1f), top + px(50f)))
             assertEquals("notch", bg, focused.getPixel(left + px(2f), y))

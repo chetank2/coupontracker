@@ -9250,3 +9250,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added. Use the preview action resources and bring controls onscreen before tapping. Check transparency before requesting focus. Keep separate checks for focus rings, pressed states, the white glyph and both black strip edges.
 - Evidence. MCP was available but did not index these Kotlin symbols. Confirmed against source and the twelve-test device log. Java 17 rebuilt the instrumentation APK. Unit and debug assembly tasks were up to date. Both static guards and whitespace checks passed.
 - Remaining prevention gap. Repeat the corrected fixtures on the device. This change only affects instrumentation and its evidence.
+
+## 2026-12-17 · Vault ticket alignment and dark surfaces
+
+- Incident. Short offers started lower than wrapped offers. Queue mixed tickets with rectangular panels. Dark tickets were hard to distinguish from the Vault canvas.
+- First loss. The shared body centered content in its minimum height. CandidateSessionCard sent review, area checks and loading through a separate Surface. Both ticket faces used the generic surface palette.
+- Root cause. The shared ticket lacked a Vault presentation option covering alignment and state-specific surface roles.
+- Why missed. Prior tests measured font size, wrapping and clip geometry independently. They omitted comparisons of header origins and Queue silhouettes across states.
+- Prevention added. Vault tickets use the same top inset for short and long content. All Queue states share the existing perforated renderer and policy-controlled actions. The skeleton composites its masks over its actual paper. Dark active and Queue use #363636, History uses #303030 with #A0A0A0 supporting text and the canvas remains #141414. Light colors, the neutral Details and reading screens and the black code band are unchanged.
+- Evidence. MCP status available. The Kotlin graph returned no matching symbols, so source established the paths. Six token tests passed including contrast and fill checks. Java 17 recorded 1,709 tests passed, seven skipped and zero failures or errors. Both debug assemblies, Android style guard, candidate invariants and whitespace checks passed. Added phone fixtures for offer offsets, lifecycle colors and pending, ready, area, failed and recovery ticket geometry.
+- Remaining prevention gap. Device comparisons across the three tabs and both themes are pending. This presentation change leaves persistence, extraction and action policy untouched. Revert the scoped commit to roll back.

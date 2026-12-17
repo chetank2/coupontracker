@@ -71,6 +71,32 @@ class BrandTokensTest {
         return maxOf(x, y) / minOf(x, y)
     }
 
+    @Test fun vaultFillRolesAreIndependentOfNeutralSurfaces() {
+        with(BrandColors.Dark) {
+            assertEquals(Color(0xFF141414), Background)
+            assertEquals(Color(0xFF1F1F1F), Surface)
+            assertEquals(Color(0xFF222222), SurfaceVariant)
+            assertEquals(Color(0xFF363636), tickets.active)
+            assertEquals(Color(0xFF303030), tickets.history)
+            assertEquals(tickets.history, tickets.usedBody)
+        }
+        with(BrandColors.Light) {
+            assertEquals(Surface, tickets.active)
+            assertEquals(SurfaceVariant, tickets.history)
+            assertEquals(Surface, tickets.usedBody)
+        }
+        for (palette in listOf(BrandColors.Light, BrandColors.Dark)) with(palette) {
+            for (text in listOf(OnSurface, OnSurfaceVariant, Accent, Error)) {
+                assertTrue(contrast(text, tickets.active) >= 4.5f)
+            }
+            for (paper in listOf(tickets.history, tickets.usedBody)) {
+                for (text in listOf(HistoryOffer, HistoryText, OnSurface, OnSurfaceVariant)) {
+                    assertTrue(contrast(text, paper) >= 4.5f)
+                }
+            }
+        }
+    }
+
     @Test fun historyAndControlContrastAcrossThemes() {
         for (palette in listOf(BrandColors.Light, BrandColors.Dark)) with(palette) {
             for (surface in listOf(Surface, SurfaceVariant)) {

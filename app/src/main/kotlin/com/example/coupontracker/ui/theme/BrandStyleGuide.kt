@@ -35,6 +35,13 @@ import com.example.coupontracker.R
 /** Shared Ticket Wallet palette and compatibility aliases. */
 object BrandColors {
     @Immutable
+    data class TicketSurfaces(
+        val active: Color,
+        val history: Color,
+        val usedBody: Color = history,
+    )
+
+    @Immutable
     data class Palette(
         val Background: Color,
         val Surface: Color,
@@ -45,7 +52,6 @@ object BrandColors {
         val OnSurfaceVariant: Color,
         val Muted: Color,
         val HistoryOffer: Color,
-        val HistoryText: Color,
         val Disabled: Color,
         val Stroke: Color,
         val Divider: Color,
@@ -62,7 +68,9 @@ object BrandColors {
         val OnErrorContainer: Color,
         val Info: Color,
         val depth: CardDepth,
+        val tickets: TicketSurfaces = TicketSurfaces(active = Surface, history = SurfaceVariant, usedBody = Surface),
     ) {
+        val HistoryText: Color get() = Muted
         val CardKeyline: Color get() = OnSurface.copy(alpha = depth.keyline)
 
         // Legacy aliases for any consumer that still references "Primary".
@@ -86,7 +94,7 @@ object BrandColors {
         OnSurfaceVariant = Color(0xFFC4C4C4),
         Muted = Color(0xFFA0A0A0),
         HistoryOffer = Color(0xFFB2B2B2),
-        HistoryText = Color(0xFF969696),
+        tickets = TicketSurfaces(active = Color(0xFF363636), history = Color(0xFF303030)),
         Disabled = Color(0xFF818181),
         Stroke = Color(0xFF848484),
         Divider = Color(0xFF383838),
@@ -115,7 +123,6 @@ object BrandColors {
         OnSurfaceVariant = Color(0xFF494949),
         Muted = Color(0xFF656565),
         HistoryOffer = Color(0xFF535353),
-        HistoryText = Color(0xFF656565),
         Disabled = Color(0xFF737373),
         Stroke = Color(0xFF808080),
         Divider = Color(0xFFDDDDDD),

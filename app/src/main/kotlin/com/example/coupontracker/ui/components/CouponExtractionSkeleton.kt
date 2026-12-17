@@ -18,6 +18,7 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.compositeOver
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -45,9 +46,8 @@ internal fun rememberExtractionPhase(active: Boolean): State<Float>? {
 
 /** Match the measured piece without contributing text, hit targets or an extra status. */
 @Composable
-internal fun BoxScope.CouponExtractionSkeleton(stub: Boolean, phase: State<Float>?) {
+internal fun BoxScope.CouponExtractionSkeleton(stub: Boolean, phase: State<Float>?, surface: Color) {
     val ink = BrandColors.OnSurface
-    val surface = BrandColors.Surface
     val base = ink.copy(alpha = BrandOpacity.DisabledContainer).compositeOver(surface)
     val highlight = if (surface.luminance() < ink.luminance()) {
         ink.copy(alpha = BrandOpacity.SkeletonBase)

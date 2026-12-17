@@ -715,7 +715,7 @@ internal fun CandidateSessionCard(
     }
     if (session.status in ProcessingHomePolicy.liveStatuses) {
         Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
-            VaultTicket(state = CouponCardState.Loading, animateLoading = true)
+            VaultTicket(state = CouponCardState.Loading, animateLoading = true, inVault = true)
             Text(
                 stringResource(title), style = BrandType.Heading,
                 color = MaterialTheme.colorScheme.onBackground,
@@ -725,39 +725,62 @@ internal fun CandidateSessionCard(
         return
     }
     val colors = MaterialTheme.colorScheme
-    if (!loading && ProcessingHomeAction.RETRY in actions) {
-        VaultTicket(
-            state = CouponCardState.Default,
-            body = {
-                Row(
-                    Modifier.fillMaxWidth().padding(BrandSpacing.SurfaceInset),
-                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
-                        Text(stringResource(title), style = BrandType.Heading, color = colors.onSurface)
-                        hint?.let {
-                            Text(stringResource(it), style = BrandType.Support, color = colors.onSurfaceVariant)
+    VaultTicket(
+        state = CouponCardState.Default,
+        inVault = true,
+        body = {
+            Row(
+                Modifier.fillMaxWidth().padding(BrandSpacing.SurfaceInset),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
+                verticalAlignment = Alignment.Top,
+            ) {
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (loading || ProcessingHomeAction.RETRY !in actions) {
+                            Icon(
+                                painterResource(R.drawable.ticket_wallet_vault_clock), contentDescription = null,
+                                modifier = Modifier.size(BrandDimensions.IconNavigation), tint = colors.onSurfaceVariant,
+                            )
                         }
+                        Text(stringResource(title), style = BrandType.Heading, color = colors.onSurface)
                     }
-                    session.sourceUri?.takeIf(String::isNotBlank)?.let { source ->
-                        AsyncImage(
-                            model = source, contentDescription = null,
-                            modifier = Modifier.size(BrandDimensions.Thumbnail).clip(BrandShapes.Small), contentScale = ContentScale.Fit,
-                        )
-                    }
+                    hint?.let { Text(stringResource(it), style = BrandType.Support, color = colors.onSurfaceVariant) }
                 }
-            },
-            stub = {
+                session.sourceUri?.takeIf(String::isNotBlank)?.let { source ->
+                    AsyncImage(
+                        model = source, contentDescription = null,
+                        modifier = Modifier.size(BrandDimensions.Thumbnail).clip(BrandShapes.Small),
+                        contentScale = ContentScale.Fit,
+                    )
+                }
+            }
+        },
+        stub = {
+            if (!loading && actions.isNotEmpty()) {
                 Row(
                     Modifier.padding(horizontal = BrandSpacing.SurfaceInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BrandAction(
-                        tier = BrandButtonTier.Tertiary, onClick = onRetry, enabled = !pending,
-                        modifier = Modifier.weight(1f), insetFocus = true,
-                    ) {
-                        Text(stringResource(R.string.ticket_wallet_queue_retry))
+                    if (ProcessingHomeAction.REVIEW in actions) {
+                        BrandAction(
+                            tier = BrandButtonTier.Tertiary, onClick = onOpen,
+                            modifier = Modifier.weight(1f), insetFocus = true,
+                        ) { Text(stringResource(R.string.ticket_wallet_queue_review_action)) }
+                    }
+                    if (ProcessingHomeAction.CHECK_AREA in actions) {
+                        BrandAction(
+                            tier = BrandButtonTier.Tertiary, onClick = { checking = true },
+                            modifier = Modifier.weight(1f), insetFocus = true,
+                        ) { Text(stringResource(R.string.queue_check_area)) }
+                    }
+                    if (ProcessingHomeAction.RETRY in actions) {
+                        BrandAction(
+                            tier = BrandButtonTier.Tertiary, onClick = onRetry, enabled = !pending,
+                            modifier = Modifier.weight(1f), insetFocus = true,
+                        ) { Text(stringResource(R.string.ticket_wallet_queue_retry)) }
                     }
                     if (ProcessingHomeAction.REMOVE in actions && onRemove != null) {
                         BrandAction(
@@ -768,59 +791,9 @@ internal fun CandidateSessionCard(
                         }
                     }
                 }
-            },
-        )
-        return
-    }
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = BrandShapes.InputShape,
-        color = colors.surface,
-        border = decorativeCardBorder(),
-    ) {
-        Column(
-            modifier = Modifier.padding(BrandSpacing.SurfaceInset),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.FilterHeight),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Box(
-                    Modifier.size(BrandDimensions.IconTile).background(colors.secondaryContainer, BrandShapes.PillShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ticket_wallet_vault_clock),
-                        contentDescription = null,
-                        modifier = Modifier.size(BrandDimensions.IconNavigation),
-                        tint = colors.onSecondaryContainer,
-                    )
-                }
-                Text(stringResource(title), Modifier.weight(1f), style = BrandType.Heading)
-                session.sourceUri?.takeIf(String::isNotBlank)?.let { source ->
-                    AsyncImage(
-                        model = source,
-                        contentDescription = null,
-                        modifier = Modifier.size(BrandDimensions.BrandMark).clip(BrandShapes.Small),
-                        contentScale = ContentScale.Fit,
-                    )
-                }
             }
-            hint?.let { Text(stringResource(it), style = BrandType.Support, color = colors.onSurfaceVariant) }
-            if (!loading && actions.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
-                    if (ProcessingHomeAction.REVIEW in actions) {
-                        BrandAction(tier = BrandButtonTier.Tertiary, onClick = onOpen) { Text(stringResource(R.string.ticket_wallet_queue_review_action)) }
-                    }
-                    if (ProcessingHomeAction.CHECK_AREA in actions) {
-                        BrandAction(tier = BrandButtonTier.Tertiary, onClick = { checking = true }) { Text(stringResource(R.string.queue_check_area)) }
-                    }
-                }
-            }
-        }
-    }
+        },
+    )
 }
 
 internal data class VaultSearch(

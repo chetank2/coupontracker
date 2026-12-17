@@ -40,6 +40,9 @@ import androidx.compose.ui.unit.dp
 import androidx.test.filters.SdkSuppress
 import androidx.test.platform.app.InstrumentationRegistry
 import com.example.coupontracker.data.model.Coupon
+import com.example.coupontracker.data.processing.CandidateSourceArtifact
+import com.example.coupontracker.domain.usecase.RemainingArea
+import com.example.coupontracker.extraction.candidate.PixelBounds
 import com.example.coupontracker.data.model.FieldTrustSnapshot
 import com.example.coupontracker.ui.home.CandidateSessionCard
 import com.example.coupontracker.ui.home.CandidateSessionUiModel
@@ -69,6 +72,112 @@ class VaultTicketComposeTest {
         id = 1, storeName = "Atlas", description = "₹300 off on orders above ₹1,499",
         redeemCode = "DEMO300", imageUri = null, expiryDate = date(3),
     )
+
+    @Test
+    @SdkSuppress(minSdkVersion = 26)
+    fun shortAndLongOffersStartAtTheSameInset() {
+        val offer = mutableStateOf("Free")
+        val dark = mutableStateOf(false)
+        compose.setContent {
+            CouponTrackerTheme(darkTheme = dark.value) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                    Box(Modifier.testTag("sample").width(360.dp).background(BrandColors.Background).padding(16.dp)) {
+                        WalletStack(
+                            coupons = listOf(CouponCardModel("Atlas", 'A', null, offer.value, "DEMO", "Today", canDelete = true)),
+                            ticketWallet = true, onCouponTap = {}, onDelete = {},
+                        )
+                    }
+                }
+            }
+        }
+        val long = "Complimentary membership with every qualifying purchase"
+        val density = compose.density
+        for (night in listOf(false, true)) {
+            val theme = if (night) "dark" else "light"
+            fun offsets(value: String, name: String): List<Offset> {
+                compose.runOnIdle { dark.value = night; offer.value = value }
+                val origin = compose.onNodeWithTag("sample").fetchSemanticsNode().boundsInRoot.topLeft
+                fun text(label: String) = compose.onNodeWithText(label, useUnmergedTree = true)
+                    .assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                val menu = compose.onNodeWithContentDescription("Coupon actions for Atlas").fetchSemanticsNode().boundsInRoot
+                val brand = text("Atlas")
+                val headline = text(value)
+                assertEquals("16dp page + 8dp header", with(density) { 24.dp.toPx() }, menu.top - origin.y, 1f)
+                assertEquals("16dp page + 16dp body", with(density) { 32.dp.toPx() }, brand.left - origin.x, 1f)
+                assertEquals(brand.left, headline.left, 1f)
+                assertTrue(text("DEMO").top > headline.bottom)
+                if (value == long) assertTrue(headline.height > with(density) { 32.dp.toPx() })
+                capture("$theme-$name")
+                return listOf(brand.topLeft - origin, headline.topLeft - origin, menu.topLeft - origin)
+            }
+            assertEquals(offsets("Free", "short"), offsets(long, "wrapped"))
+        }
+    }
+
+    @Test
+    @SdkSuppress(minSdkVersion = 26)
+    fun queueStatesShareTicketEdgesAndStub() {
+        val dark = mutableStateOf(false)
+        val mode = mutableStateOf("loading")
+        val area = RemainingArea(
+            "s", 0, "panel", CandidateSourceArtifact(
+                "fixture", "fixture", 100, 200, 0, "hash", 1, "TEST", 1.0,
+            ), PixelBounds(5, 10, 95, 80), mapOf("ticket" to (1L to PixelBounds(5, 100, 95, 190))),
+        )
+        compose.setContent {
+            CouponTrackerTheme(darkTheme = dark.value) {
+                CompositionLocalProvider(LocalDensity provides Density(LocalDensity.current.density, 1f)) {
+                    Box(Modifier.testTag("sample").width(382.dp).background(BrandColors.Background).padding(16.dp)) {
+                        CandidateSessionCard(
+                            session = CandidateSessionUiModel(
+                                "s", area.source.normalizedUri.takeIf { mode.value == "area" },
+                                if (mode.value == "failed") "FAILED" else "REVIEW_REQUIRED",
+                                0, if (mode.value == "ready") 1 else 0,
+                            ),
+                            loading = mode.value == "loading",
+                            area = area.takeIf { mode.value == "area" },
+                            onOpen = {}, onRetry = {}, onRemove = {}, onSkip = {},
+                        )
+                    }
+                }
+            }
+        }
+        val actions = mapOf(
+            "loading" to emptyList(), "ready" to listOf("Open coupon"), "area" to listOf("Check remaining area"),
+            "failed" to listOf("Retry", "Remove"), "recovery" to listOf("Retry", "Remove"),
+        )
+        for (night in listOf(false, true)) for ((state, expected) in actions) {
+            compose.runOnIdle { dark.value = night; mode.value = state }
+            val image = capture((if (night) "dark" else "light") + "-queue-" + state)
+            val fill = if (night) Color(0xFF363636) else Color.White
+            val canvas = if (night) Color(0xFF141414) else BrandColors.Light.Background
+            assertTicketEdges(image, canvas.toArgb())
+            val frame = compose.onNodeWithTag("sample").fetchSemanticsNode().boundsInRoot
+            val inset = with(compose.density) { 16.dp.roundToPx() }
+            val stub = with(compose.density) { 52.dp.roundToPx() }
+            val seam = image.height - inset - stub
+            assertTrue(seam - inset >= with(compose.density) { 146.dp.roundToPx() })
+            val width = image.width - inset * 2
+            val notch = with(compose.density) { 9.dp.toPx() }
+            val span = width - notch * 2
+            val holes = (span / with(compose.density) { 8.dp.toPx() }).roundToInt()
+            for (i in 0 until holes) {
+                val x = inset + floor(notch + (i + 0.5f) * span / holes).toInt()
+                assertEquals("$state seam", canvas.toArgb(), image.getPixel(x, seam))
+            }
+            for (y in listOf(inset + inset / 2, seam + stub / 2)) {
+                val paper = (inset until image.width - inset).count { image.getPixel(it, y) == fill.toArgb() }
+                assertTrue("$state fill at $y", paper > width / 3)
+            }
+            for (action in actions.values.flatten().distinct()) {
+                val node = compose.onNodeWithText(action)
+                if (action in expected) {
+                    val bounds = node.assertIsDisplayed().fetchSemanticsNode().boundsInRoot
+                    assertTrue("$action in stub", bounds.top >= frame.top + seam - 1f && bounds.bottom <= frame.bottom - inset + 1f)
+                } else node.assertDoesNotExist()
+            }
+        }
+    }
 
     @Test
     @SdkSuppress(minSdkVersion = 26)
@@ -156,8 +265,12 @@ class VaultTicketComposeTest {
         badgeLabel: String? = null,
     ) {
         val pixels = image.pixels()
-        val body = if (state == CouponCardState.Expired) palette.SurfaceVariant else palette.Surface
-        val stub = if (state == CouponCardState.Redeemed) palette.SurfaceVariant else body
+        val body = when (state) {
+            CouponCardState.Expired -> palette.tickets.history
+            CouponCardState.Redeemed -> palette.tickets.usedBody
+            else -> palette.tickets.active
+        }
+        val stub = if (state == CouponCardState.Redeemed) palette.tickets.history else body
         val middle = pixels.size / 2
         val stubBand = pixels.size * 7 / 10 until pixels.size * 8 / 10
         assertTrue("$state body", (0 until middle).count { pixels[it] == body.toArgb() } > middle / 3)
@@ -234,6 +347,7 @@ class VaultTicketComposeTest {
                 ) {
                     VaultTicket(
                         state = state.value,
+                        inVault = true,
                         body = {
                             check(state.value != CouponCardState.Loading) { "Loading leaked the offer slot" }
                             Box(Modifier.height(bodyHeight.value))
