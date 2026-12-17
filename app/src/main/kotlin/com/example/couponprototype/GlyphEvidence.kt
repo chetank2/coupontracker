@@ -39,6 +39,18 @@ internal object GlyphEvidence {
         if (runs.size != count) return null
         val mark = runs.first()
         if (mark.box != measured.first() || mark.box.right >= runs[1].box.left) return null
+        return rupeeMark(mark)
+    }
+
+    /** Only the leading sign must be separate. Touching digits are read as a whole by OCR. */
+    fun reviewRupee(bitmap: Bitmap, bounds: Rect): Rect? {
+        val runs = glyphMasks(bitmap, bounds)
+        if (runs.size < 2 || runs.first().box.left <= bounds.left ||
+            runs.first().box.right >= runs[1].box.left || runs.last().box.right >= bounds.right) return null
+        return rupeeMark(runs.first())
+    }
+
+    private fun rupeeMark(mark: Mask): Rect? {
         val distances = scores(mark, amountTemplates)
         val rupee = distances.getValue('₹')
         val competitor = distances.filterKeys { it != '₹' }.values.minOrNull() ?: return null
@@ -286,6 +298,50 @@ internal object GlyphEvidence {
         val runs: List<IntRange>
     ) {
         fun ink(x: Int, y: Int) = values[y * width + x] < threshold
+    }
+
+    /** Review only. Projected columns can touch even when their ink is disconnected. */
+    fun isolatedOval(bitmap: Bitmap, text: String): Pair<Int, Rect>? {
+        val index = text.indices.singleOrNull { text[it] in "O0" } ?: return null
+        val w = bitmap.width
+        val h = bitmap.height
+        if (w > 1900 || h > 256 || text.length !in 4..64) return null
+        val mask = codeLineInkRuns(bitmap, OcrLine(text, Rect(0, 0, w, h))) ?: return null
+        val pending = IntArray(w * h)
+        val unseen = BooleanArray(w * h) { mask.ink(it % w, it / w) }
+        val boxes = mutableListOf<Rect>()
+        for (start in unseen.indices) {
+            if (!unseen[start]) continue
+            if (boxes.size == text.length) return null
+            val box = Rect()
+            var size = 1
+            pending[0] = start
+            unseen[start] = false
+            while (size > 0) {
+                val p = pending[--size]
+                val x = p % w
+                val y = p / w
+                box.union(x, y, x + 1, y + 1)
+                for (row in maxOf(0, y - 1)..minOf(h - 1, y + 1)) {
+                    for (col in maxOf(0, x - 1)..minOf(w - 1, x + 1)) {
+                        val n = row * w + col
+                        if (unseen[n]) {
+                            unseen[n] = false
+                            pending[size++] = n
+                        }
+                    }
+                }
+            }
+            boxes += box
+        }
+        if (boxes.size != text.length) return null
+        boxes.sortBy { it.left }
+        if (boxes.zipWithNext().any { (a, b) -> a.right > b.left }) return null
+        val tallest = boxes.maxOf { it.height() }
+        if (boxes.indices.any { (text[it] == '-') != (boxes[it].height() * 2 < tallest) }) return null
+        val glyph = boxes[index]
+        if (glyph.left == 0 || glyph.top == 0 || glyph.right == w || glyph.bottom == h) return null
+        return index to glyph
     }
 
     /** The [codeDigitProofs] measurement region and its left-to-right ink column runs (no classification). */

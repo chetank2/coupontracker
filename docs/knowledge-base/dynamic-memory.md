@@ -9270,3 +9270,13 @@ The UI and extraction fixes reached separate local branches. The [integration br
 - Prevention added. Use a valid neutral JSON template and strict parser. Check contiguous rows in one column, preserve matched digits and independently verify currency. Reread the isolated code as a word and expose only observed lookalikes. Preserve the raw clipped offer and space its terminal dots in the review hint.
 - Evidence. 123 focused tests passed. Java 17 ran 1,717 tests with 1,710 passes and seven skips. Both debug assemblies, candidate invariants, spacing and whitespace checks passed.
 - Remaining prevention gap. Model output can still be malformed. OCR engines can agree incorrectly or fail to see the currency. Verify the nine affected images and four controls on the Moto. Review actions stay explicit.
+
+## 2026-12-17 · Positioned currency and isolated code choices
+
+- Incident. Review lost a proven currency sign, withheld price readings and missed an ambiguous character despite whole-word agreement.
+- First loss. Projection discarded the parser's sign proof. Tight token edges clipped digits. Column segmentation combined touching digits and word segmentation concealed a code ambiguity.
+- Root cause. Review repeated OCR even when a price already had positional evidence, and required separate ink runs for every digit. A labelled code had no independent character reading.
+- Why previous checks missed it. Fixtures used separated digits and assumed at least one whole-word reading included the correct choice.
+- Prevention added. Carry a single aligned currency proof, check the entire digit band independently and restrict margins to owned space. Require ordered disconnected components, matching separators and two matching unrestricted single-character readings before offering one alternative. Keep both choices under explicit review.
+- Evidence. Host geometry reproduced 18 distinct components and one isolated ambiguous glyph in the affected token. All 127 focused tests passed. Java 17 ran 1,720 tests with 1,713 passes and seven skips. Debug and instrumentation assemblies, candidate invariants, spacing and diff checks passed.
+- Remaining prevention gap. Host OCR cannot establish on-device recovery. Merged glyphs or differing engine outputs may still require typing. Verify affected images and controls on the Moto. Automatic saving remains unchanged.

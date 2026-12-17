@@ -113,9 +113,9 @@ class HybridCandidateAdapter @Inject constructor(
             }, readAmount = { box, digits ->
                 if (currentReader() && leases.stillOwns(verification, owner))
                     CropOcr(context).reviewAmount(crop.bitmap, box, digits) else null
-            }, readCode = { box ->
+            }, readCode = { box, token ->
                 if (currentReader() && leases.stillOwns(verification, owner))
-                    CropOcr(context).reviewCode(bitmap, box) else emptyList()
+                    CropOcr(context).reviewCode(bitmap, box, token) else emptyList()
             }, reviewWord = { cell ->
                 if (currentReader() && leases.stillOwns(verification, owner)) pipeline.reviewWord(bitmap, cell) else null
             }) { request ->
@@ -392,13 +392,42 @@ class HybridCandidateAdapter @Inject constructor(
             return hints.distinct()
         }
 
+        /** Keep the parser's proof only when the full review text differs by one sign. */
+        internal fun recoveredPrice(result: CandidateResult, rows: List<Int>, offer: String): Boolean {
+            val description = result.diagnostics.description
+            if (description.state != FieldDiagnosticState.SUPPORTED || description.value != offer ||
+                description.amountDispute != null || offer.count { it == '₹' } != 1 ||
+                result.tesseract.engine != CropOcr.TESSERACT_ID) return false
+            val raw = rows.joinToString(" ") { result.mlkit.lines[it].text }
+            if (offer.replace("₹", "") != raw) return false
+            val amount = Regex("""₹(\d+)\b""").find(offer)?.groupValues?.get(1) ?: return false
+            val evidence = description.evidence
+            val glyph = evidence.singleOrNull { it.kind == OcrEvidenceKind.PIXEL_CURRENCY_RECOVERY }?.bounds
+                ?: return false
+            val row = rows.singleOrNull { index ->
+                val line = result.mlkit.lines[index]
+                line.bounds.contains(glyph) && amount in line.text && evidence.any {
+                    it.kind == OcrEvidenceKind.MLKIT_LINE && it.lineIndex == index && it.bounds == line.bounds
+                }
+            } ?: return false
+            val source = result.mlkit.lines[row]
+            val witnesses = evidence.filter { it.kind == OcrEvidenceKind.TESSERACT_LINE }.map { ref ->
+                val observed = ref.lineIndex?.let(result.tesseract.lines::getOrNull) ?: return false
+                if (ref.bounds != observed.bounds || ref.text != observed.text ||
+                    !Rect.intersects(source.bounds, observed.bounds)) return false
+                observed
+            }
+            return witnesses.any { Rect.intersects(glyph, it.bounds) } &&
+                witnesses.singleOrNull { it.text.trim().removePrefix("§").removePrefix("?") == amount } != null
+        }
+
         internal suspend fun project(
             result: CandidateResult, session: CouponProcessingSession, prefix: String,
             reader: FieldReader = FieldReader.GEMMA_VISION,
             singleCard: Boolean = false,
             separatePeers: Boolean = false,
             reviewWord: suspend (Rect) -> String? = { null },
-            readCode: suspend (Rect) -> List<String> = { emptyList() },
+            readCode: suspend (Rect, String) -> List<String> = { _, _ -> emptyList() },
             provePrice: suspend (DisputedAmount) -> OcrEvidenceRef? = { null },
             readAmount: suspend (Rect, String) -> String? = { _, _ -> null },
             provider: CouponFieldProvider
@@ -495,7 +524,7 @@ class HybridCandidateAdapter @Inject constructor(
                             token.bounds.contains(it.bounds.centerX(), it.bounds.centerY()) }?.text
                     if (line.tokens.any { it !== token && Rect.intersects(it.bounds, token.bounds) }) return@let
                     val focused = try {
-                        readCode(token.bounds)
+                        readCode(token.bounds, value)
                     } catch (e: kotlinx.coroutines.CancellationException) {
                         throw e
                     } catch (_: Exception) {
@@ -570,9 +599,10 @@ class HybridCandidateAdapter @Inject constructor(
                     else -> emptyList()
                 }
                 if (priceRows.isNotEmpty()) {
-                    val verified = OfferCompletenessPolicy.reread(result.mlkit.lines, priceRows, w, h) { box, digits ->
-                        if (slot == null || slot.digitTemplate == digits) readAmount(box, digits) else null
-                    }
+                    val verified = offer?.takeIf { recoveredPrice(result, priceRows, it) }
+                        ?: OfferCompletenessPolicy.reread(result.mlkit.lines, priceRows, w, h) { box, digits ->
+                            if (slot == null || slot.digitTemplate == digits) readAmount(box, digits) else null
+                        }
                     if (verified != null && (offer == null || verified == offer)) {
                         val rawIds = priceRows.map { byIndex.getValue(it).id }
                         if (identity == null && offer == null) notes += ReviewReading("OFFER",

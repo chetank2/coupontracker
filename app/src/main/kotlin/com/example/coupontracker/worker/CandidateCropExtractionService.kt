@@ -675,7 +675,7 @@ class CandidateCropExtractionService @Inject constructor(
             }?.text
         }
         val isolated = spans.none { it !== word && Rect.intersects(it.boundingBox, rect) }
-        val readings = if (isolated) optionalRead { ocr.reviewCode(bitmap, rect) }.orEmpty() else emptyList()
+        val readings = if (isolated) optionalRead { ocr.reviewCode(bitmap, rect, code) }.orEmpty() else emptyList()
         (readings + listOfNotNull(focused)).distinct().filter {
             CandidateFieldReviewPolicy.lookalikeAlternative(code, it)
         }.forEach { add(ReviewReading("CODE", it, listOf(token.id), focusedCode = true)) }

@@ -56,31 +56,70 @@ internal class CropOcr(private val context: Context) {
         return confirmedDigits(bitmap, bounds, target)
     }
 
-    /** The mark may have been skipped or read as the first digit. Only ink count may decide. */
+    /** Only a measured run count permits stripping a fused first digit. */
     suspend fun reviewAmount(bitmap: Bitmap, bounds: Rect, original: String): String? {
         if (original.isEmpty() || !original.all(Char::isDigit) ||
             maxOf(bounds.width(), bounds.height()) > 1900 / 3) return null
-        val counts = listOf(original.length + 1, original.length)
-        val (mark, count) = counts.mapNotNull { runs ->
-            GlyphEvidence.confirmedRupee(bitmap, bounds, runs)?.let { it to runs }
-        }.singleOrNull() ?: return null
-        val digits = original.takeLast(count - 1)
+        val measured = listOf(original.length + 1, original.length).mapNotNull { count ->
+            GlyphEvidence.confirmedRupee(bitmap, bounds, count)?.let { it to count }
+        }.singleOrNull()
+        val mark = measured?.first ?: GlyphEvidence.reviewRupee(bitmap, bounds) ?: return null
         val band = Rect(bounds).apply { left = mark.right }
-        if (confirmedDigits(bitmap, band, digits) != null) return "₹$digits"
-        // Sparse text can miss a tightly cropped number. Require two fresh engines on the digit band.
+        if (measured != null) {
+            val separated = original.takeLast(measured.second - 1)
+            if (confirmedDigits(bitmap, band, separated) != null) return "₹$separated"
+        }
+        val digits = original
         return withOwnedBand(bitmap, band) { image ->
-            if (mlkit(image).lines.singleOrNull()?.text != digits) return@withOwnedBand null
-            val word = recognizeTesseract(image, TessBaseAPI.PageSegMode.PSM_SINGLE_WORD, 3f)
-            "₹$digits".takeIf { word.fullText.trim() == digits && word.lines.singleOrNull()?.text == digits }
+            withWhiteMargin(image) { padded ->
+                if (mlkit(padded).lines.singleOrNull()?.text != digits) return@withOwnedBand null
+                for (mode in listOf(TessBaseAPI.PageSegMode.PSM_SINGLE_WORD, TessBaseAPI.PageSegMode.PSM_SINGLE_LINE)) {
+                    currentCoroutineContext().ensureActive()
+                    val read = recognizeTesseract(padded, mode, 3f)
+                    if (read.fullText.isBlank()) continue
+                    return@withOwnedBand "₹$digits".takeIf {
+                        read.fullText.trim() == digits && read.lines.singleOrNull()?.text == digits
+                    }
+                }
+                null
+            }
+        }
+    }
+
+    private inline fun <T> withWhiteMargin(image: Bitmap, read: (Bitmap) -> T): T {
+        // Blank padding gives the recognizers a margin without borrowing pixels from adjacent text.
+        val pad = image.height
+        val padded = Bitmap.createBitmap(image.width + 2 * pad, image.height + 2 * pad, Bitmap.Config.ARGB_8888)
+        try {
+            Canvas(padded).apply {
+                drawColor(android.graphics.Color.WHITE)
+                drawBitmap(image, pad.toFloat(), pad.toFloat(), null)
+            }
+            return read(padded)
+        } finally {
+            padded.recycle()
         }
     }
 
     /** A second segmentation for a whole labelled token, never used for automatic agreement. */
-    fun reviewCode(bitmap: Bitmap, bounds: Rect): List<String> =
+    fun reviewCode(bitmap: Bitmap, bounds: Rect, expected: String): List<String> =
         withOwnedBand(bitmap, bounds) { band ->
             val alternate = recognizeTesseract(band, TessBaseAPI.PageSegMode.PSM_SINGLE_WORD, 3f)
             val primary = mlkit(band).lines.singleOrNull()?.text
-            listOfNotNull(primary, alternate.fullText.trim()).mapNotNull(RedeemCodeOcrProbe::parseToken).distinct()
+            val words = listOfNotNull(primary, alternate.fullText.trim()).mapNotNull(RedeemCodeOcrProbe::parseToken).distinct()
+            if (primary != expected || alternate.fullText.trim() != expected) return@withOwnedBand words
+            val (index, glyph) = GlyphEvidence.isolatedOval(band, expected) ?: return@withOwnedBand words
+            val option = withOwnedBand(band, glyph) { isolated ->
+                withWhiteMargin(isolated) { padded ->
+                    val readings = listOf(1f, 3f).map { scale ->
+                        recognizeTesseract(padded, TessBaseAPI.PageSegMode.PSM_SINGLE_CHAR, scale).fullText.trim()
+                    }
+                    readings.distinct().singleOrNull()?.singleOrNull()
+                        ?.takeIf { it in "O0" && it != expected[index] }
+                        ?.let { expected.replaceRange(index, index + 1, it.toString()) }
+                }
+            }
+            words + listOfNotNull(option)
         }.orEmpty()
 
     private suspend fun confirmedDigits(bitmap: Bitmap, bounds: Rect, target: String): OcrEvidenceRef? =

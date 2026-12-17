@@ -16,6 +16,28 @@ import org.robolectric.annotation.GraphicsMode
 @Config(sdk = [33])
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class VisualAmountReviewTest {
+    @Test fun codeChoiceRequiresAnIsolatedCharacterAndAllSeparators() {
+        val image = Bitmap.createBitmap(120, 40, Bitmap.Config.ARGB_8888)
+        try {
+            val canvas = Canvas(image)
+            val paint = Paint()
+            canvas.drawColor(Color.WHITE)
+            canvas.drawRect(Rect(2, 4, 20, 36), paint)
+            canvas.drawRect(Rect(22, 18, 34, 22), paint)
+            canvas.drawOval(38f, 4f, 60f, 36f, paint)
+            canvas.drawRect(Rect(62, 4, 80, 36), paint)
+            canvas.drawRect(Rect(82, 4, 100, 36), paint)
+            assertEquals(2 to Rect(38, 4, 60, 36), GlyphEvidence.isolatedOval(image, "A-O23"))
+            assertNull(GlyphEvidence.isolatedOval(image, "A-0230"))
+            assertNull(GlyphEvidence.isolatedOval(image, "A-O20"))
+            assertNull(GlyphEvidence.isolatedOval(image, "ABO23"))
+            canvas.drawRect(Rect(59, 18, 64, 22), paint)
+            assertNull(GlyphEvidence.isolatedOval(image, "A-O23"))
+        } finally {
+            image.recycle()
+        }
+    }
+
     private fun mark(text: String, start: Int = 0, overlap: Boolean = false): Rect? {
         val bitmap = Bitmap.createBitmap(250, 100, Bitmap.Config.ARGB_8888)
         try {
@@ -34,6 +56,25 @@ class VisualAmountReviewTest {
             return GlyphEvidence.confirmedRupee(bitmap, amount)
         } finally {
             bitmap.recycle()
+        }
+    }
+
+    @Test fun reviewCanSeparateTheSignWhenTheDigitsTouch() {
+        val image = Bitmap.createBitmap(250, 100, Bitmap.Config.ARGB_8888)
+        val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { textSize = 72f }
+        val bounds = Rect(0, 0, image.width, image.height)
+        try {
+            for (sign in listOf("₹", "$", "7", "T")) {
+                Canvas(image).apply {
+                    drawColor(Color.WHITE)
+                    drawText(sign + "500", 8f, 84f, paint)
+                    drawRect(67f, 55f, 148f, 60f, paint)
+                }
+                assertNull(GlyphEvidence.confirmedRupee(image, bounds, 4))
+                assertEquals(sign, sign == "₹", GlyphEvidence.reviewRupee(image, bounds) != null)
+            }
+        } finally {
+            image.recycle()
         }
     }
 

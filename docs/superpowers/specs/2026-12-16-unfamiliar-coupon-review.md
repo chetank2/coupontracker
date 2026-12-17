@@ -145,3 +145,11 @@ Revision 11 amendment. An isolated full date with an attached time after an acti
 **HIGH risk.** The owner requests a generic fix for one malformed layout result, six offer corrections and two code corrections from the Gallery run. Provide a legal neutral JSON example without changing layout authority or request budgets. Allow explicit confirmation of uniquely bounded award rows with independent symbol and matching digit evidence, observed whole-token alternatives, and readable spacing before a clipped grid ellipsis. Preserve all rejected, mixed and conflicting evidence safeguards. No automatic save, schema or provider-specific changes.
 
 Check only the nine affected screenshots and four relevant controls on the Moto with sealed answers, isolated storage, readback and replay. Local branch codex/gemma-layout-performance from 50d388d8b. Revert the scoped commit to roll back.
+
+## Revision 13 · Reuse positioned currency evidence and reread complete digit bands
+
+**HIGH risk.** In the focused Gallery run the app withheld a recovered price and failed to return complete price suggestions for other isolated awards. The owner requests generic recovery. Carry one existing positioned currency proof into review only when its observed digits and the entire offer agree. For otherwise unresolved prices, separate sign identification from digit segmentation and require exact independent readings of the whole number. Reject ambiguous signs, conflicting numbers, mixed bands and unowned text. Review actions remain explicit.
+
+Verify position, agreement and refusal controls locally and run affected images and controls only in the disposable Moto install. Local codex/gemma-layout-performance from 10ededc5b. Revert the scoped commit to roll back.
+
+For an isolated labelled code with exactly one O or 0, allow an additional choice only when the whole token agrees, disconnected ink aligns one to one including hyphens, and unrestricted single-character OCR independently returns the same alternative at both scales. The original stays visible and the user decides. Abstain on missing or merged ink, disagreement, or crossing. Never synthesize an alternative from the text.

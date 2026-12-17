@@ -56,6 +56,29 @@ class HybridCandidateAdapterTest {
         RedeemCodeState.NOT_VISIBLE, "Use now"
     ), OcrRead("mlkit", lines), OcrRead("tess", lines))
 
+    @Test fun recoveredPriceNeedsTheObservedGlyphAndMatchingWholeNumber() {
+        val body = line("You won 250 off", 100)
+        val printed = "You won ₹250 off"
+        val number = OcrLine("§250", Rect(160, 100, 250, 135))
+        val evidence = listOf(
+            OcrEvidenceRef(OcrEvidenceKind.MLKIT_LINE, body.text, body.bounds, 0),
+            OcrEvidenceRef(OcrEvidenceKind.PIXEL_CURRENCY_RECOVERY, bounds = Rect(165, 105, 182, 129)),
+            OcrEvidenceRef(OcrEvidenceKind.TESSERACT_LINE, number.text, number.bounds, 0)
+        )
+        fun proven(value: String = printed, refs: List<OcrEvidenceRef> = evidence, observed: OcrLine = number): Boolean {
+            val result = row.copy(mlkit = OcrRead(CropOcr.MLKIT_ID, listOf(body)),
+                tesseract = OcrRead(CropOcr.TESSERACT_ID, listOf(observed)),
+                diagnostics = row.diagnostics.copy(description = FieldDiagnostic(
+                    FieldDiagnosticState.SUPPORTED, value, evidence = refs)))
+            return HybridCandidateAdapter.recoveredPrice(result, listOf(0), value)
+        }
+        assertTrue(proven())
+        assertFalse(proven("You won ₹280 off"))
+        assertFalse(proven(refs = evidence.dropLast(1)))
+        assertFalse(proven(observed = number.copy(text = "§255")))
+        assertFalse(proven(refs = evidence + evidence[1]))
+    }
+
     @Test fun labelledCodeCanOnlySuggestAnObservedSameTokenAlternative() = runTest {
         val bounds = Rect(160, 300, 340, 335)
         val local = lines.take(3) + line("Code: ABCZ-123", 300).copy(tokens = listOf(OcrToken("ABCZ-123", bounds)))
@@ -63,7 +86,8 @@ class HybridCandidateAdapterTest {
             tesseract = OcrRead(CropOcr.TESSERACT_ID, listOf(OcrLine("ABC7-123", bounds))),
             diagnostics = row.diagnostics.copy(redeemCode = unknown, redeemCodeState = null, redeemCodeEvidenceText = null))
         val focused = HybridCandidateAdapter.project(input.copy(tesseract = OcrRead("tess", emptyList())),
-            session, "review", singleCard = true, readCode = { box ->
+            session, "review", singleCard = true, readCode = { box, token ->
+                assertEquals("ABCZ-123", token)
                 assertEquals(bounds, box)
                 listOf("ABC7-123", "ABC7-125", "ABCZ-123")
             }) { null } as CandidateCropReadyAnalysis

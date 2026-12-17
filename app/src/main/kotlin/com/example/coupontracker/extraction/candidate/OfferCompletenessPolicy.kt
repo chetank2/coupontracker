@@ -61,7 +61,12 @@ internal object OfferCompletenessPolicy {
         val word = line.tokens.singleOrNull { it.text == token } ?: return null
         val bounds = Rect(word.bounds)
         if (bounds.isEmpty || !line.bounds.contains(bounds)) return null
-        val previous = line.tokens.getOrNull(line.tokens.indexOf(word) - 1)
+        val index = line.tokens.indexOf(word)
+        val previous = line.tokens.getOrNull(index - 1)
+        val next = line.tokens.getOrNull(index + 1)
+        // At the end of a row an OCR box can end inside the last numeral.
+        val margin = bounds.height() / 2
+        bounds.right = minOf(width, bounds.right + margin, next?.bounds?.left ?: width)
         bounds.left = maxOf(0, bounds.left - bounds.height(), previous?.bounds?.right ?: 0)
         if (!Rect(0, 0, width, height).contains(bounds) ||
             lines.any { it !== line && Rect.intersects(bounds, it.bounds) } ||
