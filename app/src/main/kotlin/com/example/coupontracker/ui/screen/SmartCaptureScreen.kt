@@ -43,7 +43,6 @@ import com.example.coupontracker.ui.theme.BrandSpacing
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
@@ -293,10 +292,9 @@ private fun QuickModeButton(
     ) {
         BrandIconAction(
             onClick = onClick,
-            modifier = Modifier
-                .size(BrandDimensions.TouchTarget)
-                .clip(BrandShapes.PillShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer)
+            insetInk = MaterialTheme.colorScheme.onSecondaryContainer,
+            modifier = Modifier.size(BrandDimensions.TouchTarget)
+                .background(MaterialTheme.colorScheme.secondaryContainer, BrandShapes.PillShape)
         ) {
             Icon(
                 imageVector = icon,
@@ -329,11 +327,9 @@ private fun CaptureButton(
         BrandIconAction(
             onClick = onClick,
             enabled = !isProcessing,
-            modifier = Modifier
-                .size(BrandDimensions.Shutter)
-                .clip(BrandShapes.PillShape)
-                .background(MaterialTheme.colorScheme.primary)
-                .padding(BrandSpacing.SurfaceInset)
+            insetInk = MaterialTheme.colorScheme.onPrimary,
+            modifier = Modifier.size(BrandDimensions.Shutter)
+                .background(MaterialTheme.colorScheme.primary, BrandShapes.PillShape)
         ) {
             if (isProcessing) {
                 CircularProgressIndicator(

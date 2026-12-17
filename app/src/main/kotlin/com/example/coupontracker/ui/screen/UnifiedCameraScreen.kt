@@ -141,13 +141,9 @@ fun UnifiedCameraScreen(
                                 )
                             }
                         },
-                        modifier = Modifier
-                            .size(BrandDimensions.Shutter)
-                            .background(
-                                color = MaterialTheme.colorScheme.primary,
-                                shape = BrandShapes.PillShape
-                            )
-                            .padding(BrandSpacing.SurfaceInset)
+                        insetInk = MaterialTheme.colorScheme.onPrimary,
+                        modifier = Modifier.size(BrandDimensions.Shutter)
+                            .background(MaterialTheme.colorScheme.primary, BrandShapes.PillShape)
                     ) {
                         Icon(
                             imageVector = Icons.Default.Camera,

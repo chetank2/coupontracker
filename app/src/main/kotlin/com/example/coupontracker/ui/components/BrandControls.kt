@@ -11,6 +11,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.text.input.VisualTransformation
 import com.example.coupontracker.ui.theme.*
@@ -28,6 +29,7 @@ internal fun BrandAction(
     } else PaddingValues(horizontal = BrandSpacing.ButtonHorizontal, vertical = BrandSpacing.ButtonPadding),
     colors: ButtonColors? = null,
     border: BorderStroke? = null,
+    insetFocus: Boolean = false,
     content: @Composable RowScope.() -> Unit,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -49,7 +51,10 @@ internal fun BrandAction(
     Button(
         onClick = onClick,
         modifier = modifier.heightIn(min = BrandDimensions.PrimaryAction)
-            .brandFocus(shape, source, enabled, stateInk = resolved.contentColor),
+            .brandFocus(
+                shape, source, enabled, stateInk = resolved.contentColor,
+                insetInk = if (insetFocus) resolved.contentColor else null,
+            ),
         enabled = enabled,
         shape = shape,
         colors = resolved,
@@ -67,6 +72,7 @@ internal fun BrandIconAction(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    insetInk: Color? = null,
     colors: IconButtonColors = IconButtonDefaults.iconButtonColors(
         disabledContentColor = LocalBrandPalette.current.Disabled,
     ),
@@ -77,7 +83,7 @@ internal fun BrandIconAction(
     IconButton(
         onClick = onClick,
         modifier = modifier.sizeIn(minWidth = BrandDimensions.TouchTarget, minHeight = BrandDimensions.TouchTarget)
-            .brandFocus(BrandShapes.PillShape, source, enabled),
+            .brandFocus(BrandShapes.PillShape, source, enabled, insetInk = insetInk),
         enabled = enabled,
         colors = colors,
         interactionSource = source,

@@ -78,7 +78,7 @@ fun SimplifiedCaptureBottomSheet(
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
                 .brandGutter()
-                .padding(bottom = BrandSpacing.Large),
+                .padding(top = BrandSpacing.Inline, bottom = BrandSpacing.Large),
             verticalArrangement = Arrangement.spacedBy(BrandSpacing.Medium),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {

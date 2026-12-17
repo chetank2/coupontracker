@@ -135,10 +135,10 @@ fun CouponSourcePreview(
                 FittedCouponSourceImage(imageUri, label, selection, Modifier.fillMaxSize(), fitWidth = width)
                 Row(Modifier.align(Alignment.TopEnd).padding(BrandSpacing.Related)) {
                     val buttons = IconButtonDefaults.iconButtonColors(containerColor = colors.surface.copy(alpha = BrandOpacity.ImageControl))
-                    BrandIconAction(onClick = { showViewer = true }, colors = buttons) {
+                    BrandIconAction(onClick = { showViewer = true }, colors = buttons, insetInk = colors.onSurface) {
                         Icon(Icons.Outlined.OpenInFull, openImage, Modifier.size(BrandDimensions.IconAction))
                     }
-                    BrandIconAction(onClick = { width = !width }, colors = buttons) {
+                    BrandIconAction(onClick = { width = !width }, colors = buttons, insetInk = colors.onSurface) {
                         Icon(
                             if (width) Icons.Outlined.FitScreen else Icons.Outlined.SwapHoriz,
                             stringResource(if (width) R.string.review_fit_height else R.string.review_fit_width),

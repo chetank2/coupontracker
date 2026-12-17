@@ -858,7 +858,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .brandClickable { expanded = !expanded }
+                    .brandClickable(inPanel = true) { expanded = !expanded }
                     .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
                 verticalAlignment = Alignment.CenterVertically
             ) {

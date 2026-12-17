@@ -629,6 +629,7 @@ fun ImageItem(
             // Remove button
             BrandIconAction(
                 onClick = onRemove,
+                insetInk = MaterialTheme.colorScheme.onSurface,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(BrandSpacing.Related)

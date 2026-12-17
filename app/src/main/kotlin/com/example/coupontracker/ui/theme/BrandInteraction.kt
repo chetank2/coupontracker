@@ -46,24 +46,26 @@ internal fun InteractionSource.controlState(enabled: Boolean = true): ControlSta
     return ControlState(focused, ink)
 }
 
-/** Draw outside the visible face, including a pill's semicircular ends. */
+/** Keep the gap inside the face when the host clips the outer edge. Use its contrasting ink. */
 @Composable
 internal fun Modifier.brandFocus(
     shape: Shape,
     source: InteractionSource,
     enabled: Boolean = true,
     stateInk: Color? = null,
+    insetInk: Color? = null,
 ): Modifier {
     val state = if (stateInk != null) source.controlState(enabled) else {
         ControlState(focused = source.collectIsFocusedAsState().value)
     }
     val (focused, ink) = state
     if (!enabled || (!focused && ink == BrandOpacity.Clear)) return this
-    val color = BrandColors.OnSurface
+    val color = insetInk ?: BrandColors.OnSurface
     return drawWithCache {
         val outline = shape.createOutline(size, layoutDirection, this)
         val stroke = Stroke(BrandInteraction.FocusWidth.toPx())
-        val offset = BrandInteraction.FocusGap.toPx() + stroke.width / 2
+        val distance = BrandInteraction.FocusGap.toPx() + stroke.width / 2
+        val offset = if (insetInk == null) distance else -distance
         val radius = when (outline) {
             is Outline.Rounded -> outline.roundRect.topLeftCornerRadius.x
             else -> 0f
@@ -75,7 +77,7 @@ internal fun Modifier.brandFocus(
                 drawRoundRect(
                     color, topLeft = Offset(-offset, -offset),
                     size = Size(size.width + 2 * offset, size.height + 2 * offset),
-                    cornerRadius = CornerRadius(radius + offset), style = stroke,
+                    cornerRadius = CornerRadius((radius + offset).coerceAtLeast(0f)), style = stroke,
                 )
             }
         }
@@ -87,11 +89,12 @@ internal fun Modifier.brandClickable(
     shape: Shape = BrandShapes.InputShape,
     role: Role? = null,
     onClickLabel: String? = null,
+    inPanel: Boolean = false,
     onClick: () -> Unit,
 ): Modifier {
     val source = remember { MutableInteractionSource() }
-    return brandFocus(shape, source, stateInk = BrandColors.OnSurface)
-        .clickable(source, indication = null, role = role, onClickLabel = onClickLabel, onClick = onClick)
+    val face = if (inPanel) panelRowFocus(source) else brandFocus(shape, source, stateInk = BrandColors.OnSurface)
+    return face.clickable(source, indication = null, role = role, onClickLabel = onClickLabel, onClick = onClick)
 }
 
 @Composable
@@ -106,15 +109,21 @@ internal fun Modifier.brandSelectable(
         .selectable(selected, source, indication = null, enabled = enabled, role = role, onClick = onClick)
 }
 
+@Composable
+private fun Modifier.panelRowFocus(source: InteractionSource, enabled: Boolean = true) =
+    brandFocus(BrandShapes.CardShape, source, enabled, stateInk = BrandColors.OnSurface, insetInk = BrandColors.OnSurface)
 
 @Composable
 internal fun Modifier.brandToggleable(
     value: Boolean,
     enabled: Boolean = true,
     role: Role,
+    inPanel: Boolean = false,
     onValueChange: (Boolean) -> Unit,
 ): Modifier {
     val source = remember { MutableInteractionSource() }
-    return brandFocus(BrandShapes.InputShape, source, enabled, stateInk = BrandColors.OnSurface)
-        .toggleable(value, source, indication = null, enabled = enabled, role = role, onValueChange = onValueChange)
+    val face = if (inPanel) panelRowFocus(source, enabled) else {
+        brandFocus(BrandShapes.InputShape, source, enabled, stateInk = BrandColors.OnSurface)
+    }
+    return face.toggleable(value, source, indication = null, enabled = enabled, role = role, onValueChange = onValueChange)
 }

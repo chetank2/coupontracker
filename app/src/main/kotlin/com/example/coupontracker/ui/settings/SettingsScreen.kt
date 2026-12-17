@@ -117,7 +117,7 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
                 val checked = settings.notificationsEnabled && permissionGranted
                 Row(
                     modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.SettingsRow)
-                        .brandToggleable(checked, role = Role.Switch, onValueChange = { enabled ->
+                        .brandToggleable(checked, role = Role.Switch, inPanel = true, onValueChange = { enabled ->
                             permissionGranted = hasNotificationPermission(context)
                             if (enabled && !permissionGranted) {
                                 requestNotifications()
@@ -329,7 +329,7 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
 }
 
 @Composable
-private fun SettingsPanel(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPanel(content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -342,10 +342,11 @@ private fun SettingsPanel(content: @Composable ColumnScope.() -> Unit) {
 }
 
 @Composable
-private fun SettingsLinkRow(title: String, subtitle: String, icon: Int, onClick: () -> Unit) {
+internal fun SettingsLinkRow(title: String, subtitle: String, icon: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.SettingsLink).brandClickable(role = Role.Button, onClick = onClick)
+        modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.SettingsLink)
+            .brandClickable(role = Role.Button, inPanel = true, onClick = onClick)
             .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
         horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
@@ -391,7 +392,7 @@ private fun SettingsRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.brandClickable(onClick = onClick) else Modifier)
+            .then(if (onClick != null) Modifier.brandClickable(inPanel = true, onClick = onClick) else Modifier)
             .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Sibling),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),

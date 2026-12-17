@@ -753,11 +753,17 @@ internal fun CandidateSessionCard(
                     Modifier.padding(horizontal = BrandSpacing.SurfaceInset),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    BrandAction(tier = BrandButtonTier.Tertiary, onClick = onRetry, enabled = !pending, modifier = Modifier.weight(1f)) {
+                    BrandAction(
+                        tier = BrandButtonTier.Tertiary, onClick = onRetry, enabled = !pending,
+                        modifier = Modifier.weight(1f), insetFocus = true,
+                    ) {
                         Text(stringResource(R.string.ticket_wallet_queue_retry))
                     }
                     if (ProcessingHomeAction.REMOVE in actions && onRemove != null) {
-                        BrandAction(tier = BrandButtonTier.Tertiary, onClick = onRemove, enabled = !pending, modifier = Modifier.weight(1f)) {
+                        BrandAction(
+                            tier = BrandButtonTier.Tertiary, onClick = onRemove, enabled = !pending,
+                            modifier = Modifier.weight(1f), insetFocus = true,
+                        ) {
                             Text(stringResource(R.string.queue_remove), color = if (pending) colors.outline else colors.error)
                         }
                     }
