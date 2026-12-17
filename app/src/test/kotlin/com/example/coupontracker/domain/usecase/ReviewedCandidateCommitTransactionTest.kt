@@ -284,4 +284,29 @@ class ReviewedCandidateCommitTransactionTest {
         assertEquals("REVIEW_REQUIRED", database.couponProcessingCandidateDao().get("grid", "c")?.status)
         assertEquals(rich.expiryDate, database.couponDao().getAllCoupons().first().single().expiryDate)
     }
+
+    @Test fun datedSiblingEnrichesOneUndatedRecordAndReplayKeepsItsInstant() = runBlocking {
+        insertReviewState("grid", "first", 1)
+        insertReviewState("grid", "second", 1, sibling = true)
+        val sessions = database.couponProcessingSessionDao()
+        sessions.update(requireNotNull(sessions.getById("grid")).copy(
+            rolloutMode = "AUTHORITATIVE_REVIEW_ONLY", totalItems = 2, reviewCandidateCount = 2))
+        val dated = coupon(1).copy(redeemCode = null, codeState = Coupon.CodeState.NOT_VISIBLE)
+        val undated = dated.copy(expiryDate = null, expiryState = Coupon.ExpiryState.UNKNOWN)
+        suspend fun save(candidate: String, value: Coupon) =
+            commit.commitReviewed("grid", candidate, value, userEvidence("grid", candidate, 1))
+        val id = save("first", undated).couponId
+        assertEquals(null, database.couponDao().getAllCoupons().first().single().expiryDate)
+        assertEquals(id, save("second", dated).couponId)
+        for ((candidate, value) in listOf("first" to undated, "second" to dated)) {
+            val replay = save(candidate, value)
+            assertTrue(replay.alreadyCommitted)
+            assertEquals(id, replay.couponId)
+        }
+        val stored = database.couponDao().getAllCoupons().first().single()
+        assertEquals(id, stored.id)
+        assertEquals(dated.expiryDate, stored.expiryDate)
+        assertEquals(Coupon.ExpiryState.PRESENT, stored.expiryState)
+        assertEquals(1, sessions.getById("grid")?.persistedCouponCount)
+    }
 }
