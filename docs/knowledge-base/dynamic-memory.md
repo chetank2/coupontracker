@@ -8,6 +8,15 @@ here. Dynamic memory should capture dated fixes, commit summaries, device/logcat
 observations, failed approaches, regression tests added, installed APK evidence,
 known current bugs, and open follow-ups.
 
+## 2026-12-17 · Indus universal APK compatibility
+
+- Incident — An APK named universal excluded ARMv7 and x86_64 and included ARM64 libraries unsafe on 16 KiB devices.
+- First loss — The Gradle default picked an ARM64-only llama.cpp bridge before splitting APKs.
+- Root cause — Legacy prebuilts and older dependencies used 4 KiB pages. Even with 64 KiB segment alignment, parts of tess-two put read-only relocation data and writable data on one 16 KiB page.
+- Why missed — Signing, ZIP alignment and a standard emulator could all pass while native loading failed.
+- Prevention added — The default build uses the dynamic JNI bridge, current bundled ML Kit and CameraX binaries, LiteRT and a flexible-page rebuild of pinned tess-two 9.1.0 JNI with NDK r27. Run `python3 scripts/check_indus_apk.py <universal.apk>` with ANDROID_HOME set before submission. It rejects the original signed APK and checks ABI coverage, ELF machine, load and RELRO boundaries, dependencies and ZIP alignment. Four focused tests cover valid and unsafe layouts.
+- Remaining prevention gap — Static checks cannot prove model or camera behavior. Test the release on actual 16 KiB and 4 KiB devices. LiteRT-LM only ships for 64-bit targets. The legacy GGUF opt-in build remains ARM64-only and unsuitable for this release. No extraction or automatic-save rules changed.
+
 ## 2026-12-17 · Optional image verification setup
 
 - Files changed — ModelImportViewModel, ModelSetupPresentation, SettingsScreen, model settings tests and Indus optional Gemma spec revision 1.
