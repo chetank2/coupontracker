@@ -63,9 +63,7 @@ internal object BrandDimensions {
     val TicketBody = 146.dp
     val CardMinimum = 150.dp
     val ShortPreview = 160.dp
-    val DetailBody = 166.dp
     val SourcePreview = 192.dp
-    val DetailArtworkHeight = 194.dp
     val Preview = 200.dp
     val TicketArtworkLimit = 200.dp
     val SheetMinimum = 240.dp

@@ -10,6 +10,11 @@
     <string name="delete_coupon">Delete Coupon</string>
     <string name="coupon_details">Coupon Details</string>
     <string name="coupon_details_title">Coupon details</string>
+    <string name="coupon_details_compact">Details</string>
+    <string name="coupon_no_code_saved">No code saved</string>
+    <string name="coupon_minimum_order">Minimum order</string>
+    <string name="coupon_manage_reminder">Manage reminder</string>
+    <string name="coupon_manage_reminder_date">Manage reminder for %1$s</string>
     <string name="ticket_wallet_form_redemption_section">Code and expiry</string>
     <string name="ticket_wallet_form_edit">Edit coupon</string>
     <string name="ticket_wallet_form_save_changes">Save changes</string>
