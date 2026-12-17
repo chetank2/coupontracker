@@ -21,7 +21,7 @@ a:focus-visible, summary:focus-visible { outline: 3px solid #926120; outline-off
 }
 .hero { width: min(83%, 1270px); margin: auto; min-height: max(680px, 100svh); display: grid; grid-template-columns: 55% 45%; align-items: center }
 .brand { display: flex; align-items: center; gap: .42em; font-weight: 700; letter-spacing: -.045em; font-size: 22px }
-.brand svg { width: 1.5em; height: 1.5em; transform: rotate(-12deg) }
+.brand img { width: 1.65em; height: 1.65em; border-radius: 50% }
 h1, h2 { font: 400 min(7.2vw, 110px)/.98 'Times New Roman', serif; letter-spacing: -.063em; margin: .52em 0 .32em }
 p { font-size: clamp(17px, 1.43vw, 22px); line-height: 1.5; color: #49463e; letter-spacing: -.02em; max-width: 23em; margin: 0 }
 .button { display: inline-flex; gap: 1.4em; align-items: center; padding: 0 1.6em; height: 3.45em; margin-top: 2em; background: var(--ink); color: white; text-decoration: none; border-radius: 5em; font-weight: 600 }
@@ -41,42 +41,40 @@ p { font-size: clamp(17px, 1.43vw, 22px); line-height: 1.5; color: #49463e; lett
 .product .phone { transform: perspective(90em) rotateY(-13deg) rotateZ(-3deg) }
 .phone::after, .phone::before { content: ""; position: absolute; right: -.48em; top: 21%; width: .17em; height: 12%; border-radius: .1em; background: linear-gradient(#777, #242424 8% 95%, #aaa); box-shadow: .05em .05em .1em #000 }
 .phone::after { top: 37%; height: 7% }
-.glass { position: relative; height: 100%; border: .34em solid #070707; border-radius: 2.55em; overflow: hidden; padding: .57em .96em; background: linear-gradient(148deg,#262626,#121212 40%); color: white }
+.glass { position: relative; height: 100%; border: .34em solid #070707; border-radius: 2.55em; overflow: hidden; padding: .57em .96em; background: #141414; color: #f3f3f3 }
 .glass::after, .glass::before { position: absolute; z-index: 2; left: 50%; transform: translateX(-50%); content: ""; border-radius: 1em }
 .glass::before { top: .52em; width: .78em; height: .78em; background: radial-gradient(#262a36 8%, #060606 33%); box-shadow: 0 0 1px #666 }
 .glass::after { bottom: .38em; height: .19em; width: 5.2em; background: currentColor }
-.status, .vault, .tabs, .merchant, .stub, .row, .search { display: flex; align-items: center; gap: .55em }
+.status, .vault, .tabs, .merchant, .saved, .sheet div { display: flex; align-items: center; gap: .55em }
 .status, .merchant, .stub { justify-content: space-between }
 .status { position: relative; z-index: 1; padding: 0 .55em; font-size: .7em; font-weight: 600 }
 .status svg { width: 3.5em; height: 1em }
-.vault { font-size: 1.36em; font-weight: bold; margin: .85em 0 .7em; letter-spacing: -.035em }
-.vault svg { width: 1.25em; height: 1.25em }
-.vault span, .row time, .search b { margin-left: auto }
-.vault span { font: .95em/1.48 Arial; width: 1.48em; border-radius: 50%; text-align: center; background: #343434 }
-.search { padding: .8em 1em; font-size: .77em; color: #ccc; background: #272727; border-radius: .85em; border: 1px solid #414141 }
-.search i { border: .11em solid; width: .92em; height: .92em; border-radius: 50%; position: relative }
-.search i::after { content: ""; position: absolute; width: .45em; height: .11em; background: currentColor; bottom: -.13em; right: -.31em; transform: rotate(45deg) }
-.search b { width: 1.1em; height: .65em; border-top: .11em solid; background: linear-gradient(currentColor,currentColor) center 40%/70% .1em no-repeat, linear-gradient(currentColor,currentColor) center bottom/35% .1em no-repeat }
-.tabs { font-size: .67em; margin: 1.25em 0 1.45em }
-.tabs span { background: #292929; padding: .72em 1.16em; border-radius: 2em; font-weight: bold }
-.tabs span:first-child, .add, .light, .sheet { background: #fafafa; color: #111 }
-.coupon, .mini { position: relative; font-size: .74em; background: linear-gradient(120deg,#fff0bd,var(--ticket)); color: #241e13; padding: 1.3em; border-radius: 1.25em }
-.merchant { font-weight: bold; font-size: 1.15em }
-.merchant small { font-size: .7em; background: #ffffff8c; border-radius: 3em; padding: .47em .84em }
-.coffee { width: 7em; height: 7em; position: absolute; right: 1em; top: 3.6em }
-.discount, .mini strong { display: block; font: 3.65em/1 'Times New Roman',serif; letter-spacing: -.065em; margin: .3em 0 .12em }
-.stub { position: relative; margin-top: 1.7em; padding-top: 1.1em; border-top: 1px dashed #ad9964; letter-spacing: .11em }
-.stub::before, .stub::after { content: ""; position: absolute; top: -.67em; left: -2em; width: 1.35em; height: 1.35em; border-radius: 50%; background: #131313 }
-.stub::after { left: auto; right: -2em }
-.stub i { width: 7em; height: 1.65em; background: repeating-linear-gradient(90deg,#211d13 0 2px,transparent 2px 4px,#211d13 4px 5px,transparent 5px 6px,#211d13 6px 9px,transparent 9px 11px) }
-h3 { margin: 1.35em 0 .5em; font-size: .94em; letter-spacing: -.02em }
-.row { font-size: .7em; color: #ccc; padding: 1.05em 0; gap: 1em }
-.row + .row { border-top: 1px solid #373737 }
-.row i { width: 2.2em; border-radius: .55em; text-align:center; font: 600 1.3em/2.2 Arial; background: #3b3835; color: white }
-.row strong { display: block; margin-top: .2em; font-size: 1.25em; color: white }
-.row time::after { content: "  ›"; margin-left: .7em }
+.vault { font-size: 1.28em; font-weight: bold; margin: .85em 0; letter-spacing: -.035em }
+.vault img { width: 1.3em; height: 1.3em; border-radius: 50% }
+.vault svg { margin-left: auto; height: .9em; width: 4.2em }
+.tabs { font-size: .68em; margin: 1.25em 0 1.45em }
+.tabs span { background: #222; padding: .72em 1.05em; border-radius: 2em }
+.tabs span:first-child, .add, .merchant small { background: #f3f3f3; color: #141414 }
+.saved { justify-content: space-between; font-weight: bold; font-size: .88em; margin: 1.4em 0 1em }
+.saved small { font-weight: 400; color: #c4c4c4 }
+.coupon, .detail {
+  position: relative; font-size: .74em; background: #363636; color: #c4c4c4;
+  padding: 1.1em 1.2em 0; border-radius: 1.05em; margin-bottom: 1.15em;
+  box-shadow: 0 .28em .5em #0003, inset 0 0 0 1px #ffffff10;
+}
+.coupon::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit;
+  background: repeating-radial-gradient(ellipse 39% 40% at 106% 53%, transparent 0 .32em, #fff1 .36em, transparent .45em);
+  mask-image: linear-gradient(to left, #000, transparent 39%);
+}
+.merchant { font-size: 1.24em; color: #f3f3f3; font-weight: bold }
+.merchant small { font-size: .71em; border-radius: 3em; padding: .44em .84em; margin-left: auto; font-weight: 500 }
+.discount { color: #f3f3f3; font-size: 2.55em; letter-spacing: -.045em; margin: .38em 0 .22em }
+.stub { position: relative; margin: 1.3em -1.2em 0; padding: .83em 0; text-align: center; border-top: .12em dashed #aaa }
+.stub::before, .stub::after { content: ""; position: absolute; top: -.71em; left: -.66em; width: 1.32em; height: 1.32em; border-radius: 50%; background: #141414 }
+.stub::after { left: auto; right: -.66em }
+.dock { position: absolute; inset: auto 0 0; height: 5.1em; background: #141414 }
 .add { position: absolute; bottom: 1.85em; left: 1.1em; right: 1.1em; border-radius: .82em; text-align: center; font: bold .87em/3.25 Arial }
-
 #walkthrough { display: grid; grid-template-columns: 1fr 1fr; background: #eee9de }
 .preview { position: sticky; top: 0; height: 100svh; --unit: min(1.85vw,1.8svh,18px); background: radial-gradient(ellipse at 45% 35%, #fffbee, #e9e2d6 65%, #d6cbbb) }
 .preview .phone { filter: drop-shadow(1em 1.8em 1.6em #30271e4a) }
@@ -84,16 +82,32 @@ h3 { margin: 1.35em 0 .5em; font-size: .94em; letter-spacing: -.02em }
 .preview[data-step="0"] .scene:nth-child(2),
 .preview[data-step="1"] .scene:nth-child(3),
 .preview[data-step="2"] .scene:nth-child(4) { opacity: 1; transform: none }
-.preview[data-step="1"] .glass { color: #111 }
-.scene h3 { font-size: 1.25em; margin: .45em 0 1em }
-.mini { margin: 2em 0 }
-.mini svg { display: block; margin: auto auto 1em; width: 8em; height: 8em }
-.sheet { position: absolute; bottom: 0; left: 0; right: 0; border-radius: 1.5em 1.5em 0 0; padding: 1em 1em 3em }
-.preview[data-step="0"] .glass::after { background: #111 }
+.scene h3 { font-size: 1.17em; margin: .45em 0 .92em; letter-spacing: -.035em }
 .scene b { float: right }
-.sheet div, .field { padding: 1.05em; font-size: .78em; border: 1px solid #aaa6; border-radius: .8em; margin: 1em 0 }
-.field strong { display: block; margin-top: .36em; font-size: 1.12em }
-.light .add { background: #111; color: white }
+.scene h3 svg, .sheet svg, .band svg { width: 1em; height: 1em; stroke: currentColor; stroke-width: 1.8; fill: none; vertical-align: middle }
+.scene .vault { margin-top: .25em }
+.sheet { position: absolute; inset: auto 0 0; border-radius: 1.5em 1.5em 0 0; padding: 1em 1em 2.5em; background: #1f1f1f; box-shadow: 0 0 0 50em #0008 }
+.sheet::before { content: ""; display: block; width: 2em; height: .18em; background: #aaa; border-radius: .2em; margin: 0 auto 1.5em }
+.sheet div { gap: .8em; padding: 1em; border-radius: .8em; margin-bottom: .9em; background: #292929 }
+.sheet div:first-of-type { background: #363636; border: 1px solid #777 }
+.sheet span { font-size: .81em; flex: 1; font-weight: bold }
+.sheet small { font-size: .68em; color: #c4c4c4 }
+.sheet span small { display: block; font-size: .8em; font-weight: 400; margin-top: .36em; line-height: 1.35 }
+.source { display: grid; place-items: center; position: relative; background: #292929; border-radius: .8em; height: 12em }
+.controls { position: absolute; top: .6em; right: .6em; width: 2.65em; height: 1em }
+.mini { padding: 1em 2em; background: var(--ticket); border-radius: .65em; color: #231809; text-align: center; font-size: .64em }
+.mini svg { display: block; margin: auto auto .5em; width: 5em; height: 5em }
+.mini strong { display: block; font: 2.6em/1 'Times New Roman',serif; margin: .1em 0 }
+.mini hr { border: 0; border-top: 1px dashed; margin: .8em 0 }
+.field { padding: .78em 1em; font-size: .68em; border: 1px solid #555; background: #1f1f1f; color: #c4c4c4; border-radius: .8em; margin: .85em 0 }
+.field strong { display: block; margin-top: .36em; font-size: 1.15em; color: white }
+.more { font-size: .73em; text-align: center; margin-top: 1.2em }
+.detail { background: #1f1f1f; padding-top: .75em }
+.detail .source { font-size: 1.35em; margin: 0 -.35em }
+.detail .stub { padding: .65em 0; margin-top: .8em }
+.expires { margin: 1.3em 0; border-top: 1px solid #444; padding-top: 1.3em }
+.band { font-size: 1.45em; padding: .9em; margin: 0 -.83em; border-radius: 0 0 .65em .65em; color: white; background: black; font-weight: bold }
+.band svg { float: right }
 .steps { counter-reset: steps }
 article { min-height: 82svh; padding: 3em 13%; display: flex; flex-direction: column; justify-content: center }
 article::before { counter-increment: steps; content: "0" counter(steps) "   /   03"; font: 600 13px Arial; white-space: pre; letter-spacing: .07em }

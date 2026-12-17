@@ -10,9 +10,13 @@
 </head>
 <body>
   <svg class="sprites" aria-hidden="true" xmlns="http://www.w3.org/2000/svg">
-    <symbol id="ticket" viewBox="0 0 32 32">
-      <path fill="currentColor" d="M2 6Q2 4 4 4H28Q30 4 30 6V13A3 3 0 0 0 30 19V26Q30 28 28 28H4Q2 28 2 26V19A3 3 0 0 0 2 13Z"/>
-      <path stroke="#fff" stroke-dasharray="3 2" stroke-width="1.6" d="M21 4V28"/>
+    <symbol id="tools" viewBox="0 0 112 24" fill="none" stroke="currentColor" stroke-width="2">
+      <circle cx="10" cy="10" r="7"/><path d="M15 15L22 22M46 6H66M49 12H63M53 18H59"/>
+      <circle cx="100" cy="12" r="8"/><circle cx="100" cy="12" r="3"/>
+      <path stroke-width="4" d="M100 1V4M100 20V23M89 12H92M108 12H111M92 4L94 6M106 18L108 20M92 20L94 18M106 6L108 4"/>
+    </symbol>
+    <symbol id="preview-tools" viewBox="0 0 62 24" fill="none" stroke="currentColor" stroke-width="2">
+      <path d="M2 9V3H8M15 3H21V9M21 15V21H15M8 21H2V15M40 9V4H46M54 4H60V9M40 15V20H46M54 20H60V15M40 12H60"/>
     </symbol>
     <symbol id="coffee" viewBox="0 0 108 112" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M27 77C-12 82 7 102 57 102C106 102 119 79 71 77M14 86Q42 100 85 88"/>
@@ -29,7 +33,7 @@
     <section class="studio" id="top">
       <div class="hero">
         <div class="intro">
-          <div class="brand"><svg aria-hidden="true"><use href="#ticket"/></svg>Coupon Tracker</div>
+          <div class="brand"><img src="./coupon-launcher.png" alt="">Coupon Tracker</div>
           <h1>Save the offer.<br>Find it in time.</h1>
           <p>Turn screenshots into coupons you can find at checkout. Keep codes handy and get expiry reminders on Android.</p>
           <a class="button" href="#walkthrough">See how it works <span aria-hidden="true">↓</span></a>
@@ -38,20 +42,28 @@
           <div class="phone">
             <div class="glass">
               <div class="status">9:41 <svg><use href="#status"/></svg></div>
-              <div class="vault"><svg><use href="#ticket"/></svg> Vault <span>☼</span></div>
-              <div class="search"><i></i> Search coupons <b></b></div>
-              <div class="tabs"><span>Active &nbsp;3</span><span>In queue</span><span>History</span></div>
+              <div class="vault"><img src="./coupon-launcher.png" alt="">Vault<svg><use href="#tools"/></svg></div>
+              <div class="tabs"><span>Active 3</span><span>In queue 0</span><span>History 1</span></div>
+              <div class="saved">Saved coupons <small>Expiry date ⌄</small></div>
               <div class="coupon">
-                <div class="merchant">Corner Café <small>3 days left</small></div>
-                <svg class="coffee"><use href="#coffee"/></svg>
+                <div class="merchant">Corner Café<small>Expires in 3 days</small>⋮</div>
                 <div class="discount">20% off</div>
                 <div>On your next coffee</div>
-                <div class="stub"><strong>BREW20</strong><i></i></div>
+                <div class="stub">BREW20</div>
               </div>
-              <h3>More saved coupons</h3>
-              <div class="row"><i>F</i><div>Fold Studio<strong>₹500 off</strong></div><time>18 Dec</time></div>
-              <div class="row"><i>M</i><div>Market Lane<strong>15% off</strong></div><time>28 Dec</time></div>
-              <div class="add">＋ &nbsp;Add coupon</div>
+              <div class="coupon">
+                <div class="merchant">Fold Studio<small>Expires 18 Dec</small>⋮</div>
+                <div class="discount">₹500 off</div>
+                <div>On orders above ₹1,499</div>
+                <div class="stub">FOLD500</div>
+              </div>
+              <div class="coupon">
+                <div class="merchant">Market Lane<small>Expires 28 Dec</small>⋮</div>
+                <div class="discount">15% off</div>
+                <div>On your first order</div>
+                <div class="stub">FRESH15</div>
+              </div>
+              <div class="dock"><div class="add">＋ &nbsp;Add coupon</div></div>
             </div>
           </div>
         </div>
@@ -64,23 +76,51 @@
           <div class="glass">
             <div class="status">9:41 <svg><use href="#status"/></svg></div>
             <div class="scene">
-              <div class="mini"><svg><use href="#coffee"/></svg>Corner Café<strong>20% off</strong>On your next coffee</div>
-              <div class="sheet"><h3>Add coupon</h3><div>Upload screenshot <b>›</b></div><div>Scan with camera <b>›</b></div><div>Enter manually <b>›</b></div></div>
+              <div class="vault"><img src="./coupon-launcher.png" alt="">Vault<svg><use href="#tools"/></svg></div>
+              <div class="tabs"><span>Active 2</span><span>In queue 0</span><span>History 1</span></div>
+              <div class="saved">Saved coupons <small>Expiry date ⌄</small></div>
+              <div class="coupon">
+                <div class="merchant">Fold Studio<small>Expires 18 Dec</small>⋮</div>
+                <div class="discount">₹500 off</div>
+                <div>On orders above ₹1,499</div>
+                <div class="stub">FOLD500</div>
+              </div>
+              <div class="sheet">
+                <h3>Add coupon <b>×</b></h3>
+                <div><svg viewBox="0 0 24 24"><path d="M2 3H22V21H2ZM2 16L8 10L12 14L16 9L22 16"/><circle cx="8" cy="7" r="1"/></svg><span>Upload screenshot<small>Choose an image from your phone.</small></span>›</div>
+                <div><svg viewBox="0 0 24 24"><path d="M2 9V3H8M16 3H22V9M22 15V21H16M8 21H2V15M2 12H22"/></svg><span>Scan with camera<small>Capture a paper coupon or code.</small></span>›</div>
+                <div><svg viewBox="0 0 24 24"><path d="M3 16L17 2L22 7L8 21H3ZM14 5L19 10"/></svg><span>Enter manually</span>›</div>
+                <small>Screenshot text is read on your device.</small>
+              </div>
             </div>
-            <div class="scene light">
+            <div class="scene">
               <h3>← &nbsp; Review coupon</h3>
-              <div class="mini">Corner Café<strong>20% off</strong>On your next coffee</div>
+              <div class="source">
+                <svg class="controls"><use href="#preview-tools"/></svg>
+                <div class="mini"><svg><use href="#coffee"/></svg>Corner Café<strong>20% off</strong>On your next coffee<hr>BREW20 &nbsp; · &nbsp; 12 Dec 2026</div>
+              </div>
               <div class="field">Store<strong>Corner Café</strong></div>
               <div class="field">Offer<strong>20% off your next coffee</strong></div>
               <div class="field">Redeem code<strong>BREW20 <b>✓ &nbsp; ×</b></strong></div>
-              <div class="field">Expiry date<strong>12 Dec</strong></div>
+              <div class="field">Expiry date<strong>12 Dec 2026</strong></div>
+              <div class="more">More options</div>
               <div class="add">✓ &nbsp;Save coupon</div>
             </div>
             <div class="scene">
-              <h3>← &nbsp; Coupon details</h3>
-              <div class="mini"><svg><use href="#coffee"/></svg>Corner Café<strong>20% off</strong>On your next coffee</div>
-              <div class="field">Redeem code<strong>BREW20 <b>Copy code</b></strong></div>
-              <div class="field">Expires<strong>12 Dec</strong></div>
+              <h3>← &nbsp; Coupon details <b><svg viewBox="0 0 24 24"><path d="M3 18Q6 17 6 11A6 6 0 0 1 18 11Q18 17 21 18ZM10 20Q12 24 14 20M12 3V5"/></svg> &nbsp; ✎ &nbsp; ⋮</b></h3>
+              <div class="detail">
+                <div class="source">
+                <svg class="controls"><use href="#preview-tools"/></svg>
+                <div class="mini"><svg><use href="#coffee"/></svg>Corner Café<strong>20% off</strong>On your next coffee<hr>BREW20 &nbsp; · &nbsp; 12 Dec 2026</div>
+              </div>
+                <div class="stub"></div>
+                <div class="merchant">Corner Café<small>Expires in 3 days</small></div>
+                <div class="discount">20% off</div>
+                <div>20% off your next coffee</div>
+                <div class="expires">Expiry date <b>12 Dec 2026</b></div>
+                <div class="band">BREW20 <svg viewBox="0 0 24 24"><path d="M6 6H20V22H6ZM3 17H2V2H16"/></svg></div>
+              </div>
+              <div class="more">⤢ &nbsp; View coupon crop</div>
               <div class="add">✓ &nbsp;Mark used</div>
             </div>
           </div>
@@ -102,7 +142,7 @@
     </section>
   </main>
   <footer>
-    <div class="brand"><svg aria-hidden="true"><use href="#ticket"/></svg>Coupon Tracker</div>
+    <div class="brand"><img src="./coupon-launcher.png" alt="">Coupon Tracker</div>
     <div><strong>Support and privacy</strong><br>Developer and Grievance Officer<br>Chetan K / chetank2<br><a href="mailto:mymailchetan25@gmail.com">mymailchetan25@gmail.com</a></div>
     <nav><a href="https://chetank2.github.io/coupontracker/">Coupon Tracker website</a><a href="https://github.com/chetank2/coupontracker/issues">GitHub issues</a><a href="./privacy.html">Privacy Policy</a><a href="#top">Back to top ↑</a></nav>
   </footer>
