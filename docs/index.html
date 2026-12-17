@@ -133,17 +133,29 @@
     </section>
     <section class="developers" id="developers" aria-labelledby="developers-title">
       <h2 id="developers-title">For developers</h2>
-      <p>Two coupons share a screenshot. On the first coupon, one reader sees ₹500 and another sees ₹300. How does Coupon Tracker decide what to save?</p>
-      <dl>
-        <dt>Separate the coupons</dt>
-        <dd>The Android app looks for individual coupons in the screenshot. It reads each region separately so a code from one offer stays with that offer.</dd>
-        <dt>Check the evidence</dt>
-        <dd>ML Kit and Tesseract read text on the device. Rules check the store, offer, expiry and redeem code against the text and its position within each coupon.</dd>
-        <dt>Ask the AI harness</dt>
-        <dd>When readings disagree, the harness can ask an optional model such as Gemma Vision to read the offer again. It checks the suggestion against the coupon. If the amount is still unclear, you choose the correct value in review.</dd>
-        <dt>Save on the device</dt>
-        <dd>The review screen uses Kotlin and Jetpack Compose to show the original image alongside editable fields. Room stores saved coupons locally. You can review and save without installing a model.</dd>
-      </dl>
+      <div class="terminal">
+        <div class="terminal-bar"><strong><span aria-hidden="true">›_</span> coupon-tracker</strong><span>Android / Kotlin</span></div>
+        <p class="query">Why did the app ask me to check ₹500?</p>
+        <ol aria-label="Example verification trace">
+          <li><b>Isolate</b><span>Two coupons detected. <code>HybridCandidateAdapter</code> binds each validated crop to its own candidate.</span></li>
+          <li><b>Read</b><span><code>CropOcr</code> runs both readers on the first coupon. The leading digits disagree.<samp>ML Kit   ₹500   ·   Tesseract   ₹300</samp></span></li>
+          <li><b>Verify</b><span><code>CouponFieldHarness.visualOffer</code> requests an independent reading of the amount box. Tesseract cannot confirm the digits inside that box.</span></li>
+        </ol>
+        <div class="result"><strong>Needs review</strong><span>Amount unresolved. No coupon saved.</span></div>
+        <details>
+          <summary>Inspect the validation rules</summary>
+          <h3>Amount evidence</h3>
+          <p>Every disputed amount needs a Tesseract line with nonempty bounds entirely inside its box. The reading must contain exactly the expected number of digits. Here, only <code>3</code> or <code>5</code> can fill the first position. Both zeros must stay unchanged. If any check fails, the harness returns <code>null</code> and leaves the offer for review.</p>
+          <pre aria-label="Kotlin bounds check from CouponFieldHarness.visualOffer"><code><b>val</b> measured = proof.bounds ?: <b>return null</b>
+<b>if</b> (proof.kind != OcrEvidenceKind.TESSERACT_LINE || measured.isEmpty ||
+    !slot.amountBounds.contains(measured)
+) <b>return null</b></code></pre>
+          <h3>Optional AI path</h3>
+          <p>On supported devices, a model such as Gemma Vision can help identify which line belongs to which field. <code>reviewRoles</code> maps suggestions to candidate line IDs. For an offer, <code>offerPointer</code> requires one complete, unambiguous OCR offer line and an exact match after trimming outer whitespace. It returns the line ID. Generated text never goes straight into the Vault.</p>
+          <h3>Release save policy</h3>
+          <p><code>GalleryAutoSavePolicy.enabled</code> requires both <code>BuildConfig.DEBUG</code> and <code>GALLERY_AUTO_SAVE_ENABLED</code>. In the release app, check the screenshot in the Jetpack Compose form and tap Save coupon to write the record to the local Room database. The model is optional.</p>
+        </details>
+      </div>
     </section>
     <section class="changelog" id="changelog">
       <h2 id="history">Changelog</h2>

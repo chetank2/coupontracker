@@ -31,3 +31,7 @@ Keep three entries visible, with eleven in a native Show more disclosure that ca
 Starting at 1dbfbb7a775eb36406b0893bfcaa6562bbcf428e, explain the Android implementation to developers using one disputed amount. Follow the local app at 4ff8f4f2f, including CropOcr, CouponFieldHarness, HybridCandidateAdapter and CouponDatabase. Distinguish optional AI suggestions from evidence checks and user review. Keep the explanation visible without scripts before the changelog. Replace the footer self-link with a direct link to this section and make the walkthrough a text link without an arrow.
 
 Verify keyboard navigation, desktop and narrow screens, motion preferences, release history disclosure, privacy and store state. Keep previous publication and rollback gates. The Android app stays unchanged by this website update.
+
+## Revision 6 · Developer trace
+
+From 7558648eee58aa035eb8f354d7dc1151f92f869b, present a static terminal-style example under For developers. Trace a disputed amount from an isolated crop through independent evidence checks. Explain the separate optional AI path and the debug-only gallery auto-save gate. Use Android 500a41f0c as the source reference. Preserve anchors and surrounding sections. Test the narrow layout, accessible disclosure, disabled JavaScript and keyboard use. Previous delivery and rollback rules apply.
