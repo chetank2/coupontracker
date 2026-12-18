@@ -41,3 +41,4 @@ jobs:
           --no-parallel --max-workers=1 --no-daemon
           "-Dorg.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8"
           -Pkotlin.compiler.execution.strategy=in-process
+          --init-script .github/gradle/validator-tests.init.gradle
