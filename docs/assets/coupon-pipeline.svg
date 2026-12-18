@@ -1,0 +1,83 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="1060" viewBox="0 0 480 1060" role="img" aria-labelledby="title desc">
+  <title id="title">From screenshot to Vault</title>
+  <desc id="desc">Track an upload in the queue. If a coupon cannot be isolated, retry or enter it manually. ML Kit and Tesseract read each validated crop. The app checks the store, offer, code and expiry against that crop, including any optional on-device AI suggestions. Review each coupon and tap Save coupon to store it locally in Room. Used and expired coupons go to History. Other saved coupons stay in Active.</desc>
+  <defs>
+    <style>
+      text { font-family: Arial, Helvetica, sans-serif; font-size: 20px; fill: #514d45 }
+      .heading { font-family: Georgia, 'Times New Roman', serif; font-size: 38px; letter-spacing: -1.5px; fill: #181714 }
+      .step { font-size: 23px; font-weight: 700; fill: #181714; letter-spacing: -.5px }
+      .caption { font-size: 19px; font-weight: 700; fill: #196354 }
+      .line, .icons { fill: none; stroke-linecap: round; stroke-linejoin: round; stroke-width: 2 }
+      .line { stroke: #196354; marker-end: url(#arrow) }
+      .icons { stroke: #181714; stroke-width: 2.3 }
+    </style>
+    <marker id="arrow" orient="auto" markerWidth="10" markerHeight="10" refX="8" refY="5" markerUnits="userSpaceOnUse">
+      <path d="M1 1l7 4-7 4" fill="none" stroke="#196354" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
+    </marker>
+  </defs>
+  <rect x=".75" y=".75" width="478.5" height="1058.5" rx="23" fill="#faf8f2" stroke="#dcd7cc" stroke-width="1.5"/>
+  <text class="heading" x="27" y="57">From screenshot to Vault</text>
+  <path d="M28 81H452" stroke="#d6d1c6"/>
+  <g class="line">
+    <path d="M49 155V207"/>
+    <path d="M49 264V413"/>
+    <path d="M49 469V544"/>
+    <path d="M49 601V789"/>
+    <path d="M49 846V915"/>
+    <path d="M89 275v41q0 9 9 9h16"/>
+    <path d="M89 637v39q0 9 9 9h16"/>
+    <path d="M421 671h16q10 0 10-10v-78q0-10-10-10h-29"/>
+  </g>
+  <g class="icons">
+    <g transform="translate(49 128)">
+      <rect x="-17" y="-14" width="34" height="28" rx="4"/>
+      <circle cx="8" cy="-6" r="3"/>
+      <path d="M-17 7l10-10L5 9m-3-3 5-5 10 10"/>
+    </g>
+    <g transform="translate(49 236)">
+      <path d="M-17-7v-10h10m14 0h10v10M-17 7v10h10m14 0h10V7"/>
+      <rect x="-10" y="-8" width="20" height="16" rx="2"/>
+    </g>
+    <g transform="translate(49 441)">
+      <path d="M-17-14H2m-19 8h12m-12 8h8m-8 8h9"/>
+      <circle cx="6" cy="4" r="9"/><path d="M12 11l6 6"/>
+    </g>
+    <g transform="translate(49 573)">
+      <rect x="-16" y="-16" width="32" height="32" rx="6"/>
+      <path d="M-10-6l3 3 5-6m-8 15 3 3 5-6M4-6h6M4 6h6"/>
+    </g>
+    <g transform="translate(49 818)">
+      <path d="M-16 16l2-10L9-17l8 8L-6 14zM4-12l8 8M-14 6l8 8"/>
+    </g>
+    <g transform="translate(49 944)">
+      <ellipse cx="0" cy="-11" rx="16" ry="6"/>
+      <path d="M-16-11v22c0 8 32 8 32 0v-22M-16 0c0 8 32 8 32 0"/>
+    </g>
+  </g>
+  <text class="step" x="86" y="128">Upload a screenshot</text>
+  <text x="86" y="159">Track it in the “In queue” tab.</text>
+  <text class="step" x="86" y="232">Find each coupon</text>
+  <text x="86" y="260">Check the edges of each crop.</text>
+  <rect x="124" y="285" width="329" height="86" rx="12" fill="#e1eee8"/>
+  <text class="caption" x="141" y="318">Can’t isolate a coupon?</text>
+  <text x="141" y="347">Retry or enter it manually.</text>
+  <text class="step" x="86" y="435">Read each crop</text>
+  <text x="86" y="466">ML Kit and Tesseract read the</text>
+  <text x="86" y="492">text and where it appears.</text>
+  <text class="step" x="86" y="567">Check the evidence</text>
+  <text x="86" y="597">Match the store, offer, code and</text>
+  <text x="86" y="623">expiry to the same coupon.</text>
+  <rect x="124" y="646" width="297" height="111" rx="12" fill="#e1eee8"/>
+  <text class="caption" x="141" y="678">Optional on-device AI</text>
+  <text x="141" y="707">Suggestions go back for</text>
+  <text x="141" y="733">the same checks.</text>
+  <text class="step" x="86" y="814">Review each coupon</text>
+  <text x="86" y="845">Compare it with the image and</text>
+  <text x="86" y="871">correct any mistakes.</text>
+  <text class="step" x="86" y="940">Tap Save coupon</text>
+  <text x="86" y="970">Room stores it on your phone.</text>
+  <text class="caption" x="86" y="1006">Active</text>
+  <text x="176" y="1006">Available coupons</text>
+  <text class="caption" x="86" y="1033">History</text>
+  <text x="176" y="1033">Expired or used coupons</text>
+</svg>

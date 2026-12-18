@@ -133,8 +133,18 @@
     </section>
     <section class="developers" id="developers" aria-labelledby="developers-title">
       <h2 id="developers-title">For developers</h2>
-      <p>Could a language model run on my Android phone so I could keep my screenshots private and skip the API fee for every scan? I started with local OCR in 2025, then tried MiniCPM and Qwen2.5. A small model could spot a discount and still pick the wrong card’s code.</p>
-      <p>Now the app separates the cards first. I gave optional Gemma Vision a smaller job, checking a doubtful reading against one card. That takes storage and processing time, so you can skip the download and review the image yourself.</p>
+      <div class="pipeline-layout">
+        <div class="pipeline-copy">
+          <p>Could a language model run on my Android phone so I could keep my screenshots private and skip the API fee for every scan? I started with local OCR in 2025, then tried MiniCPM and Qwen2.5. A small model could spot a discount and still pick the wrong card’s code.</p>
+          <p>Now the app separates the cards first. I gave optional Gemma Vision a smaller job, checking a doubtful reading against one card. That takes storage and processing time, so you can skip the download and review the image yourself.</p>
+          <p>Track uploads in the queue. If the app can’t isolate a coupon, retry or enter it manually. ML Kit and Tesseract read each crop. The app checks each field against its position in the image, including suggestions from optional on-device AI.</p>
+          <p>Review each coupon against the image and correct mistakes. Tap <strong>Save coupon</strong> to store it locally in Room. Used or expired coupons go to History. Other saved coupons stay in Active.</p>
+        </div>
+        <figure id="pipeline">
+          <a href="./assets/coupon-pipeline.svg"><img src="./assets/coupon-pipeline.svg" width="480" height="1060" loading="lazy" alt="From screenshot to Vault. Each crop passes through text recognition, evidence checks and user review before local saving. Optional AI suggestions return for validation."></a>
+          <figcaption><a href="./assets/coupon-pipeline.svg">Open the full-size diagram</a></figcaption>
+        </figure>
+      </div>
       <div class="terminal">
         <div class="terminal-bar"><strong><span aria-hidden="true">›_</span> coupon-tracker</strong><span>Android / Kotlin</span></div>
         <p class="query">Why did the app ask me to check ₹500?</p>

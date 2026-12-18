@@ -12,6 +12,14 @@ I wanted my phone to read a redeem code without sending the screenshot to a clou
 
 I changed the job I gave the model. The app isolates each coupon and checks its text first. Optional Gemma Vision can help with an uncertain field, and you can compare the suggestion with the original. That keeps recognition on the phone without a per-request API fee. The model still takes download data, storage and processing time. [Follow the experiments in the changelog](https://chetank2.github.io/coupontracker/#changelog).
 
+## From screenshot to Vault
+
+[![From screenshot to Vault. Each crop passes through text recognition, evidence checks and user review before local saving. Optional AI suggestions return for validation.](docs/assets/coupon-pipeline.svg)](docs/assets/coupon-pipeline.svg)
+
+Track uploads in the queue. If the app can’t isolate a coupon, retry or enter it manually. ML Kit and Tesseract read each crop. The app checks each field against its position in the image, including suggestions from optional on-device AI.
+
+Review each coupon against the image and correct mistakes. Tap **Save coupon** to store it locally in Room. Used or expired coupons go to History. Other saved coupons stay in Active.
+
 ## Add a screenshot
 
 1. Open **Vault → Add coupon → Upload screenshot** and choose an image. The app locates coupons automatically. You can also use **Scan with camera** or **Enter manually**.

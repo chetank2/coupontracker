@@ -55,3 +55,9 @@ Pair GitHub Release and SHA-256 checksum in the visible v1.1.30 entry so visitor
 From 4a5f6b236e1df59fcf76b6e729abb1a206188f8d, group Android distribution options together. Replace the walkthrough action and detached status note with a secondary outlined PhonePe Appstore control alongside the APK. Keep “Coming soon” inside it, with no destination and a hidden QR until a verified listing exists. Center and stack both options on mobile.
 
 Keep Scroll to explore and all release verification links. Check equal control heights, responsive wrapping, keyboard access and unchanged destinations. Previous approval and rollback gates apply.
+
+## Revision 10 · From screenshot to Vault
+
+The earlier prose left the checks between OCR, optional AI and saving implicit. From 8c9bacf54752a5d7430e6b4aca874f4bdcceee7c, show one portable diagram in the README and Pages before the developer example. The portfolio can reuse the same SVG. Point AI suggestions back to evidence checks, keep manual recovery separate and require explicit saving.
+
+Verify XML, relative links, equivalent text, existing destinations, narrow rendering and the full-size link. The diagram explains the workflow and does not guarantee extraction success. Low-risk documentation change only. Retain previous publication gates and roll back with a scoped revert.

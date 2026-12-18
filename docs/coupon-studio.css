@@ -121,6 +121,15 @@ p { font-size: clamp(17px, 1.43vw, 22px); line-height: 1.5; color: #49463e; lett
 article { min-height: 82svh; padding: 3em 13%; display: flex; flex-direction: column; justify-content: center }
 article::before { counter-increment: steps; content: "0" counter(steps) "   /   03"; font: 600 13px Arial; white-space: pre; letter-spacing: .07em }
 h2 { font-size: clamp(48px, 5.5vw, 86px); margin: .36em 0 }
+.developers .pipeline-layout { display: grid; grid-template-columns: 1fr 46%; gap: clamp(24px, 5vw, 64px); margin: 32px 0 48px }
+.developers .pipeline-copy p + p { margin-top: 1em }
+.developers #pipeline { margin: 0 auto; width: min(100%, 480px); scroll-margin-top: 20px }
+.developers #pipeline > a, .developers #pipeline img { display: block; width: 100%; height: auto }
+.developers #pipeline figcaption { margin-top: 14px; text-align: center; font-size: 15px }
+@media (max-width: 800px) {
+  .developers .pipeline-layout { grid-template-columns: 1fr }
+  .developers .pipeline-copy p { max-width: none }
+}
 .developers .terminal {
   --pad: clamp(16px, 3vw, 36px); --line: #393c3e; --mint: #9ee1bf;
   background: #1b1d20; color: #d1d4d7; overflow-wrap: anywhere;
