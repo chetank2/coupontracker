@@ -1,7 +1,11 @@
 package com.example.coupontracker.extraction.candidate
 
+import com.example.coupontracker.extraction.rules.ExpiryDateExtractor
+import java.time.LocalDate
+import java.time.ZoneId
 import java.util.Calendar
 import java.util.Date
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -9,6 +13,75 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CandidateExpiryResolutionPolicyTest {
+    private fun verifyExtractedClock(text: String) {
+        val day = LocalDate.of(2026, 12, 31)
+        val zone = ZoneId.systemDefault()
+        val parsed = requireNotNull(ExpiryDateExtractor.extract(text))
+        assertEquals(day, parsed.toInstant().atZone(zone).toLocalDate())
+        val result = CandidateExpiryResolutionPolicy.resolve(text, parsed, null, "", 0.0)
+        val expected = Date.from(day.atTime(23, 59).atZone(zone).toInstant())
+        assertEquals(expected, result.date)
+        assertNull(result.reviewReason)
+        assertEquals(expected, CandidateExpiryResolutionPolicy.printedInstant(text))
+    }
+
+    @Test fun numericExpiryWithClock() = verifyExtractedClock("Expiry: 31/12/2026, 11:59 PM")
+
+    @Test fun fullMonthExpiryWithClock() = verifyExtractedClock("Expiry: 31 December 2026, 11:59 PM")
+
+    @Test fun hyphenExpiryWithClock() = verifyExtractedClock("Expiry: 31-12-2026, 11:59 PM")
+
+    @Test fun bothEnglishMonthLengthsSupportCommas() {
+        verifyExtractedClock("Expiry: 31 Dec, 2026, 11:59 PM")
+        verifyExtractedClock("Expiry: 31 DECEMBER, 2026 at 11:59 PM")
+    }
+
+    @Test fun attachedClockRequiresOneStrictDayAndOneUnambiguousTime() {
+        val day = LocalDate.of(2026, 12, 31)
+        val parsed = Date.from(day.atStartOfDay(ZoneId.systemDefault()).toInstant())
+        for (text in listOf(
+            "Expiry: 12/31/2026, 11:59 PM",
+            "Expiry: 31/12/26, 11:59 PM",
+            "Expiry: 31.12.2026, 11:59 PM",
+            "Expiry: 31-12/2026, 11:59 PM",
+            "Expiry: 31 Decembrr 2026, 11:59 PM",
+            "Expiry: 31/12/2026, 12:60 PM",
+            "Expiry: 31/12/2026, 23:59",
+            "Expiry: 31/12/2026, 11:59 PM\nOpen 08:00 AM",
+            "Expiry: 31 December 2026, 11:59 PM\nValid till 01/01/2027",
+            "Expiry: 31/12/2026, 11:59 PM\nExpires in 2 hours",
+            "Uploaded 31/12/2026, 11:59 PM"
+        )) {
+            val result = CandidateExpiryResolutionPolicy.resolve(text, parsed, null, "", 0.0)
+            assertNull(text, result.date)
+            assertTrue(text, result.reviewReason != null)
+            assertNull(text, CandidateExpiryResolutionPolicy.printedInstant(text))
+        }
+        val mismatch = "Expiry: 30/12/2026, 11:59 PM"
+        assertNull(CandidateExpiryResolutionPolicy.resolve(mismatch, parsed, null, "", 0.0).date)
+        val invalid = "Expiry: 31/04/2026, 11:59 PM"
+        val rolled = Date.from(LocalDate.of(2026, 5, 1).atStartOfDay(ZoneId.systemDefault()).toInstant())
+        assertNull(CandidateExpiryResolutionPolicy.resolve(invalid, rolled, null, "", 0.0).date)
+        assertNull(CandidateExpiryResolutionPolicy.printedInstant(invalid))
+        val separate = "Expiry: 31/12/2026\nOpen at 11:59 PM"
+        assertEquals(parsed, CandidateExpiryResolutionPolicy.resolve(separate, parsed, null, "", 0.0).date)
+        assertNull(CandidateExpiryResolutionPolicy.printedInstant(separate))
+    }
+
+    @Test fun clockCannotSelectAnOffsetDuringADaylightSavingGapOrOverlap() {
+        val original = TimeZone.getDefault()
+        try {
+            TimeZone.setDefault(TimeZone.getTimeZone("America/New_York"))
+            for (text in listOf("Expiry: 08/03/2026, 02:30 AM", "Expiry: 1 November 2026, 01:30 AM")) {
+                val parsed = requireNotNull(ExpiryDateExtractor.extract(text))
+                assertNull(text, CandidateExpiryResolutionPolicy.resolve(text, parsed, null, "", 0.0).date)
+                assertNull(text, CandidateExpiryResolutionPolicy.printedInstant(text))
+            }
+        } finally {
+            TimeZone.setDefault(original)
+        }
+    }
+
     @Test
     fun `absolute crop OCR date uses parser result without capture metadata`() {
         val parsed = Date(1_800_000_000_000L)

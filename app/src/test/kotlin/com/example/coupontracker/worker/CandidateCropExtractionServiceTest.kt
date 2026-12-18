@@ -965,13 +965,19 @@ class CandidateCropExtractionServiceTest {
     }
 
     @Test fun actionSeparatedClockIsAnExplicitReviewReadingOnly() {
-        val spans = listOf("North Store", "Flat 20% off", "Redeem now", "Expires on 12 Jun, 2027, 11:59 PM")
-            .mapIndexed { i, text -> OcrTextSpan(text, Rect(10, i * 30, 300, i * 30 + 15), 0.9f) }
-        val refs = com.example.coupontracker.extraction.candidate.CandidateOcrSpanRefFactory.create("test", "primary", spans)
-        val date = java.util.Calendar.getInstance().apply { clear(); set(2027, 5, 12, 23, 59) }.time
-        val reading = service.actionExpiryHint(spans, refs, listOf("North Store"), null, date)
-        assertEquals(date.time.toString(), reading?.text)
-        assertEquals(listOf(refs.last().id), reading?.spanIds)
-        assertNull(service.actionExpiryHint(spans, refs, listOf("North Store"), null, Date(0)))
+        for (label in listOf(
+            "Expires on 12 Jun, 2027, 11:59 PM",
+            "Expiry: 12/06/2027, 11:59 PM",
+            "Expiry: 12 June 2027, 11:59 PM"
+        )) {
+            val spans = listOf("North Store", "Flat 20% off", "Redeem now", label)
+                .mapIndexed { i, text -> OcrTextSpan(text, Rect(10, i * 30, 300, i * 30 + 15), 0.9f) }
+            val refs = com.example.coupontracker.extraction.candidate.CandidateOcrSpanRefFactory.create("test", "primary", spans)
+            val date = java.util.Calendar.getInstance().apply { clear(); set(2027, 5, 12, 23, 59) }.time
+            val reading = service.actionExpiryHint(spans, refs, listOf("North Store"), null, date)
+            assertEquals(date.time.toString(), reading?.text)
+            assertEquals(listOf(refs.last().id), reading?.spanIds)
+            assertNull(service.actionExpiryHint(spans, refs, listOf("North Store"), null, Date(0)))
+        }
     }
 }

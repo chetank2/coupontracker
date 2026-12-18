@@ -2,6 +2,11 @@ package com.example.coupontracker.extraction.rules
 
 import java.text.ParseException
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
+import java.time.format.DateTimeParseException
+import java.time.format.ResolverStyle
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -25,6 +30,7 @@ object ExpiryDateExtractor {
     ): Date? {
         val referenceDate = baseDate ?: Date()
         val cleanedText = cleanDateCandidate(text)
+        if (DAY_FIRST_HYPHEN.matches(cleanedText)) return parseDayFirstHyphen(cleanedText)
 
         val expiresInHoursPattern = Pattern.compile("(?i)expires?\\s+in\\s+(\\d+)\\s+hours?")
         val expiresInHoursMatcher = expiresInHoursPattern.matcher(text)
@@ -42,6 +48,7 @@ object ExpiryDateExtractor {
         if (expiryMatcher.find()) {
             val expiryText = expiryMatcher.group(1)?.trim() ?: return null
             val cleanedExpiryText = cleanDateCandidate(expiryText)
+            if (DAY_FIRST_HYPHEN.matches(cleanedExpiryText)) return parseDayFirstHyphen(cleanedExpiryText)
 
             val expiresInPattern = Pattern.compile("(?i)Expires\\s+in\\s+(\\d+)\\s+(hours?|days?)")
             val expiresInMatcher = expiresInPattern.matcher(expiryText)
@@ -116,6 +123,7 @@ object ExpiryDateExtractor {
             if (matcher.find()) {
                 val dateStr = matcher.group(1) ?: continue
                 val cleanedDateStr = cleanDateCandidate(dateStr)
+                if (DAY_FIRST_HYPHEN.matches(cleanedDateStr)) return parseDayFirstHyphen(cleanedDateStr)
                 for (pattern in COMMON_DATE_PATTERNS) {
                     try {
                         val sdf = SimpleDateFormat(pattern, Locale.getDefault())
@@ -141,6 +149,19 @@ object ExpiryDateExtractor {
         }
 
         return null
+    }
+
+    // SimpleDateFormat accepts a short ISO year and rolls a four-digit day into another year.
+    // A complete day-first token must never fall through to that lenient interpretation.
+    private val DAY_FIRST_HYPHEN = Regex("""\d{1,2}-\d{1,2}-\d{4}""")
+    private val DAY_FIRST_FORMAT = DateTimeFormatter.ofPattern("d-M-uuuu", Locale.ENGLISH)
+        .withResolverStyle(ResolverStyle.STRICT)
+
+    private fun parseDayFirstHyphen(text: String): Date? = try {
+        val day = LocalDate.parse(text, DAY_FIRST_FORMAT)
+        day.takeIf { it.year > 0 }?.let { Date.from(it.atStartOfDay(ZoneId.systemDefault()).toInstant()) }
+    } catch (_: DateTimeParseException) {
+        null
     }
 
     private fun cleanDateCandidate(raw: String): String {

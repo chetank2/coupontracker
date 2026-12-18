@@ -8,6 +8,16 @@ here. Dynamic memory should capture dated fixes, commit summaries, device/logcat
 observations, failed approaches, regression tests added, installed APK evidence,
 known current bugs, and open follow-ups.
 
+## 2026-12-18 · Labelled expiry dates with an attached clock
+
+- Incident — A coupon with a supported numeric or full English month expiry lost its date when a clock followed it.
+- First loss — ExpiryDateExtractor returned 31 December 2026 in both regression tests. CandidateExpiryResolutionPolicy.resolve returned null instead of 23:59 for each example. The pre-fix policy run failed these two of ten tests.
+- Root cause — Both the timestamp refinement and the action-boundary review hint reparsed the printed day using only an abbreviated month.
+- Secondary first loss — The real hyphen control 31-12-2026 returned 0037-06-15 before the policy ran because a lenient ISO pattern tried a two-digit year and rolled day 2026 forward. ExpiryDateExtractor now owns strict complete day-first hyphen tokens before the common pattern loops, including date-only input. Tests cover labelled, captured and direct values, ISO, leap days and invalid rollover.
+- Why missed — The previous numeric test supplied a date without a clock. The attached-clock tests used abbreviated months. Neither tested the handoff from the real extractor with these formats.
+- Prevention added — The candidate policy owns strict printed-day validation. Both clock paths now share day-first formats and retain the single-clock and unique-offset checks. The worker still requires the matching instant and source span for a review hint. Tests exercise the real handoff, unsupported formats, mismatches, rolled dates, unrelated evidence, daylight saving and action boundaries.
+- Remaining prevention gap — The extractor still depends on device locale. Other formats can still reach the legacy lenient parser. Missing or mismatched days stay unresolved. This change does not test OCR on a phone or modify the signed 1.1.30 release.
+
 ## 2026-12-17 · Consistent expiry countdown for Indus 1.1.30
 
 - Incident — A coupon dated December 20 showed three days left in Vault and two in Details on December 17.

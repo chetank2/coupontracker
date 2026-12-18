@@ -2,6 +2,7 @@ package com.example.coupontracker.extraction.rules
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Test
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -51,6 +52,35 @@ class ExpiryDateExtractorTest {
         assertEquals(Calendar.JUNE, calendar.get(Calendar.MONTH))
         assertEquals(19, calendar.get(Calendar.DAY_OF_MONTH))
         assertEquals(2, calendar.get(Calendar.HOUR_OF_DAY))
+    }
+
+    @Test
+    fun dayFirstHyphensAreStrictAcrossDirectLabelledAndCapturedDates() {
+        for (prefix in listOf("", "Expiry: ", "Valid till ")) {
+            for ((token, expected) in listOf(
+                "31-12-2026" to "2026-12-31",
+                "31-12-2026, 11:59 PM" to "2026-12-31",
+                "1-2-2027" to "2027-02-01",
+                "29-02-2028" to "2028-02-29"
+            )) {
+                val text = prefix + token
+                assertEquals(text, expected, dateOnly.format(requireNotNull(ExpiryDateExtractor.extract(text))))
+            }
+            for (invalid in listOf("29-02-2026", "31-04-2026, 11:59 PM", "0-2-2026", "1-13-2026")) {
+                assertNull(prefix + invalid, ExpiryDateExtractor.extract(prefix + invalid))
+            }
+        }
+    }
+
+    @Test
+    fun isoAndSlashDatesKeepTheirExistingOrder() {
+        for (token in listOf("2026-12-31", "31/12/2026")) {
+            for (prefix in listOf("", "Expiry: ")) {
+                val text = prefix + token
+                assertEquals(text, "2026-12-31", dateOnly.format(requireNotNull(ExpiryDateExtractor.extract(text))))
+            }
+        }
+        assertNull(ExpiryDateExtractor.extract("Order number 31-12-2026"))
     }
 
     private companion object {

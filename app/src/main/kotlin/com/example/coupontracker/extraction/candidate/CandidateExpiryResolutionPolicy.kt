@@ -3,6 +3,7 @@ package com.example.coupontracker.extraction.candidate
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatterBuilder
+import java.time.format.DateTimeParseException
 import java.util.Locale
 import java.util.Calendar
 import java.util.Date
@@ -97,9 +98,7 @@ object CandidateExpiryResolutionPolicy {
         val time = TIME_SUFFIX.matchEntire(suffix)?.groupValues ?: return null
         val zone = ZoneId.systemDefault()
         val date = parsed.toInstant().atZone(zone).toLocalDate()
-        val printed = ABSOLUTE_DATE.find(row)!!.value.replace(",", "")
-        val day = runCatching { LocalDate.parse(printed, SHORT_DATE_FORMAT) }.getOrNull()
-        if (date != day) return null
+        if (date != printedDay(ABSOLUTE_DATE.find(row)!!.value)) return null
         val hour = time[1].toInt() % 12 + if (time[3].equals("PM", true)) 12 else 0
         val local = date.atTime(hour, time[2].toInt())
         val offset = zone.rules.getValidOffsets(local).singleOrNull() ?: return null
@@ -111,8 +110,21 @@ object CandidateExpiryResolutionPolicy {
         val line = text.lineSequence().singleOrNull { PRINTED_EXPIRY.containsMatchIn(it) } ?: return null
         val literal = ABSOLUTE_DATE.find(line)?.value ?: return null
         if (!TIME_SUFFIX.matches(line.substringAfter(literal))) return null
-        val date = runCatching { LocalDate.parse(literal.replace(",", ""), SHORT_DATE_FORMAT) }.getOrNull() ?: return null
+        val date = printedDay(literal) ?: return null
         return withPrintedTime(text, Date.from(date.atStartOfDay(ZoneId.systemDefault()).toInstant()))
+    }
+
+    // Recheck the exact OCR literal without accepting a rolled date or inferring a century.
+    private fun printedDay(literal: String): LocalDate? {
+        val text = literal.replace(",", "")
+        for (format in PRINTED_DAY_FORMATS) {
+            try {
+                return LocalDate.parse(text, format).takeIf { it.year > 0 }
+            } catch (_: DateTimeParseException) {
+                // Try the next supported day-first format.
+            }
+        }
+        return null
     }
 
     private val CLOCK = Regex("""\d+:\d+""")
@@ -206,9 +218,13 @@ object CandidateExpiryResolutionPolicy {
     internal val SHORT_DATE = Regex(
         """(?i)\b(?:valid\s+(?:till|until|through)|expires?\s+on|expiry:)\s+(\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*)\b(?![, ]+\d)"""
     )
-    private val SHORT_DATE_FORMAT = DateTimeFormatterBuilder()
-        .parseCaseInsensitive().appendPattern("d MMM uuuu").toFormatter(Locale.ENGLISH)
+    private fun strictDayFormat(pattern: String) = DateTimeFormatterBuilder()
+        .parseCaseInsensitive().appendPattern(pattern).toFormatter(Locale.ENGLISH)
         .withResolverStyle(java.time.format.ResolverStyle.STRICT)
+    private val SHORT_DATE_FORMAT = strictDayFormat("d MMM uuuu")
+    private val PRINTED_DAY_FORMATS = listOf(
+        SHORT_DATE_FORMAT, strictDayFormat("d MMMM uuuu"), strictDayFormat("d/M/uuuu"), strictDayFormat("d-M-uuuu")
+    )
     private val PRINTED_EXPIRY = Regex(
         """(?i)\b(?:expires?|expiry(?: date)?|valid(?:ity)?)\s*(?:on|till|until|through|in|for|:)\s*(\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}\b|\d{1,2}\s+(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)[a-z]*\b(?:,?\s+\d{2,4}\b)?|\d+\s+(?:days?|hours?|hrs?)\b)"""
     )
