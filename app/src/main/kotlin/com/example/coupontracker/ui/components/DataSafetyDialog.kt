@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandType
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
@@ -9,13 +10,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.ui.res.stringResource
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
+import com.example.coupontracker.ui.theme.BrandSpacing
 
 /**
  * Reusable dialog that explains how the app handles privacy and on-device processing.
@@ -28,13 +27,13 @@ fun DataSafetyDialog(
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = {
-            TextButton(onClick = onDismiss) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) {
                 Text(stringResource(id = R.string.common_close))
             }
         },
         dismissButton = {
             if (onLearnMore != null) {
-                TextButton(onClick = onLearnMore) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = onLearnMore) {
                     Text(stringResource(id = R.string.data_safety_privacy_policy))
                 }
             }
@@ -43,13 +42,13 @@ fun DataSafetyDialog(
             Text(
                 text = stringResource(id = R.string.data_safety_title),
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = BrandType.Emphasis
             )
         },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
             ) {
                 Text(
                     text = stringResource(id = R.string.data_safety_intro),
@@ -57,7 +56,7 @@ fun DataSafetyDialog(
                 )
 
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
                 ) {
                     DialogBulletPoint(
                         title = stringResource(id = R.string.data_safety_bullet_ai_title),
@@ -78,7 +77,7 @@ fun DataSafetyDialog(
                     style = MaterialTheme.typography.bodyMedium
                 )
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Related))
 
                 Text(
                     text = stringResource(id = R.string.data_safety_footer),
@@ -99,13 +98,13 @@ private fun DialogBulletPoint(
         Text(
             text = title,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.SemiBold
+            fontWeight = BrandType.Emphasis
         )
         Text(
             text = description,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(start = 4.dp)
+            modifier = Modifier.padding(start = BrandSpacing.Related)
         )
     }
 }

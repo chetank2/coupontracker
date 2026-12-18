@@ -1,13 +1,21 @@
 package com.example.coupontracker.ui.home
 
+import com.example.coupontracker.ui.theme.BrandLayout
+import com.example.coupontracker.ui.theme.brandFocus
+import com.example.coupontracker.ui.theme.BrandType
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import com.example.coupontracker.ui.components.brandGutter
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.domain.usecase.RemainingArea
+import com.example.coupontracker.ui.components.CouponCropSelection
+import com.example.coupontracker.ui.components.FittedCouponSourceImage
+import com.example.coupontracker.ui.components.*
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -30,7 +38,6 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -40,21 +47,15 @@ import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.AssistChipDefaults
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -71,20 +72,19 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.layout.ContentScale
-import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalFocusManager
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.pluralStringResource
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -97,6 +97,8 @@ import com.example.coupontracker.ui.components.FilterSortBottomSheet
 import com.example.coupontracker.ui.components.MarkCouponUsedSheet
 import com.example.coupontracker.ui.components.SectionHeader
 import com.example.coupontracker.ui.components.SimplifiedCaptureBottomSheet
+import com.example.coupontracker.ui.components.CouponCardState
+import com.example.coupontracker.ui.components.VaultTicket
 import com.example.coupontracker.ui.components.WalletStack
 import com.example.coupontracker.ui.model.CouponStatusFilter
 import com.example.coupontracker.ui.model.ExpiryRange
@@ -122,11 +124,11 @@ fun HomeScreen(
         context.getSharedPreferences("coupon_tracker_prefs", Context.MODE_PRIVATE)
     }
 
-    // Image picker launcher
+    val fileChoice = remember { FileChoice() }
     val imagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let {
+        fileChoice.receive(uri) {
             // Navigate to CouponForm with the selected image
             navController.navigate(
                 Screen.CouponForm.createRoute(
@@ -137,45 +139,24 @@ fun HomeScreen(
         }
     }
 
+    val removal by viewModel.uploadRemoval.collectAsState()
+    UploadRemovalDialog(removal, viewModel::dismissRemoval, viewModel::confirmRemoval)
     val filters by viewModel.filters.collectAsState()
     val selectedTab = homeUiState.selectedTab
-    var searchOrigin by rememberSaveable { mutableStateOf<HomeLifecycleTab?>(null) }
-    val searching = searchOrigin != null
-    val searchScope = when (searchOrigin) {
-        HomeLifecycleTab.IN_QUEUE -> HomeLifecycleTab.ACTIVE
-        else -> searchOrigin ?: selectedTab
-    }
     val searchQuery = filters.searchQuery
     val focusManager = LocalFocusManager.current
-    val searchFocusRequester = remember { FocusRequester() }
-    var requestSearchFocus by remember { mutableStateOf(false) }
-
     var showCaptureBottomSheet by remember { mutableStateOf(false) }
     var showFilterSortBottomSheet by remember { mutableStateOf(false) }
     var pendingAction by remember { mutableStateOf<HomeCouponAction?>(null) }
-
-    fun openSearch() {
-        val origin = viewModel.uiState.value.selectedTab
-        searchOrigin = origin
-        if (origin == HomeLifecycleTab.IN_QUEUE) viewModel.selectTab(HomeLifecycleTab.ACTIVE)
-        requestSearchFocus = true
-    }
-
-    fun closeSearch() {
-        val origin = searchOrigin ?: return
-        focusManager.clearFocus()
-        viewModel.updateSearchQuery("")
-        viewModel.selectTab(origin)
-        searchOrigin = null
-        requestSearchFocus = false
-    }
+    val search = rememberVaultSearch(selectedTab, showFilterSortBottomSheet, viewModel::selectTab, viewModel::updateSearchQuery)
+    val searching = search.active
+    val searchScope = search.scope
+    val hasActiveFilters = filters.filterState.hasActiveFilters()
 
     fun openFilters() {
         focusManager.clearFocus()
         showFilterSortBottomSheet = true
     }
-
-    BackHandler(enabled = searching && !showFilterSortBottomSheet, onBack = ::closeSearch)
 
     LaunchedEffect(key1 = true) {
         val isFirstLaunchPref = sharedPreferences.getBoolean("is_first_launch", true)
@@ -187,44 +168,8 @@ fun HomeScreen(
 
     Scaffold(
         topBar = {
-            if (searching) {
-                TopAppBar(
-                    title = {
-                        Text(
-                            stringResource(R.string.ticket_wallet_search_title),
-                            style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
-                        )
-                    },
-                    navigationIcon = {
-                        BrandIconButton(
-                            painterResource(R.drawable.ticket_wallet_back),
-                            stringResource(R.string.content_back),
-                            onClick = ::closeSearch,
-                            modifier = Modifier.padding(start = BrandSpacing.Small),
-                        )
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                )
-            } else {
-                TopAppBar(
-                    title = {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
-                        ) {
-                            Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(34.dp).clip(CircleShape))
-                            Text(stringResource(R.string.ticket_wallet_vault), style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold))
-                        }
-                    },
-                    actions = {
-                        BrandIconButton(
-                            imageVector = Icons.Outlined.Settings,
-                            contentDescription = stringResource(R.string.settings),
-                            onClick = { navController.navigate(Screen.Settings.route) },
-                        )
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                )
+            VaultHeader(selectedTab, search, hasActiveFilters, ::openFilters) {
+                navController.navigate(Screen.Settings.route)
             }
         },
         bottomBar = {
@@ -236,8 +181,8 @@ fun HomeScreen(
                         leadingPainter = painterResource(R.drawable.ticket_wallet_vault_plus),
                         modifier = Modifier.fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(horizontal = 20.dp, vertical = 10.dp)
-                            .heightIn(min = 52.dp),
+                            .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline)
+                            .heightIn(min = BrandDimensions.PrimaryAction),
                     )
                 }
             }
@@ -251,7 +196,7 @@ fun HomeScreen(
                     },
                     onUpload = {
                         // Launch image picker directly instead of navigating to another screen
-                        imagePickerLauncher.launch("image/*")
+                        fileChoice.open { imagePickerLauncher.launch("image/*") }
                     },
                     onManualEntry = {
                         navController.navigate(Screen.ManualEntry.route)
@@ -284,7 +229,7 @@ fun HomeScreen(
                         showFilterSortBottomSheet = false
                     },
                     onReset = {
-                        viewModel.resetFilters()
+                        viewModel.updateFilters(CouponFilters(searchQuery = searchQuery))
                         showFilterSortBottomSheet = false
                     }
                 )
@@ -296,202 +241,206 @@ fun HomeScreen(
             .fillMaxSize()
             .padding(paddingValues)
     ) {
-        val showActive = !searching && selectedTab == HomeLifecycleTab.ACTIVE
-        val statusCards: @Composable () -> Unit = {
-            homeUiState.banner?.let { banner ->
-                HomeBannerCard(
-                    banner = banner,
-                    onDismiss = viewModel::dismissHomeBanner,
-                )
-            }
-            val hidden = homeUiState.hiddenUnsafeCouponCount
-            if (hidden > 0) {
-                Text(
-                    text = "$hidden unsafe extraction result${if (hidden == 1) " is" else "s are"} hidden from your coupons.",
-                    modifier = Modifier.padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-        if (showActive) {
-            statusCards()
-        }
-
-        val hasActiveFilters = filters.filterState.hasActiveFilters()
-        if (searching) {
-            VaultSearchField(
-                query = searchQuery,
-                onQueryChange = viewModel::updateSearchQuery,
-                modifier = Modifier.focusRequester(searchFocusRequester).onGloballyPositioned {
-                    if (requestSearchFocus) {
-                        requestSearchFocus = false
-                        searchFocusRequester.requestFocus()
-                    }
-                },
-            )
-            Spacer(Modifier.height(BrandSpacing.ExtraSmall))
-            VaultSearchResultsHeading(coupons.size, hasActiveFilters, onFiltersClick = ::openFilters)
+        FileFeedback(fileChoice)
+        if (homeUiState.loading || homeUiState.readFailed) {
+            ReadingScreen("your Vault", homeUiState.readFailed, viewModel::retryCollection)
         } else {
-            VaultSearchEntry(
-                onSearchClick = ::openSearch,
-                onFiltersClick = if (selectedTab == HomeLifecycleTab.IN_QUEUE) null else ::openFilters,
-                hasActiveFilters = hasActiveFilters,
-            )
-            Spacer(Modifier.height(BrandSpacing.ExtraSmall))
-            HomeLifecycleTabs(
-                selected = selectedTab,
-                counts = homeUiState.tabCounts,
-                onSelected = viewModel::selectTab,
-            )
-        }
-
-        Spacer(Modifier.height(BrandSpacing.Small))
-
-        if (!searching && selectedTab == HomeLifecycleTab.IN_QUEUE) {
-            LazyColumn(
-                modifier = Modifier.fillMaxWidth().weight(1f),
-                contentPadding = PaddingValues(
-                    horizontal = BrandSpacing.CardPadding,
-                    vertical = BrandSpacing.ExtraSmall,
-                ),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
-            ) {
-                item(key = "queue-heading") {
-                    QueueHeading(homeUiState.tabCounts.inQueue)
-                }
-                if (homeUiState.candidateSessions.isEmpty()) {
-                    item(key = "queue-empty") {
-                        LifecycleEmptyState(HomeLifecycleTab.IN_QUEUE)
-                    }
-                }
-                items(homeUiState.candidateSessions, key = { it.sessionId }) { session ->
-                    val editable = if (session.status == "REVIEW_REQUIRED") {
-                        val count by remember(session.sessionId, session.layoutRevision) {
-                            viewModel.editableCount(session.sessionId, session.layoutRevision)
-                        }.collectAsState(initial = null)
-                        count
-                    } else 0
-                    CandidateSessionCard(
-                        session = session.copy(readyCandidateCount = editable ?: 0),
-                        loading = editable == null,
-                        onOpen = { navController.navigate(Screen.CandidateSession.createRoute(session.sessionId)) },
-                        onRetry = { viewModel.retryCandidateSession(session.sessionId, session.layoutRevision) },
+            val showActive = !searching && selectedTab == HomeLifecycleTab.ACTIVE
+            val statusCards: @Composable () -> Unit = {
+                homeUiState.banner?.let { banner ->
+                    HomeBannerCard(
+                        banner = banner,
+                        onDismiss = viewModel::dismissHomeBanner,
                     )
                 }
-                item(key = "queue-notices") { statusCards() }
-            }
-        } else {
-            if (!searching && selectedTab == HomeLifecycleTab.EXPIRED) {
-                VaultStateHeading(
-                    stringResource(R.string.ticket_wallet_history_heading),
-                    stringResource(R.string.ticket_wallet_history_intro),
-                    Modifier.padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ExtraSmall),
-                )
-            }
-            val filterHighlights: @Composable () -> Unit = {
-                FilterHighlightsBanner(
-                    filterState = filters.filterState,
-                    searchQuery = if (searching) "" else searchQuery,
-                    onClearStore = { store ->
-                        viewModel.updateFilterState { it.copy(selectedStores = it.selectedStores - store) }
-                    },
-                    onClearCategory = { category ->
-                        viewModel.updateFilterState { it.copy(selectedCategories = it.selectedCategories - category) }
-                    },
-                    onClearStatus = {
-                        viewModel.updateFilterState { it.copy(status = CouponStatusFilter.ALL) }
-                    },
-                    onClearValueRange = {
-                        viewModel.updateFilterState { it.copy(minValue = null, maxValue = null) }
-                    },
-                    onClearExpiry = {
-                        viewModel.updateFilterState { it.copy(expiryRange = ExpiryRange.ALL) }
-                    },
-                    onClearSearch = { viewModel.updateSearchQuery("") },
-                    onClearAll = viewModel::resetFilters,
-                )
-            }
-            if (showActive) filterHighlights()
-
-            if (coupons.isEmpty()) {
-                val emptyContent: @Composable () -> Unit = {
-                    if (searching || filters.filterState.hasActiveFilters(includeSearchQuery = true, searchQuery = searchQuery)) {
-                        FilteredEmptyState(onClearFilters = viewModel::resetFilters)
-                    } else {
-                        LifecycleEmptyState(selectedTab)
-                    }
+                val hidden = homeUiState.hiddenUnsafeCouponCount
+                if (hidden > 0) {
+                    Text(
+                        text = "$hidden unsafe extraction result${if (hidden == 1) " is" else "s are"} hidden from your coupons.",
+                        modifier = Modifier.padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
-                if (showActive) {
-                    Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                        emptyContent()
+            }
+            if (showActive) {
+                statusCards()
+            }
+
+            if (searching) {
+                VaultSearchControls(search, searchQuery, viewModel::updateSearchQuery, coupons.size, hasActiveFilters, ::openFilters)
+            } else {
+                HomeLifecycleTabs(
+                    selected = selectedTab,
+                    counts = homeUiState.tabCounts,
+                    onSelected = viewModel::selectTab,
+                )
+            }
+
+            Spacer(Modifier.height(BrandSpacing.Sibling))
+
+            if (!searching && selectedTab == HomeLifecycleTab.IN_QUEUE) {
+                LazyColumn(
+                    modifier = Modifier.fillMaxWidth().weight(1f),
+                    contentPadding = PaddingValues(
+                        start = BrandSpacing.ContentEdge, end = BrandSpacing.ContentEdge,
+                        bottom = BrandSpacing.Sibling,
+                    ),
+                    verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
+                ) {
+                    item(key = "queue-heading") {
+                        QueueHeading(homeUiState.tabCounts.inQueue)
                     }
-                } else {
-                    LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
-                        if (hasActiveFilters) item(key = "saved-filters") { filterHighlights() }
-                        item(key = "saved-empty") { emptyContent() }
-                        item(key = "saved-notices") { statusCards() }
+                    if (homeUiState.candidateSessions.isEmpty()) {
+                        item(key = "queue-empty") {
+                            LifecycleEmptyState(HomeLifecycleTab.IN_QUEUE)
+                        }
                     }
+                    items(homeUiState.candidateSessions, key = { it.sessionId }) { session ->
+                        val review = if (session.status in ProcessingHomePolicy.actionRequiredStatuses) {
+                            val state by remember(session.sessionId, session.layoutRevision, session.updatedAt) {
+                                viewModel.queueReview(session.sessionId, session.layoutRevision)
+                            }.collectAsState(initial = null)
+                            state
+                        } else QueueReview()
+                        CandidateSessionCard(
+                            session = session.copy(readyCandidateCount = review?.editable ?: 0),
+                            loading = review == null,
+                            area = review?.area,
+                            onSkip = viewModel::skipArea,
+                            pending = removal != null,
+                            onRemove = if (review?.removable == true) ({ viewModel.requestRemoval(session) }) else null,
+                            onOpen = { navController.navigate(Screen.CandidateSession.createRoute(session.sessionId)) },
+                            onRetry = { viewModel.retryCandidateSession(session.sessionId, session.layoutRevision) },
+                        )
+                    }
+                    item(key = "queue-notices") { statusCards() }
                 }
             } else {
-                WalletStack(
-                    coupons = coupons.map { coupon ->
-                        val eligibility = HomeCouponLifecyclePolicy.actionEligibility(
-                            coupon,
-                            System.currentTimeMillis()
+                if (!searching && selectedTab == HomeLifecycleTab.EXPIRED) {
+                    VaultStateHeading(
+                        stringResource(R.string.ticket_wallet_history_heading),
+                        stringResource(R.string.ticket_wallet_history_intro),
+                        Modifier.padding(
+                            start = BrandSpacing.ContentEdge, end = BrandSpacing.ContentEdge,
+                            bottom = BrandSpacing.Sibling,
+                        ),
+                    )
+                }
+                val filterHighlights: @Composable () -> Unit = {
+                    FilterHighlightsBanner(
+                        modifier = if (!showActive && coupons.isNotEmpty()) Modifier else
+                            Modifier.brandGutter().padding(bottom = BrandSpacing.Sibling),
+                        filterState = filters.filterState,
+                        searchQuery = if (searching) "" else searchQuery,
+                        onClearStore = { store ->
+                            viewModel.updateFilterState { it.copy(selectedStores = it.selectedStores - store) }
+                        },
+                        onClearCategory = { category ->
+                            viewModel.updateFilterState { it.copy(selectedCategories = it.selectedCategories - category) }
+                        },
+                        onClearStatus = {
+                            viewModel.updateFilterState { it.copy(status = CouponStatusFilter.ALL) }
+                        },
+                        onClearValueRange = {
+                            viewModel.updateFilterState { it.copy(minValue = null, maxValue = null) }
+                        },
+                        onClearExpiry = {
+                            viewModel.updateFilterState { it.copy(expiryRange = ExpiryRange.ALL) }
+                        },
+                        onClearSearch = { viewModel.updateSearchQuery("") },
+                        onClearAll = { viewModel.setFilterState(FilterState()) },
+                    )
+                }
+                if (showActive) filterHighlights()
+
+                if (coupons.isEmpty()) {
+                    val emptyContent: @Composable () -> Unit = {
+                        VaultEmptyState(
+                            scope = searchScope,
+                            available = if (searchScope == HomeLifecycleTab.EXPIRED) homeUiState.tabCounts.expired else homeUiState.tabCounts.active,
+                            query = searchQuery,
+                            filtered = hasActiveFilters,
+                            searching = searching,
+                            clearQuery = { viewModel.updateSearchQuery("") },
+                            clearFilters = { viewModel.setFilterState(FilterState()) },
+                            closeSearch = search.close,
                         )
-                        coupon.toCouponCardModel(
-                            verificationQueueState = homeUiState.verificationQueueStates[coupon.id]
-                                ?: CouponVerificationQueueState.IDLE
-                        ).copy(
-                            canMarkUsed = eligibility.canMarkUsed,
-                            canRestore = eligibility.canRestore,
-                            canDelete = eligibility.canDelete
-                        )
-                    },
-                    modifier = Modifier
-                        .weight(1f)
-                        .padding(horizontal = 20.dp),
-                    activeIndex = if (showActive) 0 else -1,
-                    ticketWallet = true,
-                    compactVaultRows = !showActive,
-                    couponKey = { coupons[it].id },
-                    beforeCoupons = if (!showActive && hasActiveFilters) filterHighlights else null,
-                    afterFeatured = {
-                        if (coupons.size > 1) {
-                            VaultCouponHeading(
-                                stringResource(R.string.ticket_wallet_more_coupons), filters.sortOrder.displayName,
-                                onSort = ::openFilters,
-                            )
-                        }
-                    },
-                    afterCoupons = if (showActive) null else statusCards,
-                    onCouponTap = { index ->
-                        coupons.getOrNull(index)?.let { coupon ->
-                            if (searching) focusManager.clearFocus()
-                            navController.navigate(Screen.CouponDetail.createRoute(coupon.id))
-                        }
-                    },
-                    onMarkUsed = if (searchScope == HomeLifecycleTab.ACTIVE) {
-                        { index -> coupons.getOrNull(index)?.let { pendingAction = HomeCouponAction.MarkUsed(it) } }
-                    } else null,
-                    onRestore = if (searchScope == HomeLifecycleTab.EXPIRED) {
-                        { index ->
-                            coupons.getOrNull(index)
-                                ?.takeIf { it.status.equals(Coupon.Status.USED, ignoreCase = true) }
-                                ?.let { viewModel.restoreCoupon(it.id) }
-                        }
-                    } else null,
-                    onDelete = { index ->
-                        coupons.getOrNull(index)?.let { pendingAction = HomeCouponAction.Delete(it) }
                     }
-                )
+                    if (showActive) {
+                        Box(Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+                            emptyContent()
+                        }
+                    } else {
+                        LazyColumn(Modifier.fillMaxWidth().weight(1f)) {
+                            if (hasActiveFilters) item(key = "saved-filters") { filterHighlights() }
+                            item(key = "saved-empty") { emptyContent() }
+                            item(key = "saved-notices") { statusCards() }
+                        }
+                    }
+                } else {
+                    val now = java.util.Date()
+                    WalletStack(
+                        coupons = coupons.map { coupon ->
+                            val eligibility = HomeCouponLifecyclePolicy.actionEligibility(
+                                coupon,
+                                now.time
+                            )
+                            coupon.toCouponCardModel(
+                                now = now,
+                                verificationQueueState = homeUiState.verificationQueueStates[coupon.id]
+                                    ?: CouponVerificationQueueState.IDLE
+                            ).copy(
+                                canMarkUsed = eligibility.canMarkUsed,
+                                canRestore = eligibility.canRestore,
+                                canDelete = eligibility.canDelete
+                            )
+                        },
+                        modifier = Modifier
+                            .weight(1f)
+                            .brandGutter(),
+                        ticketWallet = true,
+                        couponKey = { coupons[it].id },
+                        beforeCoupons = when {
+                            showActive && coupons.size > 1 -> ({
+                                VaultCouponHeading(
+                                    stringResource(R.string.ticket_wallet_saved_coupons), filters.sortOrder.displayName,
+                                    onSort = ::openFilters,
+                                )
+                            })
+                            !showActive && hasActiveFilters -> filterHighlights
+                            else -> null
+                        },
+                        afterCoupons = if (showActive) null else statusCards,
+                        onCouponTap = { index ->
+                            coupons.getOrNull(index)?.let { coupon ->
+                                if (searching) focusManager.clearFocus()
+                                navController.navigate(Screen.CouponDetail.createRoute(coupon.id))
+                            }
+                        },
+                        onMarkUsed = if (searchScope == HomeLifecycleTab.ACTIVE) {
+                            { index -> coupons.getOrNull(index)?.let { pendingAction = HomeCouponAction.MarkUsed(it) } }
+                        } else null,
+                        onRestore = if (searchScope == HomeLifecycleTab.EXPIRED) {
+                            { index ->
+                                coupons.getOrNull(index)
+                                    ?.takeIf { it.status.equals(Coupon.Status.USED, ignoreCase = true) }
+                                    ?.let { viewModel.restoreCoupon(it.id) }
+                            }
+                        } else null,
+                        onDelete = { index ->
+                            coupons.getOrNull(index)?.let { pendingAction = HomeCouponAction.Delete(it) }
+                        }
+                    )
+                }
             }
         }
         }
     }
 
-    when (val action = pendingAction) {
+    val currentAction = pendingAction?.takeIf { action -> coupons.any { it.id == action.coupon.id } }
+    LaunchedEffect(currentAction) { if (currentAction == null) pendingAction = null }
+    when (val action = currentAction) {
         is HomeCouponAction.MarkUsed -> MarkCouponUsedSheet(
             coupon = action.coupon,
             onDismiss = { pendingAction = null },
@@ -507,12 +456,12 @@ fun HomeScreen(
             title = { Text("Delete coupon?") },
             text = { Text("This removes the coupon permanently.") },
             confirmButton = {
-                TextButton(onClick = {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = {
                     viewModel.deleteCoupon(action.coupon)
                     pendingAction = null
                 }) { Text("Delete") }
             },
-            dismissButton = { TextButton(onClick = { pendingAction = null }) { Text("Cancel") } }
+            dismissButton = { BrandAction(tier = BrandButtonTier.Tertiary, onClick = { pendingAction = null }) { Text("Cancel") } }
         )
         null -> Unit
     }
@@ -531,7 +480,7 @@ internal fun HomeBannerCard(
     banner: HomeBanner,
     onDismiss: () -> Unit
 ) {
-    Card(
+    BrandCard(
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
@@ -558,7 +507,7 @@ internal fun HomeBannerCard(
                 style = MaterialTheme.typography.bodyMedium
             )
             if (banner.dismissible) {
-                IconButton(onClick = onDismiss) {
+                BrandIconAction(onClick = onDismiss) {
                     Icon(Icons.Default.Close, contentDescription = "Dismiss message")
                 }
             }
@@ -588,26 +537,35 @@ internal fun HomeLifecycleTabs(
         modifier = Modifier
             .fillMaxWidth()
             .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
+            .brandGutter()
             .selectableGroup(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
         tabs.forEach { (tab, label) ->
             val isSelected = selected == tab
+            val source = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
-                    .heightIn(min = 48.dp)
-                    .selectable(selected = isSelected, role = Role.Tab, onClick = { onSelected(tab) }),
+                    .heightIn(min = BrandDimensions.TouchTarget)
+                    .selectable(
+                        selected = isSelected, interactionSource = source, indication = null,
+                        role = Role.Tab, onClick = { onSelected(tab) },
+                    ),
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = label,
-                    color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
-                    style = MaterialTheme.typography.labelMedium,
-                    modifier = Modifier
-                        .background(if (isSelected) colors.primary else colors.surface, CircleShape)
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
-                )
+                Box(
+                    modifier = Modifier.heightIn(min = BrandDimensions.FilterHeight)
+                        .brandFocus(BrandShapes.PillShape, source, stateInk = if (isSelected) colors.onPrimary else colors.onSurface)
+                        .background(if (isSelected) colors.primary else colors.surface, BrandShapes.PillShape)
+                        .padding(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Inline),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        text = label,
+                        color = if (isSelected) colors.onPrimary else colors.onSurfaceVariant,
+                        style = BrandType.Label,
+                    )
+                }
             }
         }
     }
@@ -621,24 +579,97 @@ private fun LifecycleEmptyState(tab: HomeLifecycleTab) {
         HomeLifecycleTab.EXPIRED -> "No coupon history" to "Used and expired coupons will appear here."
     }
     Box(
-        modifier = Modifier.fillMaxWidth().fillMaxSize(),
+        modifier = Modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
     ) {
         EmptyState(
             title = title,
             message = message,
             icon = Icons.Outlined.Info,
-            modifier = Modifier.fillMaxWidth(0.9f),
+            modifier = Modifier.fillMaxWidth(BrandLayout.EmptyWidth),
         )
     }
 }
 
 @Composable
-private fun VaultStateHeading(title: String, description: String, modifier: Modifier = Modifier) {
-    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
-        Text(title, style = BrandTypography.TitleLarge, modifier = Modifier.semantics { heading() })
-        Text(description, style = BrandTypography.BodyMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+internal fun VaultStateHeading(title: String, description: String, modifier: Modifier = Modifier) {
+    Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
+        SectionHeader(title)
+        Text(description, style = BrandType.Support, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
+}
+
+@Composable
+private fun RemainingAreaDialog(area: RemainingArea, onDismiss: () -> Unit, onConfirm: () -> Unit) {
+    val selection = with(area.bounds) {
+        CouponCropSelection.validated(area.source.width, area.source.height, left, top, right, bottom)
+    } ?: return
+    var ready by remember(area) { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.queue_check_area)) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)) {
+                Text(stringResource(R.string.queue_area_explanation))
+                FittedCouponSourceImage(
+                    area.source.normalizedUri, stringResource(R.string.queue_area_title), selection,
+                    modifier = Modifier.fillMaxWidth().height(BrandDimensions.ExpandedPreview),
+                    onHighlightReady = { ready = it }
+                )
+            }
+        },
+        confirmButton = {
+            BrandAction(tier = BrandButtonTier.Tertiary, enabled = ready, onClick = onConfirm) { Text(stringResource(R.string.queue_skip_area)) }
+        },
+        dismissButton = {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) { Text(stringResource(R.string.cancel)) }
+        },
+    )
+}
+
+@Composable
+internal fun UploadRemovalDialog(
+    state: UploadRemoval?,
+    onDismiss: () -> Unit,
+    onConfirm: (UploadRemoval) -> Unit,
+) {
+    val message = when (state) {
+        null, UploadRemoval.Pending -> return
+        is UploadRemoval.Confirm -> R.string.queue_remove_body
+        is UploadRemoval.Cleanup -> R.string.queue_remove_partial
+        UploadRemoval.Changed -> R.string.queue_remove_changed
+        UploadRemoval.Unavailable -> R.string.queue_remove_unavailable
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = if (state is UploadRemoval.Confirm) ({ Text(stringResource(R.string.queue_remove_title)) }) else null,
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)) {
+                Text(stringResource(message))
+                if (state is UploadRemoval.Confirm && state.preview.sameSourceRetained) {
+                    Text(stringResource(R.string.queue_remove_retained))
+                }
+            }
+        },
+        confirmButton = {
+            when (state) {
+                is UploadRemoval.Confirm -> BrandAction(tier = BrandButtonTier.Tertiary, onClick = { onConfirm(state) }) {
+                    Text(stringResource(R.string.queue_remove), color = MaterialTheme.colorScheme.error)
+                }
+                is UploadRemoval.Cleanup -> BrandAction(tier = BrandButtonTier.Tertiary, onClick = { onConfirm(state) }) {
+                    Text(stringResource(R.string.queue_cleanup_retry))
+                }
+                else -> BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) { Text(stringResource(R.string.common_close)) }
+            }
+        },
+        dismissButton = {
+            if (state is UploadRemoval.Confirm || state is UploadRemoval.Cleanup) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) {
+                    Text(stringResource(if (state is UploadRemoval.Confirm) R.string.cancel else R.string.common_close))
+                }
+            }
+        },
+    )
 }
 
 @Composable
@@ -647,8 +678,30 @@ internal fun CandidateSessionCard(
     loading: Boolean = false,
     onOpen: () -> Unit,
     onRetry: () -> Unit,
+    area: RemainingArea? = null,
+    onSkip: ((RemainingArea) -> Unit)? = null,
+    onRemove: (() -> Unit)? = null,
+    pending: Boolean = false,
 ) {
-    val (title, hint) = when (if (loading) "EXTRACTING" else session.status) {
+    val available = area?.takeIf {
+        !loading && onSkip != null && it.sessionId == session.sessionId && it.revision == session.layoutRevision &&
+            it.source.normalizedUri == session.sourceUri
+    }
+    val actions = ProcessingHomePolicy.actions(
+        session.status, session.readyCandidateCount, available != null, removable = !loading && onRemove != null,
+    )
+    var checking by remember(available) { mutableStateOf(false) }
+    if (checking && available != null && ProcessingHomeAction.CHECK_AREA in actions) {
+        RemainingAreaDialog(available, onDismiss = { checking = false }) {
+            checking = false
+            onSkip?.invoke(available)
+        }
+    }
+    val (title, hint) = if (loading) {
+        R.string.ticket_wallet_form_loading_coupon to null
+    } else if (ProcessingHomeAction.CHECK_AREA in actions) {
+        R.string.queue_area_title to R.string.queue_area_hint
+    } else when (session.status) {
         "ACCEPTED", "PROPOSING", "EXTRACTING" ->
             R.string.ticket_wallet_queue_extracting to R.string.ticket_wallet_queue_live_hint
         "AWAITING_LAYOUT" ->
@@ -660,106 +713,220 @@ internal fun CandidateSessionCard(
         }
         else -> R.string.ticket_wallet_queue_failed to R.string.ticket_wallet_queue_recovery_hint
     }
+    if (session.status in ProcessingHomePolicy.liveStatuses) {
+        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
+            VaultTicket(state = CouponCardState.Loading, animateLoading = true, inVault = true)
+            Text(
+                stringResource(title), style = BrandType.Heading,
+                color = MaterialTheme.colorScheme.onBackground,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
+            )
+        }
+        return
+    }
     val colors = MaterialTheme.colorScheme
-    val actions = ProcessingHomePolicy.actions(
-        status = session.status,
-        readyCandidateCount = session.readyCandidateCount,
-    )
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = BrandShapes.InputShape,
-        color = colors.surface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
-    ) {
-        Column(
-            modifier = Modifier.padding(BrandSpacing.Small),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny),
-        ) {
+    VaultTicket(
+        state = CouponCardState.Default,
+        inVault = true,
+        body = {
             Row(
-                modifier = Modifier.fillMaxWidth().heightIn(min = 36.dp),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
-                verticalAlignment = Alignment.CenterVertically,
+                Modifier.fillMaxWidth().padding(BrandSpacing.SurfaceInset),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
+                verticalAlignment = Alignment.Top,
             ) {
-                Box(
-                    Modifier.size(32.dp).background(colors.secondaryContainer, CircleShape),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    Icon(
-                        painterResource(R.drawable.ticket_wallet_vault_clock),
-                        contentDescription = null,
-                        modifier = Modifier.size(19.dp),
-                        tint = colors.onSecondaryContainer,
-                    )
+                Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        if (loading || ProcessingHomeAction.RETRY !in actions) {
+                            Icon(
+                                painterResource(R.drawable.ticket_wallet_vault_clock), contentDescription = null,
+                                modifier = Modifier.size(BrandDimensions.IconNavigation), tint = colors.onSurfaceVariant,
+                            )
+                        }
+                        Text(stringResource(title), style = BrandType.Heading, color = colors.onSurface)
+                    }
+                    hint?.let { Text(stringResource(it), style = BrandType.Support, color = colors.onSurfaceVariant) }
                 }
-                Text(stringResource(title), Modifier.weight(1f), style = BrandTypography.TitleSmall)
                 session.sourceUri?.takeIf(String::isNotBlank)?.let { source ->
                     AsyncImage(
-                        model = source,
-                        contentDescription = null,
-                        modifier = Modifier.size(34.dp).clip(BrandShapes.Small),
+                        model = source, contentDescription = null,
+                        modifier = Modifier.size(BrandDimensions.Thumbnail).clip(BrandShapes.Small),
                         contentScale = ContentScale.Fit,
                     )
                 }
             }
-            Text(stringResource(hint), style = BrandTypography.BodySmall, color = colors.onSurfaceVariant)
+        },
+        stub = {
             if (!loading && actions.isNotEmpty()) {
-                Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
+                Row(
+                    Modifier.padding(horizontal = BrandSpacing.SurfaceInset),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
                     if (ProcessingHomeAction.REVIEW in actions) {
-                        TextButton(onClick = onOpen) { Text(stringResource(R.string.ticket_wallet_queue_review_action)) }
+                        BrandAction(
+                            tier = BrandButtonTier.Tertiary, onClick = onOpen,
+                            modifier = Modifier.weight(1f), insetFocus = true,
+                        ) { Text(stringResource(R.string.ticket_wallet_queue_review_action)) }
+                    }
+                    if (ProcessingHomeAction.CHECK_AREA in actions) {
+                        BrandAction(
+                            tier = BrandButtonTier.Tertiary, onClick = { checking = true },
+                            modifier = Modifier.weight(1f), insetFocus = true,
+                        ) { Text(stringResource(R.string.queue_check_area)) }
                     }
                     if (ProcessingHomeAction.RETRY in actions) {
-                        TextButton(onClick = onRetry) { Text(stringResource(R.string.ticket_wallet_queue_retry)) }
+                        BrandAction(
+                            tier = BrandButtonTier.Tertiary, onClick = onRetry, enabled = !pending,
+                            modifier = Modifier.weight(1f), insetFocus = true,
+                        ) { Text(stringResource(R.string.ticket_wallet_queue_retry)) }
+                    }
+                    if (ProcessingHomeAction.REMOVE in actions && onRemove != null) {
+                        BrandAction(
+                            tier = BrandButtonTier.Tertiary, onClick = onRemove, enabled = !pending,
+                            modifier = Modifier.weight(1f), insetFocus = true,
+                        ) {
+                            Text(stringResource(R.string.queue_remove), color = if (pending) colors.outline else colors.error)
+                        }
                     }
                 }
             }
-        }
+        },
+    )
+}
+
+internal data class VaultSearch(
+    val active: Boolean,
+    val scope: HomeLifecycleTab,
+    val focusOnEntry: Boolean,
+    val focused: () -> Unit,
+    val open: () -> Unit,
+    val close: () -> Unit,
+)
+
+@Composable
+internal fun rememberVaultSearch(
+    selected: HomeLifecycleTab,
+    sheetOpen: Boolean,
+    onSelect: (HomeLifecycleTab) -> Unit,
+    onQueryChange: (String) -> Unit,
+): VaultSearch {
+    var origin by rememberSaveable { mutableStateOf<HomeLifecycleTab?>(null) }
+    var focusOnEntry by remember { mutableStateOf(false) }
+    val focusManager = LocalFocusManager.current
+    val scope = when (origin) {
+        HomeLifecycleTab.IN_QUEUE -> HomeLifecycleTab.ACTIVE
+        else -> origin ?: selected
     }
+    fun close() {
+        val previous = origin ?: return
+        focusManager.clearFocus()
+        onQueryChange("")
+        if (selected != previous) onSelect(previous)
+        origin = null
+        focusOnEntry = false
+    }
+    BackHandler(enabled = origin != null && !sheetOpen, onBack = ::close)
+    return VaultSearch(
+        active = origin != null,
+        scope = scope,
+        focusOnEntry = focusOnEntry,
+        focused = { focusOnEntry = false },
+        open = {
+            origin = selected
+            if (selected == HomeLifecycleTab.IN_QUEUE) onSelect(HomeLifecycleTab.ACTIVE)
+            focusOnEntry = true
+        },
+        close = ::close,
+    )
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun VaultHeader(
+    selected: HomeLifecycleTab,
+    search: VaultSearch,
+    filtered: Boolean,
+    onFilters: () -> Unit,
+    onSettings: () -> Unit,
+) {
+    val colors = MaterialTheme.colorScheme
+    val title = BrandType.Title
+    TopAppBar(
+        title = {
+            if (search.active) {
+                Text(
+                    stringResource(if (search.scope == HomeLifecycleTab.EXPIRED) R.string.search_history else R.string.search_active),
+                    style = title,
+                )
+            } else {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
+                    if (LocalDensity.current.fontScale <= BrandLayout.LogoMaxFontScale) {
+                        Image(painterResource(R.drawable.ic_launcher), null, Modifier.size(BrandDimensions.BrandMark).clip(BrandShapes.PillShape))
+                    }
+                    Text(stringResource(R.string.ticket_wallet_vault), style = title)
+                }
+            }
+        },
+        navigationIcon = {
+            if (search.active) {
+                BrandIconButton(
+                    painterResource(R.drawable.ticket_wallet_back), stringResource(R.string.content_back),
+                    onClick = search.close, modifier = Modifier.padding(start = BrandSpacing.Small),
+                )
+            }
+        },
+        actions = {
+            if (!search.active) {
+                BrandIconButton(
+                    imageVector = Icons.Default.Search,
+                    contentDescription = stringResource(R.string.ticket_wallet_search),
+                    onClick = search.open,
+                    modifier = Modifier.size(BrandDimensions.TouchTarget),
+                )
+                if (selected != HomeLifecycleTab.IN_QUEUE) {
+                    BrandIconAction(onClick = onFilters, modifier = Modifier.size(BrandDimensions.TouchTarget)) {
+                        Icon(
+                            painterResource(R.drawable.ticket_wallet_vault_filter),
+                            stringResource(R.string.ticket_wallet_filters), Modifier.size(BrandDimensions.IconToolbar),
+                            tint = if (filtered) colors.primary else colors.onSurfaceVariant,
+                        )
+                    }
+                }
+                BrandIconButton(
+                    imageVector = Icons.Outlined.Settings,
+                    contentDescription = stringResource(R.string.settings),
+                    onClick = onSettings,
+                )
+            }
+        },
+        colors = TopAppBarDefaults.topAppBarColors(containerColor = colors.background),
+    )
 }
 
 @Composable
-private fun VaultSearchEntry(
-    onSearchClick: () -> Unit,
-    onFiltersClick: (() -> Unit)?,
-    hasActiveFilters: Boolean,
+internal fun VaultSearchControls(
+    search: VaultSearch,
+    query: String,
+    onQueryChange: (String) -> Unit,
+    count: Int,
+    filtered: Boolean,
+    onFilters: () -> Unit,
 ) {
-    val colors = MaterialTheme.colorScheme
-    Surface(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = BrandSpacing.CardPadding),
-        shape = BrandShapes.InputShape,
-        color = colors.surface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
-    ) {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Row(
-                modifier = Modifier.weight(1f).heightIn(min = 48.dp)
-                    .clickable(role = Role.Button, onClick = onSearchClick)
-                    .padding(horizontal = BrandSpacing.Small),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(
-                    painterResource(R.drawable.ticket_wallet_vault_search),
-                    contentDescription = null,
-                    modifier = Modifier.size(17.dp),
-                    tint = colors.onSurfaceVariant,
-                )
-                Text(
-                    stringResource(R.string.ticket_wallet_search),
-                    style = BrandTypography.BodyMedium,
-                    color = colors.onSurfaceVariant,
-                )
-            }
-            if (onFiltersClick != null) {
-                IconButton(onClick = onFiltersClick) {
-                    Icon(
-                        painterResource(R.drawable.ticket_wallet_vault_filter),
-                        stringResource(R.string.ticket_wallet_filters),
-                        Modifier.size(18.dp),
-                        tint = if (hasActiveFilters) colors.primary else colors.onSurfaceVariant,
-                    )
-                }
-            }
+    val focus = remember { FocusRequester() }
+    val focusManager = LocalFocusManager.current
+    VaultSearchField(query, onQueryChange, Modifier.focusRequester(focus))
+    LaunchedEffect(search.focusOnEntry) {
+        if (search.focusOnEntry) {
+            focus.requestFocus()
+            search.focused()
         }
+    }
+    Spacer(Modifier.height(BrandSpacing.Inline))
+    VaultSearchResultsHeading(count, query.isNotBlank(), filtered) {
+        focusManager.clearFocus()
+        onFilters()
     }
 }
 
@@ -770,21 +937,21 @@ private fun VaultSearchField(
     modifier: Modifier = Modifier,
 ) {
     val colors = MaterialTheme.colorScheme
-    OutlinedTextField(
+    BrandOutlinedField(
         value = query,
         onValueChange = onQueryChange,
-        modifier = modifier.fillMaxWidth().padding(horizontal = BrandSpacing.CardPadding),
+        modifier = modifier.fillMaxWidth().brandGutter(),
         singleLine = true,
         shape = BrandShapes.InputShape,
         placeholder = { Text(stringResource(R.string.ticket_wallet_search), style = BrandTypography.BodyMedium) },
-        leadingIcon = { Icon(painterResource(R.drawable.ticket_wallet_vault_search), null, Modifier.size(17.dp)) },
+        leadingIcon = { Icon(painterResource(R.drawable.ticket_wallet_vault_search), null, Modifier.size(BrandDimensions.IconInline)) },
         trailingIcon = {
             if (query.isNotEmpty()) {
-                IconButton(onClick = { onQueryChange("") }) {
+                BrandIconAction(onClick = { onQueryChange("") }) {
                     Icon(
                         painterResource(R.drawable.ticket_wallet_vault_search_clear),
                         stringResource(R.string.ticket_wallet_clear_search),
-                        Modifier.size(17.dp),
+                        Modifier.size(BrandDimensions.IconInline),
                     )
                 }
             }
@@ -798,40 +965,33 @@ private fun VaultSearchField(
 }
 
 @Composable
-private fun VaultSearchResultsHeading(count: Int, hasActiveFilters: Boolean, onFiltersClick: () -> Unit) {
+internal fun VaultSearchResultsHeading(count: Int, hasQuery: Boolean, hasActiveFilters: Boolean, onFiltersClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     val filterColor = if (hasActiveFilters) colors.primary else colors.onSurfaceVariant
-    Row(
-        modifier = Modifier.fillMaxWidth().padding(horizontal = BrandSpacing.CardPadding),
-        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
-        verticalAlignment = Alignment.CenterVertically,
+    SectionHeader(
+        title = pluralStringResource(if (hasQuery) R.plurals.ticket_wallet_search_results else R.plurals.search_scope_count, count, count),
+        modifier = Modifier.brandGutter(),
     ) {
-        Text(
-            pluralStringResource(R.plurals.ticket_wallet_search_results, count, count),
-            style = BrandTypography.TitleSmall,
-            modifier = Modifier.weight(1f).semantics { heading() },
-        )
-        TextButton(onClick = onFiltersClick) {
+        BrandAction(tier = BrandButtonTier.Tertiary, onClick = onFiltersClick) {
             Icon(
                 painterResource(R.drawable.ticket_wallet_vault_search_filter),
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(BrandDimensions.IconSmall),
                 tint = filterColor,
             )
-            Spacer(Modifier.width(BrandSpacing.ExtraSmall))
+            Spacer(Modifier.width(BrandSpacing.Inline))
             Text(stringResource(R.string.ticket_wallet_filters), color = filterColor)
         }
     }
 }
 
 @Composable
-private fun VaultCouponHeading(title: String, sortLabel: String, onSort: () -> Unit) {
+internal fun VaultCouponHeading(title: String, sortLabel: String, onSort: () -> Unit) {
     SectionHeader(
         title = title,
-        modifier = Modifier.padding(top = BrandSpacing.Small),
         action = {
-            TextButton(onClick = onSort) {
-                Text(sortLabel, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onSort) {
+                Text(sortLabel, style = BrandType.Action, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         },
     )
@@ -839,6 +999,7 @@ private fun VaultCouponHeading(title: String, sortLabel: String, onSort: () -> U
 
 @Composable
 private fun FilterHighlightsBanner(
+    modifier: Modifier,
     filterState: FilterState,
     searchQuery: String,
     onClearStore: (String) -> Unit,
@@ -851,11 +1012,7 @@ private fun FilterHighlightsBanner(
 ) {
     if (!filterState.hasActiveFilters(includeSearchQuery = true, searchQuery = searchQuery)) return
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(horizontal = BrandSpacing.Medium)
-    ) {
+    Column(modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -866,54 +1023,52 @@ private fun FilterHighlightsBanner(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
-            TextButton(onClick = onClearAll) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onClearAll) {
                 Text("Clear all")
             }
         }
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Small))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
-        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
             if (searchQuery.isNotBlank()) {
-                FilterChip(label = "Search: $searchQuery", onClear = onClearSearch)
+                AppliedFilterChip(label = "Search: $searchQuery", onClear = onClearSearch)
             }
 
             filterState.selectedStores.forEach { store ->
-                FilterChip(label = store, onClear = { onClearStore(store) })
+                AppliedFilterChip(label = store, onClear = { onClearStore(store) })
             }
 
             filterState.selectedCategories.forEach { category ->
-                FilterChip(label = category, onClear = { onClearCategory(category) })
+                AppliedFilterChip(label = category, onClear = { onClearCategory(category) })
             }
 
             if (filterState.status != CouponStatusFilter.ALL) {
-                FilterChip(label = "Status: ${filterState.status.displayName}", onClear = onClearStatus)
+                AppliedFilterChip(label = "Status: ${filterState.status.displayName}", onClear = onClearStatus)
             }
 
             if (filterState.minValue != null || filterState.maxValue != null) {
                 val label = "Value: ${filterState.minValue?.toString() ?: "0"} – ${filterState.maxValue?.toString() ?: "∞"}"
-                FilterChip(label = label, onClear = onClearValueRange)
+                AppliedFilterChip(label = label, onClear = onClearValueRange)
             }
 
             if (filterState.expiryRange != ExpiryRange.ALL) {
-                FilterChip(label = "Expiry: ${filterState.expiryRange.displayName}", onClear = onClearExpiry)
+                AppliedFilterChip(label = "Expiry: ${filterState.expiryRange.displayName}", onClear = onClearExpiry)
             }
         }
-
-        Spacer(modifier = Modifier.height(BrandSpacing.Small))
     }
 }
 
 @Composable
-private fun FilterChip(
+private fun AppliedFilterChip(
     label: String,
     onClear: () -> Unit
 ) {
-    AssistChip(
+    BrandAssistChip(
         onClick = {},
         label = { Text(label) },
         trailingIcon = {
-            IconButton(onClick = onClear) {
+            BrandIconAction(onClick = onClear) {
                 Icon(Icons.Default.Close, contentDescription = "Remove filter")
             }
         },
@@ -950,22 +1105,22 @@ private fun AppliedFiltersBar(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
-            TextButton(onClick = onClearAll) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onClearAll) {
                 Text("Clear all")
             }
         }
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Small))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         Column(
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
         ) {
             if (searchQuery.isNotBlank()) {
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text("Search: $searchQuery") },
                     leadingIcon = {
-                        IconButton(onClick = onClearSearch) {
+                        BrandIconAction(onClick = onClearSearch) {
                             Icon(Icons.Default.Close, contentDescription = "Clear search")
                         }
                     }
@@ -973,11 +1128,11 @@ private fun AppliedFiltersBar(
             }
 
             filterState.selectedStores.forEach { store ->
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text(store) },
                     leadingIcon = {
-                        IconButton(onClick = { onClearStore(store) }) {
+                        BrandIconAction(onClick = { onClearStore(store) }) {
                             Icon(Icons.Default.Close, contentDescription = "Remove store filter")
                         }
                     }
@@ -985,11 +1140,11 @@ private fun AppliedFiltersBar(
             }
 
             filterState.selectedCategories.forEach { category ->
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text(category) },
                     leadingIcon = {
-                        IconButton(onClick = { onClearCategory(category) }) {
+                        BrandIconAction(onClick = { onClearCategory(category) }) {
                             Icon(Icons.Default.Close, contentDescription = "Remove category filter")
                         }
                     }
@@ -997,11 +1152,11 @@ private fun AppliedFiltersBar(
             }
 
             if (filterState.status != CouponStatusFilter.ALL) {
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text("Status: ${filterState.status.displayName}") },
                     leadingIcon = {
-                        IconButton(onClick = onClearStatus) {
+                        BrandIconAction(onClick = onClearStatus) {
                             Icon(Icons.Default.Close, contentDescription = "Remove status filter")
                         }
                     }
@@ -1015,11 +1170,11 @@ private fun AppliedFiltersBar(
                     append(" – ")
                     append(filterState.maxValue?.toString() ?: "∞")
                 }
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text(text) },
                     leadingIcon = {
-                        IconButton(onClick = onClearValueRange) {
+                        BrandIconAction(onClick = onClearValueRange) {
                             Icon(Icons.Default.Close, contentDescription = "Remove value filter")
                         }
                     }
@@ -1027,11 +1182,11 @@ private fun AppliedFiltersBar(
             }
 
             if (filterState.expiryRange != ExpiryRange.ALL) {
-                AssistChip(
+                BrandAssistChip(
                     onClick = {},
                     label = { Text("Expiry: ${filterState.expiryRange.displayName}") },
                     leadingIcon = {
-                        IconButton(onClick = onClearExpiry) {
+                        BrandIconAction(onClick = onClearExpiry) {
                             Icon(Icons.Default.Close, contentDescription = "Remove expiry filter")
                         }
                     }
@@ -1042,38 +1197,46 @@ private fun AppliedFiltersBar(
 }
 
 @Composable
-private fun FilteredEmptyState(
-    onClearFilters: () -> Unit
+internal fun VaultEmptyState(
+    scope: HomeLifecycleTab,
+    available: Int,
+    query: String,
+    filtered: Boolean,
+    searching: Boolean,
+    clearQuery: () -> Unit,
+    clearFilters: () -> Unit,
+    closeSearch: () -> Unit,
 ) {
-    Box(
-        modifier = Modifier
-            .fillMaxSize()
-            .padding(horizontal = BrandSpacing.Medium),
-        contentAlignment = Alignment.Center
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Medium)
-        ) {
-            Icon(
-                imageVector = Icons.Default.FilterList,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.primary
-            )
-            Text(
-                text = "No coupons match",
-                style = MaterialTheme.typography.titleMedium,
-                textAlign = TextAlign.Center
-            )
-            Text(
-                text = "No coupons match the current search or filters. Try adjusting them or clear everything to view all coupons.",
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                textAlign = TextAlign.Center
-            )
-            Button(onClick = onClearFilters) {
-                Text("Clear filters")
-            }
+    if (available == 0) {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            LifecycleEmptyState(scope)
+            if (searching) BrandAction(tier = BrandButtonTier.Tertiary, onClick = closeSearch) { Text(stringResource(R.string.back_to_vault)) }
         }
+        return
+    }
+    if (query.isBlank() && !filtered) return
+    val hasQuery = query.isNotBlank()
+    val title = if (hasQuery) R.string.search_no_results else R.string.filter_no_results
+    val help = when {
+        hasQuery && filtered -> R.string.search_filtered_help
+        hasQuery -> R.string.search_empty_help
+        else -> R.string.filter_empty_help
+    }
+    Column(
+        Modifier.fillMaxWidth().padding(BrandSpacing.ContentEdge),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
+    ) {
+        Icon(
+            imageVector = if (hasQuery) Icons.Default.Search else Icons.Default.FilterList,
+            contentDescription = null, tint = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        Text(stringResource(title), style = BrandTypography.TitleMedium, textAlign = TextAlign.Center)
+        Text(
+            stringResource(help), style = BrandTypography.BodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant, textAlign = TextAlign.Center,
+        )
+        if (hasQuery) BrandButton(stringResource(R.string.ticket_wallet_clear_search), onClick = clearQuery)
+        if (filtered) BrandAction(tier = BrandButtonTier.Tertiary, onClick = clearFilters) { Text(stringResource(R.string.filter_clear)) }
     }
 }

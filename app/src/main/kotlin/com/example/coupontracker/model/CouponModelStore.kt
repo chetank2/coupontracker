@@ -2,7 +2,6 @@ package com.example.coupontracker.model
 
 import android.content.Context
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.util.AtomicFile
 import com.example.couponprototype.CouponFieldHarness
 import com.example.couponprototype.CouponFieldRequest
@@ -13,7 +12,6 @@ import dagger.hilt.android.qualifiers.ApplicationContext
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
-import java.security.MessageDigest
 import java.io.RandomAccessFile
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
@@ -115,17 +113,9 @@ class CouponModelStore @Inject constructor(
 
     suspend fun importFile(uri: Uri, checksum: String, progress: (String) -> Unit) =
         withContext(Dispatchers.IO) {
-            checkModelInput(uri.scheme == "content") { "Choose a document from Files." }
-            val resolver = context.contentResolver
-            val columns = arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE)
-            val (name, bytes) = resolver.query(uri, columns, null, null, null)?.use { cursor ->
-                if (!cursor.moveToFirst()) return@use null
-                val size = cursor.getColumnIndex(OpenableColumns.SIZE)
-                cursor.getString(cursor.getColumnIndexOrThrow(OpenableColumns.DISPLAY_NAME)) to
-                    if (size < 0 || cursor.isNull(size)) -1L else cursor.getLong(size)
-            } ?: throw IOException("Cannot open document")
-            resolver.openInputStream(uri)?.use { install(it, bytes, name, checksum, progress = progress) }
-                ?: throw IOException("Cannot read document")
+            CouponModelInput.document(context, uri) { stream, bytes, name ->
+                install(stream, bytes, name, checksum, progress)
+            }
         }
 
     /** Previous selection stays intact across cancellation, interrupted copies and failed probes. */
@@ -148,7 +138,7 @@ class CouponModelStore @Inject constructor(
         val staged = File.createTempFile("incoming-", ".part", root)
         var pending: File? = null
         try {
-            val digest = copy(input, staged, size, progress)
+            val digest = CouponModelInput.copy(input, staged, size, progress)
             checkModelInput(expected.isEmpty() || expected == digest) { "Checksum mismatch. Check the model source." }
             checkContainer(staged, extension)
             currentCoroutineContext().ensureActive()
@@ -178,34 +168,6 @@ class CouponModelStore @Inject constructor(
             staged.delete()
             pending?.takeIf { it.name != installed?.filename }?.delete()
         }
-    }
-
-    private suspend fun copy(input: InputStream, target: File, size: Long, progress: (String) -> Unit): String {
-        val hash = MessageDigest.getInstance("SHA-256")
-        val buffer = ByteArray(128 * 1024)
-        var total = 0L
-        var reportAt = 0L
-        target.outputStream().use { output ->
-            while (true) {
-                currentCoroutineContext().ensureActive()
-                if (total >= reportAt) {
-                    checkModelInput(root.usableSpace > (size - total).coerceAtLeast(0) + 64 * MIB) {
-                        "Free up storage before installing this model."
-                    }
-                    progress("Copied " + total / MIB + " MiB")
-                    reportAt = total + 4 * MIB
-                }
-                val count = input.read(buffer)
-                if (count < 0) break
-                total += count
-                checkModelInput(total <= MAX_BYTES && (size < 0 || total <= size)) { "Model exceeds the expected size." }
-                output.write(buffer, 0, count)
-                hash.update(buffer, 0, count)
-            }
-            output.fd.sync()
-        }
-        checkModelInput(total > 0 && (size < 0 || total == size)) { "Incomplete model. Retry the download." }
-        return hash.digest().joinToString("") { "%02x".format(it) }
     }
 
     private fun checkContainer(file: File, extension: String) {
@@ -248,8 +210,7 @@ class CouponModelStore @Inject constructor(
 
     companion object {
         private const val DIRECTORY = "coupon-text-model"
-        private const val MIB = 1024L * 1024
-        private const val MAX_BYTES = 4096 * MIB
+        private const val MAX_BYTES = CouponModelInput.MAX_BYTES
         private val MODEL_NAME = Regex("[0-9a-f]{64}[.](task|bin)")
 
         internal fun modelFile(base: File, filename: String): File {

@@ -1,5 +1,10 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandLayout
+import com.example.coupontracker.ui.theme.LocalBrandPalette
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.brandSelectable
+import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -11,17 +16,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -37,15 +39,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.ui.theme.BrandElevation
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.BrandTypography
 import java.util.Date
 import java.util.concurrent.TimeUnit
@@ -65,23 +66,23 @@ fun MarkCouponUsedSheet(
     }
     CouponActionSheet(
         title = stringResource(if (recordingAnotherUse) R.string.ticket_wallet_used_again_title else R.string.ticket_wallet_mark_used_title),
-        heightFraction = 0.34f,
+        heightFraction = BrandLayout.ActionSheet,
         onDismiss = onDismiss,
         actions = {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             ) {
                 BrandButton(
                     text = stringResource(R.string.cancel),
                     onClick = onDismiss,
                     tier = BrandButtonTier.Secondary,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = BrandDimensions.TouchTarget),
                 )
-                Button(
+                BrandAction(
                     onClick = onConfirm,
                     enabled = enabled,
-                    modifier = Modifier.weight(1.65f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(BrandLayout.PrimaryWeight).heightIn(min = BrandDimensions.TouchTarget),
                     shape = BrandShapes.ButtonShape,
                     contentPadding = PaddingValues(
                         horizontal = BrandSpacing.Small,
@@ -89,10 +90,10 @@ fun MarkCouponUsedSheet(
                     ),
                 ) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Icon(painterResource(R.drawable.ticket_wallet_action_mark_check), null, Modifier.size(17.dp))
+                        Icon(painterResource(R.drawable.ticket_wallet_action_mark_check), null, Modifier.size(BrandDimensions.IconInline))
                         Text(
                             stringResource(if (recordingAnotherUse) R.string.coupon_used_again else R.string.coupon_mark_used),
                             style = BrandTypography.LabelLarge,
@@ -142,7 +143,7 @@ fun CouponExpiryReminderSheet(
 
     CouponActionSheet(
         title = stringResource(R.string.ticket_wallet_expiry_reminder_title),
-        heightFraction = 0.54f,
+        heightFraction = BrandLayout.ChoiceSheet,
         onDismiss = onDismiss,
         actions = {
             BrandButton(
@@ -153,7 +154,7 @@ fun CouponExpiryReminderSheet(
                 },
                 leadingPainter = painterResource(R.drawable.ticket_wallet_reminder_calendar),
                 enabled = selectedLead?.let { dateForLead(it).after(now) } == true,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.PrimaryAction),
             )
         },
     ) {
@@ -164,13 +165,13 @@ fun CouponExpiryReminderSheet(
         )
         Column(
             modifier = Modifier.selectableGroup(),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             for (lead in primaryReminderLeads) {
                 val date = dateForLead(lead)
                 ReminderLeadRow(lead, date, selectedLead == lead, date.after(now)) { selectedLead = lead }
             }
-            TextButton(onClick = { showMore = !showMore }) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = { showMore = !showMore }) {
                 Text(stringResource(if (showMore) R.string.ticket_wallet_reminder_fewer_options else R.string.ticket_wallet_reminder_more_options))
             }
             if (showMore) {
@@ -179,7 +180,7 @@ fun CouponExpiryReminderSheet(
                     ReminderLeadRow(lead, date, selectedLead == lead, date.after(now)) { selectedLead = lead }
                 }
                 if (savedLead != null) {
-                    TextButton(onClick = onRemoveReminder) {
+                    BrandAction(tier = BrandButtonTier.Tertiary, onClick = onRemoveReminder) {
                         Text(stringResource(R.string.ticket_wallet_remove_reminder))
                     }
                 }
@@ -206,19 +207,19 @@ private fun ReminderLeadRow(
         7 * DAY_MINUTES -> stringResource(R.string.ticket_wallet_reminder_seven_days)
         else -> stringResource(R.string.ticket_wallet_reminder_minutes, lead)
     }
-    val color = if (enabled) colors.onSurface else colors.onSurface.copy(alpha = 0.38f)
+    val color = if (enabled) colors.onSurface else LocalBrandPalette.current.Disabled
     Surface(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = Modifier.fillMaxWidth()
+            .brandSelectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect),
         shape = BrandShapes.ButtonShape,
         color = if (selected) colors.secondaryContainer else colors.surface,
-        border = BorderStroke(BrandSpacing.Hairline, if (selected) colors.outline else colors.outlineVariant),
+        border = BorderStroke(BrandStroke.Hairline, if (selected) colors.outline else colors.outlineVariant),
     ) {
         Row(
             modifier = Modifier
-                .selectable(selected = selected, enabled = enabled, role = Role.RadioButton, onClick = onSelect)
-                .heightIn(min = 54.dp)
+                .heightIn(min = BrandDimensions.ChoiceRow)
                 .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Column(Modifier.weight(1f)) {
@@ -232,7 +233,7 @@ private fun ReminderLeadRow(
             Icon(
                 painterResource(if (selected) R.drawable.ticket_wallet_reminder_check else R.drawable.ticket_wallet_add_right),
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
+                modifier = Modifier.size(BrandDimensions.IconSmall),
                 tint = color,
             )
         }
@@ -256,21 +257,21 @@ private fun CouponActionSheet(
         contentColor = colors.onSurface,
         tonalElevation = BrandElevation.None,
     ) {
-        val height = (LocalConfiguration.current.screenHeightDp.dp * heightFraction).coerceAtLeast(240.dp)
+        val height = (LocalConfiguration.current.screenHeightDp.dp * heightFraction).coerceAtLeast(BrandDimensions.SheetMinimum)
         Column(
             modifier = Modifier.fillMaxWidth().height(height)
-                .padding(horizontal = BrandSpacing.CardPadding)
+                .brandGutter()
                 .padding(bottom = BrandSpacing.Small),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     title,
                     modifier = Modifier.weight(1f).semantics { heading() },
-                    style = BrandTypography.HeadlineSmall.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                    style = BrandType.Title,
                 )
                 BrandIconButton(
                     painterResource(R.drawable.ticket_wallet_add_close),
@@ -281,7 +282,7 @@ private fun CouponActionSheet(
             Column(
                 modifier = Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())
                     .padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Small),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
             ) {
                 content()
             }

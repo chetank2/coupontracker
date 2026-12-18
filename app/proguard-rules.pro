@@ -78,3 +78,27 @@
 # Keep MockK classes
 -keep class io.mockk.** { *; }
 -keep interface io.mockk.** { *; }
+
+# Exact LiteRT-LM 0.18.1 reflective entry points and JNI type names.
+-keep class com.google.ai.edge.litertlm.Engine { *; }
+-keep class com.google.ai.edge.litertlm.Engine$Companion { *; }
+-keep class com.google.ai.edge.litertlm.EngineConfig { *; }
+-keep class com.google.ai.edge.litertlm.Backend { *; }
+-keep class com.google.ai.edge.litertlm.Backend$CPU { *; }
+-keep class com.google.ai.edge.litertlm.Content$ImageBytes { *; }
+-keep class com.google.ai.edge.litertlm.Content$Text { *; }
+-keep class com.google.ai.edge.litertlm.Contents { *; }
+-keep class com.google.ai.edge.litertlm.Contents$Companion { *; }
+-keep class com.google.ai.edge.litertlm.Conversation { *; }
+-keep class com.google.ai.edge.litertlm.ConversationConfig { *; }
+-keep class com.google.ai.edge.litertlm.SamplerConfig { *; }
+-keep class com.google.ai.edge.litertlm.Message { *; }
+-keep class com.google.ai.edge.litertlm.Role { *; }
+-keep class com.google.ai.edge.litertlm.LogSeverity { *; }
+-keepnames class com.google.ai.edge.litertlm.RepetitionPenaltyConfig
+-keepnames class com.google.ai.edge.litertlm.NoRepeatNgramConfig
+-keepnames class com.google.ai.edge.litertlm.SuppressTokensConfig
+-keep class com.google.ai.edge.litertlm.LiteRtLmJni** { *; }
+-keep class com.google.ai.edge.litertlm.InputData** { *; }
+-keep class com.google.ai.edge.litertlm.BenchmarkInfo { *; }
+-keep class com.google.ai.edge.litertlm.EmbeddingResponse { *; }

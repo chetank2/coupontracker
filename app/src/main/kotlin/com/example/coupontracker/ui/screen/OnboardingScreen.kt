@@ -1,5 +1,10 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.components.brandGutter
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandStroke
+import com.example.coupontracker.ui.theme.WalkthroughGeometry
 import android.content.Context
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -26,8 +31,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -42,8 +45,6 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
@@ -51,16 +52,18 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.navigation.NavController
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.BrandButtonTier
 import com.example.coupontracker.ui.components.BrandIconButton
 import com.example.coupontracker.ui.navigation.Screen
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.components.decorativeCardBorder
+import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.BrandElevation
 
 private val walkthrough = listOf(
     R.string.ticket_wallet_onboarding_add to R.string.ticket_wallet_onboarding_add_body,
@@ -91,20 +94,20 @@ fun OnboardingScreen(navController: NavController) {
 
         key(step) {
             Column(
-                modifier = Modifier.weight(1f).widthIn(max = 460.dp).fillMaxWidth()
+                modifier = Modifier.weight(1f).widthIn(max = BrandDimensions.ContentMax).fillMaxWidth()
                     .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 20.dp, vertical = 16.dp),
-                verticalArrangement = Arrangement.spacedBy(18.dp),
+                    .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.SurfaceInset),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Section),
             ) {
                 WalkthroughIllustration(step)
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
                     Text(
                         stringResource(R.string.ticket_wallet_onboarding_step, step + 1, walkthrough.size),
                         style = MaterialTheme.typography.labelMedium,
                     )
                     Text(
                         stringResource(title),
-                        style = BrandTypography.HeadlineMedium.copy(fontSize = 29.sp, lineHeight = 35.sp, fontWeight = FontWeight.Bold),
+                        style = BrandType.Offer,
                         modifier = Modifier.semantics { heading() },
                     )
                     Text(
@@ -119,20 +122,20 @@ fun OnboardingScreen(navController: NavController) {
         Surface(color = colors.background, modifier = Modifier.fillMaxWidth()) {
             Box(contentAlignment = Alignment.Center) {
                 Column(
-                    modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth()
-                        .navigationBarsPadding().padding(horizontal = 20.dp, vertical = 9.dp),
+                    modifier = Modifier.widthIn(max = BrandDimensions.ContentMax).fillMaxWidth()
+                        .navigationBarsPadding().padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline),
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
                 ) {
                     Row(
-                        modifier = Modifier.height(16.dp).clearAndSetSemantics {},
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier.height(WalkthroughGeometry.PagerHeight).clearAndSetSemantics {},
+                        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Related),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         repeat(walkthrough.size) { index ->
                             Box(
-                                Modifier.size(width = if (index == step) 20.dp else 7.dp, height = 7.dp)
-                                    .background(if (index == step) colors.primary else colors.outlineVariant, CircleShape),
+                                Modifier.size(width = if (index == step) WalkthroughGeometry.ActiveDotWidth else WalkthroughGeometry.DotSize, height = WalkthroughGeometry.DotSize)
+                                    .background(if (index == step) colors.primary else colors.outlineVariant, BrandShapes.PillShape),
                             )
                         }
                     }
@@ -144,7 +147,7 @@ fun OnboardingScreen(navController: NavController) {
                         ),
                         onClick = { if (isLast) finish() else step++ },
                         leadingPainter = painterResource(R.drawable.ticket_wallet_onboarding_arrow),
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 52.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.PrimaryAction),
                     )
                 }
             }
@@ -155,20 +158,20 @@ fun OnboardingScreen(navController: NavController) {
 @Composable
 private fun WalkthroughHeader(firstStep: Boolean, onBack: () -> Unit, onSkip: () -> Unit) {
     Row(
-        modifier = Modifier.widthIn(max = 460.dp).fillMaxWidth().statusBarsPadding()
-            .padding(horizontal = 20.dp).heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.widthIn(max = BrandDimensions.ContentMax).fillMaxWidth().statusBarsPadding()
+            .brandGutter().heightIn(min = BrandDimensions.TouchTarget),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (firstStep) {
             Image(
                 painterResource(R.drawable.ic_launcher),
                 contentDescription = null,
-                modifier = Modifier.size(29.dp).clip(RoundedCornerShape(6.dp)),
+                modifier = Modifier.size(WalkthroughGeometry.Logo).clip(BrandShapes.Small),
             )
             Text(
                 stringResource(R.string.ticket_wallet_onboarding_brand),
-                style = BrandTypography.TitleSmall.copy(fontWeight = FontWeight.Bold),
+                style = BrandTypography.TitleSmall,
                 modifier = Modifier.weight(1f),
             )
         } else {
@@ -184,7 +187,7 @@ private fun WalkthroughHeader(firstStep: Boolean, onBack: () -> Unit, onSkip: ()
             onClick = onSkip,
             tier = BrandButtonTier.Tertiary,
             compact = true,
-            modifier = Modifier.heightIn(min = 48.dp),
+            modifier = Modifier.heightIn(min = BrandDimensions.TouchTarget),
         )
     }
 }
@@ -193,7 +196,7 @@ private fun WalkthroughHeader(firstStep: Boolean, onBack: () -> Unit, onSkip: ()
 private fun WalkthroughIllustration(step: Int) {
     val colors = MaterialTheme.colorScheme
     Box(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 289.dp).clip(RoundedCornerShape(18.dp))
+        modifier = Modifier.fillMaxWidth().heightIn(min = WalkthroughGeometry.Stage).clip(BrandShapes.CardShape)
             .background(colors.surfaceContainerHighest).clearAndSetSemantics {},
         contentAlignment = Alignment.Center,
     ) {
@@ -201,11 +204,11 @@ private fun WalkthroughIllustration(step: Int) {
             Image(
                 painterResource(R.drawable.ticket_wallet_onboarding_contour),
                 contentDescription = null,
-                modifier = Modifier.size(width = 163.551.dp, height = 289.771.dp),
+                modifier = Modifier.size(width = WalkthroughGeometry.TextureWidth, height = WalkthroughGeometry.TextureHeight),
                 contentScale = ContentScale.Fit,
             )
         }
-        Box(Modifier.padding(horizontal = 20.dp, vertical = 24.dp)) {
+        Box(Modifier.padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Section)) {
             when (step) {
                 0 -> AddCouponExample()
                 1 -> ReviewCouponExample()
@@ -219,46 +222,47 @@ private fun WalkthroughIllustration(step: Int) {
 private fun AddCouponExample() {
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy((-18).dp),
+        verticalArrangement = Arrangement.spacedBy(-BrandSpacing.SurfaceInset),
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = 229.dp).fillMaxWidth(),
-            color = Color(0xFF222222),
-            contentColor = Color.White,
-            shape = RoundedCornerShape(15.dp),
-            shadowElevation = 8.dp,
+            modifier = Modifier.widthIn(max = WalkthroughGeometry.ScreenshotWidth).fillMaxWidth(),
+            color = BrandColors.SurfaceVariant,
+            contentColor = BrandColors.OnSurface,
+            shape = BrandShapes.CardShape,
+            shadowElevation = BrandElevation.RaisedCard,
+            border = decorativeCardBorder(),
         ) {
-            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(Modifier.padding(BrandSpacing.SurfaceInset), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Box(
-                        modifier = Modifier.size(42.dp).background(Color(0xFF454545), RoundedCornerShape(11.dp)),
+                        modifier = Modifier.size(WalkthroughGeometry.IconTile).background(BrandColors.Surface, BrandShapes.Small),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(painterResource(R.drawable.ticket_wallet_onboarding_preview_image), null, Modifier.size(19.dp))
+                        Icon(painterResource(R.drawable.ticket_wallet_onboarding_preview_image), null, Modifier.size(BrandDimensions.IconNavigation))
                     }
                     Column {
                         Text(stringResource(R.string.ticket_wallet_onboarding_example_screenshot), style = MaterialTheme.typography.titleMedium)
                         Text(
                             stringResource(R.string.ticket_wallet_onboarding_example_select),
                             style = MaterialTheme.typography.bodySmall,
-                            color = Color(0xFFC4C4C4),
+                            color = BrandColors.OnSurfaceVariant,
                         )
                     }
                 }
-                Spacer(Modifier.height(6.dp))
-                Box(Modifier.fillMaxWidth(0.72f).height(7.dp).background(Color(0xFF828282), CircleShape))
-                Box(Modifier.fillMaxWidth(0.47f).height(6.dp).background(Color(0xFF676767), CircleShape))
-                Spacer(Modifier.height(4.dp))
+                Spacer(Modifier.height(BrandSpacing.Inline))
+                Box(Modifier.fillMaxWidth(WalkthroughGeometry.TitleWidth).height(WalkthroughGeometry.DotSize).background(BrandColors.Stroke, BrandShapes.PillShape))
+                Box(Modifier.fillMaxWidth(WalkthroughGeometry.CaptionWidth).height(WalkthroughGeometry.CaptionHeight).background(BrandColors.Divider, BrandShapes.PillShape))
+                Spacer(Modifier.height(BrandSpacing.Related))
             }
         }
-        ExampleCard(Modifier.widthIn(max = 254.dp).fillMaxWidth()) {
-            Column(Modifier.padding(horizontal = 14.dp, vertical = 8.dp)) {
-                ExampleIconLabel(R.drawable.ticket_wallet_onboarding_image, R.string.ticket_wallet_upload, Modifier.heightIn(min = 28.dp))
-                ExampleIconLabel(R.drawable.ticket_wallet_onboarding_scan, R.string.ticket_wallet_onboarding_example_scan, Modifier.heightIn(min = 28.dp))
-                ExampleIconLabel(R.drawable.ticket_wallet_onboarding_edit, R.string.ticket_wallet_manual, Modifier.heightIn(min = 28.dp))
+        ExampleCard(Modifier.widthIn(max = WalkthroughGeometry.ExampleWidth).fillMaxWidth()) {
+            Column(Modifier.padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline)) {
+                ExampleIconLabel(R.drawable.ticket_wallet_onboarding_image, R.string.ticket_wallet_upload, Modifier.heightIn(min = WalkthroughGeometry.ExampleRow))
+                ExampleIconLabel(R.drawable.ticket_wallet_onboarding_scan, R.string.ticket_wallet_onboarding_example_scan, Modifier.heightIn(min = WalkthroughGeometry.ExampleRow))
+                ExampleIconLabel(R.drawable.ticket_wallet_onboarding_edit, R.string.ticket_wallet_manual, Modifier.heightIn(min = WalkthroughGeometry.ExampleRow))
             }
         }
     }
@@ -267,16 +271,16 @@ private fun AddCouponExample() {
 @Composable
 private fun ReviewCouponExample() {
     val colors = MaterialTheme.colorScheme
-    ExampleCard(Modifier.widthIn(max = 254.dp).fillMaxWidth()) {
+    ExampleCard(Modifier.widthIn(max = WalkthroughGeometry.ExampleWidth).fillMaxWidth()) {
         Column(
-            modifier = Modifier.padding(14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             Text(stringResource(R.string.ticket_wallet_review_title), style = MaterialTheme.typography.titleMedium)
             ExampleField(R.string.ticket_wallet_onboarding_example_store, R.string.ticket_wallet_onboarding_example_merchant)
             ExampleField(R.string.redeem_code, R.string.ticket_wallet_onboarding_example_code)
-            Surface(color = colors.primary, contentColor = colors.onPrimary, shape = RoundedCornerShape(9.dp)) {
-                Box(Modifier.fillMaxWidth().heightIn(min = 39.dp).padding(6.dp), contentAlignment = Alignment.Center) {
+            Surface(color = colors.primary, contentColor = colors.onPrimary, shape = BrandShapes.ButtonShape) {
+                Box(Modifier.fillMaxWidth().heightIn(min = WalkthroughGeometry.ExampleAction).padding(BrandSpacing.Inline), contentAlignment = Alignment.Center) {
                     ExampleIconLabel(R.drawable.ticket_wallet_onboarding_check, R.string.ticket_wallet_save_coupon)
                 }
             }
@@ -290,10 +294,10 @@ private fun ExampleField(label: Int, value: Int) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = colors.background,
-        shape = RoundedCornerShape(8.dp),
-        border = BorderStroke(1.dp, colors.outlineVariant),
+        shape = BrandShapes.InputShape,
+        border = BorderStroke(BrandStroke.Hairline, colors.outlineVariant),
     ) {
-        Column(Modifier.heightIn(min = 46.dp).padding(horizontal = 8.dp, vertical = 5.dp)) {
+        Column(Modifier.heightIn(min = WalkthroughGeometry.ExampleField).padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related)) {
             Text(stringResource(label), style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
             Text(stringResource(value), style = MaterialTheme.typography.labelLarge)
         }
@@ -301,39 +305,39 @@ private fun ExampleField(label: Int, value: Int) {
 }
 
 @Composable
-private fun UseCouponExample() {
-    Column(Modifier.widthIn(max = 262.dp).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+internal fun UseCouponExample() {
+    Column(Modifier.widthIn(max = WalkthroughGeometry.ExampleTicketWidth).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)) {
         Column(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 143.dp).clip(RoundedCornerShape(15.dp))
-                .background(Brush.linearGradient(listOf(Color(0xFF484848), Color(0xFF333333))))
-                .padding(horizontal = 17.dp, vertical = 13.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier.fillMaxWidth().heightIn(min = WalkthroughGeometry.ExampleTicketHeight).clip(BrandShapes.CouponCard)
+                .background(BrandColors.Surface)
+                .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Sibling),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline), verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.ticket_wallet_onboarding_example_merchant),
                     Modifier.weight(1f),
-                    color = Color.White,
+                    color = BrandColors.OnSurface,
                     style = MaterialTheme.typography.labelLarge,
                 )
                 Text(
                     stringResource(R.string.ticket_wallet_onboarding_example_expiry),
-                    modifier = Modifier.background(Color(0xFFFBEBD6), CircleShape).padding(horizontal = 8.dp, vertical = 4.dp),
-                    color = Color(0xFF6B4216),
-                    style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.sp),
+                    modifier = Modifier.background(BrandColors.OnSurface, BrandShapes.PillShape).padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related),
+                    color = BrandColors.Surface,
+                    style = MaterialTheme.typography.labelSmall,
                 )
             }
             Text(
                 stringResource(R.string.ticket_wallet_onboarding_example_offer),
-                style = BrandTypography.DisplayHero.copy(fontSize = 39.sp, lineHeight = 42.sp, letterSpacing = 0.sp),
-                color = Color.White,
+                style = BrandTypography.DisplaySmall,
+                color = BrandColors.OnSurface,
             )
-            Text(stringResource(R.string.ticket_wallet_onboarding_example_minimum), style = MaterialTheme.typography.bodySmall, color = Color(0xFFEAEAEA))
+            Text(stringResource(R.string.ticket_wallet_onboarding_example_minimum), style = MaterialTheme.typography.bodySmall, color = BrandColors.OnSurfaceVariant)
         }
         ExampleCard(Modifier.fillMaxWidth()) {
             Row(
-                modifier = Modifier.heightIn(min = 65.dp).padding(horizontal = 12.dp, vertical = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.heightIn(min = WalkthroughGeometry.ExampleCode).padding(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Inline),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(Modifier.weight(1f)) {
@@ -343,7 +347,7 @@ private fun UseCouponExample() {
                 ExampleIconLabel(
                     R.drawable.ticket_wallet_onboarding_copy,
                     R.string.ticket_wallet_onboarding_example_copy,
-                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(9.dp)).padding(horizontal = 9.dp, vertical = 6.dp),
+                    Modifier.background(MaterialTheme.colorScheme.surfaceVariant, BrandShapes.ButtonShape).padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Inline),
                 )
             }
         }
@@ -356,9 +360,9 @@ private fun ExampleCard(modifier: Modifier, content: @Composable () -> Unit) {
     Surface(
         modifier = modifier,
         color = colors.surface,
-        shape = RoundedCornerShape(15.dp),
-        shadowElevation = 8.dp,
-        border = BorderStroke(1.dp, colors.outlineVariant),
+        shape = BrandShapes.CardShape,
+        shadowElevation = BrandElevation.RaisedCard,
+        border = decorativeCardBorder(),
         content = content,
     )
 }
@@ -367,7 +371,7 @@ private fun ExampleCard(modifier: Modifier, content: @Composable () -> Unit) {
 private fun ExampleIconLabel(icon: Int, label: Int, modifier: Modifier = Modifier) {
     Row(
         modifier = modifier,
-        horizontalArrangement = Arrangement.spacedBy(7.dp),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Icon(painterResource(icon), contentDescription = null)

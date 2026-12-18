@@ -1,5 +1,16 @@
 package com.example.coupontracker.ui.components
 
+import androidx.compose.ui.platform.LocalDensity
+import com.example.coupontracker.ui.theme.BrandType
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.heading
+import com.example.coupontracker.ui.theme.BrandMotion
+import com.example.coupontracker.ui.theme.LocalBrandPalette
+import com.example.coupontracker.ui.theme.brandClickable
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandElevation
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.BrandStroke
 import android.content.pm.ApplicationInfo
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
@@ -11,18 +22,13 @@ import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Color
@@ -34,12 +40,13 @@ import coil.request.ImageRequest
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.debug.ExtractionDebugSnapshot
+import com.example.coupontracker.ui.model.calendarDaysUntil
 import com.example.coupontracker.ui.theme.BrandColors
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import java.text.SimpleDateFormat
+import java.time.ZoneId
 import java.util.*
 
 /**
@@ -54,34 +61,34 @@ fun OutlinedBrandButton(
     loading: Boolean = false,
     leadingIcon: ImageVector? = null
 ) {
-    OutlinedButton(
+    BrandAction(tier = BrandButtonTier.Secondary,
         onClick = onClick,
         modifier = modifier,
         enabled = enabled && !loading,
         shape = BrandShapes.ButtonShape,
         colors = ButtonDefaults.outlinedButtonColors(
             contentColor = MaterialTheme.colorScheme.primary,
-            disabledContentColor = MaterialTheme.colorScheme.primary.copy(alpha = 0.38f)
+            disabledContentColor = LocalBrandPalette.current.Disabled
         ),
         border = BorderStroke(
-            width = 1.dp,
-            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = 0.12f)
+            width = BrandStroke.Hairline,
+            color = if (enabled) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.DisabledContainer)
         )
     ) {
         if (loading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(BrandDimensions.Icon),
                 color = MaterialTheme.colorScheme.primary,
-                strokeWidth = 2.dp
+                strokeWidth = BrandStroke.Selected
             )
         } else {
             leadingIcon?.let {
                 Icon(
                     imageVector = it,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(BrandDimensions.IconAction)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             }
             Text(text = text)
         }
@@ -101,30 +108,30 @@ fun TextBrandButton(
     leadingIcon: ImageVector? = null,
     contentColor: Color = MaterialTheme.colorScheme.primary
 ) {
-    TextButton(
+    BrandAction(tier = BrandButtonTier.Tertiary,
         onClick = onClick,
         modifier = modifier,
         enabled = enabled && !loading,
         shape = BrandShapes.ButtonShape,
         colors = ButtonDefaults.textButtonColors(
             contentColor = contentColor,
-            disabledContentColor = contentColor.copy(alpha = 0.38f)
+            disabledContentColor = LocalBrandPalette.current.Disabled
         )
     ) {
         if (loading) {
             CircularProgressIndicator(
-                modifier = Modifier.size(24.dp),
+                modifier = Modifier.size(BrandDimensions.Icon),
                 color = contentColor,
-                strokeWidth = 2.dp
+                strokeWidth = BrandStroke.Selected
             )
         } else {
             leadingIcon?.let {
                 Icon(
                     imageVector = it,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(BrandDimensions.IconAction)
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             }
             Text(text = text)
         }
@@ -138,8 +145,9 @@ fun TextBrandButton(
 fun BrandCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
-    elevation: CardElevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+    elevation: CardElevation = CardDefaults.cardElevation(defaultElevation = BrandElevation.RaisedCard),
     shape: Shape = BrandShapes.CardShape,
+    border: BorderStroke? = null,
     colors: CardColors = CardDefaults.cardColors(
         containerColor = MaterialTheme.colorScheme.surface,
         contentColor = MaterialTheme.colorScheme.onSurface
@@ -149,12 +157,13 @@ fun BrandCard(
     Card(
         modifier = modifier.then(
             if (onClick != null) {
-                Modifier.clickable(onClick = onClick)
+                Modifier.brandClickable(shape = shape, onClick = onClick)
             } else {
                 Modifier
             }
         ),
         shape = shape,
+        border = border,
         elevation = elevation,
         colors = colors,
         content = content
@@ -170,20 +179,31 @@ fun SectionHeader(
     modifier: Modifier = Modifier,
     action: (@Composable () -> Unit)? = null
 ) {
-    Row(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween
-    ) {
+    // The list or page provides the gutter once, including when there is a trailing action.
+    val label: @Composable (Modifier) -> Unit = { slot ->
         Text(
             text = title,
-            style = MaterialTheme.typography.titleMedium,
-            color = MaterialTheme.colorScheme.onBackground
+            modifier = slot.semantics { heading() },
+            style = BrandType.Heading,
+            color = MaterialTheme.colorScheme.onBackground,
         )
-
-        action?.invoke()
+    }
+    BoxWithConstraints(modifier.fillMaxWidth()) {
+        if (action != null && maxWidth < BrandDimensions.StackedActions * LocalDensity.current.fontScale) {
+            Column {
+                label(Modifier)
+                action()
+            }
+        } else {
+            Row(
+                Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
+            ) {
+                label(Modifier.weight(1f))
+                action?.invoke()
+            }
+        }
     }
 }
 
@@ -201,7 +221,7 @@ fun EmptyState(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .padding(32.dp),
+            .padding(BrandSpacing.Major),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
@@ -209,9 +229,9 @@ fun EmptyState(
             imageVector = icon,
             contentDescription = null,
             modifier = Modifier
-                .size(80.dp)
-                .padding(bottom = 16.dp),
-            tint = MaterialTheme.colorScheme.primary.copy(alpha = 0.6f)
+                .size(BrandDimensions.EmptyIllustration)
+                .padding(bottom = BrandSpacing.SurfaceInset),
+            tint = MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.Illustration)
         )
 
         Text(
@@ -221,7 +241,7 @@ fun EmptyState(
             color = MaterialTheme.colorScheme.onBackground
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
         Text(
             text = message,
@@ -231,7 +251,7 @@ fun EmptyState(
         )
 
         if (action != null) {
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Section))
             action()
         }
     }
@@ -252,11 +272,11 @@ fun LoadingIndicator(
     ) {
         CircularProgressIndicator(
             color = MaterialTheme.colorScheme.primary,
-            strokeWidth = 3.dp
+            strokeWidth = BrandDimensions.ProgressStroke
         )
 
         message?.let {
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Text(
                 text = it,
@@ -278,10 +298,10 @@ fun StatusChip(
     modifier: Modifier = Modifier
 ) {
     val (backgroundColor, textColor) = when (type) {
-        StatusType.SUCCESS -> Pair(BrandColors.Success.copy(alpha = 0.12f), BrandColors.Success)
-        StatusType.ERROR -> Pair(BrandColors.Error.copy(alpha = 0.12f), BrandColors.Error)
-        StatusType.WARNING -> Pair(BrandColors.Warning.copy(alpha = 0.12f), BrandColors.Warning)
-        StatusType.INFO -> Pair(BrandColors.Info.copy(alpha = 0.12f), BrandColors.Info)
+        StatusType.SUCCESS -> Pair(BrandColors.SurfaceVariant, BrandColors.Success)
+        StatusType.ERROR -> Pair(BrandColors.SurfaceVariant, BrandColors.Error)
+        StatusType.WARNING -> Pair(BrandColors.SurfaceVariant, BrandColors.Warning)
+        StatusType.INFO -> Pair(BrandColors.SurfaceVariant, BrandColors.Info)
         StatusType.NEUTRAL -> Pair(MaterialTheme.colorScheme.surfaceVariant, MaterialTheme.colorScheme.onSurfaceVariant)
     }
 
@@ -294,7 +314,7 @@ fun StatusChip(
             text = text,
             style = MaterialTheme.typography.labelMedium,
             color = textColor,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+            modifier = Modifier.padding(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Inline)
         )
     }
 }
@@ -317,27 +337,27 @@ object DateFormatter {
     fun formatShort(date: Date?): String = date?.let(shortDateFormat::format) ?: UNKNOWN_EXPIRY_TEXT
     fun formatMonthDay(date: Date?): String = date?.let(monthDayFormat::format) ?: UNKNOWN_EXPIRY_TEXT
 
-    fun getExpiryStatus(expiryDate: Date?): StatusType {
+    @JvmOverloads
+    fun getExpiryStatus(expiryDate: Date?, now: Date = Date(), zone: ZoneId = ZoneId.systemDefault()): StatusType {
         val date = expiryDate ?: return StatusType.INFO
-        val now = Calendar.getInstance().time
-        val daysUntilExpiry = ((date.time - now.time) / (1000 * 60 * 60 * 24)).toInt()
+        val daysUntilExpiry = calendarDaysUntil(now, date, zone)
 
         return when {
-            date.before(now) -> StatusType.ERROR
+            !date.after(now) -> StatusType.ERROR
             daysUntilExpiry <= 7 -> StatusType.WARNING
             else -> StatusType.SUCCESS
         }
     }
 
-    fun getExpiryText(expiryDate: Date?): String {
+    @JvmOverloads
+    fun getExpiryText(expiryDate: Date?, now: Date = Date(), zone: ZoneId = ZoneId.systemDefault()): String {
         val date = expiryDate ?: return UNKNOWN_EXPIRY_TEXT
-        val now = Calendar.getInstance().time
-        val daysUntilExpiry = ((date.time - now.time) / (1000 * 60 * 60 * 24)).toInt()
+        val daysUntilExpiry = calendarDaysUntil(now, date, zone)
 
         return when {
-            date.before(now) -> "Expired"
-            daysUntilExpiry == 0 -> "Expires today"
-            daysUntilExpiry == 1 -> "Expires tomorrow"
+            !date.after(now) -> "Expired"
+            daysUntilExpiry == 0L -> "Expires today"
+            daysUntilExpiry == 1L -> "Expires tomorrow"
             daysUntilExpiry <= 7 -> "Expires in $daysUntilExpiry days"
             else -> "Expires ${formatShort(date)}"
         }
@@ -368,13 +388,12 @@ fun EnhancedCouponCard(
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     }
 
-    Card(
-        modifier = modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = BrandShapes.CardShape,
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+    BrandCard(
+        modifier = modifier.fillMaxWidth(),
+        onClick = onClick,
+        shape = BrandShapes.CouponCard,
+        elevation = CardDefaults.cardElevation(defaultElevation = BrandElevation.None),
+        border = BorderStroke(BrandStroke.Hairline, MaterialTheme.colorScheme.outline),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         )
@@ -386,19 +405,24 @@ fun EnhancedCouponCard(
             if (!imageUri.isNullOrEmpty()) {
                 Box(
                     modifier = Modifier
-                        .width(80.dp)
-                        .height(120.dp)
+                        .width(BrandDimensions.EmptyIllustration)
+                        .height(BrandDimensions.ThumbnailHeight)
                 ) {
                     AsyncImage(
                         model = ImageRequest.Builder(context)
                             .data(imageUri)
-                            .crossfade(true)
+                            .crossfade(BrandMotion.ImageCrossfade)
                             .build(),
                         contentDescription = "Coupon Image",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
-                            .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+                            .clip(
+                                BrandShapes.CouponCard.copy(
+                                    topEnd = BrandShapes.Sharp.topEnd,
+                                    bottomEnd = BrandShapes.Sharp.bottomEnd,
+                                )
+                            )
                     )
                 }
             }
@@ -407,7 +431,7 @@ fun EnhancedCouponCard(
             Column(
                 modifier = Modifier
                     .weight(1f)
-                    .padding(16.dp)
+                    .padding(BrandSpacing.SurfaceInset)
             ) {
                 // Store name and expiry status
                 Row(
@@ -430,7 +454,7 @@ fun EnhancedCouponCard(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
                 Text(
                     text = description,
@@ -441,7 +465,7 @@ fun EnhancedCouponCard(
                     modifier = Modifier.fillMaxWidth(),
                 )
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
                 // Coupon code badge with copy action
                 if (!code.isNullOrBlank() && onCopyCode != null) {
@@ -455,11 +479,11 @@ fun EnhancedCouponCard(
                             modifier = Modifier
                                 .clip(BrandShapes.PillShape)
                                 .border(
-                                    width = 1.dp,
+                                    width = BrandStroke.Hairline,
                                     color = MaterialTheme.colorScheme.outline,
                                     shape = BrandShapes.PillShape
                                 )
-                                .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                                .padding(start = BrandSpacing.Sibling, end = BrandSpacing.Related, top = BrandSpacing.Related, bottom = BrandSpacing.Related)
                         ) {
                             Text(
                                 text = code,
@@ -467,15 +491,15 @@ fun EnhancedCouponCard(
                                 color = MaterialTheme.colorScheme.onSurface
                             )
 
-                            IconButton(
+                            BrandIconAction(
                                 onClick = { onCopyCode(code) },
-                                modifier = Modifier.size(28.dp)
+                                modifier = Modifier.size(BrandDimensions.TouchTarget)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
                                     contentDescription = "Copy code",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp)
+                                    modifier = Modifier.size(BrandDimensions.IconSmall)
                                 )
                             }
                         }
@@ -483,7 +507,7 @@ fun EnhancedCouponCard(
                 }
 
                 if (isDebugBuild && debugSnapshot != null) {
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                     ExtractionDebugPanel(snapshot = debugSnapshot)
                 }
             }

@@ -8,6 +8,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import com.example.coupontracker.data.local.CouponProcessingCandidate
 import com.example.coupontracker.data.processing.CandidateStageLeaseCoordinator
+import com.example.coupontracker.extraction.candidate.HybridCandidateAdapter
 import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
 import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
 import com.google.common.util.concurrent.Futures
@@ -20,6 +21,7 @@ import io.mockk.verify
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.yield
 import org.junit.Assert.assertEquals
@@ -62,6 +64,24 @@ class CandidateVerificationWorkSchedulerTest {
         )
     }
 
+    @Test fun fieldPreparationReplacesTheCurrentCandidateDeadline() {
+        val manager = mockk<WorkManager>()
+        val request = slot<OneTimeWorkRequest>()
+        every {
+            manager.enqueueUniqueWork(
+                ProcessingWorkIdentity.candidateStageDeadline(
+                    SESSION, VERSION, 2, CandidateSessionDeadlineWorker.STAGE_CANDIDATE_VERIFICATION, "crop"
+                ),
+                ExistingWorkPolicy.REPLACE, capture(request)
+            )
+        } returns successfulOperation()
+        CandidateVerificationWorkScheduler(manager, mockk())
+            .refreshCandidatePreflightDeadline(SESSION, "crop", VERSION, 2, attempt = 3)
+        val spec = request.captured.workSpec
+        assertEquals(CandidateStageDeadlinePolicy.gemmaPreflightBudgetMs(), spec.initialDelay)
+        assertEquals(3, spec.input.getInt(CandidateSessionDeadlineWorker.KEY_GENERATION, -1))
+    }
+
     @Test
     fun `preflight budget contains exact prepare probe and existing grace`() {
         val policy = VisionRuntimePolicy.default()
@@ -83,14 +103,15 @@ class CandidateVerificationWorkSchedulerTest {
     }
 
     @Test
-    fun `one session preflight is prepended before missing candidate requests`() = runTest {
+    fun `serial chain starts with candidates and never schedules speculative preflight`() = runTest {
         val workManager = mockk<WorkManager>()
         val coordinator = mockk<CandidateStageLeaseCoordinator>()
         val continuation = mockk<WorkContinuation>()
         val operation = successfulOperation()
         val first = slot<OneTimeWorkRequest>()
         val chained = mutableListOf<OneTimeWorkRequest>()
-        every { workManager.getWorkInfosByTag(any()) } returns Futures.immediateFuture(emptyList())
+        val finished = mockk<WorkInfo> { every { state } returns WorkInfo.State.SUCCEEDED }
+        every { workManager.getWorkInfosByTagFlow(any()) } returns flowOf(listOf(finished))
         every {
             workManager.beginUniqueWork(
                 ProcessingWorkIdentity.candidateVerificationLane(SESSION, VERSION, 2),
@@ -102,25 +123,30 @@ class CandidateVerificationWorkSchedulerTest {
         every { continuation.enqueue() } returns operation
         coEvery {
             coordinator.nextVerificationSequenceGeneration(
-                SESSION, 2, listOf("candidate"), any()
+                SESSION, 2, listOf("candidate", "hybrid", "later"), any()
             )
         } returns null
 
         val count = CandidateVerificationWorkScheduler(workManager, coordinator).enqueueChain(
-            candidates = listOf(candidate("candidate")),
+            candidates = listOf(
+                candidate("candidate"),
+                candidate("hybrid").copy(ownershipSource = HybridCandidateAdapter.SOURCE),
+                candidate("later")
+            ),
             pipelineVersion = VERSION
         )
 
-        assertEquals(1, count)
-        assertTrue(
-            ProcessingWorkIdentity.candidateGemmaPreflight(SESSION, VERSION, 2) in
-                first.captured.tags
-        )
-        assertEquals(1, chained.size)
-        assertTrue(
-            ProcessingWorkIdentity.candidateVerification(SESSION, "candidate", VERSION, 2) in
-                chained.single().tags
-        )
+        assertEquals(3, count)
+        assertEquals(2, chained.size)
+        val requests = listOf(first.captured) + chained
+        requests.zip(listOf("candidate", "hybrid", "later")).forEach { (request, id) ->
+            assertEquals(CandidateVerificationWorker::class.java.name, request.workSpec.workerClassName)
+            assertEquals(
+                id != "candidate",
+                request.workSpec.input.getBoolean(CandidateVerificationWorker.KEY_ALLOW_RECOVERY, false)
+            )
+            assertTrue(ProcessingWorkIdentity.candidateVerification(SESSION, id, VERSION, 2) in request.tags)
+        }
     }
 
     @Test
@@ -136,8 +162,8 @@ class CandidateVerificationWorkSchedulerTest {
             every { state } returns WorkInfo.State.ENQUEUED
         }
         every { operation.result } returns operationResult
-        every { workManager.getWorkInfosByTag(any()) } answers {
-            Futures.immediateFuture(if (candidateActive.get()) listOf(activeInfo) else emptyList())
+        every { workManager.getWorkInfosByTagFlow(any()) } answers {
+            flowOf(if (candidateActive.get()) listOf(activeInfo) else emptyList())
         }
         every { workManager.beginUniqueWork(any(), ExistingWorkPolicy.APPEND_OR_REPLACE, any<OneTimeWorkRequest>()) } returns continuation
         every { continuation.then(any<OneTimeWorkRequest>()) } returns continuation
@@ -152,14 +178,14 @@ class CandidateVerificationWorkSchedulerTest {
         enqueueEntered.await()
         val repeated = async { scheduler.enqueueChain(listOf(candidate("candidate")), VERSION) }
         yield()
-        verify(exactly = 1) { workManager.getWorkInfosByTag(any()) }
+        verify(exactly = 1) { workManager.getWorkInfosByTagFlow(any()) }
         candidateActive.set(true)
         operationResult.set(Operation.SUCCESS)
 
         assertEquals(1, first.await())
         assertEquals(0, repeated.await())
         verify(exactly = 1) { continuation.enqueue() }
-        verify(exactly = 2) { workManager.getWorkInfosByTag(any()) }
+        verify(exactly = 2) { workManager.getWorkInfosByTagFlow(any()) }
     }
 
     @Test
@@ -168,10 +194,10 @@ class CandidateVerificationWorkSchedulerTest {
         val coordinator = mockk<CandidateStageLeaseCoordinator>()
         val continuation = mockk<WorkContinuation>()
         val active = mockk<WorkInfo> { every { state } returns WorkInfo.State.RUNNING }
-        every { workManager.getWorkInfosByTag(match { it.endsWith("-active") }) } returns
-            Futures.immediateFuture(listOf(active))
-        every { workManager.getWorkInfosByTag(match { it.endsWith("-missing") }) } returns
-            Futures.immediateFuture(emptyList())
+        every { workManager.getWorkInfosByTagFlow(match { it.endsWith("-active") }) } returns
+            flowOf(listOf(active))
+        every { workManager.getWorkInfosByTagFlow(match { it.endsWith("-missing") }) } returns
+            flowOf(emptyList())
         val appendRoot = slot<OneTimeWorkRequest>()
         val appended = slot<OneTimeWorkRequest>()
         every {
@@ -188,14 +214,10 @@ class CandidateVerificationWorkSchedulerTest {
 
         assertEquals(1, count)
         assertTrue(
-            ProcessingWorkIdentity.candidateGemmaPreflight(SESSION, VERSION, 2) in
+            ProcessingWorkIdentity.candidateVerification(SESSION, "missing", VERSION, 2) in
                 appendRoot.captured.tags
         )
-        assertTrue(
-            ProcessingWorkIdentity.candidateVerification(SESSION, "missing", VERSION, 2) in
-                appended.captured.tags
-        )
-        verify(exactly = 1) { continuation.then(any<OneTimeWorkRequest>()) }
+        verify(exactly = 0) { continuation.then(any<OneTimeWorkRequest>()) }
     }
 
     private fun candidate(id: String) = CouponProcessingCandidate(

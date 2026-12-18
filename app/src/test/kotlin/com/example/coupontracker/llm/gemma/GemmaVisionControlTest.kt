@@ -16,6 +16,15 @@ class GemmaVisionControlTest {
     private val preferences = mockk<SecurePreferencesManager>()
 
     @Test
+    fun admissionPreferenceDoesNotQueryHealthOrPrepareTheRuntime() {
+        val control = GemmaVisionControl(runtime, preferences)
+        every { preferences.isGemmaVisionVerifierEnabled() } returnsMany listOf(false, true)
+        assertEquals(false, control.enabledByUser())
+        assertEquals(true, control.enabledByUser())
+        io.mockk.verify { runtime wasNot io.mockk.Called }
+    }
+
+    @Test
     fun `ready model with user setting off is disabled not unavailable`() {
         every { runtime.currentHealth() } returns GemmaVisionRuntimeHealth(
             GemmaVisionRuntimeState.READY, "ready"
@@ -236,5 +245,33 @@ class GemmaVisionControlTest {
         assertEquals(true, GemmaVisionControl(runtime, preferences).gate().allowed)
 
         coVerify(exactly = 0) { runtime.ensureCurrentProcessReady() }
+    }
+
+    @Test fun ownedFieldRequiresEnabledReturningHealthAndChecksAgainAfterPreparation() = runTest {
+        val control = GemmaVisionControl(runtime, preferences)
+        var enabled = false
+        every { preferences.isGemmaVisionVerifierEnabled() } answers { enabled }
+        every { runtime.currentHealth() } returns GemmaVisionRuntimeHealth(GemmaVisionRuntimeState.READY, "installed")
+        assertEquals(GemmaVisionBlockReason.USER_DISABLED, control.prepareOwnedField().blockReason)
+        coVerify(exactly = 0) { runtime.prepareOwnedField() }
+        enabled = true
+        coEvery { runtime.prepareOwnedField() } returns Unit
+        assertEquals(true, control.prepareOwnedField().allowed)
+        coEvery { runtime.prepareOwnedField() } answers { enabled = false }
+        assertEquals(GemmaVisionBlockReason.USER_DISABLED, control.prepareOwnedField().blockReason)
+        coVerify(exactly = 0) { runtime.ensureCurrentProcessReady() }
+    }
+
+    @Test fun freshRecoveryAndDeniedFieldRequestsRetainTheSessionPolicy() = runTest {
+        val control = GemmaVisionControl(runtime, preferences)
+        every { preferences.isGemmaVisionVerifierEnabled() } returns true
+        coEvery { runtime.ensureCurrentProcessReady() } returns GemmaVisionRuntimeHealth(GemmaVisionRuntimeState.FAILED, "failed")
+        for (state in listOf(GemmaVisionRuntimeState.NOT_TESTED, GemmaVisionRuntimeState.RECOVERY_REQUIRED,
+            GemmaVisionRuntimeState.NOT_INSTALLED, GemmaVisionRuntimeState.INCOMPATIBLE_RUNTIME, GemmaVisionRuntimeState.FAILED)) {
+            every { runtime.currentHealth() } returns GemmaVisionRuntimeHealth(state, "not ready")
+            assertEquals(false, control.prepareOwnedField().allowed)
+        }
+        coVerify(exactly = 2) { runtime.ensureCurrentProcessReady() }
+        coVerify(exactly = 0) { runtime.prepareOwnedField() }
     }
 }

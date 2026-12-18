@@ -550,6 +550,37 @@ class CandidateCropVisualStateVerifierTest {
     }
 
     @Test
+    fun `default wire preserves budget durable alias mapping and separate image requests`() = runTest {
+        val refs = listOf("Fresh Mart", "Flat 50 off").mapIndexed { index, value ->
+            CandidateOcrSpanRef("s-c-crop-primary-$index", value, 10, index * 20, 150, index * 20 + 18)
+        }
+        val authority = overflowAuthority(refs)
+        val runtime = mockk<GemmaVisionRuntime>()
+        val control = mockk<GemmaVisionControl>()
+        every { control.gate() } returns GemmaVisionGateDecision(true, true)
+        val verifier = CandidateCropVisualStateVerifier(GemmaVisionCouponModel(runtime), control)
+        val prompts = mutableListOf<String>()
+        val counts = mutableListOf<Int>()
+        coEvery { runtime.runVisionInferenceOrThrow(crop, any(), any<GemmaVisionRuntime.VisionRequestOptions>()) } coAnswers {
+            prompts += arg<String>(1)
+            counts += arg<GemmaVisionRuntime.VisionRequestOptions>(2).generationBudget.maxItems
+            when (prompts.size) {
+                1 -> """{"layout":"COMPLETE","store":["S1"],"offer":["S2"],"expiryPrinted":false}"""
+                2 -> """{"codeArea":"READABLE_NO_TOKEN"}"""
+                else -> throw kotlinx.coroutines.CancellationException()
+            }
+        }
+        val accepted = verifier.verify(crop, authority) as CandidateVisualVerification.Verified
+        assertEquals(listOf(2, 0), counts)
+        assertEquals("S1|Fresh Mart\nS2|Flat 50 off", prompts[0].substringAfter("\nOCR:\n"))
+        assertEquals(com.example.coupontracker.extraction.vision.GemmaVisionPrompts.CODE_AREA_IMAGE_ONLY, prompts[1])
+        assertEquals(listOf(refs[0].id), accepted.state.roleSpanIds.store)
+        assertEquals(listOf(refs[1].id), accepted.state.roleSpanIds.offer)
+        assertTrue(runCatching { verifier.verify(crop, authority) }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(3, prompts.size)
+    }
+
+    @Test
     fun `field budget counts transmitted aliases and code area receives only the image`() = runTest {
         val refs = overflowRefs()
         val authority = overflowAuthority(refs)

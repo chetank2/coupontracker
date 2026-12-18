@@ -1,18 +1,12 @@
 package com.example.coupontracker.ui.screen
 
-import android.Manifest
-import android.net.Uri
-import android.util.Log
-import android.widget.Toast
-import androidx.camera.core.CameraSelector
+import com.example.coupontracker.ui.theme.CaptureHints
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandStroke
+import androidx.activity.compose.BackHandler
+import com.example.coupontracker.ui.components.*
 import android.annotation.SuppressLint
-import androidx.camera.core.ExperimentalGetImage
 import androidx.camera.core.ImageAnalysis
-import androidx.camera.core.ImageCapture
-import androidx.camera.core.ImageCaptureException
-import androidx.camera.core.Preview
-import androidx.camera.lifecycle.ProcessCameraProvider
-import androidx.camera.view.PreviewView
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -26,89 +20,56 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Camera
 import androidx.compose.material.icons.filled.Collections
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.QrCode
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
-import androidx.compose.material3.Snackbar
-import androidx.compose.material3.SnackbarHost
-import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import android.content.Context
+import com.example.coupontracker.ui.theme.BrandSpacing
 import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalLifecycleOwner
-import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
 import androidx.core.content.ContextCompat
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
-import com.example.coupontracker.ui.components.GlassSurface
 import com.example.coupontracker.ui.components.PulsatingHighlight
 import com.example.coupontracker.ui.components.TooltipOverlay
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.theme.BrandShapes
-import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.CaptureMode
 import com.example.coupontracker.ui.viewmodel.SmartCaptureViewModel
-import com.google.accompanist.permissions.ExperimentalPermissionsApi
-import com.google.accompanist.permissions.isGranted
-import com.google.accompanist.permissions.rememberPermissionState
-import kotlinx.coroutines.launch
-import java.util.concurrent.Executor
-import java.util.concurrent.ExecutorService
-import java.util.concurrent.Executors
+import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.MediaOverlay
 
 /**
  * Smart capture screen that provides a unified capture experience
  */
-@OptIn(ExperimentalPermissionsApi::class, ExperimentalMaterial3Api::class)
+@SuppressLint("UnsafeOptInUsageError")
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SmartCaptureScreen(
     navController: NavController,
     viewModel: SmartCaptureViewModel = hiltViewModel()
 ) {
     val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsState()
-    val snackbarHostState = remember { SnackbarHostState() }
-    val scope = rememberCoroutineScope()
-
-    // Camera permission state
-    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
-
-    // Camera executor
-    val cameraExecutor = remember { Executors.newSingleThreadExecutor() }
-
-    // Image capture use case
-    val imageCapture = remember { ImageCapture.Builder().build() }
-
     // User guidance state
     val sharedPreferences = remember {
         context.getSharedPreferences("coupon_tracker_prefs", Context.MODE_PRIVATE)
@@ -116,6 +77,7 @@ fun SmartCaptureScreen(
     var showCaptureTooltip by remember {
         mutableStateOf(sharedPreferences.getBoolean("show_capture_tooltip", true))
     }
+    var showQrHint by remember { mutableStateOf(false) }
     var showModeTooltip by remember {
         mutableStateOf(false)
     }
@@ -123,128 +85,68 @@ fun SmartCaptureScreen(
     // Show mode tooltip after capture tooltip is dismissed
     LaunchedEffect(showCaptureTooltip) {
         if (!showCaptureTooltip) {
-            delay(1000)
+            delay(CaptureHints.ModeDelayMillis)
             showModeTooltip = sharedPreferences.getBoolean("show_mode_tooltip", true)
         }
     }
 
-    // Handle permission result
-    LaunchedEffect(cameraPermissionState.status) {
-        if (!cameraPermissionState.status.isGranted) {
-            cameraPermissionState.launchPermissionRequest()
-        }
-    }
-
-    // Handle detected mode changes
-    LaunchedEffect(uiState.detectedMode) {
-        uiState.detectedMode?.let { mode ->
-            when (mode) {
-                CaptureMode.QR_CODE -> {
-                    // Navigate to QR scanner with the detected barcode
-                    uiState.detectedBarcode?.let { barcode ->
-                        Log.d("SmartCaptureScreen", "Navigating to QR scanner with barcode: ${barcode.rawValue}")
-                        navController.navigate(Screen.QRScanner.route)
-                    }
-                }
-                CaptureMode.MULTIPLE_COUPONS -> {
-                    // Navigate to unified camera in batch mode
-                    Log.d("SmartCaptureScreen", "Navigating to unified camera in batch mode")
-                    navController.navigate(Screen.UnifiedCamera.route)
-                }
-                CaptureMode.MANUAL -> {
-                    // Navigate to manual entry
-                    Log.d("SmartCaptureScreen", "Navigating to manual entry")
-                    navController.navigate(Screen.ManualEntry.route)
-                }
-                CaptureMode.SINGLE_COUPON -> {
-                    // Process as single coupon
-                    uiState.capturedImageUri?.let { uri ->
-                        Log.d("SmartCaptureScreen", "Processing single coupon with URI: $uri")
-                        // Continue with normal flow - the viewModel will process the image
-                    }
-                }
-            }
-        }
-    }
-
-    LaunchedEffect(uiState.capturedImageUri) {
-        uiState.capturedImageUri?.let { uri ->
-            navController.navigate(
-                Screen.CouponForm.createRoute(
-                    imageUri = uri.toString(),
-                    sourceType = com.example.coupontracker.domain.processing.SourceType.SMART_CAPTURE
-                )
-            )
-            viewModel.resetState()
-        }
-    }
-
-    // Handle errors
-    LaunchedEffect(uiState.errorMessage) {
-        uiState.errorMessage?.let { error ->
-            scope.launch {
-                snackbarHostState.showSnackbar(error)
-            }
-            viewModel.clearError()
-        }
-    }
-
-    // Clean up resources when leaving the screen
-    DisposableEffect(Unit) {
-        onDispose {
-            cameraExecutor.shutdown()
-        }
-    }
+    val destination = remember { CameraDestination() }
+    fun back() = destination.leave { navController.popBackStack() }
+    BackHandler(onBack = ::back)
 
     Scaffold(
         topBar = {
             BrandTopBar(
                 title = "Capture coupon",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = ::back) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 }
             )
         },
-        snackbarHost = {
-            SnackbarHost(snackbarHostState) { snackbarData ->
-                GlassSurface(
-                    modifier = Modifier
-                        .padding(BrandSpacing.Medium)
-                        .fillMaxWidth(),
-                    shape = BrandShapes.Large,
-                    tint = MaterialTheme.colorScheme.surface,
-                ) {
-                    Snackbar(
-                        snackbarData = snackbarData,
-                        containerColor = Color.Transparent,
-                        contentColor = MaterialTheme.colorScheme.onSurface,
-                        actionColor = MaterialTheme.colorScheme.primary,
-                    )
-                }
-            }
-        }
     ) { paddingValues ->
         Box(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            if (cameraPermissionState.status.isGranted) {
-                // Camera preview
-                CameraPreview(
-                    imageCapture = imageCapture,
-                    cameraExecutor = cameraExecutor,
-                    onError = { error ->
-                        Log.e("SmartCaptureScreen", "Camera error: $error")
-                        scope.launch {
-                            snackbarHostState.showSnackbar("Camera error: $error")
+            CameraSurface(
+                alternative = "Enter manually",
+                onAlternative = { destination.leave { navController.navigate(Screen.ManualEntry.route) } },
+                destination = destination,
+                onRetry = { viewModel.resetState() },
+                analyzer = { attempt ->
+                    viewModel.attachAnalysis(attempt)
+                    val main = ContextCompat.getMainExecutor(context)
+                    ImageAnalysis.Analyzer { proxy ->
+                        main.execute {
+                            if (attempt.current && !attempt.taking) viewModel.processImage(proxy, attempt)
+                            else proxy.close()
                         }
-                    },
-                    viewModel = viewModel
-                )
+                    }
+                },
+            ) { attempt, imageCapture ->
+                fun open(route: String) = destination.leave(attempt) { navController.navigate(route) }
 
+                LaunchedEffect(attempt, uiState) {
+                    val observed = uiState
+                    if (!viewModel.owns(attempt) || observed !== viewModel.uiState.value) return@LaunchedEffect
+                    when {
+                        observed.errorMessage != null -> attempt.fail(CameraIssue.DECODE)
+                        observed.capturedImageUri != null -> open(
+                            Screen.CouponForm.createRoute(
+                                imageUri = observed.capturedImageUri.toString(),
+                                sourceType = com.example.coupontracker.domain.processing.SourceType.SMART_CAPTURE,
+                            )
+                        )
+                        observed.detectedMode == CaptureMode.QR_CODE && observed.detectedBarcode != null ->
+                            open(Screen.QRScanner.route)
+                    }
+                }
+                if (showQrHint) {
+                    ScreenMessage("Point the camera at a QR code", "Keep the code inside the frame.", onSecondary = { showQrHint = false })
+                }
                 // Show tooltips for first-time users
                 if (showCaptureTooltip) {
                     TooltipOverlay(
@@ -263,7 +165,7 @@ fun SmartCaptureScreen(
                         visible = true,
                         message = "You can also switch between different capture modes using these quick access buttons.",
                         targetAlignment = Alignment.BottomCenter,
-                        offsetY = -100,
+                        offsetY = CaptureHints.ModeOffsetPx,
                         onDismiss = {
                             showModeTooltip = false
                             sharedPreferences.edit().putBoolean("show_mode_tooltip", false).apply()
@@ -275,7 +177,7 @@ fun SmartCaptureScreen(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(16.dp)
+                        .padding(BrandSpacing.SurfaceInset)
                         .align(Alignment.BottomCenter),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
@@ -284,7 +186,7 @@ fun SmartCaptureScreen(
                         icon = Icons.Default.Collections,
                         label = "Batch",
                         onClick = {
-                            viewModel.setDetectedMode(CaptureMode.MULTIPLE_COUPONS)
+                            open(Screen.UnifiedCamera.route)
                         }
                     )
 
@@ -292,22 +194,21 @@ fun SmartCaptureScreen(
                     Box(contentAlignment = Alignment.Center) {
                         if (showCaptureTooltip) {
                             PulsatingHighlight(
-                                modifier = Modifier.size(90.dp),
+                                modifier = Modifier.size(BrandDimensions.ScanIndicator),
                                 visible = true
                             )
                         }
 
                         CaptureButton(
                             onClick = {
-                                if (!uiState.isProcessing) {
+                                if (!uiState.isProcessing) attempt.take {
                                     // Capture image
                                     viewModel.captureImage(
-                                        imageCapture = imageCapture,
+                                        owner = attempt,
+                                        imageCapture = requireNotNull(imageCapture),
                                         executor = ContextCompat.getMainExecutor(context),
-                                        onImageSaved = { uri ->
-                                            Log.d("SmartCaptureScreen", "Image captured: $uri")
-                                            // The ViewModel will handle processing
-
+                                        onImageSaved = {
+                                            if (!attempt.current) return@captureImage
                                             // Dismiss tooltips when user captures an image
                                             if (showCaptureTooltip) {
                                                 showCaptureTooltip = false
@@ -318,18 +219,11 @@ fun SmartCaptureScreen(
                                                 sharedPreferences.edit().putBoolean("show_mode_tooltip", false).apply()
                                             }
                                         },
-                                        onError = { exception ->
-                                            Log.e("SmartCaptureScreen", "Image capture failed", exception)
-                                            Toast.makeText(
-                                                context,
-                                                "Image capture failed: ${exception.message}",
-                                                Toast.LENGTH_SHORT
-                                            ).show()
-                                        }
+                                        onError = { attempt.fail(CameraIssue.PHOTO) }
                                     )
                                 }
                             },
-                            isProcessing = uiState.isProcessing
+                            isProcessing = uiState.isProcessing || attempt.taking
                         )
                     }
 
@@ -338,7 +232,8 @@ fun SmartCaptureScreen(
                         icon = Icons.Default.QrCode,
                         label = "QR",
                         onClick = {
-                            viewModel.setDetectedMode(CaptureMode.QR_CODE)
+                            if (viewModel.owns(attempt) && viewModel.uiState.value.detectedBarcode != null) open(Screen.QRScanner.route)
+                            else showQrHint = true
                         }
                     )
                 }
@@ -347,143 +242,42 @@ fun SmartCaptureScreen(
                 Box(
                     modifier = Modifier
                         .align(Alignment.TopEnd)
-                        .padding(16.dp)
+                        .padding(BrandSpacing.SurfaceInset)
                 ) {
                     QuickModeButton(
                         icon = Icons.Default.Edit,
                         label = "Manual",
                         onClick = {
-                            viewModel.setDetectedMode(CaptureMode.MANUAL)
+                            open(Screen.ManualEntry.route)
                         }
                     )
                 }
 
-                // Detection overlay
-                if (uiState.detectedMode != null && uiState.detectedMode != CaptureMode.MANUAL) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .padding(32.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(250.dp)
-                                .border(
-                                    width = 2.dp,
-                                    color = when (uiState.detectedMode) {
-                                        CaptureMode.QR_CODE -> Color.Green
-                                        CaptureMode.MULTIPLE_COUPONS -> Color.Yellow
-                                        else -> MaterialTheme.colorScheme.primary
-                                    },
-                                    shape = RoundedCornerShape(16.dp)
-                                )
-                        )
-                    }
-                }
-            } else {
-                // Camera permission not granted
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(16.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "Camera permission is required to capture coupons",
-                        style = MaterialTheme.typography.bodyLarge,
-                        textAlign = TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Button(
-                        onClick = {
-                            cameraPermissionState.launchPermissionRequest()
-                        }
-                    ) {
-                        Text("Grant Permission")
-                    }
-
-                    Spacer(modifier = Modifier.height(16.dp))
-
-                    Button(
-                        onClick = {
-                            viewModel.setDetectedMode(CaptureMode.MANUAL)
-                        }
-                    ) {
-                        Text("Enter Manually Instead")
-                    }
-                }
+                SmartCaptureGuide(uiState.detectedMode)
             }
         }
     }
 }
 
-@SuppressLint("UnsafeOptInUsageError")
-@OptIn(ExperimentalGetImage::class)
 @Composable
-private fun CameraPreview(
-    imageCapture: ImageCapture,
-    cameraExecutor: ExecutorService,
-    onError: (String) -> Unit,
-    viewModel: SmartCaptureViewModel
-) {
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-
-    AndroidView(
-        factory = { ctx ->
-            val previewView = PreviewView(ctx).apply {
-                implementationMode = PreviewView.ImplementationMode.COMPATIBLE
-            }
-
-            val cameraProviderFuture = ProcessCameraProvider.getInstance(ctx)
-
-            cameraProviderFuture.addListener({
-                val cameraProvider = cameraProviderFuture.get()
-
-                val preview = Preview.Builder().build().also {
-                    it.setSurfaceProvider(previewView.surfaceProvider)
-                }
-
-                val cameraSelector = CameraSelector.DEFAULT_BACK_CAMERA
-
-                // Image analysis for real-time detection
-                val imageAnalysis = ImageAnalysis.Builder()
-                    .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
-                    .build()
-                    .also { analysis ->
-                        @OptIn(ExperimentalGetImage::class)
-                        val analyzer = ImageAnalysis.Analyzer { imageProxy ->
-                            viewModel.processImage(
-                                imageProxy,
-                                ContextCompat.getMainExecutor(ctx)
-                            )
-                        }
-                        analysis.setAnalyzer(cameraExecutor, analyzer)
-                    }
-
-                try {
-                    cameraProvider.unbindAll()
-                    cameraProvider.bindToLifecycle(
-                        lifecycleOwner,
-                        cameraSelector,
-                        preview,
-                        imageCapture,
-                        imageAnalysis
-                    )
-                } catch (e: Exception) {
-                    onError("Failed to bind camera: ${e.message}")
-                    Log.e("CameraPreview", "Failed to bind camera", e)
-                }
-            }, ContextCompat.getMainExecutor(ctx))
-
-            previewView
-        },
-        modifier = Modifier.fillMaxSize()
-    )
+internal fun SmartCaptureGuide(mode: CaptureMode?) {
+    val ink = when (mode) {
+        null, CaptureMode.MANUAL -> return
+        CaptureMode.QR_CODE -> BrandColors.Success
+        CaptureMode.MULTIPLE_COUPONS -> BrandColors.Warning
+        CaptureMode.SINGLE_COUPON -> MaterialTheme.colorScheme.primary
+    }
+    Box(
+        modifier = Modifier.fillMaxSize().padding(BrandSpacing.Major),
+        contentAlignment = Alignment.Center,
+    ) {
+        // The thinner foreground draws last over the wider backing on mixed camera imagery.
+        Box(
+            Modifier.size(BrandDimensions.ScanFrame)
+                .border(BrandStroke.Selected, ink, BrandShapes.CardShape)
+                .border(BrandDimensions.GuideStroke, BrandColors.Surface, BrandShapes.CardShape)
+        )
+    }
 }
 
 @Composable
@@ -495,26 +289,19 @@ private fun QuickModeButton(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        IconButton(
-            onClick = onClick,
-            modifier = Modifier
-                .size(48.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.secondaryContainer)
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = MaterialTheme.colorScheme.onSecondaryContainer
-            )
+        BrandIconAction(onClick = onClick, overMedia = true) {
+            MediaIcon(icon, label)
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Related))
 
         Text(
             text = label,
+            modifier = Modifier
+                .background(MediaOverlay.Scrim, BrandShapes.PillShape)
+                .padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MediaOverlay.OnScrim
         )
     }
 }
@@ -527,36 +314,27 @@ private fun CaptureButton(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        IconButton(
-            onClick = onClick,
-            enabled = !isProcessing,
-            modifier = Modifier
-                .size(72.dp)
-                .clip(CircleShape)
-                .background(MaterialTheme.colorScheme.primary)
-                .padding(16.dp)
-        ) {
+        BrandShutter(onClick = onClick, enabled = !isProcessing) {
             if (isProcessing) {
                 CircularProgressIndicator(
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(36.dp)
+                    color = MediaOverlay.OnScrim,
+                    trackColor = MediaOverlay.Backdrop,
+                    modifier = Modifier.size(BrandDimensions.IconLarge),
                 )
             } else {
-                Icon(
-                    imageVector = Icons.Default.Camera,
-                    contentDescription = "Capture",
-                    tint = MaterialTheme.colorScheme.onPrimary,
-                    modifier = Modifier.size(36.dp)
-                )
+                MediaIcon(Icons.Default.Camera, "Capture", BrandDimensions.IconLarge)
             }
         }
 
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Related))
 
         Text(
             text = if (isProcessing) "Processing..." else "Capture",
+            modifier = Modifier
+                .background(MediaOverlay.Scrim, BrandShapes.PillShape)
+                .padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related),
             style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurface
+            color = MediaOverlay.OnScrim
         )
     }
 }

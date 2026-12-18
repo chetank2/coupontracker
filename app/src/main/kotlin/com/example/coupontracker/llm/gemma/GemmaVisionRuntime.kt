@@ -169,6 +169,14 @@ class GemmaVisionRuntime internal constructor(
             }
         }
 
+    /** Only for an already leased real field request. Preparing an endpoint proves no inference. */
+    internal suspend fun prepareOwnedField() = readinessMutex.withLock {
+        if (currentHealth().state == GemmaVisionRuntimeState.READY && !gateway.isReady) {
+            currentProcessVerified = false
+            prepare("field_labels_prepare")
+        }
+    }
+
     suspend fun runHealthCheck(): GemmaVisionRuntimeHealth = withContext(Dispatchers.IO) {
         if (!modelBundleExists()) return@withContext currentHealth()
         readinessMutex.withLock {
@@ -251,6 +259,29 @@ class GemmaVisionRuntime internal constructor(
     ): String = withContext(Dispatchers.IO) {
         readinessMutex.withLock {
             gateway.inferText(filename, request, runtimePolicy.fieldLabelResponseTimeoutMs) {
+                onAdmitted()
+                currentProcessVerified = false
+            }
+        }
+    }
+
+    internal suspend fun releaseLiteRt(filename: String): Boolean =
+        kotlinx.coroutines.withTimeoutOrNull(6_000L) {
+            readinessMutex.withLock {
+                gateway.releaseLiteRt(filename)
+                true
+            }
+        } ?: false
+
+    internal suspend fun inferLiteRt(
+        bitmap: Bitmap,
+        request: LiteRtVisionRequest,
+        timeoutMs: Long = runtimePolicy.fieldLabelResponseTimeoutMs,
+        onAdmitted: suspend () -> Unit = {}
+    ): String = withContext(Dispatchers.IO) {
+        require(timeoutMs in 1..maxOf(runtimePolicy.layoutResponseTimeoutMs, runtimePolicy.fieldLabelResponseTimeoutMs))
+        readinessMutex.withLock {
+            gateway.inferLiteRt(bitmap, request, timeoutMs) {
                 onAdmitted()
                 currentProcessVerified = false
             }

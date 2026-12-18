@@ -1,8 +1,20 @@
 package com.example.coupontracker.extraction
 
+import android.os.SystemClock
+import androidx.work.Configuration
+import com.example.coupontracker.data.local.CouponDatabase
+import com.example.coupontracker.llm.gemma.GemmaVisionControl
+import com.example.coupontracker.llm.gemma.GemmaVisionControlState
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
+import kotlinx.coroutines.delay
+import org.json.JSONArray
 import com.example.coupontracker.util.ImageMetadataExtractor
 import android.net.Uri
 import com.example.coupontracker.domain.processing.GalleryAutoSavePolicy
+import com.example.coupontracker.domain.usecase.UnresolvedGalleryArea
+import com.example.coupontracker.ui.home.ProcessingHomeClassification
+import com.example.coupontracker.ui.home.ProcessingHomePolicy
 import com.example.coupontracker.extraction.candidate.CandidateBundleValidationInput
 import com.example.coupontracker.extraction.candidate.CandidateFieldOwnershipPolicy
 import com.example.coupontracker.extraction.candidate.CandidateExpiryResolutionPolicy
@@ -85,6 +97,258 @@ class HybridCandidateReviewTest {
     @Inject lateinit var hiltWorkerFactory: HiltWorkerFactory
     @Inject lateinit var saveProvider: Provider<ResolveCandidateReviewUseCase>
     @Inject lateinit var repositoryProvider: Provider<CouponRepository>
+
+    @Inject lateinit var remainingAreas: Provider<UnresolvedGalleryArea>
+    @Inject lateinit var liveDatabase: Provider<CouponDatabase>
+    @Inject lateinit var liveCoordinator: Provider<RoomCouponProcessingCoordinator>
+    @Inject lateinit var liveRuntime: Provider<GemmaVisionRuntime>
+    @Inject lateinit var liveControl: Provider<GemmaVisionControl>
+
+    /** Explicitly opted-in, disposable user-0 install only. Uses the real WorkerFactory and model. */
+    @Test fun liveGalleryFive() = runBlocking {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(args.getString("liveGalleryFive") == "true")
+        check(args.getString("simulateRemainingAreaSkip") == "true")
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val fixtures = GalleryFivePhoneFixtures(context, args)
+        hiltRule.inject()
+        val db = liveDatabase.get()
+        val sql = db.openHelper.readableDatabase
+        sql.query("SELECT name FROM sqlite_master WHERE type='table'").use { tables ->
+            while (tables.moveToNext()) {
+                val name = tables.getString(0)
+                if (name in setOf("android_metadata", "room_master_table", "sqlite_sequence")) continue
+                check(name.matches(Regex("[a-zA-Z0-9_]+")))
+                sql.query("SELECT 1 FROM `$name` LIMIT 1").use { check(!it.moveToFirst()) }
+            }
+        }
+        if (!WorkManager.isInitialized()) {
+            WorkManager.initialize(context, Configuration.Builder().setWorkerFactory(hiltWorkerFactory).build())
+        }
+        val coordinator = liveCoordinator.get()
+        val control = liveControl.get()
+        val healthStart = SystemClock.elapsedRealtime()
+        fixtures.checkpoint("HEALTH_START")
+        val health = liveRuntime.get().runHealthCheck()
+        fixtures.health(health.state.name, SystemClock.elapsedRealtime() - healthStart)
+        check(health.state == GemmaVisionRuntimeState.READY)
+        val wasEnabled = control.current().state == GemmaVisionControlState.ENABLED
+        val mode = CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY
+        val previous = modeProvider.current()
+        val completed = mutableMapOf<GalleryFivePhoneFixtures.Case, Pair<CouponProcessingRequest, List<GalleryReviewDraft>>>()
+        try {
+            check(control.setEnabled(true).state == GemmaVisionControlState.ENABLED)
+            modeProvider.set(mode)
+            for (case in fixtures.cases) {
+                val start = SystemClock.elapsedRealtime()
+                fixtures.checkpoint("INTAKE")
+                fixtures.withPendingImage(case) { uri ->
+                    val request = CouponProcessingRequest(uri, SourceType.GALLERY, mode, UUID.randomUUID().toString())
+                    val result = coordinator.start(request)
+                    val sid = result.sessionId
+                    check(result.effectiveMode == mode && result.committedCouponIds.isEmpty())
+                    case.row.put("intakeMs", SystemClock.elapsedRealtime() - start)
+                    fixtures.checkpoint("WORKERS")
+                    val session = awaitGalleryWorkers(sid, case, fixtures)
+                    check(session.sourceContentHash == case.hash && session.sourceType == SourceType.GALLERY.name)
+                    check(session.effectiveMode == mode.name && session.configuredMode == mode.name)
+                    check(session.persistedCouponCount == 0 && couponDao.getAllCoupons().first().isEmpty())
+                    val snapshot = coordinator.observe(sid).first()
+                    val all = snapshot.candidates
+                    check(all.none { it.autoSaveEligible || it.selectedCouponId != null })
+                    val adapter = IntakePresentationAdapter()
+                    val drafts = all.mapNotNull { c ->
+                        adapter.candidate(snapshot, c.candidateId)?.let { GalleryReviewDraft(c, it) }
+                    }
+                    val crops = all.count { !it.cropArtifactUri.isNullOrBlank() }
+                    val events = galleryEvents(sid)
+                    val layout = events.filter { it.getString("stage") == "GEMMA_LAYOUT_DIAGNOSTIC" }
+                    case.row.put("events", JSONArray(events)).put("totalMs", SystemClock.elapsedRealtime() - start)
+                        .put("timestampSource", session.timestampSource).put("candidateCount", all.size)
+                        .put("cropCount", crops).put("ownedReviews", drafts.size).put("writesBeforeReview", 0)
+                        .put("reviews", JSONArray(drafts.map { it.report }))
+                        .put("candidates", JSONArray(all.map { c ->
+                            val evidence = snapshot.fieldEvidence.filter { it.candidateId == c.candidateId }
+                            val fields = JSONObject()
+                            for (key in listOf("STORE", "OFFER", "CODE", "EXPIRY")) {
+                                val rows = evidence.filter { it.fieldType == key }
+                                fields.put(key, JSONObject()
+                                    .put("accepted", rows.count { it.status == "ACCEPTED" })
+                                    .put("rejected", rows.count { it.status == "REJECTED" })
+                                    .put("distinctValues", rows.mapNotNull { it.proposedValue }.distinct().size)
+                                    .put("maxLength", rows.maxOfOrNull { it.proposedValue.orEmpty().length } ?: 0)
+                                    .put("hasDigits", rows.any { it.proposedValue?.any(Char::isDigit) == true })
+                                    .put("hasLetters", rows.any { it.proposedValue?.any(Char::isLetter) == true }))
+                            }
+                            JSONObject().put("status", c.status).put("validated", c.boundaryValidated)
+                                .put("box", JSONArray(listOf(c.pixelLeft, c.pixelTop, c.pixelRight, c.pixelBottom)))
+                                .put("type", c.regionType).put("complete", c.completeness)
+                                .put("evidenceCount", evidence.size).put("fields", fields)
+                                .put("boundaryCount", snapshot.boundaryEvidence.count { it.candidateId == c.candidateId })
+                                .put("ambiguous", c.ownershipAmbiguous).put("decision", c.bundleValidationDecision)
+                                .put("reason", c.bundleValidationReason?.takeIf { it.matches(Regex("[A-Z_]{1,80}")) })
+                        }))
+                    when {
+                        session.status != "REVIEW_REQUIRED" -> case.fail(session.lastCompletedStage, session.failureCode ?: "SESSION_FAILED")
+                        case.time != null && session.captureTimestamp != case.time -> case.fail("INTAKE", "TIMESTAMP_MISMATCH")
+                        case.expected == 1 && layout.singleOrNull()?.optString("outcome") != "SUCCESS_WITH_RESULT" ->
+                            case.fail("GEMMA_LAYOUT", layout.firstOrNull()?.optString("outcome") ?: "NO_EVENT")
+                        case.expected == 0 && session.lastCompletedStage != "LAYOUT_UNRESOLVED" ->
+                            case.fail("LAYOUT", "EXPECTED_UNRESOLVED")
+                        crops != case.expected -> case.fail("LAYOUT", "CROP_COUNT")
+                        drafts.size != case.expected -> case.fail("REVIEW", "REVIEW_COUNT")
+                    }
+                    completed[case] = request to drafts
+                }
+                fixtures.checkpoint("PROJECTED")
+            }
+            check(couponDao.getAllCoupons().first().isEmpty() && completed.size == 5)
+            fixtures.checkpoint("FROZEN")
+            val references = fixtures.openReferences()
+            val ids = mutableSetOf<Long>()
+            for ((case, pair) in completed) {
+                val (request, drafts) = pair
+                val answers = references.getValue(case)
+                if (drafts.map { it.crop }.toSet() != answers.keys || drafts.size != answers.size) {
+                    case.fail("GEOMETRY", "CROP_MISMATCH")
+                }
+                if (case.failure != null || drafts.isEmpty()) continue
+                val simulated = drafts.map { it.simulate(answers.getValue(it.crop), requireNotNull(case.time)) }
+                fixtures.checkpoint("SIMULATED_REVIEW", ids.size)
+                for ((draft, command) in drafts.zip(simulated)) {
+                    val reason = saveAndReplay(draft, command, ids)
+                    case.row.put("writes", drafts.count { it.report.has("saved") })
+                    if (reason != null) {
+                        case.fail("REVIEW_SAVE", reason)
+                        break
+                    }
+                    fixtures.checkpoint("REPLAYED", ids.size)
+                }
+                if (case.failure == null) {
+                    val replay = coordinator.start(request)
+                    val original = drafts.first().candidate.sessionId
+                    check(replay.sessionId == original)
+                    fixtures.approvedRemaining(case)?.let { approved ->
+                        verifyRemainingArea(case, original, approved)
+                        fixtures.checkpoint("REMAINING_AREA_CHECKED", ids.size)
+                    }
+                    val settled = requireNotNull(sessionDao.getById(original))
+                    if (settled.status != "COMPLETED" || settled.persistedCouponCount != case.expected ||
+                        settled.reviewCandidateCount != 0) case.fail("SETTLEMENT", "INCOMPLETE")
+                }
+                check(couponDao.getAllCoupons().first().map { it.id }.toSet() == ids)
+            }
+            val passed = ids.size == 7 && fixtures.cases.none { it.failure != null }
+            fixtures.checkpoint(if (passed) "COMPLETE" else "FAILED", ids.size)
+            check(passed) { "Gallery review incomplete. Inspect the private report." }
+        } finally {
+            modeProvider.set(previous)
+            if (!wasEnabled) control.setEnabled(false)
+        }
+    }
+
+    private suspend fun verifyRemainingArea(
+        case: GalleryFivePhoneFixtures.Case, sid: String, approved: List<Int>
+    ) {
+        val session = requireNotNull(sessionDao.getById(sid))
+        val areas = remainingAreas.get()
+        val before = couponDao.getAllCoupons().first().associateBy { it.id }
+        val display = areas.find(sid, session.layoutRevision)
+        case.row.put("remainingAreaAvailable", display != null).put("beforeSkip", session.status)
+            .put("beforeReviewCount", session.reviewCandidateCount).put("readyCount", session.readyCandidateCount)
+            .put("stage", session.lastCompletedStage).put("processedItems", session.processedItems)
+        if (display == null || display.source.contentHash != case.hash ||
+            with(display.bounds) { listOf(left, top, right, bottom) } != approved ||
+            ProcessingHomePolicy.classify(session) != ProcessingHomeClassification.ACTION_REQUIRED
+        ) return case.fail("REMAINING_AREA", "UNEXPECTED_PROJECTION")
+        val candidates = candidateDao.getForRevision(sid, session.layoutRevision)
+        val saved = candidates.filter { it.status == "COMMITTED" }
+        if (saved.size != case.expected || !areas.confirm(display)) return case.fail("REMAINING_AREA", "NOT_CONFIRMED")
+        val after = requireNotNull(sessionDao.getById(sid))
+        val skipped = requireNotNull(candidateDao.get(sid, display.candidateId))
+        check(skipped.status == "REJECTED" && skipped.rejectionReason == "USER_REJECTED")
+        check(saved.all { it == candidateDao.get(sid, it.candidateId) })
+        check(couponDao.getAllCoupons().first().associateBy { it.id } == before)
+        check(ProcessingHomePolicy.classify(after) == ProcessingHomeClassification.HIDDEN)
+        check(after.rejectedCandidateCount == 1 && after.reviewCandidateCount == 0 && !areas.confirm(display))
+        case.row.put("simulatedSkip", true).put("afterSkip", after.status)
+            .put("remainingStatus", skipped.rejectionReason).put("savedUnchanged", true).put("queueHidden", true)
+    }
+
+    private suspend fun awaitGalleryWorkers(
+        sid: String, case: GalleryFivePhoneFixtures.Case, fixtures: GalleryFivePhoneFixtures
+    ): CouponProcessingSession {
+        val start = SystemClock.elapsedRealtime()
+        var previous = ""
+        while (true) {
+            val session = requireNotNull(sessionDao.getById(sid))
+            val candidates = candidateDao.getForSession(sid)
+            val state = session.status + "/" + session.lastCompletedStage
+            if (state != previous) {
+                case.row.put("status", session.status).put("workerStage", session.lastCompletedStage)
+                fixtures.checkpoint("WORKERS")
+                previous = state
+            }
+            if (CandidatePipelineInstrumentationSupport.isSettled(session.status, candidates.map { it.status })) return session
+            if (SystemClock.elapsedRealtime() - start > 600_000L) {
+                case.fail(session.lastCompletedStage, "WORKER_TIMEOUT")
+                case.row.put("events", JSONArray(galleryEvents(sid)))
+                fixtures.checkpoint("TIMEOUT")
+                error("A worker may still be active")
+            }
+            delay(500)
+        }
+    }
+
+    // Room reports stage attempts, not generated tokens. Do not infer native calls from elapsed time.
+    private fun galleryEvents(sid: String): List<JSONObject> {
+        val sql = liveDatabase.get().openHelper.readableDatabase
+        return sql.query(
+            "SELECT stage,attempt,outcome,latencyMs,failureCode FROM coupon_processing_stage_events " +
+                "WHERE sessionId=? ORDER BY startedAt", arrayOf(sid)
+        ).use { rows ->
+            buildList {
+                while (rows.moveToNext()) {
+                    add(JSONObject().put("stage", rows.getString(0)).put("attempt", rows.getInt(1))
+                        .put("outcome", rows.getString(2)).put("ms", if (rows.isNull(3)) JSONObject.NULL else rows.getLong(3))
+                        .put("reason", rows.getString(4)?.takeIf { it.matches(Regex("[A-Z_]{1,80}")) }))
+                }
+            }
+        }
+    }
+
+    private suspend fun saveAndReplay(
+        draft: GalleryReviewDraft, command: CandidateReviewSaveCommand, ids: MutableSet<Long>
+    ): String? {
+        val sid = draft.candidate.sessionId
+        val id = draft.candidate.candidateId
+        val resolve = saveProvider.get()
+        val repository = repositoryProvider.get()
+        val saved = resolve.accept(sid, id, command)
+        if (saved !is CandidateReviewResult.Accepted) {
+            check(couponDao.getAllCoupons().first().map { it.id }.toSet() == ids)
+            return (saved as? CandidateReviewResult.Invalid)?.reason ?: "REFUSED"
+        }
+        check(!saved.alreadyCommitted && ids.add(saved.couponId))
+        draft.report.put("saved", true)
+        val actual = requireNotNull(repository.getCouponById(saved.couponId))
+        val expected = command.coupon
+        if (actual.storeName != expected.storeName || actual.description != expected.description ||
+            actual.redeemCode != expected.redeemCode || actual.expiryDate != expected.expiryDate ||
+            actual.imageUri != expected.imageUri || actual.codeState != (command.codeAbsence?.persistedState ?: Coupon.CodeState.PRESENT) ||
+            actual.expiryState != (if (expected.expiryDate == null) Coupon.ExpiryState.UNKNOWN else Coupon.ExpiryState.PRESENT)
+        ) return "READBACK_MISMATCH"
+        if (evidenceDao.getForCandidate(sid, id).count { it.source == "USER" && it.status == "ACCEPTED" } != 4)
+            return "USER_EVIDENCE_MISSING"
+        repository.updateCouponPriority(actual.id, true)
+        val edited = requireNotNull(repository.getCouponById(actual.id))
+        check(edited.isPriority)
+        check(resolve.accept(sid, id, command) == saved.copy(alreadyCommitted = true))
+        check(repository.getCouponById(actual.id) == edited)
+        check(couponDao.getAllCoupons().first().map { it.id }.toSet() == ids)
+        draft.report.put("stableReplay", true)
+        return null
+    }
 
     /** Opt in only on an empty isolated debug install. No reference value is fed into a field. */
     @Test

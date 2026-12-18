@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.viewmodel
 
+import com.example.coupontracker.ui.components.*
+import kotlinx.coroutines.CancellationException
 import android.app.Application
 import android.content.Context
 import android.graphics.Bitmap
@@ -70,16 +72,40 @@ class ScannerViewModel @Inject constructor(
     private val mediaIntake: com.example.coupontracker.data.processing.CouponMediaIntakeOrchestrator
 ) : AndroidViewModel(application) {
 
+    private val _shared = MutableStateFlow<SharedRead?>(null)
+    internal val shared = _shared.asStateFlow()
+    private var sharedBatch: String? = null
+
     fun consumeSharedIntake(batchId: String) {
+        if (sharedBatch == batchId) return
+        sharedBatch = batchId
+        _shared.value = SharedRead.Reading
         viewModelScope.launch {
-            val prepared = mediaIntake.getPrepared(batchId) ?: return@launch
-            prepared.items.singleOrNull { it.status == "READY" }?.let { item ->
+            try {
+                val prepared = mediaIntake.getPrepared(batchId)
+                if (sharedBatch != batchId) return@launch
+                val read = sharedRead(prepared)
+                if (read !is SharedRead.Available) {
+                    _shared.value = read
+                    return@launch
+                }
+                val item = prepared?.items?.singleOrNull { it.status == "READY" && !it.durableUri.isNullOrBlank() }
+                if (item == null) {
+                    _shared.value = SharedRead.Unavailable
+                    return@launch
+                }
                 val result = mediaIntake.processClaimed(batchId).singleOrNull()
+                if (sharedBatch != batchId) return@launch
+                _shared.value = read
                 if (result != null && couponInputManager.isCandidatePipelineAuthoritative()) {
                     _uiState.value = ScannerUiState.ProcessingAccepted(result.sessionId)
                 } else {
                     item.durableUri?.let { scanCoordinator.scanImage(Uri.parse(it), false) }
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                if (sharedBatch == batchId) _shared.value = SharedRead.Unavailable
             }
         }
     }

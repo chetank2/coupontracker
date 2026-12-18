@@ -20,7 +20,8 @@ object FullSurfaceClosurePolicy {
         width: Int,
         height: Int,
         bounds: PixelBounds,
-        searchWindow: PixelBounds = PixelBounds(0, 0, width, height)
+        searchWindow: PixelBounds = PixelBounds(0, 0, width, height),
+        requireConnectedEnds: Boolean = false
     ): FullSurfaceClosure {
         if (width < MIN_IMAGE_EDGE || height < MIN_IMAGE_EDGE || pixels.size != width * height) {
             return FullSurfaceClosure.UNSUPPORTED
@@ -102,6 +103,48 @@ object FullSurfaceClosurePolicy {
             topReference,
             bottomReference
         )
+        if (requireConnectedEnds) {
+            // A short continuation can disappear in the average over a long probe.
+            // Only inspect a complete local window, including the edge kernel.
+            val reach = EDGE_RADIUS_PX + MIN_PROBE_PX
+            if (bounds.top - reach < maxOf(searchWindow.top, 0) ||
+                bounds.bottom + reach > minOf(searchWindow.bottom, height) ||
+                bounds.left - reach < maxOf(searchWindow.left, 0) ||
+                bounds.right + reach > minOf(searchWindow.right, width)
+            ) return FullSurfaceClosure.UNSUPPORTED
+
+            fun verticalPair(from: Int) = verticalRailsContinue(
+                pixels, width, bounds.left, bounds.right, from, from + MIN_PROBE_PX,
+                leftReference, rightReference
+            )
+            fun horizontalPair(from: Int) = horizontalRailsContinue(
+                pixels, width, height, bounds.top, bounds.bottom, from, from + MIN_PROBE_PX,
+                topReference, bottomReference
+            )
+            if (verticalPair(bounds.top - reach) || verticalPair(bounds.bottom + EDGE_RADIUS_PX) ||
+                horizontalPair(bounds.left - reach) || horizontalPair(bounds.right + EDGE_RADIUS_PX)
+            ) return FullSurfaceClosure.RECTANGLE_ONLY
+
+            // A control inset or a peer across a gutter may pass the broad side test.
+            // At each end require direct contrast, even when the fill is a gradient.
+            fun supportedEnds(start: Int, end: Int, strength: (Int) -> Double): Boolean {
+                val supported: (Int) -> Boolean = { strength(it) >= MIN_EDGE_SCORE }
+                return supportedRatio(
+                    start + EDGE_RADIUS_PX, start + probe, MIN_CONTINUATION_SUPPORTED_RATIO, supported
+                ) && supportedRatio(
+                    end - probe, end - EDGE_RADIUS_PX, MIN_CONTINUATION_SUPPORTED_RATIO, supported
+                )
+            }
+            fun verticalEnds(x: Int) = supportedEnds(bounds.top, bounds.bottom) { y ->
+                verticalEdgeStrengthInBand(pixels, width, x, y)
+            }
+            fun horizontalEnds(y: Int) = supportedEnds(bounds.left, bounds.right) { x ->
+                horizontalEdgeStrengthInBand(pixels, width, height, x, y)
+            }
+            if (!verticalEnds(bounds.left) || !verticalEnds(bounds.right) ||
+                !horizontalEnds(bounds.top) || !horizontalEnds(bounds.bottom)
+            ) return FullSurfaceClosure.UNSUPPORTED
+        }
         return if (topContinues || bottomContinues || leftContinues || rightContinues) {
             FullSurfaceClosure.RECTANGLE_ONLY
         } else if (hasDistributedSideSupport) {

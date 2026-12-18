@@ -1,10 +1,12 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.PreviewZoom
+import com.example.coupontracker.ui.theme.BrandMotion
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandStroke
 import android.os.Build
 import android.view.WindowManager
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -22,8 +24,6 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.windowInsetsPadding
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
@@ -32,7 +32,6 @@ import androidx.compose.material.icons.filled.Remove
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -47,19 +46,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.RectangleShape
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalView
-import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import androidx.compose.ui.window.DialogWindowProvider
 import coil.compose.SubcomposeAsyncImage
 import coil.request.ImageRequest
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.MediaOverlay
 
 /**
  * A dialog that displays a full-screen image preview with zoom and pan capabilities
@@ -99,7 +100,7 @@ fun ImagePreviewDialog(
             }
         }
         // Image with zoom and pan
-        var scale by remember { mutableFloatStateOf(1f) }
+        var scale by remember { mutableFloatStateOf(PreviewZoom.Fit) }
         var offsetX by remember { mutableFloatStateOf(0f) }
         var offsetY by remember { mutableFloatStateOf(0f) }
         var doubleTapScale by remember { mutableStateOf(false) }
@@ -114,10 +115,10 @@ fun ImagePreviewDialog(
                     )
                     .pointerInput(Unit) {
                         detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 5f)
+                            scale = (scale * zoom).coerceIn(PreviewZoom.Fit, PreviewZoom.Max)
 
                             // Only apply pan if zoomed in
-                            if (scale > 1f) {
+                            if (scale > PreviewZoom.Fit) {
                                 val maxX = (size.width * (scale - 1)) / 2
                                 val maxY = (size.height * (scale - 1)) / 2
 
@@ -135,14 +136,13 @@ fun ImagePreviewDialog(
                             onDoubleTap = { tapOffset ->
                                 doubleTapScale = !doubleTapScale
                                 if (doubleTapScale) {
-                                    // Zoom in to 2.5x
-                                    scale = 2.5f
+                                    scale = PreviewZoom.DoubleTap
                                     // Center the zoom on the tap location
                                     offsetX = (size.width / 2 - tapOffset.x) * scale / 2
                                     offsetY = (size.height / 2 - tapOffset.y) * scale / 2
                                 } else {
                                     // Reset to normal
-                                    scale = 1f
+                                    scale = PreviewZoom.Fit
                                     offsetX = 0f
                                     offsetY = 0f
                                 }
@@ -150,14 +150,14 @@ fun ImagePreviewDialog(
                         )
                     }
             if (reviewLabel != null) {
-                FittedCouponSourceImage(imageUri, reviewLabel, selection, zoomModifier, Color.White, Color.White)
+                FittedCouponSourceImage(imageUri, reviewLabel, selection, zoomModifier, MediaOverlay.OnScrim, MediaOverlay.OnScrim)
             } else {
                 SubcomposeAsyncImage(
-                    model = ImageRequest.Builder(context).data(imageUri).crossfade(true).build(),
+                    model = ImageRequest.Builder(context).data(imageUri).crossfade(BrandMotion.ImageCrossfade).build(),
                     contentDescription = "Coupon Image Preview",
                     loading = {
                         Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = Color.White)
+                            CircularProgressIndicator(color = MediaOverlay.OnScrim)
                         }
                     },
                     contentScale = ContentScale.Fit,
@@ -171,37 +171,33 @@ fun ImagePreviewDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .then(if (reviewLayout) Modifier else Modifier.statusBarsPadding())
-                    .padding(horizontal = 8.dp, vertical = 8.dp),
+                    .then(if (reviewLayout) Modifier else Modifier.background(MediaOverlay.Scrim).statusBarsPadding())
+                    .padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Inline),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 // Close button
-                IconButton(
+                BrandIconAction(
                     onClick = onDismiss,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                    ink = MediaOverlay.OnScrim,
                 ) {
                     Icon(
                         imageVector = Icons.Default.Close,
                         contentDescription = "Close",
-                        tint = Color.White
+                        tint = MediaOverlay.OnScrim
                     )
                 }
 
                 // Share button (if provided)
                 if (onShare != null) {
-                    IconButton(
+                    BrandIconAction(
                         onClick = onShare,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                        ink = MediaOverlay.OnScrim,
                     ) {
                         Icon(
                             imageVector = Icons.Default.Share,
                             contentDescription = "Share",
-                            tint = Color.White
+                            tint = MediaOverlay.OnScrim
                         )
                     }
                 }
@@ -211,82 +207,76 @@ fun ImagePreviewDialog(
         val zoomControls: @Composable (Modifier) -> Unit = { controlsModifier ->
             // Bottom control bar
             Column(
-                modifier = controlsModifier.fillMaxWidth().padding(bottom = if (reviewLayout) 8.dp else 16.dp)
+                modifier = controlsModifier.fillMaxWidth().padding(bottom = if (reviewLayout) BrandSpacing.Inline else BrandSpacing.SurfaceInset)
             ) {
                 // Zoom indicator
                 LinearProgressIndicator(
-                    progress = (scale - 1f) / 4f, // Scale range is 1f to 5f
+                    progress = PreviewZoom.progress(scale),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 32.dp, vertical = 8.dp)
-                        .height(2.dp),
-                    color = Color.White,
-                    trackColor = Color.White.copy(alpha = 0.3f)
+                        .padding(horizontal = BrandSpacing.Major, vertical = BrandSpacing.Inline)
+                        .height(BrandStroke.Selected),
+                    color = MediaOverlay.OnScrim,
+                    trackColor = BrandColors.Dark.Divider
                 )
 
                 // Control buttons
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                        .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline),
                     horizontalArrangement = Arrangement.SpaceEvenly
                 ) {
                     // Zoom out button
-                    IconButton(
+                    BrandIconAction(
                         onClick = {
-                            scale = (scale * 0.8f).coerceIn(1f, 5f)
-                            if (scale <= 1f) {
+                            scale = (scale * PreviewZoom.StepOut).coerceIn(PreviewZoom.Fit, PreviewZoom.Max)
+                            if (scale <= PreviewZoom.Fit) {
                                 offsetX = 0f
                                 offsetY = 0f
                                 doubleTapScale = false
                             }
                         },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                        ink = MediaOverlay.OnScrim,
                     ) {
                         Icon(
                             imageVector = Icons.Default.Remove,
                             contentDescription = "Zoom out",
-                            tint = Color.White
+                            tint = MediaOverlay.OnScrim
                         )
                     }
 
                     // Reset zoom button
-                    IconButton(
+                    BrandIconAction(
                         onClick = {
-                            scale = 1f
+                            scale = PreviewZoom.Fit
                             offsetX = 0f
                             offsetY = 0f
                             doubleTapScale = false
                         },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                        ink = MediaOverlay.OnScrim,
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
                             contentDescription = "Reset zoom",
-                            tint = Color.White
+                            tint = MediaOverlay.OnScrim
                         )
                     }
 
                     // Zoom in button
-                    IconButton(
+                    BrandIconAction(
                         onClick = {
-                            scale = (scale * 1.2f).coerceIn(1f, 5f)
-                            if (scale > 1f) {
+                            scale = (scale * PreviewZoom.StepIn).coerceIn(PreviewZoom.Fit, PreviewZoom.Max)
+                            if (scale > PreviewZoom.Fit) {
                                 doubleTapScale = true
                             }
                         },
-                        modifier = Modifier
-                            .size(48.dp)
-                            .background(Color.Black.copy(alpha = 0.5f), shape = CircleShape)
+                        ink = MediaOverlay.OnScrim,
                     ) {
                         Icon(
                             imageVector = Icons.Default.Add,
                             contentDescription = "Zoom in",
-                            tint = Color.White
+                            tint = MediaOverlay.OnScrim
                         )
                     }
                 }
@@ -295,23 +285,23 @@ fun ImagePreviewDialog(
         val zoomHint: @Composable (Modifier) -> Unit = { hintModifier ->
             // Hint text for double tap
             AnimatedVisibility(
-                visible = selection == null && !doubleTapScale && scale == 1f,
-                enter = fadeIn(),
-                exit = fadeOut(),
+                visible = selection == null && !doubleTapScale && scale == PreviewZoom.Fit,
+                enter = BrandMotion.FadeIn,
+                exit = BrandMotion.FadeOut,
                 modifier = hintModifier
             ) {
                 Text(
                     text = "Double-tap to zoom",
-                    color = Color.White.copy(alpha = 0.7f),
+                    color = MediaOverlay.OnScrim,
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier
-                        .background(Color.Black.copy(alpha = 0.5f), shape = RoundedCornerShape(16.dp))
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                        .background(MediaOverlay.Scrim, shape = BrandShapes.PillShape)
+                        .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline)
                 )
             }
         }
         if (reviewLayout) {
-            Column(Modifier.fillMaxSize().background(Color.Black).windowInsetsPadding(WindowInsets.safeDrawing)) {
+            Column(Modifier.fillMaxSize().background(MediaOverlay.Backdrop).windowInsetsPadding(WindowInsets.safeDrawing)) {
                 topActions()
                 Box(Modifier.fillMaxWidth().weight(1f).clipToBounds()) {
                     previewImage(Modifier)
@@ -320,10 +310,10 @@ fun ImagePreviewDialog(
                 zoomControls(Modifier)
             }
         } else {
-            Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.95f))) {
+            Box(Modifier.fillMaxSize().background(MediaOverlay.Backdrop)) {
                 previewImage(Modifier.clip(RectangleShape))
                 topActions()
-                zoomControls(Modifier.align(Alignment.BottomCenter).navigationBarsPadding())
+                zoomControls(Modifier.align(Alignment.BottomCenter).background(MediaOverlay.Scrim).navigationBarsPadding())
                 zoomHint(Modifier.align(Alignment.Center))
             }
         }

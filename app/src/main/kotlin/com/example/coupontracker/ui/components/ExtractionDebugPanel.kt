@@ -1,5 +1,8 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandElevation
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.BrandStroke
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -8,7 +11,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -16,10 +18,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.debug.ExtractionDebugSnapshot
 import com.example.coupontracker.debug.StageStatus
 import com.example.coupontracker.ui.theme.BrandColors
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandSpacing
 
 private const val HEALTHY_THRESHOLD = 75
 private const val DEGRADED_THRESHOLD = 45
@@ -31,12 +34,12 @@ fun ExtractionDebugPanel(
 ) {
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = BrandShapes.CardShape,
         color = MaterialTheme.colorScheme.surfaceVariant,
-        tonalElevation = 0.dp,
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.3f))
+        tonalElevation = BrandElevation.None,
+        border = BorderStroke(BrandStroke.Hairline, MaterialTheme.colorScheme.outline.copy(alpha = BrandOpacity.Muted))
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(BrandSpacing.Sibling)) {
             val overallStatus = statusForScore(snapshot.overallScore)
             Text(
                 text = "Debug score: ${snapshot.overallScore}",
@@ -49,12 +52,12 @@ fun ExtractionDebugPanel(
                     text = "Primary culprit: ${cause.displayName}",
                     style = MaterialTheme.typography.labelSmall,
                     color = BrandColors.Error,
-                    modifier = Modifier.padding(top = 4.dp)
+                    modifier = Modifier.padding(top = BrandSpacing.Related)
                 )
             }
 
             snapshot.stageScores.forEach { stage ->
-                Spacer(modifier = Modifier.height(6.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -75,17 +78,17 @@ fun ExtractionDebugPanel(
                     Text(
                         text = stage.notes.first(),
                         style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
             }
 
             if (snapshot.notes.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                 Text(
                     text = snapshot.notes.joinToString(separator = " • "),
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
         }

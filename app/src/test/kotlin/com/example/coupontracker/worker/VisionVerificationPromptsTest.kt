@@ -1,5 +1,6 @@
 package com.example.coupontracker.worker
 
+import com.example.coupontracker.extraction.candidate.LayoutAdjudicationJsonParser
 import com.example.coupontracker.extraction.vision.GemmaVisionPrompts
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -60,5 +61,53 @@ class VisionVerificationPromptsTest {
         assertFalse(prompt.contains("\"role\":\"UNKNOWN\""))
         assertTrue(prompt.contains("r is a JSON boolean"))
         assertTrue(prompt.contains("An offer card can lead to details or redemption elsewhere"))
+    }
+
+    @Test
+    fun layoutRequestUsesValidNeutralJsonWithAndWithoutOfferHints() {
+        val first = """{"id":"R1","r":null,"c":"OCCLUDED","f":false,"m":false}"""
+        val second = """{"id":"R2","r":null,"c":"OCCLUDED","f":false,"m":false}"""
+        val hint = "Local OCR confirmed an offer in R1. Use that text evidence when small print is hard to read. "
+        fun original(rows: String, evidence: String = "") =
+            """Return JSON only. Classify each ID. Update the values in {"v":3,"p":[$rows]}. """ +
+                "Inspect each crop. Use SCREEN for clipping and foreground. " +
+                "r is a JSON boolean: true for discounts, cashback, vouchers or special-price rewards. " +
+                "Use false for menus, unrelated dialogs, ordinary listings or artwork/controls alone. " +
+                "An offer card can lead to details or redemption elsewhere. " +
+                "Use JSON null only for unclear roles. " + evidence +
+                "Set c to a quoted string based only on visible edges: COMPLETE, PARTIAL_TOP, PARTIAL_BOTTOM or OCCLUDED. " +
+                "f and m are booleans for foreground and modal. " +
+                "Keep each ID once. Never create IDs or return coordinates, text, or prose."
+
+        val one = listOf("R1")
+        val both = listOf("R1", "R2")
+        for (ids in listOf(emptySet(), setOf("R1"))) {
+            val prompt = GemmaVisionPrompts.layoutAdjudication(one, ids)
+            val shape = prompt.substringAfter("Update the values in ").substringBefore(". Inspect")
+            assertEquals("""{"v":3,"p":[{"id":"R1","r":null,"c":"","f":false,"m":false}]}""", shape)
+            assertTrue(prompt.contains("OCCLUDED only if another object covers the card"))
+            assertTrue(prompt.contains("PARTIAL_TOP or PARTIAL_BOTTOM for clipping"))
+            assertEquals(ids.isNotEmpty(), prompt.contains(hint))
+            assertTrue(runCatching { LayoutAdjudicationJsonParser().parse(shape, one.toSet()) }.isFailure)
+        }
+        assertEquals(original("$first,$second"), GemmaVisionPrompts.layoutAdjudication(both))
+        assertEquals(original("$first,$second", hint), GemmaVisionPrompts.layoutAdjudication(both, setOf("R1")))
+    }
+
+    @Test
+    fun singleMeasuredIdStillRequiresAValidResponse() {
+        val ids = listOf("R1234")
+        val parser = LayoutAdjudicationJsonParser()
+        val valid = """{"v":3,"p":[{"id":"R1234","r":true,"c":"COMPLETE","f":false,"m":false}]}"""
+        assertEquals("R1234", parser.parse(valid, ids.toSet()).proposals.single().proposalId)
+        val invalid = listOf(
+            valid.replace("R1234", "R2"),
+            valid.replace("true", "1"),
+            valid.replace("COMPLETE", "FULL"),
+            valid.replace("\"id\"", "\"x\":0,\"id\"")
+        )
+        for (bad in invalid) {
+            assertTrue(runCatching { parser.parse(bad, ids.toSet()) }.exceptionOrNull() is IllegalArgumentException)
+        }
     }
 }

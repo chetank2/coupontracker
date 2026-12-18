@@ -28,7 +28,7 @@ fun UsageTrackingBottomSheet(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BrandSpacing.Medium)
+                .padding(BrandSpacing.SurfaceInset)
         ) {
             Text(
                 text = "Track Coupon Usage",
@@ -58,7 +58,7 @@ fun UsageTrackingBottomSheet(
             }
             
             // Amount saved input
-            OutlinedTextField(
+            BrandOutlinedField(
                 value = amountSaved,
                 onValueChange = { amountSaved = it },
                 label = { Text("Amount Saved") },
@@ -66,10 +66,10 @@ fun UsageTrackingBottomSheet(
                 modifier = Modifier.fillMaxWidth()
             )
             
-            Spacer(modifier = Modifier.height(BrandSpacing.Large))
+            Spacer(modifier = Modifier.height(BrandSpacing.Section))
             
             // Track usage button
-            Button(
+            BrandAction(
                 onClick = {
                     val amount = amountSaved.toDoubleOrNull() ?: 0.0
                     onTrackUsage(amount)

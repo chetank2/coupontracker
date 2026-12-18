@@ -22,6 +22,16 @@ object RepeatedGridCouponRolePolicy {
             CouponOcrRoleClassifier.hasCandidateOffer(lines.take(codeRow).joinToString("\n"))
     }
 
+    /** Called only after a separate expired section and a local reread on every active cell. */
+    internal fun corroborateActiveGrid(cells: List<RegionProposal>): List<RegionProposal> {
+        if (!cells.all { it.isDirectCompleteSurface() && it.regionType == CandidateRegionType.CARD } ||
+            !cells.hasConsistentNonOverlappingLattice() || cells.any { cell ->
+                cells.none { it !== cell && it.bounds.top < cell.bounds.bottom && it.bounds.bottom > cell.bounds.top } ||
+                    cells.none { it !== cell && it.bounds.left < cell.bounds.right && it.bounds.right > cell.bounds.left }
+            }) return emptyList()
+        return cells.map { it.copy(visualRoleSupported = true, compositeGridSupported = true) }
+    }
+
     fun apply(
         proposals: List<RegionProposal>,
         spans: List<OcrTextSpan>,

@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
 import android.os.Build
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
@@ -25,6 +27,7 @@ import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.CouponTrackerTheme
 
 /**
@@ -49,22 +52,22 @@ fun GlassSurface(
             Box(
                 Modifier
                     .fillMaxSize()
-                    .blur(24.dp)
-                    .background(tint.copy(alpha = 0.72f))
+                    .blur(BrandDimensions.GlassBlur)
+                    .background(tint.copy(alpha = BrandOpacity.Glass))
             )
         } else {
             val noise: Painter = painterResource(id = R.drawable.glass_noise)
             Box(
                 Modifier
                     .fillMaxSize()
-                    .background(tint.copy(alpha = 0.92f))
-                    .paint(noise, contentScale = ContentScale.Crop, alpha = 0.06f)
+                    .background(tint.copy(alpha = BrandOpacity.GlassFallback))
+                    .paint(noise, contentScale = ContentScale.Crop, alpha = BrandOpacity.Noise)
             )
         }
         Box(
             Modifier
                 .fillMaxSize()
-                .border(BorderStroke(BrandSpacing.Hairline, stroke), shape)
+                .border(BorderStroke(BrandStroke.Hairline, stroke), shape)
         )
         content()
     }
@@ -75,8 +78,8 @@ fun GlassSurface(
 @Composable
 private fun GlassSurfacePreview() {
     CouponTrackerTheme {
-        GlassSurface(Modifier.size(240.dp, 120.dp)) {
-            Text("Glass", Modifier.padding(16.dp))
+        GlassSurface(Modifier.size(BrandDimensions.SampleWidth, BrandDimensions.ThumbnailHeight)) {
+            Text("Glass", Modifier.padding(BrandSpacing.SurfaceInset))
         }
     }
 }

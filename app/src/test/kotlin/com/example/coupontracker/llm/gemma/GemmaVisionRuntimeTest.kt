@@ -3,6 +3,7 @@ package com.example.coupontracker.llm.gemma
 import com.example.couponprototype.CouponFieldRequest
 import com.example.couponprototype.FieldReply
 import android.content.Context
+import android.graphics.Bitmap
 import androidx.test.core.app.ApplicationProvider
 import com.example.coupontracker.model.ModelPaths
 import com.example.coupontracker.extraction.vision.VisionRuntimePolicy
@@ -429,6 +430,89 @@ class GemmaVisionRuntimeTest {
     }
 
     @Test
+    fun `release preserves Gemma readiness and does not bind a missing service`() = runBlocking {
+        val file = "b".repeat(64) + ".litertlm"
+        assertTrue(GemmaVisionRuntime(context, GemmaVisionRemoteGateway(context)).releaseLiteRt(file))
+        val gateway = readyGateway()
+        coEvery { gateway.releaseLiteRt(file) } just Runs
+        markReady()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        runtime.ensureCurrentProcessReady()
+        assertTrue(runtime.releaseLiteRt(file))
+        assertEquals(GemmaVisionRuntimeState.READY, runtime.ensureCurrentProcessReady().state)
+        coVerify(exactly = 1) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+        verify(exactly = 0) { gateway.shutdown() }
+    }
+
+    @Test
+    fun `release waits for the active custom image request`() = runBlocking {
+        val gateway = readyGateway()
+        val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)
+        val request = LiteRtVisionRequest("a".repeat(64) + ".litertlm", "read", LiteRtVisionReply.OFFER_LINE)
+        val started = CompletableDeferred<Unit>()
+        val finish = CompletableDeferred<Unit>()
+        coEvery { gateway.inferLiteRt(any(), any(), any(), any()) } coAnswers {
+            started.complete(Unit)
+            finish.await()
+            "done"
+        }
+        coEvery { gateway.releaseLiteRt(any()) } just Runs
+        val runtime = GemmaVisionRuntime(context, gateway)
+        val inference = async { runtime.inferLiteRt(image, request) }
+        started.await()
+        val cleanup = async { runtime.releaseLiteRt(request.filename) }
+        yield()
+        coVerify(exactly = 0) { gateway.releaseLiteRt(any()) }
+        finish.complete(Unit)
+        assertEquals("done", inference.await())
+        assertTrue(cleanup.await())
+        image.recycle()
+    }
+
+    @Test
+    fun `custom image admission invalidates warm vision even after timeout`() = runBlocking {
+        val gateway = readyGateway()
+        val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)
+        val request = LiteRtVisionRequest("a".repeat(64) + ".litertlm", "read", LiteRtVisionReply.IMAGE_PROBE)
+        coEvery { gateway.inferLiteRt(image, request, 123L, any()) } coAnswers {
+            arg<suspend () -> Unit>(3).invoke()
+            throw java.util.concurrent.TimeoutException()
+        }
+        markReady()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        runtime.ensureCurrentProcessReady()
+        var admitted = 0
+        val failure = runCatching { runtime.inferLiteRt(image, request, 123L) { admitted++ } }
+        assertTrue(failure.exceptionOrNull() is java.util.concurrent.TimeoutException)
+        assertEquals(1, admitted)
+        assertEquals(GemmaVisionRuntimeState.READY, runtime.ensureCurrentProcessReady().state)
+        coVerify(exactly = 2) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+        coVerify(exactly = 1) { gateway.inferLiteRt(any(), any(), any(), any()) }
+        image.recycle()
+    }
+
+    @Test
+    fun `owner cancellation before dispatch keeps the current backend warm`() = runBlocking {
+        val gateway = readyGateway()
+        val image = Bitmap.createBitmap(12, 12, Bitmap.Config.ARGB_8888)
+        val request = LiteRtVisionRequest("a".repeat(64) + ".litertlm", "read", LiteRtVisionReply.OFFER_LINE)
+        coEvery { gateway.inferLiteRt(any(), any(), any(), any()) } coAnswers {
+            arg<suspend () -> Unit>(3).invoke()
+            error("Unexpected dispatch")
+        }
+        markReady()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        runtime.ensureCurrentProcessReady()
+        val result = runCatching {
+            runtime.inferLiteRt(image, request) { throw kotlinx.coroutines.CancellationException() }
+        }
+        assertTrue(result.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        assertEquals(GemmaVisionRuntimeState.READY, runtime.ensureCurrentProcessReady().state)
+        coVerify(exactly = 1) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+        image.recycle()
+    }
+
+    @Test
     fun `not tested state performs one non recovery current process health probe`() = runBlocking {
         val gateway = readyGateway(isReady = false)
         val runtime = GemmaVisionRuntime(context, gateway)
@@ -557,5 +641,67 @@ class GemmaVisionRuntimeTest {
 
     private companion object {
         const val HEALTH_PREFERENCES = "gemma_vision_runtime_health"
+    }
+
+    @Test fun returningFieldsSharePreparationAndOnlyTheRealCropVerifiesThisProcess() = runBlocking {
+        val gateway = readyGateway()
+        var ready = false
+        every { gateway.isReady } answers { ready }
+        coEvery { gateway.prepare(any(), any(), any(), any()) } answers { ready = true }
+        markReady()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        List(12) { async { runtime.prepareOwnedField() } }.forEach { it.await() }
+        coVerify(exactly = 1) { gateway.prepare("field_labels_prepare", any(), any(), false) }
+        coVerify(exactly = 0) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+        val bitmap = Bitmap.createBitmap(300, 200, Bitmap.Config.ARGB_8888)
+        try {
+            runtime.runVisionInferenceOrThrow(bitmap, "real request")
+            runtime.ensureCurrentProcessReady()
+            coVerify(exactly = 1) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+            coVerify { gateway.infer(bitmap, "real request", any(), any(), any(), any()) }
+        } finally {
+            bitmap.recycle()
+        }
+    }
+
+    @Test fun preparingAloneNeverSatisfiesTheOrdinaryProcessProbeEvenAfterAnEndpointChange() = runBlocking {
+        markReady()
+        var ready = true
+        val gateway = readyGateway()
+        every { gateway.isReady } answers { ready }
+        coEvery { gateway.prepare(any(), any(), any(), any()) } answers { ready = true }
+        val runtime = GemmaVisionRuntime(context, gateway)
+        runtime.ensureCurrentProcessReady()
+        ready = false
+        runtime.prepareOwnedField()
+        coVerify(exactly = 1) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+        runtime.ensureCurrentProcessReady()
+        coVerify(exactly = 2) { gateway.infer(any(), "Reply with exactly READY.", any(), any(), any(), any()) }
+    }
+
+    @Test fun leasedPreparationRequiresAnUnchangedVerifiedFileAndDoesNotRetryDeath() = runBlocking {
+        val gateway = readyGateway(isReady = false)
+        val runtime = GemmaVisionRuntime(context, gateway)
+        markReady()
+        model.appendText("replacement")
+        runtime.prepareOwnedField()
+        assertEquals(GemmaVisionRuntimeState.NOT_TESTED, runtime.currentHealth().state)
+        coVerify(exactly = 0) { gateway.prepare(any(), any(), any(), any()) }
+        markReady()
+        coEvery { gateway.prepare(any(), any(), any(), any()) } throws GemmaVisionServiceDiedException()
+        assertTrue(runCatching { runtime.prepareOwnedField() }.exceptionOrNull() is GemmaVisionServiceDiedException)
+        assertEquals(GemmaVisionRuntimeState.RECOVERY_REQUIRED, runtime.currentHealth().state)
+        coVerify(exactly = 1) { gateway.prepare(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { gateway.infer(any(), any(), any(), any(), any(), any()) }
+    }
+
+    @Test fun cancelledPreparePropagatesWithoutDispatchOrRetry() = runBlocking {
+        markReady()
+        val gateway = readyGateway(isReady = false)
+        coEvery { gateway.prepare(any(), any(), any(), any()) } throws kotlinx.coroutines.CancellationException()
+        val runtime = GemmaVisionRuntime(context, gateway)
+        assertTrue(runCatching { runtime.prepareOwnedField() }.exceptionOrNull() is kotlinx.coroutines.CancellationException)
+        coVerify(exactly = 1) { gateway.prepare(any(), any(), any(), any()) }
+        coVerify(exactly = 0) { gateway.infer(any(), any(), any(), any(), any(), any()) }
     }
 }

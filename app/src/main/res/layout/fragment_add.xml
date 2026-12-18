@@ -29,12 +29,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical"
-            android:padding="16dp">
+            android:padding="@dimen/spacing_inset">
 
             <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="200dp"
-                android:layout_marginBottom="16dp">
+                android:layout_height="@dimen/preview_height"
+                android:layout_marginBottom="@dimen/spacing_inset">
 
                 <androidx.camera.view.PreviewView
                     android:id="@+id/viewFinder"
@@ -53,7 +53,7 @@
                     android:id="@+id/processingIndicator"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:background="#80000000"
+                    android:background="@color/media_scrim"
                     android:visibility="gone">
 
                     <LinearLayout
@@ -62,20 +62,20 @@
                         android:layout_gravity="center"
                         android:orientation="vertical"
                         android:gravity="center"
-                        android:padding="16dp"
+                        android:padding="@dimen/spacing_inset"
                         android:background="@drawable/rounded_background">
 
                         <ProgressBar
-                            android:layout_width="48dp"
-                            android:layout_height="48dp"
+                            android:layout_width="@dimen/icon_tile"
+                            android:layout_height="@dimen/icon_tile"
                             android:indeterminate="true" />
 
                         <TextView
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:layout_marginTop="8dp"
+                            android:layout_marginTop="@dimen/spacing_inline"
                             android:text="Extracting coupon info..."
-                            android:textColor="@color/white" />
+                            android:textColor="@color/on_media" />
                     </LinearLayout>
                 </FrameLayout>
             </FrameLayout>
@@ -85,14 +85,14 @@
                 android:layout_height="wrap_content"
                 android:orientation="horizontal"
                 android:gravity="center"
-                android:layout_marginBottom="16dp">
+                android:layout_marginBottom="@dimen/spacing_inset">
 
                 <Button
                     android:id="@+id/captureButton"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
                     android:text="Capture"
-                    android:layout_marginEnd="8dp" />
+                    android:layout_marginEnd="@dimen/spacing_inline" />
 
                 <Button
                     android:id="@+id/galleryButton"
@@ -108,25 +108,25 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:textColor="@color/error"
-                android:textSize="14sp"
-                android:padding="8dp"
-                android:background="#FFEEEE"
+                android:textSize="@dimen/text_size_caption"
+                android:padding="@dimen/spacing_inline"
+                android:background="@color/error_container"
                 android:visibility="gone"
-                android:layout_marginBottom="16dp"/>
+                android:layout_marginBottom="@dimen/spacing_inset"/>
 
             <!-- Advanced reader settings -->
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardElevation="2dp"
-                app:cardCornerRadius="8dp">
+                android:layout_marginBottom="@dimen/spacing_inset"
+                app:cardElevation="@dimen/card_elevation"
+                app:cardCornerRadius="@dimen/card_corner_radius">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="@dimen/spacing_inset">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -142,14 +142,12 @@
                             android:textAppearance="?attr/textAppearanceBodyLarge"
                             android:textColor="@color/text_primary" />
 
-                        <ImageButton
+                        <ImageButton style="@style/GhostIcon"
                             android:id="@+id/mistralInfoButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:src="@drawable/ic_info"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Information about the advanced reader"
-                            android:padding="8dp" />
+                            android:contentDescription="Information about the advanced reader" />
 
                         <com.google.android.material.switchmaterial.SwitchMaterial
                             android:id="@+id/mistralApiSwitch"
@@ -162,14 +160,14 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:visibility="gone">
 
                         <com.google.android.material.textfield.TextInputLayout
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:layout_marginEnd="8dp"
+                            android:layout_marginEnd="@dimen/spacing_inline"
                             android:hint="Access key"
                             style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -178,7 +176,7 @@
                                 android:layout_width="match_parent"
                                 android:layout_height="wrap_content"
                                 android:inputType="textPassword"
-                                android:textColor="@color/black" />
+                                android:textColor="@color/on_surface" />
                         </com.google.android.material.textfield.TextInputLayout>
 
                         <Button
@@ -194,15 +192,15 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
-                app:cardElevation="2dp"
-                app:cardCornerRadius="8dp">
+                android:layout_marginBottom="@dimen/spacing_inset"
+                app:cardElevation="@dimen/card_elevation"
+                app:cardCornerRadius="@dimen/card_corner_radius">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="@dimen/spacing_inset">
 
                     <LinearLayout
                         android:layout_width="match_parent"
@@ -218,14 +216,12 @@
                             android:textAppearance="?attr/textAppearanceBodyLarge"
                             android:textColor="@color/text_primary" />
 
-                        <ImageButton
+                        <ImageButton style="@style/GhostIcon"
                             android:id="@+id/llmInfoButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
                             android:src="@drawable/ic_info"
-                            android:background="?attr/selectableItemBackgroundBorderless"
-                            android:contentDescription="Information about offline scanning"
-                            android:padding="8dp" />
+                            android:contentDescription="Information about offline scanning" />
 
                         <com.google.android.material.switchmaterial.SwitchMaterial
                             android:id="@+id/llmOcrSwitch"
@@ -239,7 +235,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="vertical"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:visibility="gone">
 
                         <!-- Reader status -->
@@ -248,7 +244,7 @@
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
-                            android:layout_marginBottom="8dp">
+                            android:layout_marginBottom="@dimen/spacing_inline">
 
                             <TextView
                                 android:id="@+id/llmStatusText"
@@ -273,7 +269,7 @@
                             android:id="@+id/llmDownloadProgress"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:layout_marginBottom="8dp"
+                            android:layout_marginBottom="@dimen/spacing_inline"
                             android:visibility="gone"
                             app:indicatorColor="@color/primary"
                             app:trackColor="@color/primary_variant" />
@@ -285,7 +281,7 @@
                             android:text=""
                             android:textAppearance="?attr/textAppearanceCaption"
                             android:textColor="@color/text_secondary"
-                            android:layout_marginBottom="8dp"
+                            android:layout_marginBottom="@dimen/spacing_inline"
                             android:visibility="gone" />
 
                         <!-- Action Buttons -->
@@ -300,7 +296,7 @@
                                 android:layout_width="wrap_content"
                                 android:layout_height="wrap_content"
                                 android:text="Delete reader"
-                                android:layout_marginEnd="8dp"
+                                android:layout_marginEnd="@dimen/spacing_inline"
                                 android:visibility="gone"
                                 style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
 
@@ -318,7 +314,7 @@
                             android:layout_height="wrap_content"
                             android:orientation="horizontal"
                             android:gravity="center_vertical"
-                            android:layout_marginTop="8dp">
+                            android:layout_marginTop="@dimen/spacing_inline">
 
                             <TextView
                                 android:layout_width="0dp"
@@ -341,7 +337,7 @@
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Store Name"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -350,14 +346,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="text"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Description"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -367,14 +363,14 @@
                     android:layout_height="wrap_content"
                     android:inputType="textMultiLine"
                     android:minLines="2"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Expiry Date"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -385,14 +381,14 @@
                     android:inputType="none"
                     android:focusable="false"
                     android:clickable="true"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Redeem Code (Optional)"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -401,14 +397,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="text"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Category (Optional)"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -417,14 +413,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="text"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Rating (Optional)"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -433,14 +429,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="text"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Status (Optional)"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -449,7 +445,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="text"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -460,12 +456,12 @@
                 android:text="Enhanced Coupon Details"
                 android:textAppearance="?attr/textAppearanceTitleMedium"
                 android:textColor="@color/text_primary"
-                android:layout_marginBottom="8dp" />
+                android:layout_marginBottom="@dimen/spacing_inline" />
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Minimum Purchase (Optional)"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -474,14 +470,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="numberDecimal"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Maximum Discount (Optional)"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -490,14 +486,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="numberDecimal"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Payment Method (Optional)"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -506,14 +502,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="text"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Platform Type (Optional)"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -522,14 +518,14 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="text"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
             <com.google.android.material.textfield.TextInputLayout
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="Usage Limit (Optional)"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -538,7 +534,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:inputType="number"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -546,21 +542,21 @@
                 android:id="@+id/priorityCheckbox"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:text="@string/priority_checkbox_label" />
 
             <com.google.android.material.switchmaterial.SwitchMaterial
                 android:id="@+id/reminderSwitch"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="8dp"
+                android:layout_marginBottom="@dimen/spacing_inline"
                 android:text="@string/enable_notifications" />
 
             <com.google.android.material.textfield.TextInputLayout
                 android:id="@+id/reminderLeadTimeLayout"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 android:hint="@string/reminder_lead_time_label"
                 style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox">
 
@@ -570,7 +566,7 @@
                     android:layout_height="wrap_content"
                     android:focusable="false"
                     android:inputType="none"
-                    android:textColor="@color/black" />
+                    android:textColor="@color/on_surface" />
 
             </com.google.android.material.textfield.TextInputLayout>
 
@@ -581,7 +577,7 @@
                 android:textAppearance="?attr/textAppearanceBodyMedium"
                 android:textColor="@color/text_primary"
                 android:visibility="gone"
-                android:layout_marginBottom="16dp"
+                android:layout_marginBottom="@dimen/spacing_inset"
                 tools:text="Reminder set for: Oct 15, 2023 10:00"
                 tools:visibility="visible" />
 
@@ -595,7 +591,7 @@
                 android:id="@+id/copyLogButton"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="12dp"
+                android:layout_marginTop="@dimen/spacing_sibling"
                 android:text="Copy diagnostic data" />
 
         </LinearLayout>

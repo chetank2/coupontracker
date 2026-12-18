@@ -1,5 +1,10 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.components.BrandAction
+import com.example.coupontracker.ui.components.BrandCard
+import com.example.coupontracker.ui.components.BrandIconAction
+import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.foundation.layout.*
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -8,12 +13,11 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.components.ExtractionDashboard
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.ExtractionDashboardViewModel
 import android.widget.Toast
 
@@ -50,7 +54,7 @@ fun ExtractionDashboardScreen(
             BrandTopBar(
                 title = "Extraction performance",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Default.ArrowBack, contentDescription = "Back")
                     }
                 }
@@ -73,7 +77,7 @@ fun ExtractionDashboardScreen(
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             CircularProgressIndicator()
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                             Text(
                                 text = "Loading performance data...",
                                 style = MaterialTheme.typography.bodyMedium
@@ -105,14 +109,14 @@ fun ExtractionDashboardScreen(
                                 text = "Unable to load performance data",
                                 style = MaterialTheme.typography.headlineSmall
                             )
-                            Spacer(modifier = Modifier.height(8.dp))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                             Text(
                                 text = "Please try refreshing or check back later",
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(16.dp))
-                            Button(
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
+                            BrandAction(
                                 onClick = { viewModel.refreshData() }
                             ) {
                                 Text("Retry")
@@ -127,24 +131,24 @@ fun ExtractionDashboardScreen(
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .padding(16.dp),
+                        .padding(BrandSpacing.SurfaceInset),
                     contentAlignment = Alignment.Center
                 ) {
-                    Card(
+                    BrandCard(
                         colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.95f)
+                            containerColor = MaterialTheme.colorScheme.surface.copy(alpha = BrandOpacity.Overlay)
                         )
                     ) {
                         Column(
-                            modifier = Modifier.padding(24.dp),
+                            modifier = Modifier.padding(BrandSpacing.Section),
                             horizontalAlignment = Alignment.CenterHorizontally
                         ) {
                             CircularProgressIndicator()
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                             Text(
                                 text = uiState.optimizationStatus ?: "Optimizing system...",
                                 style = MaterialTheme.typography.bodyMedium,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = BrandType.Medium
                             )
                         }
                     }

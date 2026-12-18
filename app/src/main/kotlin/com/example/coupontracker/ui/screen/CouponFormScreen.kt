@@ -1,5 +1,11 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandMotion
+import com.example.coupontracker.ui.components.BrandAction
+import com.example.coupontracker.ui.components.BrandIconAction
+import com.example.coupontracker.ui.components.BrandButtonTier
+import com.example.coupontracker.ui.components.brandGutter
+import com.example.coupontracker.ui.theme.BrandDimensions
 import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.layout.Arrangement
@@ -18,16 +24,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.TextButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -52,8 +53,6 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.AsyncImage
@@ -130,8 +129,13 @@ fun CouponFormScreen(
         return currentId == live.candidateId && session == live.candidateSessionId &&
             (reviewFields == null || reviewFields == live.reviewFields)
     }
-    var expiryDateString by remember(currentId, info) { mutableStateOf(initialExpiry) }
-    var pickerConfirmed by remember(currentId, info) { mutableStateOf(false) }
+    fun canUseReading(): Boolean {
+        val live = viewModel.uiState.value
+        return reviewFields != null && stillCurrent() && !live.isSaving && live.candidateStage == CandidateFormStage.REVIEW
+    }
+    var expiryDateString by remember(session, currentId, info, reviewFields) { mutableStateOf(initialExpiry) }
+    var selectedInstant by remember(session, currentId, info, reviewFields) { mutableStateOf<Long?>(null) }
+    var pickerConfirmed by remember(session, currentId, info, reviewFields) { mutableStateOf(false) }
     var category by remember(currentId, info) { mutableStateOf(info?.category.orEmpty()) }
 
     LaunchedEffect(editCouponId) {
@@ -209,7 +213,7 @@ fun CouponFormScreen(
         }
         if (isEditing && !canSaveEdit(viewModel.uiState.value)) return@save
 
-        val expiryDate = try {
+        val expiryDate = selectedInstant?.let { java.util.Date(it) } ?: try {
             if (expiryDateString.isNotBlank()) {
                 val format = SimpleDateFormat("MM/dd/yyyy", Locale.getDefault())
                 format.parse(expiryDateString)
@@ -233,20 +237,20 @@ fun CouponFormScreen(
 
     val reading = !isEditing && (uiState.isProcessing ||
         uiState.candidateStage == CandidateFormStage.PROCESSING_CONTINUES)
-    UploadTaskTheme(ticketWalletReview || reading) {
-        if (reading) {
-            CouponReadingScreen(
-                canLeave = uiState.candidateSessionId != null,
-                screenshot = sourceType == SourceType.GALLERY,
-                onBack = { navController.popBackStack() },
-                onVault = {
-                    navController.navigate(Screen.Home.route) {
-                        popUpTo(Screen.Home.route) { inclusive = true }
-                    }
-                },
-            )
-            return@UploadTaskTheme
-        }
+    if (reading) {
+        CouponReadingScreen(
+            canLeave = uiState.candidateSessionId != null,
+            active = uiState.isProcessing && uiState.candidateStage == CandidateFormStage.PROCESSING &&
+                uiState.error == null,
+            screenshot = sourceType == SourceType.GALLERY,
+            onBack = { navController.popBackStack() },
+            onVault = {
+                navController.navigate(Screen.Home.route) {
+                    popUpTo(Screen.Home.route) { inclusive = true }
+                }
+            },
+        )
+    } else {
         if (askAbsence && ticketWalletReview) {
             CodeAbsenceDialog(
                 onDismiss = { askAbsence = false },
@@ -269,7 +273,7 @@ fun CouponFormScreen(
                     BrandTopBar(
                         title = "Check coupon",
                         navigationIcon = {
-                            IconButton(onClick = { navController.popBackStack() }) {
+                            BrandIconAction(onClick = { navController.popBackStack() }) {
                                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                             }
                         }
@@ -299,8 +303,8 @@ fun CouponFormScreen(
                             enabled = draft.pending == null && storeName.isNotBlank() && description.isNotBlank() && !uiState.isSaving,
                             leadingPainter = painterResource(R.drawable.ticket_wallet_check),
                             modifier = Modifier.fillMaxWidth().navigationBarsPadding().imePadding()
-                                .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.ExtraSmall)
-                                .heightIn(min = 52.dp),
+                                .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.ExtraSmall)
+                                .heightIn(min = BrandDimensions.PrimaryAction),
                         )
                     }
                 }
@@ -320,13 +324,13 @@ fun CouponFormScreen(
                         verticalArrangement = Arrangement.Center
                     ) {
                         CircularProgressIndicator()
-                        Spacer(modifier = Modifier.height(16.dp))
+                        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                         Text(stringResource(R.string.ticket_wallet_form_loading_coupon), style = MaterialTheme.typography.bodyLarge)
                     }
                 }
             } else if (isEditing && !hasLoadedEditCoupon(uiState)) {
                 Box(
-                    modifier = Modifier.fillMaxSize().padding(paddingValues).padding(BrandSpacing.CardPadding),
+                    modifier = Modifier.fillMaxSize().padding(paddingValues).padding(BrandSpacing.ContentEdge),
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
@@ -338,7 +342,7 @@ fun CouponFormScreen(
             } else if (recovery) {
                 CandidateStatusPanel(
                     title = stringResource(R.string.gallery_no_draft),
-                    message = stringResource(R.string.ticket_wallet_queue_recovery_hint),
+                    message = stringResource(R.string.gallery_queue_retry_hint),
                     imageUri = previewImageUriString,
                     onBack = { navController.popBackStack() },
                     onAction = { navController.navigate(Screen.ManualEntry.route) },
@@ -361,7 +365,17 @@ fun CouponFormScreen(
                         }
                     },
                     expiryDateString = expiryDateString,
+                    onUseExpiryReading = { instant ->
+                        if (canUseReading() && expiryDateString.isBlank() &&
+                            reviewFields?.expiry?.suggestion == instant.toString()
+                        ) {
+                            selectedInstant = instant
+                            expiryDateString = SimpleDateFormat("MM/dd/yyyy", Locale.getDefault()).format(java.util.Date(instant))
+                            pickerConfirmed = true
+                        }
+                    },
                     onExpiryDateStringChange = {
+                        selectedInstant = null
                         expiryDateString = it
                         pickerConfirmed = true
                     },
@@ -398,15 +412,8 @@ fun CouponFormScreen(
                         null
                     },
                     reviewFields = reviewFields,
-                    descriptionSupport = reviewFields?.offer?.suggestion?.takeIf { description.isEmpty() }?.let { reading ->
-                        {
-                            FilterChip(
-                                selected = false,
-                                onClick = { if (description.isEmpty()) description = reading },
-                                label = { Text("Use reading · $reading") }
-                            )
-                        }
-                    },
+                    onUseStoreReading = { if (canUseReading() && storeName.isEmpty()) storeName = it },
+                    onUseOfferReading = { if (canUseReading() && description.isEmpty()) description = it },
                     suggestedCode = draft.pending,
                     codeInputModifier = Modifier.focusRequester(codeFocus),
                     codeActions = draft.pending?.let {
@@ -443,12 +450,12 @@ fun CouponFormScreen(
                     stackedFields = isEditing || savedUpload || ticketWalletReview,
                     modifier = Modifier.fillMaxSize().padding(paddingValues)
                         .then(if (ticketWalletReview || isEditing) Modifier.consumeWindowInsets(paddingValues) else Modifier)
-                        .padding(horizontal = if (ticketWalletReview || isEditing) BrandSpacing.CardPadding else BrandSpacing.ContentEdge)
+                        .brandGutter()
                         .then(
                             when {
                                 ticketWalletReview -> Modifier.padding(top = BrandSpacing.Small)
                                 isEditing -> Modifier.padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Small)
-                                else -> Modifier.padding(vertical = BrandSpacing.ContentEdge)
+                                else -> Modifier.padding(vertical = BrandSpacing.Section)
                             }
                         )
                 )
@@ -508,34 +515,30 @@ private fun CandidateStatusPanel(
         verticalArrangement = Arrangement.Top
     ) {
         Text(text = title, style = MaterialTheme.typography.headlineSmall)
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         Text(
             text = message,
             style = MaterialTheme.typography.bodyLarge,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         imageUri?.takeIf { it.isNotBlank() }?.let { uri ->
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Section))
             AsyncImage(
-                model = ImageRequest.Builder(context).data(uri).crossfade(true).build(),
+                model = ImageRequest.Builder(context).data(uri).crossfade(BrandMotion.ImageCrossfade).build(),
                 contentDescription = "Coupon image",
                 contentScale = ContentScale.Fit,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(240.dp)
+                    .height(BrandDimensions.ExpandedPreview)
             )
         }
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
         ) {
-            OutlinedButton(onClick = onBack, modifier = Modifier.weight(1f)) {
-                Text("Back")
-            }
-            Button(onClick = onAction, modifier = Modifier.weight(1f)) {
-                Text(stringResource(R.string.gallery_enter_manually))
-            }
+            BrandButton("Back", onClick = onBack, modifier = Modifier.weight(1f), tier = BrandButtonTier.Secondary)
+            BrandButton(stringResource(R.string.gallery_enter_manually), onClick = onAction, modifier = Modifier.weight(1f))
         }
     }
 }
@@ -545,14 +548,14 @@ private fun CodeSuggestionActions(draft: ReviewCodeDraft, onConfirm: () -> Unit,
     Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End, verticalAlignment = Alignment.CenterVertically) {
         if (draft.count > 1) {
             val next = stringResource(R.string.review_next_code, draft.index + 1, draft.count)
-            TextButton(onClick = draft::next, modifier = Modifier.semantics { contentDescription = next }) {
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = draft::next, modifier = Modifier.semantics { contentDescription = next }) {
                 Text("${draft.index + 1}/${draft.count}")
             }
         }
-        IconButton(onClick = onConfirm) {
+        BrandIconAction(onClick = onConfirm) {
             Icon(painterResource(R.drawable.ticket_wallet_check), stringResource(R.string.review_confirm_code))
         }
-        IconButton(onClick = onDismiss) {
+        BrandIconAction(onClick = onDismiss) {
             Icon(Icons.Default.Close, stringResource(R.string.review_dismiss_code))
         }
     }
@@ -565,14 +568,14 @@ private fun CodeAbsenceDialog(onDismiss: () -> Unit, onChoose: (CandidateReviewC
         title = { Text(stringResource(R.string.review_missing_code)) },
         text = {
             Column {
-                TextButton(onClick = { onChoose(CandidateReviewCodeAbsence.NOT_VISIBLE) }) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = { onChoose(CandidateReviewCodeAbsence.NOT_VISIBLE) }) {
                     Text(stringResource(R.string.review_not_visible))
                 }
-                TextButton(onClick = { onChoose(CandidateReviewCodeAbsence.NO_CODE_NEEDED) }) {
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = { onChoose(CandidateReviewCodeAbsence.NO_CODE_NEEDED) }) {
                     Text(stringResource(R.string.review_no_code))
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
+        confirmButton = { BrandAction(tier = BrandButtonTier.Tertiary, onClick = onDismiss) { Text(stringResource(android.R.string.cancel)) } },
     )
 }

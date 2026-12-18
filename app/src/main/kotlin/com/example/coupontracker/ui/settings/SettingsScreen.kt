@@ -1,30 +1,35 @@
 package com.example.coupontracker.ui.settings
 
+import com.example.coupontracker.ui.theme.brandToggleable
+import com.example.coupontracker.ui.components.BrandSwitch
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.brandClickable
+import com.example.coupontracker.ui.components.BrandButtonTier
+import com.example.coupontracker.ui.components.BrandButton
+import com.example.coupontracker.ui.components.BrandIconButton
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.components.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import android.Manifest
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ScrollState
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material3.*
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.painterResource
@@ -32,26 +37,26 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.core.content.ContextCompat
-import androidx.compose.ui.unit.dp
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.navigation.NavController
 import com.example.coupontracker.data.preferences.SecurePreferencesManager
 import com.example.coupontracker.ui.navigation.Screen
+import com.example.coupontracker.ui.theme.BrandStroke
 import kotlinx.coroutines.launch
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.unit.sp
 import com.example.coupontracker.ui.components.ThemeSelector
 import com.example.coupontracker.ui.modelsettings.LicenseGateScreen
 import com.example.coupontracker.ui.modelsettings.ModelImportViewModel
-import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
-import com.example.coupontracker.llm.gemma.GemmaVisionControlState
-import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.CheckCircle
-import androidx.compose.material.icons.filled.Error
-import androidx.compose.material.icons.filled.Memory
+import com.example.coupontracker.ui.modelsettings.ModelImportUiState
+import com.example.coupontracker.ui.modelsettings.SetupMessage
+import com.example.coupontracker.ui.modelsettings.SetupNotice
+import com.example.coupontracker.ui.modelsettings.VisionStatus
+import com.example.coupontracker.ui.modelsettings.launchSetupAction
+import com.example.coupontracker.ui.modelsettings.notice
+import com.example.coupontracker.ui.modelsettings.status
 import androidx.compose.material.icons.filled.FileUpload
 import androidx.compose.material.icons.filled.FileDownload
 import androidx.compose.material.icons.filled.Storage
@@ -60,6 +65,7 @@ import com.example.coupontracker.BuildConfig
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
+import com.example.coupontracker.ui.theme.BrandColors
 
 // Using keys from SecurePreferencesManager
 private const val GEMMA_MODEL_PAGE_URL = "https://huggingface.co/google/gemma-3n-E2B-it-litert-preview"
@@ -71,22 +77,23 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
     val settings by viewModel.settings.collectAsState()
     val themeMode by viewModel.themeMode.collectAsState()
     var permissionGranted by remember(context) { mutableStateOf(hasNotificationPermission(context)) }
+    var showDenied by rememberSaveable { mutableStateOf(false) }
     val permissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission()
     ) { granted ->
         permissionGranted = hasNotificationPermission(context)
         viewModel.updateNotificationsEnabled(granted)
-        Toast.makeText(
-            context,
-            if (granted) R.string.settings_reminders_enabled else R.string.settings_reminders_denied,
-            Toast.LENGTH_SHORT,
-        ).show()
+        showDenied = !granted
+    }
+    fun requestNotifications() {
+        showDenied = !launchAvailable { permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }
     }
 
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 permissionGranted = hasNotificationPermission(context)
+                if (permissionGranted) showDenied = false
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -109,17 +116,17 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
             SettingsPanel {
                 val checked = settings.notificationsEnabled && permissionGranted
                 Row(
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 60.dp)
-                        .toggleable(checked, role = Role.Switch, onValueChange = { enabled ->
+                    modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.SettingsRow)
+                        .brandToggleable(checked, role = Role.Switch, inPanel = true, onValueChange = { enabled ->
                             permissionGranted = hasNotificationPermission(context)
                             if (enabled && !permissionGranted) {
-                                permissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                requestNotifications()
                             } else {
                                 viewModel.updateNotificationsEnabled(enabled)
                             }
                         })
                         .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
-                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     SettingsRowText(
@@ -127,8 +134,9 @@ fun SettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
                         subtitle = stringResource(R.string.settings_expiry_reminders_hint),
                         modifier = Modifier.weight(1f),
                     )
-                    Switch(checked = checked, onCheckedChange = null)
+                    BrandSwitch(checked = checked, onCheckedChange = null)
                 }
+                if (showDenied && !permissionGranted) PermissionHelp("Reminders need notification access", ::requestNotifications)
             }
         }
 
@@ -173,9 +181,16 @@ private fun hasNotificationPermission(context: Context): Boolean =
 
 @Composable
 fun OfflineReaderSettingsScreen(navController: NavController, viewModel: ModelImportViewModel) {
+    val choice by viewModel.visionChoice.collectAsState()
     SettingsPage(stringResource(R.string.settings_offline_reader), onBack = { navController.popBackStack() }) {
+        Text(
+            "Your phone can read coupon text without a model. Image and text checks are optional.",
+            style = BrandTypography.BodyMedium,
+            color = MaterialTheme.colorScheme.onBackground,
+        )
+        SettingsPanel { com.example.coupontracker.ui.modelsettings.VisionModelPicker(viewModel) }
+        if (!choice.selection.custom) SettingsPanel { ModelManagementCard(viewModel) }
         SettingsPanel { com.example.coupontracker.ui.modelsettings.CouponModelPicker(viewModel) }
-        SettingsPanel { ModelManagementCard(viewModel) }
     }
 }
 
@@ -196,28 +211,20 @@ fun BackupSettingsScreen(navController: NavController, viewModel: SettingsViewMo
 
 @Composable
 fun AdvancedSettingsScreen(navController: NavController, viewModel: SettingsViewModel) {
-    val context = LocalContext.current
     val cleanupState by viewModel.cleanupState.collectAsState()
-    LaunchedEffect(cleanupState) {
-        when (val state = cleanupState) {
-            is SettingsViewModel.CleanupState.Success -> {
-                Toast.makeText(
-                    context,
-                    if (state.removedCount == 0) "No duplicates found" else "Removed ${state.removedCount} duplicate coupon${if (state.removedCount == 1) "" else "s"}",
-                    Toast.LENGTH_SHORT,
-                ).show()
-            }
-            is SettingsViewModel.CleanupState.Error -> {
-                Toast.makeText(context, state.message, Toast.LENGTH_SHORT).show()
-            }
-            SettingsViewModel.CleanupState.MetadataReset -> {
-                Toast.makeText(context, "Cleared stale extraction metadata", Toast.LENGTH_SHORT).show()
-            }
-            else -> Unit
-        }
-    }
-
+    val running = cleanupState == SettingsViewModel.CleanupState.Running
     SettingsPage(stringResource(R.string.settings_advanced), onBack = { navController.popBackStack() }) {
+        when (val state = cleanupState) {
+            is SettingsViewModel.CleanupState.Error -> ScreenMessage(
+                "Cleanup didn’t finish", "Check the Vault before running cleanup again.",
+            )
+            is SettingsViewModel.CleanupState.Success -> ScreenMessage(
+                if (state.removedCount == 0) "No duplicates found" else "Removed ${state.removedCount} duplicate coupons",
+            )
+            SettingsViewModel.CleanupState.MetadataReset -> ScreenMessage("Extraction metadata cleared")
+            SettingsViewModel.CleanupState.Running -> LinearProgressIndicator(Modifier.fillMaxWidth())
+            SettingsViewModel.CleanupState.Idle -> Unit
+        }
         SettingsPanel {
             SettingsRow(
                 title = "Diagnostics",
@@ -233,19 +240,14 @@ fun AdvancedSettingsScreen(navController: NavController, viewModel: SettingsView
             SettingsDivider()
             SettingsRow(
                 title = "Clean duplicate coupons",
-                subtitle = when (val state = cleanupState) {
-                    SettingsViewModel.CleanupState.Running -> "Checking saved coupons..."
-                    is SettingsViewModel.CleanupState.Success -> "Last cleanup removed ${state.removedCount} duplicate coupons."
-                    SettingsViewModel.CleanupState.MetadataReset -> "Stale extraction metadata was cleared."
-                    else -> "Merge repeated scans of the same coupon."
-                },
-                onClick = { viewModel.cleanupDuplicateCoupons() },
+                subtitle = "Merge repeated scans of the same coupon.",
+                onClick = if (running) null else viewModel::cleanupDuplicateCoupons,
             )
             SettingsDivider()
             SettingsRow(
                 title = "Reset extraction metadata",
                 subtitle = "Clear OCR/debug/verification state without deleting saved coupons.",
-                onClick = { viewModel.resetExtractionMetadata() },
+                onClick = if (running) null else viewModel::resetExtractionMetadata,
             )
             SettingsDivider()
             val commitHash = remember(BuildConfig.APP_VERSION) {
@@ -282,26 +284,17 @@ internal fun SettingsPage(
                 title = {
                     Text(
                         title,
-                        style = BrandTypography.HeadlineSmall.copy(fontSize = 24.sp, fontWeight = FontWeight.Bold),
+                        style = BrandType.Title,
                         modifier = Modifier.semantics { heading() },
                     )
                 },
                 navigationIcon = {
-                    FilledTonalIconButton(
+                    BrandIconButton(
+                        painter = painterResource(R.drawable.ticket_wallet_back),
+                        contentDescription = stringResource(R.string.content_back),
                         onClick = onBack,
                         modifier = Modifier.padding(start = BrandSpacing.Medium),
-                        colors = IconButtonDefaults.filledTonalIconButtonColors(
-                            containerColor = colors.surface,
-                            contentColor = colors.onSurface,
-                        ),
-                        shape = BrandShapes.PillShape,
-                    ) {
-                        Icon(
-                            painterResource(R.drawable.ticket_wallet_back),
-                            contentDescription = stringResource(R.string.content_back),
-                            modifier = Modifier.size(19.dp),
-                        )
-                    }
+                    )
                 },
                 actions = actions,
                 colors = TopAppBarDefaults.topAppBarColors(
@@ -314,8 +307,8 @@ internal fun SettingsPage(
     ) { insets ->
         Column(
             modifier = Modifier.fillMaxSize().padding(insets).verticalScroll(scrollState)
-                .padding(horizontal = BrandSpacing.CardPadding, vertical = BrandSpacing.Small),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Small),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Section),
             content = content,
         )
     }
@@ -323,7 +316,7 @@ internal fun SettingsPage(
 
 @Composable
 private fun SettingsSection(title: String, content: @Composable ColumnScope.() -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
         Text(
             title,
             style = BrandTypography.TitleSmall,
@@ -335,38 +328,39 @@ private fun SettingsSection(title: String, content: @Composable ColumnScope.() -
 }
 
 @Composable
-private fun SettingsPanel(content: @Composable ColumnScope.() -> Unit) {
+internal fun SettingsPanel(content: @Composable ColumnScope.() -> Unit) {
     val colors = MaterialTheme.colorScheme
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = BrandShapes.CardShape,
         color = colors.surface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+        border = decorativeCardBorder(),
     ) {
         Column(content = content)
     }
 }
 
 @Composable
-private fun SettingsLinkRow(title: String, subtitle: String, icon: Int, onClick: () -> Unit) {
+internal fun SettingsLinkRow(title: String, subtitle: String, icon: Int, onClick: () -> Unit) {
     val colors = MaterialTheme.colorScheme
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 58.dp).clickable(role = Role.Button, onClick = onClick)
+        modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.SettingsLink)
+            .brandClickable(role = Role.Button, inPanel = true, onClick = onClick)
             .padding(horizontal = BrandSpacing.Small, vertical = BrandSpacing.ExtraSmall),
-        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            modifier = Modifier.size(32.dp).background(colors.secondaryContainer, BrandShapes.Small),
+            modifier = Modifier.size(BrandDimensions.IconTile).background(colors.secondaryContainer, BrandShapes.Small),
             contentAlignment = Alignment.Center,
         ) {
-            Icon(painterResource(icon), null, Modifier.size(19.dp), tint = colors.onSecondaryContainer)
+            Icon(painterResource(icon), null, Modifier.size(BrandDimensions.IconNavigation), tint = colors.onSecondaryContainer)
         }
         SettingsRowText(title, subtitle, Modifier.weight(1f))
         Icon(
             painterResource(R.drawable.ticket_wallet_settings_right),
             contentDescription = null,
-            modifier = Modifier.size(15.dp),
+            modifier = Modifier.size(BrandDimensions.IconChevron),
             tint = colors.onSurfaceVariant,
         )
     }
@@ -374,7 +368,7 @@ private fun SettingsLinkRow(title: String, subtitle: String, icon: Int, onClick:
 
 @Composable
 private fun SettingsRowText(title: String, subtitle: String, modifier: Modifier = Modifier) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Micro)) {
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
         Text(title, style = BrandTypography.TitleSmall)
         Text(subtitle, style = BrandTypography.BodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -397,18 +391,18 @@ private fun SettingsRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier)
-            .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
+            .then(if (onClick != null) Modifier.brandClickable(inPanel = true, onClick = onClick) else Modifier)
+            .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Sibling),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Medium),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
         Column(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Micro),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related),
         ) {
             Text(
                 text = title,
-                style = BrandTypography.TitleSmall.copy(fontSize = 15.sp),
+                style = BrandTypography.TitleSmall,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -429,8 +423,8 @@ private fun SettingsRow(
 private fun SettingsDivider() {
     HorizontalDivider(
         modifier = Modifier.padding(start = BrandSpacing.Medium),
-        color = MaterialTheme.colorScheme.outline.copy(alpha = 0.55f),
-        thickness = BrandSpacing.Hairline,
+        color = MaterialTheme.colorScheme.outline.copy(alpha = BrandOpacity.Secondary),
+        thickness = BrandStroke.Hairline,
     )
 }
 
@@ -450,26 +444,34 @@ private fun CompactValue(text: String) {
 
 
 @Composable
+internal fun VerifierStatus(text: String, runtimeReady: Boolean) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.bodyMedium,
+        color = if (runtimeReady) BrandColors.Success else BrandColors.OnSurfaceVariant,
+        fontWeight = BrandType.Emphasis,
+    )
+}
+
+@Composable
 private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
     val context = LocalContext.current
     val uiState by modelImportViewModel.uiState.collectAsState()
-
+    val text by modelImportViewModel.choice.collectAsState()
+    val local by modelImportViewModel.visionChoice.collectAsState()
     val securePrefsManager = remember { SecurePreferencesManager(context) }
     var showLicenseGate by remember { mutableStateOf(false) }
-    val gemmaVisionFilePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        uri?.let { modelImportViewModel.importGemmaVisionModel(it) }
+    var notice by remember(uiState) { mutableStateOf<SetupNotice?>(null) }
+    val files = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) notice = SetupNotice.DISMISSED
+        else modelImportViewModel.importGemmaVisionModel(uri)
     }
-
-    // License Gate Dialog
     if (showLicenseGate) {
-        androidx.compose.ui.window.Dialog(onDismissRequest = { showLicenseGate = false }) {
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = MaterialTheme.shapes.large,
-                color = MaterialTheme.colorScheme.surface
-            ) {
+        androidx.compose.ui.window.Dialog(onDismissRequest = {
+            showLicenseGate = false
+            notice = SetupNotice.LICENSE_CLOSED
+        }) {
+            Surface(Modifier.fillMaxWidth(), shape = BrandShapes.CardShape) {
                 LicenseGateScreen(
                     onLicenseAccepted = {
                         showLicenseGate = false
@@ -480,200 +482,92 @@ private fun ModelManagementCard(modelImportViewModel: ModelImportViewModel) {
             }
         }
     }
+    VisionModelPanel(
+        vision = uiState,
+        textBusy = text.progress != null || local.progress != null,
+        notice = notice,
+        onPage = {
+            notice = launchSetupAction(SetupNotice.BROWSER) {
+                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GEMMA_MODEL_PAGE_URL)))
+            }
+        },
+        onDownload = {
+            if (securePrefsManager.isGemmaVisionLicenseAccepted()) modelImportViewModel.downloadGemmaVisionModel()
+            else showLicenseGate = true
+        },
+        onFiles = {
+            notice = launchSetupAction(SetupNotice.FILES) {
+                files.launch(arrayOf("application/octet-stream", "application/zip", "*/*"))
+            }
+        },
+        onEnabled = modelImportViewModel::setGemmaVisionEnabled,
+        onCheck = modelImportViewModel::runGemmaVisionHealthCheck,
+        onRemove = modelImportViewModel::deleteGemmaVisionModel,
+    )
+}
 
+@Composable
+internal fun VisionModelPanel(
+    vision: ModelImportUiState,
+    textBusy: Boolean,
+    notice: SetupNotice?,
+    onPage: () -> Unit,
+    onDownload: () -> Unit,
+    onFiles: () -> Unit,
+    onEnabled: (Boolean) -> Unit,
+    onCheck: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val status = vision.status()
+    val idle = !textBusy && !vision.isImporting && !vision.gemmaRuntimeCheckRunning
     Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(BrandSpacing.Medium),
+        Modifier.fillMaxWidth().padding(BrandSpacing.SurfaceInset),
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
     ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(
-                    imageVector = Icons.Default.CheckCircle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = "Gemma Vision verifier",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
-                )
-            }
-
-            Spacer(modifier = Modifier.height(8.dp))
-
-            uiState.importError?.let { error ->
-                Text(
-                    text = error,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.padding(bottom = 8.dp)
-                )
-            }
-
-            if (uiState.isGemmaVisionInstalled) {
-                val runtimeReady = uiState.gemmaRuntimeState == GemmaVisionRuntimeState.READY
-                Text(
-                    text = when (uiState.gemmaControlState) {
-                        GemmaVisionControlState.ENABLED -> "Ready — verification enabled"
-                        GemmaVisionControlState.DISABLED -> "Ready — verification off"
-                        GemmaVisionControlState.UNAVAILABLE ->
-                            if (uiState.gemmaRuntimeState == GemmaVisionRuntimeState.RECOVERY_REQUIRED) {
-                                "Installed — recovery required"
-                            } else {
-                                "Installed — runtime unavailable"
-                            }
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (runtimeReady) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontWeight = FontWeight.Bold
-                )
-                val visionName = uiState.gemmaVisionInfo?.name ?: "Gemma Vision"
-                val visionSizeText = uiState.gemmaVisionSizeMB.takeIf { it > 0 }?.let { " • $it MB" }.orEmpty()
-                Text(
-                    text = "$visionName installed$visionSizeText",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text("Use Gemma for visual ownership", style = MaterialTheme.typography.bodyMedium)
-                    Switch(
-                        checked = uiState.gemmaControlState == GemmaVisionControlState.ENABLED,
-                        onCheckedChange = modelImportViewModel::setGemmaVisionEnabled,
-                        enabled = runtimeReady && !uiState.gemmaRuntimeCheckRunning
-                    )
-                }
-                Text(
-                    text = uiState.gemmaControlReason.name.lowercase().replace('_', ' '),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Text(
-                    text = uiState.gemmaRuntimeMessage.ifBlank { "Runtime has not been checked on this device." },
-                    style = MaterialTheme.typography.bodySmall,
-                    color = if (uiState.gemmaRuntimeState == GemmaVisionRuntimeState.FAILED ||
-                        uiState.gemmaRuntimeState == GemmaVisionRuntimeState.INCOMPATIBLE_RUNTIME ||
-                        uiState.gemmaRuntimeState == GemmaVisionRuntimeState.RECOVERY_REQUIRED
-                    ) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = { modelImportViewModel.runGemmaVisionHealthCheck() },
-                        enabled = !uiState.isImporting && !uiState.gemmaRuntimeCheckRunning,
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        if (uiState.gemmaRuntimeCheckRunning) {
-                            CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp)
-                        } else {
-                            Icon(imageVector = Icons.Default.CheckCircle, contentDescription = null)
-                        }
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Check")
-                    }
-                    OutlinedButton(
-                        onClick = { modelImportViewModel.deleteGemmaVisionModel() },
-                        enabled = !uiState.isImporting && !uiState.gemmaRuntimeCheckRunning,
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            contentColor = MaterialTheme.colorScheme.error
-                        ),
-                        modifier = Modifier.weight(1f)
-                    ) {
-                        Icon(imageVector = Icons.Default.Error, contentDescription = null)
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Remove")
-                    }
-                }
+        Text("Gemma Vision", style = BrandTypography.TitleMedium)
+        Text("Gemma can help match offers and codes to the right coupon on your device. Use Back to keep scanning, entering and saving coupons without Gemma.", style = BrandTypography.BodyMedium)
+        if (vision.isImporting) {
+            val percent = vision.importProgress
+            if (percent in 1..100) {
+                LinearProgressIndicator(progress = { percent / 100f }, modifier = Modifier.fillMaxWidth())
+                Text(stringResource(R.string.onboarding_model_progress_percent, percent))
             } else {
-                Text(
-                    text = "Used only when OCR confidence is low and the screenshot needs image verification.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedButton(
-                    onClick = {
-                        context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(GEMMA_MODEL_PAGE_URL)))
-                    },
-                    enabled = !uiState.isImporting,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(imageVector = Icons.Default.FileDownload, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Open Gemma model page")
-                }
-
-                Text(
-                    text = GEMMA_MODEL_PAGE_URL,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(top = 4.dp)
-                )
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                if (uiState.isImporting) {
-                    LinearProgressIndicator(
-                        progress = uiState.importProgress / 100f,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                    Text(
-                        text = uiState.importMessage,
-                        style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(top = 4.dp)
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
-
-                Button(
-                    onClick = {
-                        if (securePrefsManager.isGemmaVisionLicenseAccepted()) {
-                            modelImportViewModel.downloadGemmaVisionModel()
-                        } else {
-                            showLicenseGate = true
-                        }
-                    },
-                    enabled = !uiState.isImporting,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(imageVector = Icons.Default.CloudDownload, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Download Gemma Vision")
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                OutlinedButton(
-                    onClick = {
-                        gemmaVisionFilePicker.launch(
-                            arrayOf("application/octet-stream", "application/zip", "*/*")
-                        )
-                    },
-                    enabled = !uiState.isImporting,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Icon(imageVector = Icons.Default.FileUpload, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text("Import .task or setup zip")
-                }
+                LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+                Text("Setting up Gemma Vision…")
             }
+        } else {
+            VerifierStatus(status.title, status.ready)
+            Text(status.help, style = BrandTypography.BodyMedium, color = BrandColors.OnSurfaceVariant)
+            (notice ?: vision.notice())?.let { SetupMessage(it) }
+        }
+        if (vision.isGemmaVisionInstalled) {
+            if (vision.gemmaVisionSizeMB > 0) {
+                Text("${vision.gemmaVisionSizeMB} MB installed", style = BrandTypography.BodySmall)
+            }
+            if (vision.gemmaRuntimeCheckRunning) LinearProgressIndicator(modifier = Modifier.fillMaxWidth())
+            Row(
+                Modifier.fillMaxWidth().brandToggleable(
+                    value = status == VisionStatus.ENABLED,
+                    role = Role.Switch,
+                    enabled = idle && status.ready,
+                    onValueChange = onEnabled,
+                ).heightIn(min = BrandDimensions.TouchTarget),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text("Use Gemma for image checks", Modifier.weight(1f), style = BrandTypography.BodyMedium)
+                BrandSwitch(checked = status == VisionStatus.ENABLED, onCheckedChange = null, enabled = idle && status.ready)
+            }
+            BrandButton("Check", onClick = onCheck, enabled = idle, modifier = Modifier.fillMaxWidth(), tier = BrandButtonTier.Secondary)
+            BrandAction(tier = BrandButtonTier.Tertiary,
+                onClick = onRemove, enabled = idle,
+                colors = ButtonDefaults.textButtonColors(contentColor = BrandColors.Error),
+            ) { Text("Remove") }
+        } else {
+            Text("Optional download · about 3.1 GB. The publisher may require sign-in and acceptance of its terms on the Gemma model page.", style = BrandTypography.BodySmall)
+            BrandButton("Download Gemma Vision", onClick = onDownload, enabled = idle, modifier = Modifier.fillMaxWidth())
+            BrandButton("Import .task or setup zip", onClick = onFiles, enabled = idle, modifier = Modifier.fillMaxWidth(), tier = BrandButtonTier.Secondary)
+            BrandAction(tier = BrandButtonTier.Tertiary, onClick = onPage, enabled = idle) { Text("Open Gemma model page") }
+        }
     }
 }
 
@@ -682,7 +576,7 @@ private fun BackupRestoreCard(
     viewModel: SettingsViewModel,
     onPickerReturn: () -> Unit,
 ) {
-    val context = LocalContext.current
+    val fileChoice = remember { FileChoice() }
     val backupState by viewModel.backupState.collectAsState()
 
     // File pickers
@@ -690,86 +584,68 @@ private fun BackupRestoreCard(
         contract = ActivityResultContracts.CreateDocument("application/json")
     ) { uri ->
         onPickerReturn()
-        uri?.let { viewModel.exportData(it) }
+        fileChoice.receive(uri, viewModel::exportData)
     }
 
     val exportEncryptedBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/octet-stream")
     ) { uri ->
         onPickerReturn()
-        uri?.let { viewModel.exportEncryptedBackup(it) }
+        fileChoice.receive(uri, viewModel::exportEncryptedBackup)
     }
 
     val importLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         onPickerReturn()
-        uri?.let { viewModel.importBackup(it) }
+        fileChoice.receive(uri, viewModel::importBackup)
     }
 
-    // Show result dialog
-    when (val state = backupState) {
-        is SettingsViewModel.BackupState.Success -> {
-            LaunchedEffect(state) {
-                Toast.makeText(
-                    context,
-                    "${state.message} (${state.count} coupons)",
-                    Toast.LENGTH_LONG
-                ).show()
-                viewModel.resetBackupState()
-            }
-        }
-        is SettingsViewModel.BackupState.Error -> {
-            LaunchedEffect(state) {
-                Toast.makeText(
-                    context,
-                    state.message,
-                    Toast.LENGTH_LONG
-                ).show()
-                viewModel.resetBackupState()
-            }
-        }
-        else -> {}
+    fun choose(launch: () -> Unit) {
+        viewModel.resetBackupState()
+        fileChoice.open(launch)
+        onPickerReturn()
     }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(BrandSpacing.Medium),
+            .padding(BrandSpacing.SurfaceInset),
     ) {
-            // Header
+            FileFeedback(fileChoice)
+            BackupFeedback(backupState)
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Icon(
                     imageVector = Icons.Default.Storage,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text(
                     text = "Backup & Restore",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Text(
-                text = "Export readable JSON for viewing, or create an encrypted backup for restore.",
+                text = "Export readable JSON or create an encrypted backup. Importing a backup replaces the coupons in your Vault.",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
             ) {
-                OutlinedButton(
+                BrandAction(tier = BrandButtonTier.Secondary,
                     onClick = {
                         val timestamp = System.currentTimeMillis()
-                        exportDataLauncher.launch("coupons_export_$timestamp.json")
+                        choose { exportDataLauncher.launch("coupons_export_$timestamp.json") }
                     },
                     enabled = backupState !is SettingsViewModel.BackupState.Exporting &&
                              backupState !is SettingsViewModel.BackupState.Importing,
@@ -780,23 +656,23 @@ private fun BackupRestoreCard(
                 ) {
                     if (backupState is SettingsViewModel.BackupState.Exporting) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp
+                            modifier = Modifier.size(BrandDimensions.IconSmall),
+                            strokeWidth = BrandStroke.Selected
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.FileUpload,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(BrandDimensions.IconAction)
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Related))
                     Text("Export JSON")
                 }
 
-                Button(
+                BrandAction(
                     onClick = {
-                        importLauncher.launch(arrayOf("application/octet-stream", "*/*"))
+                        choose { importLauncher.launch(arrayOf("application/octet-stream", "*/*")) }
                     },
                     enabled = backupState !is SettingsViewModel.BackupState.Exporting &&
                              backupState !is SettingsViewModel.BackupState.Importing,
@@ -804,28 +680,28 @@ private fun BackupRestoreCard(
                 ) {
                     if (backupState is SettingsViewModel.BackupState.Importing) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(16.dp),
-                            strokeWidth = 2.dp,
+                            modifier = Modifier.size(BrandDimensions.IconSmall),
+                            strokeWidth = BrandStroke.Selected,
                             color = MaterialTheme.colorScheme.onPrimary
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.FileDownload,
                             contentDescription = null,
-                            modifier = Modifier.size(18.dp)
+                            modifier = Modifier.size(BrandDimensions.IconAction)
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Related))
                     Text("Import")
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
-            OutlinedButton(
+            BrandAction(tier = BrandButtonTier.Secondary,
                 onClick = {
                     val timestamp = System.currentTimeMillis()
-                    exportEncryptedBackupLauncher.launch("coupons_backup_$timestamp.ctbackup")
+                    choose { exportEncryptedBackupLauncher.launch("coupons_backup_$timestamp.ctbackup") }
                 },
                 enabled = backupState !is SettingsViewModel.BackupState.Exporting &&
                          backupState !is SettingsViewModel.BackupState.Importing,
@@ -834,13 +710,13 @@ private fun BackupRestoreCard(
                 Icon(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
-                    modifier = Modifier.size(18.dp)
+                    modifier = Modifier.size(BrandDimensions.IconAction)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Related))
                 Text("Create encrypted backup")
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             // Security note
             Row(
@@ -850,14 +726,31 @@ private fun BackupRestoreCard(
                     imageVector = Icons.Default.Lock,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(14.dp)
+                    modifier = Modifier.size(BrandDimensions.IconTiny)
                 )
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Related))
                 Text(
                     text = "Encrypted backups restore only through this app.",
                     style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+    }
+}
+
+@Composable
+internal fun BackupFeedback(state: SettingsViewModel.BackupState) {
+    when (state) {
+        is SettingsViewModel.BackupState.Success -> ScreenMessage(
+            if (state.message == "Imported successfully") "Backup restored" else "Export complete",
+            "Coupons processed: ${state.count}",
+        )
+        is SettingsViewModel.BackupState.Error -> ScreenMessage(
+            "Backup operation failed",
+            "Check file access and free space. For restore, choose a valid encrypted backup again.",
+        )
+        SettingsViewModel.BackupState.Importing -> Text("Restoring coupons…")
+        SettingsViewModel.BackupState.Exporting -> Text("Exporting coupons…")
+        SettingsViewModel.BackupState.Idle -> Unit
     }
 }

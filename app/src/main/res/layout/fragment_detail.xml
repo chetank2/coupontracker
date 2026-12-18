@@ -34,7 +34,7 @@
             <ImageView
                 android:id="@+id/storeImage"
                 android:layout_width="match_parent"
-                android:layout_height="200dp"
+                android:layout_height="@dimen/preview_height"
                 android:contentDescription="Store image"
                 android:scaleType="centerCrop"
                 tools:src="@drawable/ic_image_placeholder" />
@@ -42,14 +42,14 @@
             <com.google.android.material.card.MaterialCardView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_margin="16dp"
-                app:cardElevation="4dp">
+                android:layout_margin="@dimen/spacing_inset"
+                app:cardElevation="@dimen/card_elevation">
 
                 <LinearLayout
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
-                    android:padding="16dp">
+                    android:padding="@dimen/spacing_inset">
 
                     <TextView
                         android:id="@+id/storeName"
@@ -64,7 +64,7 @@
                         android:id="@+id/description"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:textAppearance="?attr/textAppearanceBodyLarge"
                         android:textColor="@color/text_primary"
                         tools:text="you won a voucher up to ₹200 off" />
@@ -73,7 +73,7 @@
                         android:id="@+id/expiryDate"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:textAppearance="?attr/textAppearanceBodyLarge"
                         android:textColor="@color/text_primary"
                         tools:text="Expires: Mar 15, 2025" />
@@ -81,7 +81,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="24dp"
+                        android:layout_marginTop="@dimen/spacing_section"
                         android:text="Coupon Code"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="@color/text_secondary" />
@@ -89,10 +89,10 @@
                     <LinearLayout
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:orientation="horizontal"
                         android:background="@drawable/coupon_code_background"
-                        android:padding="12dp">
+                        android:padding="@dimen/spacing_sibling">
 
                         <TextView
                             android:id="@+id/couponCode"
@@ -100,19 +100,17 @@
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
                             android:textAppearance="?attr/textAppearanceTitleLarge"
-                            android:textColor="@color/black"
+                            android:textColor="@color/on_surface"
                             android:textStyle="bold"
-                            android:fontFamily="monospace"
+                            android:fontFamily="@font/dm_sans_variable"
                             android:textIsSelectable="true"
                             tools:text="8CREDDR25WDH9QDHDK4" />
 
-                        <ImageButton
+                        <ImageButton style="@style/GhostIcon"
                             android:id="@+id/copyButton"
                             android:layout_width="wrap_content"
                             android:layout_height="wrap_content"
-                            android:background="?attr/selectableItemBackgroundBorderless"
                             android:contentDescription="Copy code"
-                            android:padding="8dp"
                             android:src="@drawable/ic_copy" />
                     </LinearLayout>
 
@@ -120,7 +118,7 @@
                         android:id="@+id/categoryChip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="16dp"
+                        android:layout_marginTop="@dimen/spacing_inset"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:visibility="gone"
                         tools:text="Fashion"
@@ -130,7 +128,7 @@
                         android:id="@+id/ratingChip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:visibility="gone"
                         app:chipIcon="@drawable/ic_star"
@@ -141,7 +139,7 @@
                         android:id="@+id/statusChip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:visibility="gone"
                         app:chipIcon="@drawable/ic_status"
@@ -152,7 +150,7 @@
                         android:id="@+id/platformTypeChip"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:textAppearance="?attr/textAppearanceLabelMedium"
                         android:visibility="gone"
                         tools:text="E-commerce"
@@ -162,7 +160,7 @@
                     <TextView
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginTop="24dp"
+                        android:layout_marginTop="@dimen/spacing_section"
                         android:text="Additional Details"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="@color/text_secondary" />
@@ -173,7 +171,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:visibility="gone"
                         tools:visibility="visible">
 
@@ -198,7 +196,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:visibility="gone"
                         tools:visibility="visible">
 
@@ -223,7 +221,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:visibility="gone"
                         tools:visibility="visible">
 
@@ -248,7 +246,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:visibility="gone"
                         tools:visibility="visible">
 
@@ -273,7 +271,7 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginTop="8dp"
+                        android:layout_marginTop="@dimen/spacing_inline"
                         android:visibility="gone"
                         tools:visibility="visible">
 
@@ -297,14 +295,14 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginTop="24dp">
+                        android:layout_marginTop="@dimen/spacing_section">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/togglePriorityButton"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:layout_marginEnd="8dp"
+                            android:layout_marginEnd="@dimen/spacing_inline"
                             android:text="Mark Priority"
                             style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
 
@@ -322,14 +320,14 @@
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
                         android:orientation="horizontal"
-                        android:layout_marginTop="8dp">
+                        android:layout_marginTop="@dimen/spacing_inline">
 
                         <com.google.android.material.button.MaterialButton
                             android:id="@+id/setReminderButton"
                             android:layout_width="0dp"
                             android:layout_height="wrap_content"
                             android:layout_weight="1"
-                            android:layout_marginEnd="8dp"
+                            android:layout_marginEnd="@dimen/spacing_inline"
                             android:text="Set Reminder"
                             style="@style/Widget.MaterialComponents.Button.OutlinedButton" />
 

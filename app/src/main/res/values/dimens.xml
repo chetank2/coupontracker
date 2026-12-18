@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Spacing (Golden Ratio: 1.618) -->
-    <dimen name="spacing_base">8dp</dimen>
+    <!-- Spacing on the shared 4 dp grid -->
+    <dimen name="spacing_base">@dimen/spacing_inline</dimen>
     <dimen name="spacing_small">@dimen/spacing_base</dimen>
-    <dimen name="spacing_medium">13dp</dimen>
-    <dimen name="spacing_large">21dp</dimen>
-    <dimen name="spacing_xlarge">34dp</dimen>
+    <dimen name="spacing_medium">@dimen/spacing_sibling</dimen>
+    <dimen name="spacing_large">@dimen/spacing_edge</dimen>
+    <dimen name="spacing_xlarge">@dimen/spacing_major</dimen>
 
     <!-- Margins -->
-    <dimen name="margin_small">8dp</dimen>
-    <dimen name="margin_medium">16dp</dimen>
-    <dimen name="margin_large">24dp</dimen>
+    <dimen name="margin_small">@dimen/spacing_inline</dimen>
+    <dimen name="margin_medium">@dimen/spacing_inset</dimen>
+    <dimen name="margin_large">@dimen/spacing_section</dimen>
 
     <!-- Typography -->
-    <dimen name="text_size_h1">28sp</dimen>
-    <dimen name="text_size_h2">24sp</dimen>
-    <dimen name="text_size_h3">20sp</dimen>
+    <dimen name="text_size_h1">26sp</dimen>
+    <dimen name="text_size_h2">22sp</dimen>
+    <dimen name="text_size_h3">17sp</dimen>
     <dimen name="text_size_body">16sp</dimen>
     <dimen name="text_size_caption">14sp</dimen>
 
@@ -32,15 +32,16 @@
 
     <!-- Card -->
     <dimen name="card_corner_radius">16dp</dimen>
-    <dimen name="card_elevation">@dimen/elevation_medium</dimen>
+    <dimen name="card_elevation">@dimen/elevation_low</dimen>
     <dimen name="card_margin">@dimen/spacing_medium</dimen>
 
     <!-- Button -->
-    <dimen name="button_height">48dp</dimen>
-    <dimen name="button_padding">16dp</dimen>
+    <dimen name="touch_target">48dp</dimen>
+    <dimen name="button_height">52dp</dimen>
+    <dimen name="button_padding">@dimen/spacing_edge</dimen>
 
     <!-- Badge -->
-    <dimen name="badge_padding">8dp</dimen>
+    <dimen name="badge_padding">@dimen/spacing_inline</dimen>
     <dimen name="badge_corner_radius">12dp</dimen>
 
     <!-- Bottom Navigation -->
@@ -50,10 +51,39 @@
 
     <!-- Status Pill -->
     <dimen name="status_pill_height">24dp</dimen>
-    <dimen name="status_pill_padding">8dp</dimen>
+    <dimen name="status_pill_padding">@dimen/spacing_inline</dimen>
     <dimen name="status_pill_corner_radius">12dp</dimen>
 
     <!-- FAB -->
     <dimen name="fab_size">56dp</dimen>
     <dimen name="fab_margin">@dimen/spacing_large</dimen>
+
+    <!-- Control, media and type roles shared by layouts, styles and drawables. -->
+    <dimen name="spacing_related">4dp</dimen>
+    <dimen name="spacing_inline">8dp</dimen>
+    <dimen name="spacing_sibling">12dp</dimen>
+    <dimen name="spacing_inset">16dp</dimen>
+    <dimen name="spacing_edge">20dp</dimen>
+    <dimen name="spacing_section">24dp</dimen>
+    <dimen name="spacing_major">32dp</dimen>
+    <dimen name="fab_clearance">80dp</dimen>
+    <dimen name="text_size_hero">72sp</dimen>
+    <dimen name="text_size_display_large">56sp</dimen>
+    <dimen name="text_size_display_medium">44sp</dimen>
+    <dimen name="text_size_display_small">36sp</dimen>
+    <dimen name="text_size_headline">32sp</dimen>
+    <dimen name="text_size_title_small">15sp</dimen>
+    <dimen name="text_size_label">12sp</dimen>
+    <dimen name="text_size_label_small">10sp</dimen>
+    <dimen name="stroke_hairline">1dp</dimen>
+    <dimen name="stroke_selected">2dp</dimen>
+    <dimen name="stroke_active">3dp</dimen>
+    <dimen name="field_radius">12dp</dimen>
+    <dimen name="ticket_radius">14dp</dimen>
+    <dimen name="shape_small">8dp</dimen>
+    <dimen name="launch_icon">96dp</dimen>
+    <dimen name="widget_divider">40dp</dimen>
+    <dimen name="illustration_small">80dp</dimen>
+    <dimen name="preview_height">200dp</dimen>
+    <dimen name="icon_tile">48dp</dimen>
 </resources>

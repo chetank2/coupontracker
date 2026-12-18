@@ -9,6 +9,43 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class CandidateFieldReviewPolicyTest {
+    @Test fun onlySameSpanRereadsCanRefineAnUnconfirmedGridOption() {
+        val raw = row("RAW_CROP_OCR", "Extra 9200 off\nSAND30", strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["a","b"]""")
+        fun hint(field: String, value: String, id: String, strategy: String = "CROP_OCR_READING") =
+            row(field, value, status = "REJECTED", reason = "CONFIRM_CROP_READING", strategy = strategy)
+                .copy(ocrSpanIdsJson = """["$id"]""")
+        val price = hint("OFFER", "Extra ₹200 off", "a", "VISUAL_AMOUNT_REREAD")
+        val other = hint("CODE", "SAND3O", "b", "FOCUSED_CODE_OCR")
+        val initial = listOf(raw, hint("OFFER", "Extra 9200 off", "a"), hint("CODE", "SAND30", "b"))
+        val review = CandidateFieldReviewPolicy.derive(initial + other + price)
+        assertNull(review.offer.prefill)
+        assertNull(review.code.prefill)
+        assertEquals("Extra ₹200 off", review.offer.suggestion)
+        assertEquals(listOf("SAND30", "SAND3O"),
+            (review.codeClass as CandidateCodeReviewClass.Disputed).alternatives.map { it.value })
+        val stale = CandidateFieldReviewPolicy.derive(initial + other.copy(ocrSpanIdsJson = """["a"]""") +
+            price.copy(candidateId = "peer"))
+        assertEquals("SAND30", stale.code.suggestion)
+        assertEquals("Extra 9200 off", stale.offer.suggestion)
+    }
+
+    @Test fun localReadingsRequireCurrentOwnedSpansAndAnExplicitChoice() {
+        val raw = row("RAW_CROP_OCR", value = "North\nSpring sale").copy(ocrSpanIdsJson = """["a","b"]""")
+        val hint = row("STORE", value = "North", status = "REJECTED", strategy = "CROP_OCR_READING",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = """["a"]""")
+        val field = CandidateFieldReviewPolicy.derive(listOf(raw, hint)).store
+        assertEquals(FieldReviewLabel.CHECK_THIS, field.label)
+        assertNull(field.prefill)
+        assertEquals("North", field.suggestion)
+        for (rows in listOf(listOf(hint), listOf(raw, raw, hint),
+            listOf(raw, hint.copy(candidateId = "other")), listOf(raw, hint.copy(sessionId = "other")),
+            listOf(raw, hint.copy(ocrSpanIdsJson = """["x"]""")), listOf(raw, hint.copy(source = "MODEL")),
+            listOf(raw, hint, hint.copy(proposedValue = "Another")))) {
+            assertNull(CandidateFieldReviewPolicy.derive(rows).store.suggestion)
+        }
+    }
+
 
     @Test
     fun `D002 disputed code lists both crop readings neutrally with no prefill`() {
@@ -357,15 +394,132 @@ class CandidateFieldReviewPolicyTest {
 
     private var sequence = 0
 
-    @Test fun visualRereadIsOnlyAnUnconfirmedOffer() {
+    @Test fun orphanVisualRereadCannotSupplyAnOffer() {
         val hint = row("OFFER", "Save ₹200", status = "REJECTED", strategy = "VISUAL_AMOUNT_REREAD",
             reason = "CONFIRM_CROP_READING")
         val review = CandidateFieldReviewPolicy.derive(listOf(hint))
-        assertEquals("Save ₹200", review.offer.suggestion)
+        assertNull(review.offer.suggestion)
         assertNull(review.offer.prefill)
         assertEquals(FieldReviewLabel.CHECK_THIS, review.offer.label)
         assertNull(CandidateFieldReviewPolicy.derive(listOf(hint.copy(fieldType = "STORE"))).store.suggestion)
         assertNull(CandidateFieldReviewPolicy.derive(listOf(hint, row("OFFER", "Locked"))).offer.suggestion)
+    }
+
+    @Test fun onlyOwnedPriceConflictsWithholdAnOffer() {
+        fun derive(text: String, offer: String, ids: String = """["one"]"""): CandidateFieldReview {
+            val raw = row("RAW_CROP_OCR", text, strategy = "candidate_crop_deterministic")
+                .copy(ocrSpanIdsJson = """["one"]""")
+            return CandidateFieldReviewPolicy.derive(listOf(raw,
+                row("OFFER", offer, strategy = "PARSER").copy(ocrSpanIdsJson = ids))).offer
+        }
+        for ((text, offer) in listOf(
+            "Flat 350/- off" to "Flat ₹350/- off", "45 back" to "55 back",
+            "Save ₹30 off Min order: 60" to "Save ₹30 off Min order: ₹60",
+            "Flat T250 off" to "Flat T250 off", "{200 off" to "{200 off"
+        )) {
+            assertEquals(FieldReviewLabel.CHECK_THIS, derive(text, offer).label)
+            assertNull(derive(text, offer).prefill)
+            assertEquals(offer, derive(text, offer, """["other"]""").prefill)
+        }
+        for (text in listOf("₹ 200 off", "₹100 off", "€250 off", "USD 20 off", "Rs. 150 off",
+            "Get 45% off", "3 items", "Till 7 May", "Code X100", "40 off", "Save 125")) {
+            assertEquals(text, derive(text, text).prefill)
+        }
+    }
+
+    @Test fun splitMarkNeedsAJoinedRereadToDisplaceTheUnmarkedValue() {
+        val ids = """["price", "off"]"""
+        val base = listOf(row("RAW_CROP_OCR", "Flat R 90 off", strategy = "candidate_crop_deterministic"),
+            row("OFFER", "Flat R 90 off", strategy = "ROLE_RESOLVER")).map { it.copy(ocrSpanIdsJson = ids) }
+        val hint = row("OFFER", "Flat ₹90 off", status = "REJECTED", strategy = "VISUAL_AMOUNT_REREAD",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = ids)
+        val joined = CandidateFieldReviewPolicy.derive(base + hint).offer
+        assertNull(joined.prefill)
+        assertEquals("Flat ₹90 off", joined.suggestion)
+        assertEquals(FieldReviewLabel.CHECK_THIS, joined.label)
+        for (invalid in listOf(hint.copy(sessionId = "other"), hint.copy(candidateId = "peer"),
+            hint.copy(ocrSpanIdsJson = """["not-owned"]"""))) {
+            val original = CandidateFieldReviewPolicy.derive(base + invalid).offer
+            assertEquals("Flat R 90 off", original.prefill)
+            assertNull(original.suggestion)
+        }
+    }
+
+    @Test fun independentlyOwnedStoreRowIsNotPartOfTheShorterOffer() {
+        val ids = """["a","b"]"""
+        val rows = listOf(
+            row("RAW_CROP_OCR", "Shop\nFlat ₹20 off", strategy = "candidate_crop_deterministic"),
+            row("STORE", "Shop"),
+            row("OFFER", "Shop Flat ₹20 off", strategy = "PARSER"),
+            row("OFFER", "Flat ₹20 off", status = "REJECTED", strategy = "ROLE_RESOLVER",
+                reason = "SUPERSEDED_BY_AGREEMENT")
+        ).map { it.copy(ocrSpanIdsJson = ids) }
+        val review = CandidateFieldReviewPolicy.derive(rows)
+        assertNull(review.offer.prefill)
+        assertEquals("Shop", review.store.prefill)
+        assertEquals("Shop Flat ₹20 off", CandidateFieldReviewPolicy.derive(rows.dropLast(1)).offer.prefill)
+    }
+
+    private fun merchant(
+        text: String, store: String, peer: Boolean = false, stale: Boolean = false,
+        duplicate: Boolean = false
+    ): CandidateFieldReview {
+        val raw = row("RAW_CROP_OCR", text, strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["header","amount"]""")
+        val accepted = row("STORE", store, strategy = "PARSER").copy(
+            candidateId = if (peer) "another" else raw.candidateId,
+            ocrSpanIdsJson = if (stale) """["different"]""" else """["header"]"""
+        )
+        return CandidateFieldReviewPolicy.derive(listOfNotNull(raw, accepted, raw.takeIf { duplicate })).store
+    }
+
+    @Test fun repeatedLogoAndPrintedDomainRemainEditableHintsOnly() {
+        for ((header, store, printed) in listOf(
+            Triple("SABLE Sable Green Goods", "Sable", "Sable Green Goods"),
+            Triple("oak.example|Cards & Gifts", "Cards", "oak.example Cards & Gifts"),
+            Triple("oak.example | Mobile Services", "Mobile", "oak.example Mobile Services")
+        )) {
+            val text = "$header\nUp to ₹50 back"
+            val review = merchant(text, store)
+            assertEquals(FieldReviewLabel.CHECK_THIS, review.label)
+            assertNull(review.prefill)
+            assertEquals(printed, review.suggestion)
+            for (stale in listOf(merchant(text, store, peer = true), merchant(text, store, stale = true),
+                merchant(text, store, duplicate = true))) {
+                assertEquals(store, stale.prefill)
+                assertNull(stale.suggestion)
+            }
+        }
+    }
+
+    @Test fun logoNoiseAndSpendingConditionsCannotInventAName() {
+        for ((header, store) in listOf(
+            "SAaBLE Sable Green Goods" to "SAaBLE",
+            "oakexample | Cards & Gifts" to "Min",
+            "oak.example|Buy Now" to "Buy",
+            "SABLE Sable Redeem Code" to "Sable"
+        )) {
+            val result = merchant("$header\nGet 40 off\nMin order: 180", store)
+            assertEquals(FieldReviewLabel.CHECK_THIS, result.label)
+            assertNull(result.prefill)
+            assertNull(result.suggestion)
+        }
+    }
+
+    @Test fun competingHeadersAfterTheOfferDoNotSupplyHints() {
+        for (other in listOf("SABLE Sable Goods", "ELM Elm Co", "elm.example | Gift Cards")) {
+            val review = merchant("SABLE Sable Goods\nGet 30 off\n$other", "Sable")
+            assertNull(review.suggestion)
+        }
+    }
+
+    @Test fun noJoiningCaptionsAcrossRowsOrOtherOffers() {
+        for (header in listOf("SABLE\nSable Green Goods", "SABLE Sable Code9", "Sable Green Goods",
+            "SABLE Sable Services\nSABLE Sable Services", "SABLE Sable Goods\n20% off\nOther")) {
+            val review = merchant("$header\nGet 30 off", "Sable")
+            assertEquals("Sable", review.prefill)
+            assertNull(review.suggestion)
+        }
     }
 
     private fun row(
@@ -389,4 +543,88 @@ class CandidateFieldReviewPolicyTest {
         status = status,
         reason = reason
     )
+
+    @Test fun pairedIdentityPointersAreSuggestionsOnly() {
+        val review = CandidateFieldReviewPolicy.derive(listOf(
+            row("RAW_CROP_OCR", "Luna\nTravel kit\nFree shipping"),
+            row("STORE", "Luna", status = "REJECTED", strategy = "GEMMA_OCR_POINTER", reason = "CONFIRM_CROP_READING"),
+            row("OFFER", "Travel kit Free shipping", status = "REJECTED", strategy = "GEMMA_OCR_POINTER",
+                reason = "CONFIRM_CROP_READING")
+        ))
+        assertEquals("Luna", review.store.suggestion)
+        assertEquals("Travel kit Free shipping", review.offer.suggestion)
+        for (field in listOf(review.store, review.offer)) {
+            assertNull(field.prefill)
+            assertEquals(FieldReviewLabel.CHECK_THIS, field.label)
+        }
+        assertEquals(CandidateCodeReviewClass.Unreadable, review.codeClass)
+        assertFalse(review.expiryNotVisible)
+    }
+
+    @Test fun boxedCodeRequiresTheSameRawRowAndNeverInventsAnAlternative() {
+        val raw = row("RAW_CROP_OCR", "Merchant\nXYZ013 O", strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["store","code"]""")
+        val first = row("CODE", "XYZ013", status = "REJECTED", strategy = "HYBRID_CODE_TOKEN",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = """["code"]""")
+        val other = first.copy(proposedValue = "XYZOI3", extractionStrategy = "HYBRID_CODE_TESSERACT")
+        fun values(vararg rows: CouponCandidateFieldEvidence): List<String> {
+            val fields = CandidateFieldReviewPolicy.derive(rows.toList())
+            assertNull(fields.code.prefill)
+            return (fields.codeClass as? CandidateCodeReviewClass.Disputed)?.alternatives.orEmpty().map { it.value }
+        }
+        assertEquals(listOf("XYZ013", "XYZOI3"), values(raw, other, first, other))
+        for (bad in listOf(other.copy(proposedValue = "XYZOI4"), other.copy(proposedValue = "XYZ0I 3"),
+            other.copy(ocrSpanIdsJson = """["store"]"""), other.copy(sessionId = "old"),
+            other.copy(candidateId = "peer"), other.copy(reason = null), other.copy(source = "MODEL"))) {
+            assertEquals(listOf("XYZ013"), values(raw, first, bad))
+        }
+        assertTrue(values(raw, other).isEmpty())
+        assertTrue(values(raw, first, first, other).isEmpty())
+        for (bad in listOf(first.copy(ocrSpanIdsJson = """["store"]"""), first.copy(sessionId = "old"),
+            first.copy(proposedValue = "XYZ013O"), first.copy(source = "MODEL"))) {
+            assertTrue(values(raw, bad, other).isEmpty())
+        }
+    }
+
+    @Test fun labelledCodeIsOnlyAnEditableLiteral() {
+        val raw = row("RAW_CROP_OCR", "Merchant\nCode: ABZZ-0033 COPY", strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["title","token"]""")
+        val extra = row("CODE", "ABZ7-0033", status = "REJECTED", strategy = "FOCUSED_CODE_OCR",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = """["token"]""")
+        fun read(vararg items: CouponCandidateFieldEvidence) = CandidateFieldReviewPolicy.derive(items.toList()).codeClass
+        assertEquals(listOf("ABZZ-0033", "ABZ7-0033"),
+            (read(raw, extra) as CandidateCodeReviewClass.Disputed).alternatives.map { it.value })
+        assertEquals(1, (read(raw, extra.copy(candidateId = "foreign")) as CandidateCodeReviewClass.Disputed).alternatives.size)
+        assertEquals(CandidateCodeReviewClass.Unreadable, read(raw.copy(proposedValue = "Code: ABC123\nCode: XY1223")))
+        assertEquals(CandidateCodeReviewClass.Unreadable, read(raw.copy(proposedValue = "Merchant\nCode: ABZ- 123")))
+        val letters = row("CODE", "ABC-DOO", strategy = "candidate_crop_deterministic")
+        assertTrue(read(raw.copy(proposedValue = "Merchant\nCode: ABC-DOO"), letters) is CandidateCodeReviewClass.Disputed)
+    }
+
+    @Test fun ownedFooterCanSuggestALongerNameButCannotReplaceTheStore() {
+        val store = row("STORE", "Nova").copy(ocrSpanIdsJson = """["a"]""")
+        fun review(footer: String) = CandidateFieldReviewPolicy.derive(listOf(
+            row("RAW_CROP_OCR", "Nova\nFlat 20% off\n$footer", strategy = "candidate_crop_deterministic")
+                .copy(ocrSpanIdsJson = """["a","b","c"]"""), store)).store
+        val words = row("RAW_CROP_OCR", "Nova\nFlat 20% off\nQ About Nova Leisure v", strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["a","b","c","d","e","f","g","h","i"]""")
+        assertEquals("Nova Leisure", CandidateFieldReviewPolicy.derive(listOf(words, store)).store.suggestion)
+        val check = review("Q About Nova Leisure v")
+        assertEquals("Nova Leisure", check.suggestion)
+        assertEquals(FieldReviewLabel.CHECK_THIS, check.label)
+        assertNull(check.prefill)
+        assertNull(review("About Nova Buy Now").suggestion)
+        assertNull(review("About Other Leisure").suggestion)
+    }
+
+    @Test fun clockSuggestionCannotPrefillAnExpiry() {
+        val raw = row("RAW_CROP_OCR", "Expires on 12 Jun, 2027, 11:59 PM", strategy = "candidate_crop_deterministic")
+            .copy(ocrSpanIdsJson = """["clock"]""")
+        val hint = row("EXPIRY", "1812844740000", status = "REJECTED", strategy = "CROP_OCR_READING",
+            reason = "CONFIRM_CROP_READING").copy(ocrSpanIdsJson = """["clock"]""")
+        val field = CandidateFieldReviewPolicy.derive(listOf(raw, hint)).expiry
+        assertNull(field.prefill)
+        assertEquals("1812844740000", field.suggestion)
+        assertEquals(FieldReviewLabel.CHECK_THIS, field.label)
+    }
 }

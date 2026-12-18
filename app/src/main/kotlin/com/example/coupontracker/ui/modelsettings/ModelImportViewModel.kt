@@ -21,13 +21,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
+import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.ensureActive
+import com.example.coupontracker.llm.DownloadResult
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeHealth
 import javax.inject.Inject
+
+data class VisionChoiceState(
+    val selection: VisionSelection,
+    val enabled: Boolean,
+    val progress: String? = null,
+    val message: String? = null
+)
 
 data class ModelChoiceState(
     val model: CouponTextModel?,
     val progress: String? = null,
-    val error: String? = null
+    val error: String? = null,
+    val cancelled: Boolean = false,
 )
 
 data class ModelImportUiState(
@@ -64,7 +76,8 @@ class ModelImportViewModel @Inject constructor(
     private val securePreferencesManager: SecurePreferencesManager,
     private val gemmaVisionRuntime: GemmaVisionRuntime,
     private val couponModels: CouponModelStore,
-    private val gemmaVisionControl: GemmaVisionControl
+    private val gemmaVisionControl: GemmaVisionControl,
+    private val visionModels: CouponVisionModelStore
 ) : ViewModel() {
 
     private val _uiState = MutableStateFlow(ModelImportUiState())
@@ -73,6 +86,49 @@ class ModelImportViewModel @Inject constructor(
     private var installJob: Job? = null
     private val _choice = MutableStateFlow(ModelChoiceState(couponModels.installed))
     val choice = _choice.asStateFlow()
+
+    private fun visionState(message: String? = null) = VisionChoiceState(
+        visionModels.selection, securePreferencesManager.isGemmaVisionVerifierEnabled(), message = message
+    )
+    private val _visionChoice = MutableStateFlow(visionState())
+    val visionChoice = _visionChoice.asStateFlow()
+
+    fun addVision(url: String, uri: Uri?, checksum: String, role: VisionCapability) = changeVision {
+        visionModels.add(url, uri, checksum, role, it)
+    }
+
+    fun recheckVision(role: VisionCapability) = changeVision { visionModels.recheck(role, it) }
+
+    fun useDefaultVision(remove: Boolean) = changeVision { visionModels.useDefault(remove) }
+
+    fun setCustomVisionEnabled(enabled: Boolean) {
+        if (!visionModels.selection.custom || installJob?.isActive == true) return
+        val saved = securePreferencesManager.setGemmaVisionVerifierEnabled(enabled)
+        _visionChoice.value = visionState(if (saved == SecureWriteResult.SUCCESS) null else "Couldn’t save image preferences.")
+    }
+
+    private fun changeVision(action: suspend ((String) -> Unit) -> Unit) {
+        if (installJob?.isActive == true || uiState.value.isImporting || uiState.value.gemmaRuntimeCheckRunning) return
+        installJob = viewModelScope.launch {
+            _visionChoice.value = visionState().copy(progress = "Preparing…")
+            var message: String? = null
+            try {
+                action { status -> _visionChoice.update { it.copy(progress = status) } }
+            } catch (cancel: CancellationException) {
+                message = "Setup cancelled."
+                throw cancel
+            } catch (error: ModelInputException) {
+                message = error.message
+            } catch (_: java.io.IOException) {
+                message = "Check the file, link and free storage. For gated downloads, use Files."
+            } catch (_: Exception) {
+                message = "Couldn’t use this model. Check the file or try a smaller model."
+            } finally {
+                _visionChoice.value = visionState(message)
+                checkInstalledModel()
+            }
+        }
+    }
 
     fun addModel(url: String, checksum: String, uri: Uri? = null) = changeModel { progress ->
         if (uri == null) couponModels.download(url, checksum, progress)
@@ -86,13 +142,15 @@ class ModelImportViewModel @Inject constructor(
     fun removeModel() = changeModel { couponModels.remove() }
 
     private fun changeModel(action: suspend ((String) -> Unit) -> Unit) {
-        if (installJob?.isActive == true) return
+        if (setupBusy()) return
         installJob = viewModelScope.launch {
             _choice.value = ModelChoiceState(couponModels.installed, progress = "Preparing…")
             var failure: String? = null
+            var wasCancelled = false
             try {
                 action { status -> _choice.update { it.copy(progress = status) } }
             } catch (cancelled: CancellationException) {
+                wasCancelled = true
                 throw cancelled
             } catch (error: ModelInputException) {
                 failure = error.message
@@ -103,7 +161,7 @@ class ModelImportViewModel @Inject constructor(
             } catch (_: Exception) {
                 failure = "Couldn’t run this model. Check device support or try a smaller model."
             } finally {
-                _choice.value = ModelChoiceState(couponModels.installed, error = failure)
+                _choice.value = ModelChoiceState(couponModels.installed, error = failure, cancelled = wasCancelled)
             }
         }
     }
@@ -112,7 +170,26 @@ class ModelImportViewModel @Inject constructor(
         checkInstalledModel()
     }
 
+    private fun setupBusy() = installJob?.isActive == true || uiState.value.isImporting ||
+        uiState.value.gemmaRuntimeCheckRunning
+
     fun checkInstalledModel() {
+        try {
+            refreshGemma()
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            _uiState.update {
+                it.copy(
+                    gemmaRuntimeState = GemmaVisionRuntimeState.FAILED,
+                    gemmaControlState = GemmaVisionControlState.UNAVAILABLE,
+                    importError = "Could not read model settings."
+                )
+            }
+        }
+    }
+
+    private fun refreshGemma() {
         val gemmaInstalled = modelImportManager.isGemmaVisionInstalled()
         val gemmaInfo = if (gemmaInstalled) modelImportManager.getGemmaVisionManifest() else null
         val gemmaSizeMB = if (gemmaInstalled) modelImportManager.getGemmaVisionSizeMB() else 0
@@ -129,49 +206,56 @@ class ModelImportViewModel @Inject constructor(
         )
     }
 
-    fun importGemmaVisionModel(uri: Uri) {
+    fun importGemmaVisionModel(uri: Uri) = installGemma { progress ->
+        when (val result = modelImportManager.importGemmaVisionModel(uri) { progress(it.percent) }) {
+            is ImportResult.Success -> null
+            is ImportResult.Failed -> result.reason
+            is ImportResult.Progress -> "Incomplete model import"
+        }
+    }
+
+    fun downloadGemmaVisionModel() = installGemma { progress ->
+        when (val result = modelDownloadManager.downloadGemmaVisionModel { progress(it.progressPercent) }) {
+            is DownloadResult.Success -> null
+            is DownloadResult.Error -> result.message
+        }
+    }
+
+    // Both managers own their IO dispatch. Only the current operation may publish progress.
+    private fun installGemma(install: suspend ((Int) -> Unit) -> String?) {
+        if (setupBusy() || visionChoice.value.selection.custom) return
+        _uiState.update { it.copy(isImporting = true, importProgress = 0, importError = null) }
         viewModelScope.launch {
-            _uiState.value = _uiState.value.copy(
-                isImporting = true,
-                importProgress = 0,
-                importMessage = "Starting Gemma Vision import...",
-                importError = null
-            )
-
-            val result = modelImportManager.importGemmaVisionModel(uri) { progress ->
-                _uiState.value = _uiState.value.copy(
-                    importProgress = progress.percent,
-                    importMessage = progress.message
-                )
-            }
-
-            when (result) {
-                is ImportResult.Success -> {
+            val owner = currentCoroutineContext()[Job]!!
+            try {
+                val error = install { percent ->
+                    _uiState.update {
+                        if (owner.isActive && it.isImporting) it.copy(importProgress = percent.coerceIn(0, 100))
+                        else it
+                    }
+                }
+                currentCoroutineContext().ensureActive()
+                if (error == null) {
                     gemmaVisionRuntime.invalidateHealth()
-                    val health = gemmaVisionRuntime.currentHealth()
-                    _uiState.value = _uiState.value.copy(
-                        isImporting = false,
-                        isGemmaVisionInstalled = true,
-                        gemmaVisionInfo = result.manifest,
-                        gemmaVisionSizeMB = result.sizeMB,
-                        gemmaRuntimeState = health.state,
-                        gemmaRuntimeMessage = health.message,
-                        importProgress = 100,
-                        importMessage = "Gemma Vision import complete"
-                    )
+                    checkInstalledModel()
+                } else {
+                    _uiState.update { it.copy(importError = error) }
                 }
-                is ImportResult.Failed -> {
-                    _uiState.value = _uiState.value.copy(
-                        isImporting = false,
-                        importError = result.reason
-                    )
-                }
-                else -> {}
+            } catch (_: TimeoutCancellationException) {
+                currentCoroutineContext().ensureActive()
+                _uiState.update { it.copy(importError = "Setup timed out.") }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                _uiState.update { it.copy(importError = "Setup failed.") }
+            } finally {
+                _uiState.update { it.copy(isImporting = false, importProgress = 0) }
             }
         }
     }
 
     fun deleteGemmaVisionModel() {
+        if (setupBusy()) return
         viewModelScope.launch {
             val deleted = modelImportManager.deleteGemmaVisionModel()
             if (deleted) gemmaVisionRuntime.invalidateHealth()
@@ -180,7 +264,22 @@ class ModelImportViewModel @Inject constructor(
     }
 
     fun setGemmaVisionEnabled(enabled: Boolean) {
-        val control = gemmaVisionControl.setEnabled(enabled)
+        if (setupBusy()) return
+        if (enabled && uiState.value.gemmaRuntimeState != GemmaVisionRuntimeState.READY) return
+        val control = try {
+            gemmaVisionControl.setEnabled(enabled)
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            _uiState.update {
+                it.copy(
+                    gemmaControlState = GemmaVisionControlState.UNAVAILABLE,
+                    gemmaControlReason = GemmaVisionControlReason.SECURE_SETTING_WRITE_FAILED,
+                    importError = "Secure settings unavailable."
+                )
+            }
+            return
+        }
         _uiState.value = _uiState.value.copy(
             gemmaControlState = control.state,
             gemmaControlReason = control.reason,
@@ -191,90 +290,43 @@ class ModelImportViewModel @Inject constructor(
     }
 
     fun runGemmaVisionHealthCheck() {
-        if (!_uiState.value.isGemmaVisionInstalled || _uiState.value.gemmaRuntimeCheckRunning) return
-        viewModelScope.launch(Dispatchers.IO) {
-            withContext(Dispatchers.Main) {
-                _uiState.value = _uiState.value.copy(
-                    gemmaRuntimeCheckRunning = true,
-                    gemmaRuntimeMessage = "Testing image inference..."
-                )
-            }
-            val health = gemmaVisionRuntime.runHealthCheck()
-            if (health.state != GemmaVisionRuntimeState.READY) {
-                if (securePreferencesManager.setGemmaVisionVerifierEnabled(false) != SecureWriteResult.SUCCESS) {
-                    withContext(Dispatchers.Main) {
-                        _uiState.value = _uiState.value.copy(
-                            importError = "Could not disable Gemma verification because secure settings are unavailable."
-                        )
-                    }
-                }
-            }
-            withContext(Dispatchers.Main) {
-                val control = gemmaVisionControl.current()
-                _uiState.value = _uiState.value.copy(
-                    gemmaRuntimeCheckRunning = false,
-                    gemmaRuntimeState = health.state,
-                    gemmaRuntimeMessage = health.message,
-                    gemmaControlState = control.state,
-                    gemmaControlReason = control.reason
-                )
-            }
-        }
-    }
-
-    fun downloadGemmaVisionModel() {
-        viewModelScope.launch(Dispatchers.IO) {
+        if (setupBusy() || !uiState.value.isGemmaVisionInstalled || visionChoice.value.selection.custom) return
+        _uiState.update { it.copy(gemmaRuntimeCheckRunning = true, importError = null) }
+        viewModelScope.launch {
             try {
-                withContext(Dispatchers.Main) {
-                    _uiState.value = _uiState.value.copy(
-                        isImporting = true,
-                        importProgress = 0,
-                        importMessage = "Starting Gemma Vision download...",
-                        importError = null
+                val health = try {
+                    gemmaVisionRuntime.runHealthCheck()
+                } catch (_: TimeoutCancellationException) {
+                    currentCoroutineContext().ensureActive()
+                    GemmaVisionRuntimeHealth(GemmaVisionRuntimeState.FAILED, "Image check timed out.")
+                } catch (cancel: CancellationException) {
+                    throw cancel
+                } catch (_: Exception) {
+                    GemmaVisionRuntimeHealth(GemmaVisionRuntimeState.FAILED, "Image check failed.")
+                }
+                currentCoroutineContext().ensureActive()
+                _uiState.update {
+                    it.copy(
+                        gemmaRuntimeState = health.state,
+                        gemmaRuntimeMessage = health.message,
+                        gemmaControlState = GemmaVisionControlState.UNAVAILABLE,
+                        gemmaControlReason = GemmaVisionControlReason.HEALTH_CHECK_FAILED
                     )
                 }
-
-                val result = modelDownloadManager.downloadGemmaVisionModel { progress ->
-                    viewModelScope.launch(Dispatchers.Main) {
-                        _uiState.value = _uiState.value.copy(
-                            importProgress = progress.progressPercent.coerceAtLeast(0),
-                            importMessage = progress.statusMessage
-                        )
+                if (health.state != GemmaVisionRuntimeState.READY) {
+                    if (securePreferencesManager.setGemmaVisionVerifierEnabled(false) != SecureWriteResult.SUCCESS) {
+                        _uiState.update { it.copy(gemmaControlReason = GemmaVisionControlReason.SECURE_SETTING_WRITE_FAILED) }
                     }
+                } else {
+                    val control = gemmaVisionControl.current()
+                    _uiState.update { it.copy(gemmaControlState = control.state, gemmaControlReason = control.reason) }
                 }
-
-                when (result) {
-                    is com.example.coupontracker.llm.DownloadResult.Success -> {
-                        gemmaVisionRuntime.invalidateHealth()
-                        withContext(Dispatchers.Main) {
-                            _uiState.value = _uiState.value.copy(
-                                isImporting = false,
-                                isGemmaVisionInstalled = true,
-                                gemmaVisionInfo = modelImportManager.getGemmaVisionManifest(),
-                                gemmaVisionSizeMB = result.modelSizeMB.toInt(),
-                                importProgress = 100,
-                                importMessage = "Gemma Vision download complete"
-                            )
-                            checkInstalledModel()
-                        }
-                    }
-                    is com.example.coupontracker.llm.DownloadResult.Error -> {
-                        withContext(Dispatchers.Main) {
-                            _uiState.value = _uiState.value.copy(
-                                isImporting = false,
-                                importError = result.message
-                            )
-                        }
-                    }
-                }
-            } catch (e: Exception) {
-                android.util.Log.e("ModelImportViewModel", "Gemma Vision download failed", e)
-                withContext(Dispatchers.Main) {
-                    _uiState.value = _uiState.value.copy(
-                        isImporting = false,
-                        importError = "Gemma Vision download failed: ${e.message}"
-                    )
-                }
+            } catch (cancel: CancellationException) {
+                throw cancel
+            } catch (_: Exception) {
+                _uiState.update { it.copy(importError = "Secure settings unavailable.") }
+            } finally {
+                _uiState.update { it.copy(gemmaRuntimeCheckRunning = false) }
             }
         }
     }

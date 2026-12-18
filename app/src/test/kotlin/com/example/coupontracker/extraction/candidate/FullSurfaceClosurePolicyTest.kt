@@ -203,6 +203,52 @@ class FullSurfaceClosurePolicyTest {
         )
     }
 
+    @Test
+    fun `rough hint skips short internal divider even when legacy closure sees a rectangle as closed`() {
+        val side = 360
+        val pixels = IntArray(side * side) { 0xff101010.toInt() }
+        fill(pixels, side, 30, 30, 330, 330, 0xffeeeeee.toInt())
+        fill(pixels, side, 30, 318, 330, 330, 0xff999999.toInt())
+        val seed = PixelBounds(30, 30, 330, 318)
+        assertEquals(FullSurfaceClosure.FULL_SURFACE, FullSurfaceClosurePolicy.classify(pixels, side, side, seed))
+        val ocr = VisualSurfaceBoundaryDetector.detect(pixels, side, side, seed)
+        assertTrue(requireNotNull(ocr).bounds.bottom in 316..320)
+        assertRoughClosure(pixels, side, seed, PixelBounds(30, 30, 330, 330))
+    }
+
+    @Test
+    fun `rough hint skips disconnected gutter edge in either orientation`() {
+        val side = 360
+        val pixels = IntArray(side * side) { 0xff101010.toInt() }
+        fill(pixels, side, 30, 30, 330, 318, 0xffeeeeee.toInt())
+        fill(pixels, side, 30, 330, 330, 332, 0xff999999.toInt())
+        val seed = PixelBounds(30, 30, 330, 330)
+        assertRoughClosure(pixels, side, seed, PixelBounds(30, 30, 330, 318))
+        val rotated = IntArray(pixels.size) { pixels[(side - 1 - it % side) * side + it / side] }
+        assertRoughClosure(rotated, side, seed, PixelBounds(42, 30, 330, 330))
+    }
+
+    @Test
+    fun `rough hint accepts a connected low contrast gradient`() {
+        val side = 360
+        val pixels = IntArray(side * side) { 0xff101010.toInt() }
+        for (y in 30 until 330) {
+            fill(pixels, side, 30, y, 330, y + 1, 0xff202020.toInt() + (y / 10) * 0x010101)
+        }
+        val bounds = PixelBounds(30, 30, 330, 330)
+        assertRoughClosure(pixels, side, bounds, bounds)
+    }
+
+    private fun assertRoughClosure(pixels: IntArray, side: Int, seed: PixelBounds, expected: PixelBounds) {
+        val actual = requireNotNull(VisualSurfaceBoundaryDetector.detectWithDiagnostics(
+            pixels, side, side, seed, approximateOuterBounds = true
+        ).measurement).bounds
+        assertTrue(actual.toString(), kotlin.math.abs(actual.left - expected.left) <= 2 &&
+            kotlin.math.abs(actual.top - expected.top) <= 2 &&
+            kotlin.math.abs(actual.right - expected.right) <= 2 &&
+            kotlin.math.abs(actual.bottom - expected.bottom) <= 2)
+    }
+
     private fun dividedSurface(): PixelFixture {
         val width = 240
         val height = 240

@@ -1,5 +1,14 @@
 package com.example.coupontracker.ui.details
 
+import com.example.coupontracker.ui.theme.BrandMotion
+import com.example.coupontracker.ui.components.BrandMenuItem
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.brandClickable
+import com.example.coupontracker.ui.components.brandGutter
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.BrandStroke
+import com.example.coupontracker.ui.components.*
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -9,15 +18,8 @@ import android.net.Uri
 import android.widget.Toast
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateContentSize
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
-import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
@@ -27,17 +29,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
-import com.example.coupontracker.ui.components.CouponSourcePreview
+import androidx.compose.foundation.background
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.contentDescription
+import com.example.coupontracker.ui.theme.RedeemBand
 import com.example.coupontracker.ui.components.ImagePreviewDialog
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
@@ -56,6 +57,8 @@ import com.example.coupontracker.ui.components.DateFormatter
 import com.example.coupontracker.ui.components.ExtractionDebugPanel
 import com.example.coupontracker.ui.components.MarkCouponUsedSheet
 import com.example.coupontracker.ui.components.StatusType
+import com.example.coupontracker.ui.model.cardState
+import com.example.coupontracker.ui.model.expiryDisplayText
 import com.example.coupontracker.ui.navigation.Screen
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
@@ -67,6 +70,8 @@ import java.io.File
 import java.util.Date
 import java.util.Locale
 import kotlin.math.roundToInt
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -79,7 +84,13 @@ fun CouponDetailScreen(
     val isDebugBuild = remember {
         (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
     }
-    val coupon by viewModel.coupon.collectAsState()
+    val lookup by viewModel.lookup.collectAsState()
+    val coupon = (lookup as? ScreenRead.Loaded)?.value?.takeIf { it.id == couponId }
+    fun leave() {
+        if (!navController.popBackStack()) {
+            navController.navigate(Screen.Home.route) { launchSingleTop = true }
+        }
+    }
     val originalScreenshot by viewModel.originalScreenshot.collectAsState()
     val verificationQueueState by viewModel.verificationQueueState.collectAsState()
     val debugSnapshot by viewModel.debugSnapshot.collectAsState()
@@ -97,29 +108,38 @@ fun CouponDetailScreen(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        stringResource(R.string.coupon_details_title),
-                        style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
-                    )
+                    BoxWithConstraints {
+                        val title = stringResource(R.string.coupon_details_title)
+                        val measurer = rememberTextMeasurer()
+                        val fits = measurer.measure(title, style = BrandType.Title).size.width <= constraints.maxWidth
+                        Text(
+                            if (fits) title else stringResource(R.string.coupon_details_compact),
+                            style = if (fits) BrandType.Title else BrandType.Heading,
+                        )
+                    }
                 },
                 navigationIcon = {
                     BrandIconButton(
                         painterResource(R.drawable.ticket_wallet_back),
                         stringResource(R.string.content_back),
-                        onClick = { navController.popBackStack() },
+                        onClick = ::leave,
                     )
                 },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background),
-                actions = {
+                actions = actions@{
+                    if (coupon == null) return@actions
                     var menuExpanded by remember { mutableStateOf(false) }
-                    val shareEnabled = coupon != null
-                    val verificationRunning = coupon?.let(CleanupStatusFreshness::isFreshInProgress) == true ||
+                    val verificationRunning = CleanupStatusFreshness.isFreshInProgress(coupon) ||
                         verificationQueueState.isLiveVerificationState()
+                    CouponReminderButton(
+                        coupon = coupon,
+                        onSetReminderLeadTime = viewModel::setReminderLeadTime,
+                        onCancelReminderClick = viewModel::cancelReminder,
+                    )
                     BrandIconButton(
                         painterResource(R.drawable.ticket_wallet_details_edit),
                         stringResource(R.string.edit_coupon),
-                        onClick = { coupon?.let { navController.navigate(Screen.CouponEdit.createRoute(it.id)) } },
-                        enabled = shareEnabled,
+                        onClick = { navController.navigate(Screen.CouponEdit.createRoute(coupon.id)) },
                     )
                     Box {
                         BrandIconButton(
@@ -128,17 +148,16 @@ fun CouponDetailScreen(
                             onClick = { menuExpanded = true },
                         )
                         DropdownMenu(expanded = menuExpanded, onDismissRequest = { menuExpanded = false }) {
-                            DropdownMenuItem(
+                            BrandMenuItem(
                                 text = { Text(stringResource(R.string.content_clean_coupon)) },
-                                enabled = shareEnabled && !verificationRunning,
+                                enabled = !verificationRunning,
                                 onClick = { menuExpanded = false; viewModel.verifyCoupon() },
                             )
-                            DropdownMenuItem(
+                            BrandMenuItem(
                                 text = { Text(stringResource(R.string.content_share_coupon)) },
-                                enabled = shareEnabled,
-                                onClick = { menuExpanded = false; coupon?.let { shareCoupon(context, it) } },
+                                onClick = { menuExpanded = false; shareCoupon(context, coupon) },
                             )
-                            DropdownMenuItem(
+                            BrandMenuItem(
                                 text = { Text(stringResource(R.string.content_delete)) },
                                 onClick = {
                                     menuExpanded = false
@@ -164,8 +183,8 @@ fun CouponDetailScreen(
                         leadingPainter = painterResource(R.drawable.ticket_wallet_check),
                         modifier = Modifier.fillMaxWidth()
                             .windowInsetsPadding(WindowInsets.navigationBars)
-                            .padding(horizontal = 20.dp, vertical = 9.dp)
-                            .heightIn(min = 52.dp),
+                            .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline)
+                            .heightIn(min = BrandDimensions.PrimaryAction),
                     )
                 }
             }
@@ -178,15 +197,13 @@ fun CouponDetailScreen(
                     originalScreenshot = originalScreenshot?.takeIf {
                         it.couponId == current.id && it.savedImageUri == current.imageUri
                     },
-                    onSetReminderLeadTime = { minutes -> viewModel.setReminderLeadTime(minutes) },
-                    onCancelReminder = { viewModel.cancelReminder() },
                     onCleanCoupon = { viewModel.verifyCoupon() },
                     context = context,
                     debugSnapshot = debugSnapshot,
                     isDebugBuild = isDebugBuild,
                     verificationQueueState = verificationQueueState,
                 )
-            } ?: CircularProgressIndicator(Modifier.align(Alignment.Center))
+            } ?: DetailRecovery(lookup, { viewModel.loadCoupon(couponId) }, ::leave)
         }
     }
 
@@ -209,182 +226,92 @@ fun CouponDetailScreen(
 }
 
 @Composable
+internal fun DetailRecovery(read: ScreenRead<Coupon?>, retry: () -> Unit, back: () -> Unit) {
+    if (read is ScreenRead.Loaded) {
+        ScreenMessage("Coupon unavailable", "This coupon may have been removed.", "Go back", back)
+    } else {
+        ReadingScreen("coupon details", read == ScreenRead.Failed, retry)
+    }
+}
+
+@Composable
 private fun CouponDetailContent(
     coupon: Coupon,
     originalScreenshot: DetailViewModel.OriginalScreenshot?,
-    onSetReminderLeadTime: (Int) -> Unit,
-    onCancelReminder: () -> Unit,
     onCleanCoupon: () -> Unit,
     context: Context,
     debugSnapshot: ExtractionDebugSnapshot?,
     isDebugBuild: Boolean,
     verificationQueueState: CouponVerificationQueueState
 ) {
-    val storeTrust = remember(coupon.fieldTrustJson) {
-        FieldTrustSnapshot.trustFor(coupon.fieldTrustJson, CouponFieldKey.STORE_NAME)
+    val copyCode = { code: String ->
+        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        clipboard.setPrimaryClip(ClipData.newPlainText("Coupon code", code))
+        Toast.makeText(context, R.string.code_copied, Toast.LENGTH_SHORT).show()
     }
-    val codeTrust = remember(coupon.fieldTrustJson) {
-        FieldTrustSnapshot.trustFor(coupon.fieldTrustJson, CouponFieldKey.REDEEM_CODE)
-    }
-    val storeIsOcrGuess = storeTrust == FieldTrust.OCR_GUESS && coupon.needsAttention
-    val codeIsOcrGuess = codeTrust == FieldTrust.OCR_GUESS
-    val codeIsActionable = !coupon.redeemCode.isNullOrBlank() &&
-        !codeIsOcrGuess &&
-        coupon.cleanupStatus != Coupon.CleanupStatus.FAILED
-
-    val displayDescription = remember(coupon.description, coupon.storeName, coupon.redeemCode) {
-        DescriptionUtils.formatDisplayDescription(
-            description = coupon.description,
-            storeName = coupon.storeName,
-            redeemCode = coupon.redeemCode
-        )
-    }
-
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp)
+            .brandGutter(),
+        horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        val discountText = remember(coupon.description) {
-            coupon.getCashbackDisplayText().takeIf { it.isNotBlank() }
-        }
-        CouponOfferTicket(coupon, displayDescription, discountText, storeIsOcrGuess)
-        Spacer(Modifier.height(BrandSpacing.Medium))
-
-        val codeStateText = when {
-            coupon.codeState == Coupon.CodeState.NO_CODE_NEEDED -> stringResource(R.string.coupon_no_code_needed)
-            coupon.codeState == Coupon.CodeState.NOT_VISIBLE -> stringResource(R.string.coupon_field_not_visible)
-            else -> null
-        }
-
-        // Coupon code
-        if (!coupon.redeemCode.isNullOrEmpty() || codeStateText != null) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(13.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.surface
-                )
-            ) {
-                Column(Modifier.padding(horizontal = 13.dp, vertical = 10.dp)) {
-                    Text(
-                        text = stringResource(R.string.redeem_code),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        Spacer(Modifier.height(BrandSpacing.Sibling))
+        val saved = coupon.imageUri?.takeIf(String::isNotBlank)
+        val original = originalScreenshot?.uri?.takeIf(String::isNotBlank)
+        // Keep the detail sheet attached, including for previously used coupons.
+        VaultTicket(
+            state = CouponCardState.Default,
+            modifier = Modifier.widthIn(max = BrandDimensions.ContentMax),
+            body = {
+                if (saved == null) {
+                    CouponInformation(coupon, Modifier.padding(BrandSpacing.SurfaceInset))
+                } else {
+                    CouponSourcePreview(
+                        imageUri = original ?: saved,
+                        label = stringResource(
+                            if (original != null) R.string.coupon_original_screenshot else R.string.coupon_saved_image,
+                        ),
+                        modifier = Modifier.padding(BrandSpacing.Sibling),
+                        review = true,
+                        onShare = if (original == null) ({ shareSavedCouponImage(context, saved) }) else null,
                     )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        Text(
-                            text = coupon.redeemCode ?: codeStateText.orEmpty(),
-                            style = MaterialTheme.typography.titleLarge,
-                            modifier = Modifier.weight(1f),
-                        )
-                        if (codeIsActionable) {
-                            Button(
-                                onClick = {
-                                    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-                                    val clip = ClipData.newPlainText("Coupon code", coupon.redeemCode)
-                                    clipboard.setPrimaryClip(clip)
-                                    Toast.makeText(context, "Code copied to clipboard", Toast.LENGTH_SHORT).show()
-                                },
-                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
-                            ) {
-                                Text(stringResource(R.string.ticket_wallet_copy_code))
-                            }
-                        }
+                }
+            },
+            stub = {
+                Column(Modifier.fillMaxWidth()) {
+                    if (saved != null) {
+                        CouponInformation(coupon, Modifier.padding(BrandSpacing.SurfaceInset))
                     }
+                    CouponCode(coupon, copyCode)
                 }
-            }
-            if (codeIsOcrGuess) {
-                Spacer(modifier = Modifier.height(BrandSpacing.Tiny))
-                Text(
-                    text = "Scanned from image. Check code first.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
-
-            Spacer(modifier = Modifier.height(BrandSpacing.Medium))
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Text(
-                text = stringResource(R.string.expiry_date),
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.weight(1f),
-            )
-            Text(
-                text = coupon.expiryDate?.let { DateFormatter.formatShort(it) }
-                    ?: if (coupon.expiryState == Coupon.ExpiryState.NOT_VISIBLE) {
-                        stringResource(R.string.coupon_field_not_visible)
-                    } else stringResource(R.string.no_expiry_provided),
-                style = MaterialTheme.typography.labelLarge,
-            )
-        }
-        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-        if (isDerivedRelativeExpiry(coupon.rawOcrText)) {
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
-            Text(
-                text = "Expiry derived from relative OCR text like \"expires in N days\".",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-        }
-
-        Spacer(modifier = Modifier.height(BrandSpacing.Medium))
-
-        CouponReminderControls(
-            coupon = coupon,
-            onSetReminderLeadTime = onSetReminderLeadTime,
-            onCancelReminderClick = onCancelReminder,
+            },
         )
-
-        coupon.imageUri?.takeIf(String::isNotBlank)?.let { savedImageUri ->
-            Spacer(Modifier.height(BrandSpacing.Large))
+        if (saved != null) {
+            Spacer(Modifier.height(BrandSpacing.Sibling))
             if (originalScreenshot == null) {
-                CircularProgressIndicator(modifier = Modifier.padding(bottom = BrandSpacing.Medium))
-                return@let
-            }
-            val originalScreenshotUri = originalScreenshot.uri
-            val shareSavedImage = { shareSavedCouponImage(context, savedImageUri) }
-            if (originalScreenshotUri != null) {
-                CouponSourcePreview(
-                    imageUri = originalScreenshotUri,
-                    label = stringResource(R.string.coupon_original_screenshot)
-                )
-                var showCrop by remember(savedImageUri) { mutableStateOf(false) }
-                TextButton(onClick = { showCrop = true }) {
-                    Text(stringResource(R.string.coupon_view_crop))
+                CircularProgressIndicator()
+            } else if (original != null) {
+                val label = stringResource(R.string.coupon_view_crop)
+                var open by remember(coupon.id, saved, original) { mutableStateOf(false) }
+                BrandAction(tier = BrandButtonTier.Tertiary, onClick = { open = true }) {
+                    Icon(Icons.Default.OpenInFull, null, Modifier.size(BrandDimensions.IconAction))
+                    Spacer(Modifier.width(BrandSpacing.Inline))
+                    Text(label)
                 }
-                if (showCrop) {
+                if (open) {
                     ImagePreviewDialog(
-                        imageUri = savedImageUri,
-                        onDismiss = { showCrop = false },
-                        onShare = shareSavedImage,
-                        reviewLabel = stringResource(R.string.coupon_crop_image)
+                        imageUri = saved,
+                        onDismiss = { open = false },
+                        onShare = { shareSavedCouponImage(context, saved) },
+                        reviewLabel = stringResource(R.string.coupon_crop_image),
                     )
                 }
             } else {
-                CouponSourcePreview(
-                    imageUri = savedImageUri,
-                    label = stringResource(R.string.coupon_saved_image),
-                    onShare = shareSavedImage
-                )
-                Spacer(Modifier.height(BrandSpacing.ExtraSmall))
                 Text(
                     stringResource(R.string.coupon_original_unavailable),
-                    style = MaterialTheme.typography.bodySmall
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
         }
@@ -396,180 +323,166 @@ private fun CouponDetailContent(
             modifier = Modifier.padding(top = BrandSpacing.Large)
         )
 
-        val minimumOrderText = remember(coupon.minimumPurchase) {
-            coupon.minimumPurchase
-                ?.takeIf { it > 0.0 }
-                ?.let { amount -> "₹${amount.roundToInt()}" }
-        }
-        if (discountText != null || minimumOrderText != null) {
-            Spacer(modifier = Modifier.height(BrandSpacing.Medium))
-            CouponStructuredFieldsCard(
-                discountText = discountText,
-                minimumOrderText = minimumOrderText
-            )
-        }
-
-        // Category
-        if (!coupon.category.isNullOrEmpty()) {
-            Spacer(Modifier.height(BrandSpacing.Medium))
-            Row(
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Category,
-                    contentDescription = null
-                )
-
-                Spacer(modifier = Modifier.width(BrandSpacing.Small))
-
-                Text(
-                    text = coupon.category,
-                    style = MaterialTheme.typography.bodyLarge
-                )
-            }
-
-            Spacer(modifier = Modifier.height(BrandSpacing.Medium))
-        }
-
-        Spacer(modifier = Modifier.height(BrandSpacing.Large))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
     }
 }
 
 @Composable
-private fun CouponOfferTicket(coupon: Coupon, offer: String, discount: String?, storeIsOcrGuess: Boolean) {
-    val colors = MaterialTheme.colorScheme
-    val shape = RoundedCornerShape(18.dp)
-    Box(
-        Modifier.fillMaxWidth()
-            .clip(shape)
-            .background(Brush.linearGradient(listOf(Color(0xFF484848), Color(0xFF303030), Color(0xFF232323))))
-            .border(1.dp, Color(0xFF585858), shape),
-    ) {
-        Box(Modifier.matchParentSize()) {
-            Image(
-                painterResource(R.drawable.ticket_wallet_contour),
-                contentDescription = null,
-                modifier = Modifier.align(Alignment.TopEnd)
-                    .wrapContentSize(Alignment.TopEnd, unbounded = true)
-                    .size(350.dp, 194.dp),
-            )
-        }
-        Column(
-            modifier = Modifier.fillMaxWidth().heightIn(min = 166.dp).padding(horizontal = 18.dp, vertical = 14.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Row(
-                Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text(coupon.storeName, style = MaterialTheme.typography.titleMedium, color = Color.White)
-                    if (storeIsOcrGuess) {
-                        Text("Scanned from image", style = MaterialTheme.typography.bodySmall, color = Color(0xFFEAEAEA))
-                    }
-                }
-                coupon.expiryDate?.let { expiry ->
-                    val warning = DateFormatter.getExpiryStatus(expiry) == StatusType.WARNING
-                    Surface(
-                        shape = CircleShape,
-                        color = if (warning) Color(0xFFFBEBD6) else colors.surfaceVariant,
-                        contentColor = if (warning) Color(0xFF6B4216) else colors.onSurface,
-                    ) {
-                        Text(
-                            text = DateFormatter.getExpiryText(expiry),
-                            style = MaterialTheme.typography.labelSmall,
-                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
-                        )
-                    }
-                }
-            }
-            Text(
-                discount ?: offer,
-                style = if (discount != null) {
-                    BrandTypography.DisplayHero.copy(fontSize = 42.sp, lineHeight = 51.sp, letterSpacing = 0.sp)
-                } else {
-                    BrandTypography.TitleLarge
-                },
-                color = Color.White,
-            )
-            if (discount != null && !discount.equals(offer, ignoreCase = true)) {
-                Text(offer, style = MaterialTheme.typography.bodyMedium, color = Color(0xFFEAEAEA))
-            }
-        }
+private fun CouponInformation(coupon: Coupon, modifier: Modifier = Modifier) {
+    val storeTrust = remember(coupon.fieldTrustJson) {
+        FieldTrustSnapshot.trustFor(coupon.fieldTrustJson, CouponFieldKey.STORE_NAME)
     }
-}
+    val storeIsOcrGuess = storeTrust == FieldTrust.OCR_GUESS && coupon.needsAttention
+    val displayDescription = remember(coupon.description, coupon.storeName, coupon.redeemCode) {
+        DescriptionUtils.formatDisplayDescription(
+            description = coupon.description,
+            storeName = coupon.storeName,
+            redeemCode = coupon.redeemCode
+        )
+    }
 
-@Composable
-private fun CouponStructuredFieldsCard(
-    discountText: String?,
-    minimumOrderText: String?,
-) {
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
-    ) {
-        Column(
-            modifier = Modifier.padding(BrandSpacing.Medium),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
-        ) {
+    Column(modifier.fillMaxWidth()) {
+        val discountText = remember(coupon.description) {
+            coupon.getCashbackDisplayText().takeIf { it.isNotBlank() }
+        }
+        CouponOfferTicket(coupon, displayDescription, discountText, storeIsOcrGuess)
+        Spacer(Modifier.height(BrandSpacing.Medium))
+
+        DetailRow(
+            label = stringResource(R.string.ticket_wallet_form_expiry),
+            value = coupon.expiryDate?.let { DateFormatter.formatShort(it) }
+                ?: if (coupon.expiryState == Coupon.ExpiryState.NOT_VISIBLE) {
+                    stringResource(R.string.coupon_field_not_visible)
+                } else stringResource(R.string.no_expiry_provided),
+        )
+        if (isDerivedRelativeExpiry(coupon.rawOcrText)) {
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
             Text(
-                text = "Extracted values",
-                style = MaterialTheme.typography.labelLarge,
+                text = "Expiry derived from relative OCR text like \"expires in N days\".",
+                style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
-            discountText?.let {
-                ReviewInfoRow(
-                    icon = Icons.Default.CurrencyRupee,
-                    label = "Discount",
-                    value = it
-                )
-            }
-            minimumOrderText?.let {
-                ReviewInfoRow(
-                    icon = Icons.Default.ShoppingCart,
-                    label = "Minimum order",
-                    value = it
-                )
-            }
+        }
+
+        coupon.minimumPurchase?.takeIf { it > 0 }?.let { minimum ->
+            DetailRow(stringResource(R.string.coupon_minimum_order), "₹${minimum.roundToInt()}")
+        }
+        coupon.category?.takeIf(String::isNotBlank)?.let { category ->
+            DetailRow(stringResource(R.string.category), category)
+        }
+        CouponUsageSummary(coupon)
+    }
+}
+
+@Composable
+private fun DetailRow(label: String, value: String) {
+    Box(
+        Modifier.fillMaxWidth().heightIn(min = BrandDimensions.CompactRow),
+        contentAlignment = Alignment.CenterStart,
+    ) {
+        BrandChipGroup {
+            Text(
+                label,
+                Modifier.widthIn(min = BrandDimensions.DetailActionWidth),
+                style = BrandType.Support,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(value, style = BrandType.Action)
         }
     }
 }
 
 @Composable
-private fun ReviewInfoRow(
-    icon: ImageVector,
-    label: String,
-    value: String,
+internal fun CouponOfferTicket(
+    coupon: Coupon,
+    offer: String,
+    discount: String?,
+    storeIsOcrGuess: Boolean,
+    now: Date = Date(),
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = null,
-            modifier = Modifier.size(18.dp),
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.width(104.dp)
-        )
-        Text(
-            text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            modifier = Modifier.weight(1f)
-        )
+    val colors = MaterialTheme.colorScheme
+    val state = coupon.cardState(now)
+    val warning = state == CouponCardState.Default &&
+        DateFormatter.getExpiryStatus(coupon.expiryDate, now) == StatusType.WARNING
+    val badge = when {
+        state == CouponCardState.Redeemed -> stringResource(R.string.ticket_wallet_vault_used)
+        state == CouponCardState.Expired -> stringResource(R.string.ticket_wallet_vault_expired)
+        coupon.expiryDate != null -> coupon.expiryDisplayText(now)
+        else -> null
+    }
+    Column(Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
+        BrandChipGroup {
+            Text(coupon.storeName, style = BrandType.Heading, color = colors.onSurface)
+            badge?.let {
+                Surface(
+                    shape = BrandShapes.PillShape,
+                    color = colors.surfaceVariant,
+                    contentColor = if (warning) BrandColors.Warning else colors.onSurface,
+                ) {
+                    Text(
+                        it, style = BrandType.Label,
+                        modifier = Modifier.padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related),
+                    )
+                }
+            }
+        }
+        if (storeIsOcrGuess) {
+            Text("Scanned from image", style = MaterialTheme.typography.bodySmall, color = colors.onSurfaceVariant)
+        }
+        Text(discount ?: offer, style = BrandType.Offer, color = colors.onSurface)
+        if (discount != null && !discount.equals(offer, ignoreCase = true)) {
+            Text(offer, style = BrandType.Support, color = colors.onSurfaceVariant)
+        }
     }
 }
 
 @Composable
-private fun CouponReminderControls(
+internal fun CouponCode(coupon: Coupon, onCopy: (String) -> Unit) {
+    val code = coupon.redeemCode?.takeIf { it.isNotBlank() }
+    val display = code ?: when (coupon.codeState) {
+        Coupon.CodeState.NO_CODE_NEEDED -> stringResource(R.string.coupon_no_code_needed)
+        Coupon.CodeState.NOT_VISIBLE -> stringResource(R.string.coupon_field_not_visible)
+        else -> stringResource(R.string.coupon_no_code_saved)
+    }
+    val codeIsOcrGuess = remember(coupon.fieldTrustJson) {
+        FieldTrustSnapshot.trustFor(coupon.fieldTrustJson, CouponFieldKey.REDEEM_CODE) == FieldTrust.OCR_GUESS
+    }
+    val label = stringResource(R.string.ticket_wallet_form_code)
+    Row(
+        Modifier.fillMaxWidth().background(RedeemBand.Surface)
+            .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline)
+            .heightIn(min = BrandDimensions.TouchTarget),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
+            Text(
+                display,
+                modifier = Modifier.semantics { contentDescription = "$label, $display" },
+                style = if (code != null) BrandType.Title else BrandType.Support,
+                color = RedeemBand.Ink,
+            )
+            if (code != null && codeIsOcrGuess) {
+                Text(
+                    "Scanned from image. Check code first.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = RedeemBand.Ink,
+                )
+            }
+        }
+        if (code != null && !codeIsOcrGuess && coupon.cleanupStatus != Coupon.CleanupStatus.FAILED) {
+            BrandIconButton(
+                Icons.Default.ContentCopy,
+                stringResource(R.string.ticket_wallet_copy_code),
+                onClick = { onCopy(code) },
+                ink = RedeemBand.Ink,
+            )
+        }
+    }
+}
+
+@Composable
+private fun CouponReminderButton(
     coupon: Coupon,
     onSetReminderLeadTime: (Int) -> Unit,
     onCancelReminderClick: () -> Unit,
@@ -579,21 +492,20 @@ private fun CouponReminderControls(
         expiry.after(Date()) || coupon.reminderLeadTimeMinutes != null
     } == true
 
-    Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        Text(
-            text = stringResource(R.string.coupon_reminder),
-            style = MaterialTheme.typography.bodyMedium,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.weight(1f),
+    val label = when {
+        coupon.reminderDate != null -> stringResource(
+            R.string.coupon_manage_reminder_date, DateFormatter.formatShort(coupon.reminderDate),
         )
-        TextButton(onClick = { showReminder = true }, enabled = canOpenReminder) {
-            Text(coupon.reminderDate?.let(DateFormatter::formatShort) ?: stringResource(R.string.ticket_wallet_set_reminder))
-        }
+        coupon.reminderLeadTimeMinutes != null -> stringResource(R.string.coupon_manage_reminder)
+        else -> stringResource(R.string.ticket_wallet_set_reminder)
     }
+    BrandIconButton(
+        if (coupon.reminderLeadTimeMinutes != null || coupon.reminderDate != null) Icons.Default.AlarmOn
+        else Icons.Default.Alarm,
+        label,
+        enabled = canOpenReminder,
+        onClick = { showReminder = true },
+    )
     if (showReminder && canOpenReminder) {
         CouponExpiryReminderSheet(
             coupon = coupon,
@@ -612,7 +524,10 @@ private fun CouponReminderControls(
             },
         )
     }
-    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+}
+
+@Composable
+private fun CouponUsageSummary(coupon: Coupon) {
     val limit = coupon.usageLimit?.takeIf { it > 0 }
     if (coupon.usageCount != 0 || limit != null) {
         val usageSummary = buildList {
@@ -651,24 +566,21 @@ private fun CleanupStatusCard(
 
     Surface(
         modifier = modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
+        shape = BrandShapes.CardShape,
         color = MaterialTheme.colorScheme.surface,
-        border = androidx.compose.foundation.BorderStroke(
-            width = 1.dp,
-            color = MaterialTheme.colorScheme.outlineVariant
-        )
+        border = decorativeCardBorder()
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BrandSpacing.Medium),
+                .padding(BrandSpacing.SurfaceInset),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Medium)
         ) {
             if (isRunning) {
                 CircularProgressIndicator(
-                    modifier = Modifier.size(20.dp),
-                    strokeWidth = 2.dp
+                    modifier = Modifier.size(BrandDimensions.IconToolbar),
+                    strokeWidth = BrandStroke.Selected
                 )
             } else {
                 Icon(
@@ -726,7 +638,7 @@ private fun CleanupStatusCard(
                         else -> stringResource(R.string.coupon_cleaning_default_title)
                     },
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold
+                    fontWeight = BrandType.Emphasis
                 )
                 Text(
                     text = liveQueueState?.bodyText() ?: when (coupon.cleanupStatus) {
@@ -756,7 +668,7 @@ private fun CleanupStatusCard(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 if (isRunning) {
-                    Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                     LinearProgressIndicator(
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -825,7 +737,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
     val statusColor = when (insights.status) {
         QualityStatus.EXCELLENT -> MaterialTheme.colorScheme.primary
         QualityStatus.GOOD -> MaterialTheme.colorScheme.tertiary
-        QualityStatus.REVIEW -> Color(0xFFFFA000)
+        QualityStatus.REVIEW -> BrandColors.Warning
         QualityStatus.POOR -> MaterialTheme.colorScheme.error
     }
     val statusIcon = insights.status.icon
@@ -833,11 +745,11 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
     val progress = (score / 100f).coerceIn(0f, 1f)
     var expanded by rememberSaveable { mutableStateOf(false) }
 
-    Card(
+    BrandCard(
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(),
-        shape = RoundedCornerShape(12.dp),
+            .animateContentSize(BrandMotion.ContentSize),
+        shape = BrandShapes.CardShape,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
@@ -846,7 +758,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clickable { expanded = !expanded }
+                    .brandClickable(inPanel = true) { expanded = !expanded }
                     .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.Small),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -854,9 +766,9 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                     Text(
                         text = "Quality score",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = BrandType.Emphasis
                     )
-                    Spacer(modifier = Modifier.height(BrandSpacing.Tiny))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Related))
                     Text(
                         text = if (expanded) {
                             "Hide quality score details"
@@ -870,31 +782,31 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
+                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
                 ) {
                     Surface(
-                        shape = RoundedCornerShape(16.dp),
-                        color = statusColor.copy(alpha = 0.16f)
+                        shape = BrandShapes.PillShape,
+                        color = MaterialTheme.colorScheme.surface
                     ) {
                         Row(
                             modifier = Modifier
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(horizontal = BrandSpacing.Sibling, vertical = BrandSpacing.Inline),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(
                                 imageVector = statusIcon,
                                 contentDescription = null,
                                 tint = statusColor,
-                                modifier = Modifier.size(18.dp)
+                                modifier = Modifier.size(BrandDimensions.IconAction)
                             )
 
-                            Spacer(modifier = Modifier.width(BrandSpacing.Tiny))
+                            Spacer(modifier = Modifier.width(BrandSpacing.Related))
 
                             Text(
                                 text = insights.status.label,
                                 style = MaterialTheme.typography.labelLarge,
                                 color = statusColor,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = BrandType.Emphasis
                             )
                         }
                     }
@@ -907,16 +819,16 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                 }
             }
 
-            AnimatedVisibility(visible = expanded) {
+            AnimatedVisibility(visible = expanded, enter = BrandMotion.Expand, exit = BrandMotion.Collapse) {
                 Column(
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = 0.15f))
+                    Divider(color = MaterialTheme.colorScheme.outline.copy(alpha = BrandOpacity.Subtle))
 
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(BrandSpacing.Medium)
+                            .padding(BrandSpacing.SurfaceInset)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -926,7 +838,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                             Text(
                                 text = score.toString(),
                                 style = MaterialTheme.typography.headlineLarge,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = BrandType.Emphasis,
                                 color = statusColor
                             )
 
@@ -935,13 +847,13 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                     progress = progress,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(8.dp)),
+                                        .height(BrandDimensions.ProgressHeight)
+                                        .clip(BrandShapes.PillShape),
                                     color = statusColor,
-                                    trackColor = statusColor.copy(alpha = 0.16f)
+                                    trackColor = statusColor.copy(alpha = BrandOpacity.Track)
                                 )
 
-                                Spacer(modifier = Modifier.height(BrandSpacing.Tiny))
+                                Spacer(modifier = Modifier.height(BrandSpacing.Related))
 
                                 Text(
                                     text = insights.scoreLabel,
@@ -949,7 +861,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                                 insights.secondaryLabel?.let { secondary ->
-                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Spacer(modifier = Modifier.height(BrandSpacing.Related))
                                     Text(
                                         text = secondary,
                                         style = MaterialTheme.typography.bodySmall,
@@ -959,12 +871,12 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
                         if (!insights.telemetryAvailable) {
                             Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.35f)
+                                shape = BrandShapes.CardShape,
+                                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = BrandOpacity.MetricBackground)
                             ) {
                                 Text(
                                     text = "Telemetry hasn't been reported yet. Showing an estimated score based on the captured fields.",
@@ -974,7 +886,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                 )
                             }
 
-                            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                         }
 
                         Text(
@@ -995,33 +907,33 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(vertical = 6.dp),
+                                    .padding(vertical = BrandSpacing.Inline),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Surface(
-                                    shape = CircleShape,
+                                    shape = BrandShapes.PillShape,
                                     color = if (metric.isAchieved) {
-                                        metricColor.copy(alpha = 0.15f)
+                                        metricColor.copy(alpha = BrandOpacity.Subtle)
                                     } else {
                                         MaterialTheme.colorScheme.surface
                                     },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.size(BrandDimensions.IconLarge)
                                 ) {
                                     Icon(
                                         imageVector = metric.icon,
                                         contentDescription = null,
                                         tint = metricColor,
-                                        modifier = Modifier.padding(8.dp)
+                                        modifier = Modifier.padding(BrandSpacing.Inline)
                                     )
                                 }
 
-                                Spacer(modifier = Modifier.width(BrandSpacing.Small))
+                                Spacer(modifier = Modifier.width(BrandSpacing.Sibling))
 
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
                                         text = metric.label,
                                         style = MaterialTheme.typography.bodyMedium,
-                                        fontWeight = if (metric.isAchieved) FontWeight.SemiBold else FontWeight.Normal
+                                        fontWeight = if (metric.isAchieved) BrandType.Emphasis else BrandType.Regular
                                     )
                                     Text(
                                         text = metric.description,
@@ -1034,7 +946,7 @@ private fun ExtractionQualityCard(coupon: com.example.coupontracker.data.model.C
                                     text = "${metric.earnedPoints}/${metric.maxPoints}",
                                     style = MaterialTheme.typography.labelMedium,
                                     color = metricColor,
-                                    fontWeight = if (metric.isAchieved) FontWeight.SemiBold else FontWeight.Normal
+                                    fontWeight = if (metric.isAchieved) BrandType.Emphasis else BrandType.Regular
                                 )
                             }
                         }

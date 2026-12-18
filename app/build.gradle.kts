@@ -57,7 +57,7 @@ val resolvedNativeCmakeArguments = nativeCmakeArguments
 val llmBackend = when {
     nativeCmakeArguments.contains("-DUSE_LLAMACPP_RUNTIME=ON") -> "llama.cpp"
     nativeCmakeArguments.contains("-DUSE_MLC_RUNTIME=ON") -> "MLC"
-    else -> "llama.cpp"
+    else -> "MLC"
 }
 
 plugins {
@@ -70,6 +70,7 @@ plugins {
 }
 
 android {
+    ndkVersion = "27.0.12077973"
     namespace = "com.example.coupontracker"
     compileSdk = 36
 
@@ -109,20 +110,12 @@ android {
             abiFilters += supportedAbis
         }
 
-        // CMake configuration for llama.cpp vision
+        // Only explicit legacy GGUF builds use the ARM64-only llama.cpp binaries.
         externalNativeBuild {
             cmake {
                 cppFlags += listOf("-std=c++17", "-frtti", "-fexceptions")
-                arguments += listOf(
-                    "-DANDROID_STL=c++_shared",
-                    "-DANDROID_PLATFORM=android-26"
-                    // NOTE: Uses llama_vision_jni.cpp for real vision inference
-                    // Works in simplified mode without llama.cpp (for development)
-                    // Add libllama.so to app/src/main/jniLibs/ for full inference
-                )
-                if (resolvedNativeCmakeArguments.isEmpty()) {
-                    arguments += "-DUSE_LLAMACPP_RUNTIME=ON"
-                }
+                arguments += listOf("-DANDROID_STL=c++_shared", "-DANDROID_SUPPORT_FLEXIBLE_PAGE_SIZES=ON")
+                if (llmBackend == "MLC") arguments += "-DUSE_MLC_RUNTIME=ON"
                 arguments += resolvedNativeCmakeArguments
             }
         }
@@ -241,7 +234,7 @@ android {
 
     sourceSets {
         getByName("main") {
-            jniLibs.setSrcDirs(listOf("libs/mlc_llm/lib", "src/main/jniLibs"))
+            jniLibs.setSrcDirs(if (llmBackend == "llama.cpp") listOf("src/main/jniLibs") else listOf("libs/mlc_llm/lib"))
         }
         getByName("test") {
             java.srcDir("tests")
@@ -348,6 +341,21 @@ if (releaseTasksRequested && android.signingConfigs.findByName("release") == nul
     )
 }
 
+// Retain the Maven Java API and resources, replacing only its pre-flexible-page JNI files.
+val tessOriginal = configurations.create("tessOriginal") { isTransitive = false }
+val tessAligned = layout.buildDirectory.file("nativeOcr/tess-two.aar")
+val rebuildOcr by tasks.registering(Exec::class) {
+    val script = rootProject.file("scripts/build_indus_tess.py")
+    inputs.file(script)
+    inputs.files(tessOriginal)
+    inputs.property("ndk", android.ndkVersion)
+    outputs.file(tessAligned)
+    doFirst {
+        commandLine("python3", script, android.sdkDirectory.resolve("ndk/${android.ndkVersion}"),
+            tessOriginal.singleFile, tessAligned.get().asFile)
+    }
+}
+
 dependencies {
     // Core Android
     implementation("androidx.core:core-ktx:1.12.0")
@@ -379,21 +387,29 @@ dependencies {
     kapt("com.github.bumptech.glide:compiler:4.16.0")
 
     // CameraX
-    implementation("androidx.camera:camera-camera2:1.3.1")
-    implementation("androidx.camera:camera-lifecycle:1.3.1")
-    implementation("androidx.camera:camera-view:1.3.1")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
 
     // OCR Libraries - Fully offline Tesseract OCR
-    implementation("com.rmtheis:tess-two:9.1.0")
+    add(tessOriginal.name, "com.rmtheis:tess-two:9.1.0")
+    implementation(files(tessAligned).builtBy(rebuildOcr))
     
     // ML Kit Text Recognition (offline, more reliable than Tesseract)
-    implementation("com.google.mlkit:text-recognition:16.0.0")
+    implementation("com.google.mlkit:text-recognition:16.0.1")
     
     // Kotlin coroutines support for Google Play Services tasks
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.7.3")
     
     // Keep barcode scanning if needed (uses bundled model)
-    implementation("com.google.mlkit:barcode-scanning:17.2.0")
+    implementation("com.google.mlkit:barcode-scanning:17.3.0")
+    // LiteRT-LM ships Java 21 classes. Keep it off the Java 17 compiler classpath.
+    runtimeOnly("com.google.ai.edge.litertlm:litertlm-android:0.18.1") {
+        // Otherwise Android aligns the app's Kotlin compiler classpath to Kotlin 2.4.
+        exclude(group = "org.jetbrains.kotlin")
+        exclude(group = "org.jetbrains.kotlinx")
+    }
+    runtimeOnly(kotlin("reflect"))
     implementation("com.google.mediapipe:tasks-genai:0.10.27")
     implementation("com.google.mediapipe:tasks-core:0.10.14")
 
@@ -472,8 +488,11 @@ dependencies {
     // implementation("com.rmtheis:tess-two:9.1.0")
 
     // TensorFlow Lite for model inference
-    implementation("org.tensorflow:tensorflow-lite:2.12.0")
-    implementation("org.tensorflow:tensorflow-lite-support:0.4.4")
+    implementation("com.google.ai.edge.litert:litert:1.4.1")
+    implementation("org.tensorflow:tensorflow-lite-support:0.4.4") {
+        exclude(group = "org.tensorflow", module = "tensorflow-lite")
+        exclude(group = "org.tensorflow", module = "tensorflow-lite-api")
+    }
     implementation("org.tensorflow:tensorflow-lite-metadata:0.4.4")
     // GPU support is optional, only include if needed
     // implementation("org.tensorflow:tensorflow-lite-gpu:2.12.0")
@@ -487,10 +506,10 @@ dependencies {
     implementation("com.squareup.okhttp3:logging-interceptor:4.12.0")
 
     // Enhanced CameraX for scanning
-    implementation("androidx.camera:camera-core:1.3.1")
-    implementation("androidx.camera:camera-camera2:1.3.1")
-    implementation("androidx.camera:camera-lifecycle:1.3.1")
-    implementation("androidx.camera:camera-view:1.3.1")
+    implementation("androidx.camera:camera-core:1.4.2")
+    implementation("androidx.camera:camera-camera2:1.4.2")
+    implementation("androidx.camera:camera-lifecycle:1.4.2")
+    implementation("androidx.camera:camera-view:1.4.2")
 }
 
 tasks.register("testClasses") {

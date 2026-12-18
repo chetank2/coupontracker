@@ -52,6 +52,20 @@ interface CouponIntakeDao {
     @Update suspend fun updateItem(item: CouponIntakeItem)
     @Query("SELECT * FROM coupon_intake_batches WHERE batchId = :batchId") suspend fun getBatch(batchId: String): CouponIntakeBatch?
     @Query("SELECT * FROM coupon_intake_items WHERE batchId = :batchId ORDER BY ordinal") suspend fun getItems(batchId: String): List<CouponIntakeItem>
+
+    @Query("SELECT * FROM coupon_intake_items WHERE sessionId=:id ORDER BY batchId, itemId")
+    suspend fun linkedItems(id: String): List<CouponIntakeItem>
+
+    @Query("DELETE FROM coupon_intake_items WHERE sessionId=:id AND status='SUBMITTED'")
+    suspend fun deleteSubmittedLinks(id: String): Int
+
+    // Keep original counts on surviving batches. A sibling must not gain single-image admission.
+    @Query("""
+        DELETE FROM coupon_intake_batches WHERE batchId=:batchId
+        AND NOT EXISTS (SELECT 1 FROM coupon_intake_items WHERE batchId=:batchId)
+    """)
+    suspend fun deleteEmptyBatch(batchId: String): Int
+
     @Query("UPDATE coupon_intake_batches SET status='CLAIMED', claimToken=:token, claimedAt=:now, claimExpiresAt=:expiresAt, attempt=attempt+1 WHERE batchId=:batchId AND (status='READY' OR (status='PARTIAL_FAILURE' AND EXISTS (SELECT 1 FROM coupon_intake_items i WHERE i.batchId=:batchId AND i.status='READY')) OR (status='CLAIMED' AND claimExpiresAt <= :now))")
     suspend fun claimCas(batchId: String, token: String, now: Long, expiresAt: Long): Int
     @Query("UPDATE coupon_intake_batches SET claimToken=:token, claimedAt=:now, claimExpiresAt=:expiresAt, attempt=attempt+1 WHERE batchId=:batchId AND status='STAGING' AND (claimToken IS NULL OR claimExpiresAt <= :now)")

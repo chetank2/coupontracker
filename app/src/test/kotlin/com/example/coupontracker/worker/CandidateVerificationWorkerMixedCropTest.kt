@@ -39,6 +39,11 @@ import com.example.coupontracker.extraction.rules.CouponInfo
 import com.example.coupontracker.ocr.BoxedOcrResult
 import com.example.coupontracker.ocr.OcrEngine
 import com.example.coupontracker.llm.gemma.GemmaVisionBlockReason
+import com.example.coupontracker.llm.gemma.GemmaVisionControl
+import com.example.coupontracker.llm.gemma.GemmaVisionGateDecision
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntime
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeHealth
+import com.example.coupontracker.llm.gemma.GemmaVisionRuntimeState
 import com.example.coupontracker.ocr.OcrTextSpan
 import com.example.coupontracker.ui.intake.IntakePresentation
 import com.example.coupontracker.ui.intake.IntakePresentationAdapter
@@ -47,8 +52,10 @@ import io.mockk.coVerify
 import io.mockk.every
 import io.mockk.mockk
 import io.mockk.slot
+import io.mockk.verify
 import java.io.File
 import java.io.FileOutputStream
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertEquals
@@ -61,18 +68,40 @@ import org.robolectric.RobolectricTestRunner
 
 @RunWith(RobolectricTestRunner::class)
 class CandidateVerificationWorkerMixedCropTest {
-    @Test fun onlyCurrentReviewOnlyGalleryGridCanDefer() {
+    @Test fun reviewHintOnlyWithKnownSeparatedActiveCrops() {
+        val target = CouponProcessingCandidate("s", "a", "PENDING", regionType = "CARD",
+            completeness = "COMPLETE", boundaryValidated = true, ownershipAmbiguous = false,
+            cropPixelLeft = 20, cropPixelTop = 200, cropPixelRight = 280, cropPixelBottom = 520)
+        val peer = target.copy(candidateId = "b", cropPixelTop = 10, cropPixelBottom = 189)
+        fun isolated(other: CouponProcessingCandidate) =
+            com.example.coupontracker.extraction.candidate.ReviewIdentityEvidence.separated(target, listOf(target, other))
+        org.junit.Assert.assertTrue(isolated(peer))
+        org.junit.Assert.assertFalse(isolated(peer.copy(cropPixelBottom = 200)))
+        org.junit.Assert.assertFalse(isolated(peer.copy(cropPixelBottom = 202)))
+        org.junit.Assert.assertFalse(isolated(peer.copy(layoutRevision = 1)))
+        org.junit.Assert.assertFalse(isolated(peer.copy(cropPixelBottom = null)))
+    }
+
+
+    @Test fun onlyCurrentReviewOnlyGalleryGridCanDefer() = runTest {
+        val sessions = io.mockk.mockk<com.example.coupontracker.data.local.CouponProcessingSessionDao>()
         val review = CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name
         val session = CouponProcessingSession(
             sessionId = "s", status = "EXTRACTING", sourceType = "GALLERY",
             configuredMode = review, effectiveMode = review, rolloutMode = review
         )
-        assertTrue(session.allowsReviewGrid())
+        assertTrue(session.allowsReviewGrid(sessions))
+        val retry = session.copy(layoutRevision = 1, sourceUri = "file:///source",
+            normalizedSourceUri = "file:///source", sourceContentHash = "hash")
+        io.mockk.coEvery { sessions.hasUnownedGridBeforeRetry("s", 1, "file:///source", "hash") } returnsMany
+            listOf(false, true)
+        assertTrue(!retry.allowsReviewGrid(sessions))
+        assertTrue(retry.allowsReviewGrid(sessions))
         listOf(
             session.copy(sourceType = "SCANNER"), session.copy(layoutRevision = 1),
             session.copy(persistedCouponCount = 1), session.copy(rolloutMode = "SHADOW"),
             session.copy(configuredMode = "OFF"), session.copy(effectiveMode = "AUTHORITATIVE_SINGLE")
-        ).forEach { assertTrue(!it.allowsReviewGrid()) }
+        ).forEach { assertTrue(!it.allowsReviewGrid(sessions)) }
         val cells = List(4) { index ->
             val x = index % 2 * 100
             val y = index / 2 * 100
@@ -174,7 +203,8 @@ class CandidateVerificationWorkerMixedCropTest {
                 commit,
                 coordinator,
                 database.couponProcessingStageEventDao(),
-                mockk(relaxed = true)
+                mockk(relaxed = true),
+                mockk()
             )
 
             assertTrue(worker.doWork() is androidx.work.ListenableWorker.Result.Success)
@@ -268,7 +298,7 @@ class CandidateVerificationWorkerMixedCropTest {
                     timestampSource = any(),
                     timestampConfidence = any(),
                     spanIdPrefix = any(),
-                    onVisualInferenceAdmitted = any()
+                    beforeVisualVerification = any(), onVisualInferenceAdmitted = any()
                 )
             } throws IllegalStateException("forced analysis failure")
             val worker = CandidateVerificationWorker(
@@ -289,7 +319,8 @@ class CandidateVerificationWorkerMixedCropTest {
                 mockk(relaxed = true),
                 coordinator,
                 database.couponProcessingStageEventDao(),
-                mockk(relaxed = true)
+                mockk(relaxed = true),
+                mockk()
             )
 
             assertTrue(worker.doWork() is androidx.work.ListenableWorker.Result.Success)
@@ -325,8 +356,26 @@ class CandidateVerificationWorkerMixedCropTest {
         }
     }
 
-    @Test
-    fun `final retryable visual failure settles authoritative review with zero Coupon writes`() = runTest {
+    @Test fun `final retryable visual failure settles authoritative review with zero Coupon writes`() =
+        checkVisualSettlement(VerificationCase.EXHAUSTED)
+
+    @Test fun `retryable visual failure retains the pending sequence`() =
+        checkVisualSettlement(VerificationCase.VISUAL_RETRY)
+
+    @Test fun `invalid crop evidence retries without refreshing the sequence`() =
+        checkVisualSettlement(VerificationCase.EMPTY_OCR)
+
+    @Test fun `cancelled verification does not finalize or refresh`() =
+        checkVisualSettlement(VerificationCase.CANCELLED)
+
+    @Test fun `lost ownership prevents verification settlement and refresh`() =
+        checkVisualSettlement(VerificationCase.LOST)
+
+    private enum class VerificationCase { EXHAUSTED, VISUAL_RETRY, EMPTY_OCR, CANCELLED, LOST }
+
+    private fun checkVisualSettlement(case: VerificationCase) = runTest {
+        val priorAttempts = if (case == VerificationCase.EXHAUSTED) 2 else 0
+        val emptyOcr = case == VerificationCase.EMPTY_OCR
         val context = ApplicationProvider.getApplicationContext<Context>()
         val database = Room.inMemoryDatabaseBuilder(context, CouponDatabase::class.java)
             .allowMainThreadQueries().build()
@@ -373,7 +422,7 @@ class CandidateVerificationWorkerMixedCropTest {
             )
             val analysis = CandidateCropReadyAnalysis(
                 spans = spans,
-                cropOcr = spans.joinToString("\n") { it.text },
+                cropOcr = if (emptyOcr) "" else spans.joinToString("\n") { it.text },
                 boundaryDecision = CandidateCropBoundaryDecision.Clean("bundle"),
                 info = CouponInfo(storeName = "Example Store", description = "Save 20 percent"),
                 noCodeGrounded = false,
@@ -391,19 +440,6 @@ class CandidateVerificationWorkerMixedCropTest {
                     disposition = CandidateVisualDisposition.RETRYABLE_FAILURE
                 )
             )
-            val extraction = mockk<CandidateCropExtractionService>(relaxed = true)
-            coEvery {
-                extraction.analyze(
-                    bitmap = any(),
-                    baseDate = any(),
-                    boundaryValidated = any(),
-                    ownershipAmbiguous = any(),
-                    timestampSource = any(),
-                    timestampConfidence = any(),
-                    spanIdPrefix = any(),
-                    onVisualInferenceAdmitted = any()
-                )
-            } returns analysis
             val coordinator = CandidateStageLeaseCoordinator(
                 database,
                 database.couponProcessingSessionDao(),
@@ -416,7 +452,7 @@ class CandidateVerificationWorkerMixedCropTest {
                 0,
                 "CANDIDATE_VERIFICATION"
             )
-            repeat(2) { index ->
+            repeat(priorAttempts) { index ->
                 val owner = "prior-visual-$index"
                 assertTrue(coordinator.claim(scope, owner, now = index * 10L + 1L).acquired)
                 assertTrue(
@@ -437,6 +473,29 @@ class CandidateVerificationWorkerMixedCropTest {
                 .putString(CandidateVerificationWorker.KEY_CANDIDATE_ID, candidateId)
                 .putString(CandidateVerificationWorker.KEY_CROP_ARTIFACT_URI, cropUri)
                 .build()
+            val extraction = mockk<CandidateCropExtractionService>(relaxed = true)
+            coEvery {
+                extraction.analyze(
+                    bitmap = any(),
+                    baseDate = any(),
+                    boundaryValidated = any(),
+                    ownershipAmbiguous = any(),
+                    timestampSource = any(),
+                    timestampConfidence = any(),
+                    spanIdPrefix = any(),
+                    beforeVisualVerification = any(), onVisualInferenceAdmitted = any()
+                )
+            } coAnswers {
+                if (case == VerificationCase.CANCELLED) throw CancellationException("cancelled")
+                if (case == VerificationCase.LOST) {
+                    check(coordinator.settle(
+                        scope, parameters.id.toString(), CandidateStageTerminalOutcome.RETRYABLE_FAILURE,
+                        "LEASE_REVOKED"
+                    ))
+                }
+                analysis
+            }
+            val scheduler = mockk<CandidateVerificationWorkScheduler>(relaxed = true)
             val worker = CandidateVerificationWorker(
                 context,
                 parameters,
@@ -455,10 +514,41 @@ class CandidateVerificationWorkerMixedCropTest {
                 commit,
                 coordinator,
                 database.couponProcessingStageEventDao(),
-                mockk(relaxed = true)
+                scheduler,
+                mockk()
             )
 
-            assertTrue(worker.doWork() is androidx.work.ListenableWorker.Result.Success)
+            if (case == VerificationCase.CANCELLED || case == VerificationCase.LOST) {
+                if (case == VerificationCase.CANCELLED) {
+                    val failure = runCatching { worker.doWork() }.exceptionOrNull()
+                    assertTrue(failure is CancellationException)
+                } else {
+                    assertEquals(androidx.work.ListenableWorker.Result.success(), worker.doWork())
+                    assertEquals("LEASE_REVOKED", database.couponProcessingStageEventDao()
+                        .getForStage(scope.scopeKey, 0, scope.stage).single().failureCode)
+                }
+                verify(exactly = 0) { scheduler.cancelCandidateAttemptDeadline(any(), any(), any(), any()) }
+                coVerify(exactly = 0) { scheduler.refreshVerificationSequence(any(), any(), any(), any()) }
+                coVerify(exactly = 0) { commit.invoke(any(), any(), any(), any()) }
+                return@runTest
+            }
+            val result = worker.doWork()
+            verify(exactly = 1) { scheduler.cancelCandidateAttemptDeadline(sessionId, candidateId, any(), 0) }
+            if (priorAttempts == 0) {
+                assertEquals(androidx.work.ListenableWorker.Result.retry(), result)
+                assertEquals("SELECTED", database.couponProcessingCandidateDao().get(sessionId, candidateId)?.status)
+                val lease = database.couponProcessingStageLeaseDao().get(scope.scopeKey, 0, scope.stage)
+                assertEquals(CandidateStageTerminalOutcome.RETRYABLE_FAILURE.persisted, lease?.lastOutcome)
+                val reason = if (emptyOcr) "CANDIDATE_EXTRACTION_FAILED:Candidate crop OCR is empty"
+                    else "VLM_MALFORMED_RESPONSE:JSON_OBJECT_INVALID"
+                assertEquals(reason, database.couponProcessingStageEventDao()
+                    .getForStage(scope.scopeKey, 0, scope.stage).last().failureCode)
+                coVerify(exactly = 0) { scheduler.refreshVerificationSequence(any(), any(), any(), any()) }
+                coVerify(exactly = 0) { commit.invoke(any(), any(), any(), any()) }
+                return@runTest
+            }
+            assertEquals(androidx.work.ListenableWorker.Result.success(), result)
+            coVerify(exactly = 1) { scheduler.refreshVerificationSequence(sessionId, any(), 0, any()) }
             assertEquals(
                 "REVIEW_REQUIRED",
                 database.couponProcessingCandidateDao().get(sessionId, candidateId)?.status
@@ -568,7 +658,7 @@ class CandidateVerificationWorkerMixedCropTest {
                 timestampConfidence = any(),
                 spanIdPrefix = any(),
                 reviewContext = context,
-                onVisualInferenceAdmitted = any()
+                beforeVisualVerification = any(), onVisualInferenceAdmitted = any()
             )
         } returns analysis
         every {
@@ -611,7 +701,8 @@ class CandidateVerificationWorkerMixedCropTest {
             commit,
             stageLeaseCoordinator,
             mockk(relaxed = true),
-            mockk(relaxed = true)
+            mockk(relaxed = true),
+            mockk()
         ).doWork()
 
         assertTrue(result is androidx.work.ListenableWorker.Result.Success)
@@ -811,7 +902,10 @@ class CandidateVerificationWorkerMixedCropTest {
                 commit,
                 coordinator,
                 database.couponProcessingStageEventDao(),
-                mockk(relaxed = true)
+                mockk(relaxed = true),
+                CandidateFieldPreflight(mockk {
+                    coEvery { prepareSessionInference() } returns GemmaVisionGateDecision(true, true)
+                }, coordinator)
             )
 
             assertTrue(worker.doWork() is androidx.work.ListenableWorker.Result.Success)
@@ -865,6 +959,122 @@ class CandidateVerificationWorkerMixedCropTest {
             } finally {
                 database.close()
             }
+        }
+    }
+
+    @Test fun deterministicGridLeavesColdRuntimeUntouched() = verifyGrid(emptySet())
+
+    @Test fun laterGridCropsNeedingVisualEvidenceShareOneColdProbe() = verifyGrid(setOf(2, 3))
+
+    @Test fun losingCandidateLeaseDuringProbeStopsBeforeFieldInference() =
+        verifyGrid(setOf(0), expireDuringProbe = true)
+
+    private fun verifyGrid(needsCheck: Set<Int>, expireDuringProbe: Boolean = false) = runTest {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val db = Room.inMemoryDatabaseBuilder(context, CouponDatabase::class.java)
+            .allowMainThreadQueries().build()
+        val session = "demand"
+        val review = CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY.name
+        val sessions = db.couponProcessingSessionDao()
+        val candidates = db.couponProcessingCandidateDao()
+        val events = db.couponProcessingStageEventDao()
+        val leases = db.couponProcessingStageLeaseDao()
+        val coordinator = CandidateStageLeaseCoordinator(db, sessions, leases, events)
+        val requestIds = List(4) { UUID.randomUUID() }
+        val runtime = mockk<GemmaVisionRuntime>()
+        var health = GemmaVisionRuntimeHealth(GemmaVisionRuntimeState.NOT_TESTED, "cold")
+        every { runtime.currentHealth() } answers { health }
+        coEvery { runtime.ensureCurrentProcessReady() } coAnswers {
+            if (expireDuringProbe) {
+                val scope = CandidateStageScope(session, "c0", 0, "CANDIDATE_VERIFICATION")
+                check(coordinator.renewOwned(scope, requestIds.first().toString(), 1, now = 0))
+            }
+            health = GemmaVisionRuntimeHealth(GemmaVisionRuntimeState.READY, "ready")
+            health
+        }
+        val control = GemmaVisionControl(runtime, mockk { every { isGemmaVisionVerifierEnabled() } returns true })
+        val verifier = mockk<CandidateCropVisualStateVerifier>()
+        coEvery { verifier.verify(any(), any(), any()) } coAnswers {
+            check(control.gate().allowed)
+            thirdArg<suspend () -> Unit>().invoke()
+            CandidateVisualVerification.ReviewRequired("UNRESOLVED")
+        }
+        val scheduler = mockk<CandidateVerificationWorkScheduler>(relaxed = true)
+        val commit = mockk<CommitProcessingCandidateUseCase>()
+        val image = Bitmap.createBitmap(300, 210, Bitmap.Config.ARGB_8888)
+        try {
+            sessions.insert(CouponProcessingSession(
+                sessionId = session, sourceType = "GALLERY", sourceUri = "file:///source.jpg",
+                status = "EXTRACTING", totalItems = 4, lastCompletedStage = "CROPS_PERSISTED",
+                configuredMode = review, effectiveMode = review, rolloutMode = review
+            ))
+            val grid = List(4) { i ->
+                val path = File(context.cacheDir, "grid-$i.png")
+                path.outputStream().use { image.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                val x = i % 2 * 320
+                val y = i / 2 * 230
+                CouponProcessingCandidate(
+                    sessionId = session, candidateId = "c$i", status = "SELECTED",
+                    regionType = "CARD", completeness = "COMPLETE", ownershipSource = "VISUAL_SURFACE",
+                    boundaryValidated = true, ownershipAmbiguous = false, ownershipConfidence = 0.95,
+                    cropArtifactUri = Uri.fromFile(path).toString(),
+                    cropPixelLeft = x, cropPixelTop = y, cropPixelRight = x + 300, cropPixelBottom = y + 210,
+                    pixelLeft = x, pixelTop = y, pixelRight = x + 300, pixelBottom = y + 210
+                )
+            }
+            candidates.insertAll(grid)
+            grid.forEachIndexed { i, cell ->
+                val spans = listOf(
+                    OcrTextSpan("PUMA", Rect(20, 10, 140, 30), 1f),
+                    OcrTextSpan("Get 30% off", Rect(20, 45, 220, 65), 1f),
+                    OcrTextSpan("XYZ2468", Rect(20, 80, 180, 100), 1f),
+                    OcrTextSpan("Claim Now", Rect(20, 115, 180, 135), 1f)
+                ).filterIndexed { row, _ -> row != 2 || i !in needsCheck }
+                val ocr = mockk<OcrEngine>()
+                coEvery { ocr.recognizeBoxed(any()) } returns
+                    BoxedOcrResult(spans.joinToString("\n") { it.text }, spans, "PRIMARY")
+                val parameters = mockk<WorkerParameters>(relaxed = true)
+                every { parameters.id } returns requestIds[i]
+                every { parameters.inputData } returns Data.Builder()
+                    .putString(CandidateVerificationWorker.KEY_SESSION_ID, session)
+                    .putString(CandidateVerificationWorker.KEY_CANDIDATE_ID, cell.candidateId)
+                    .putString(CandidateVerificationWorker.KEY_CROP_ARTIFACT_URI, cell.cropArtifactUri)
+                    .putBoolean(CandidateVerificationWorker.KEY_ALLOW_RECOVERY, i > 0)
+                    .build()
+                val worker = CandidateVerificationWorker(
+                    context, parameters, sessions, candidates, db.couponCandidateFieldEvidenceDao(),
+                    db.couponCandidateOcrSpanDao(), db.couponCandidateBoundaryEvidenceDao(),
+                    CandidateCropExtractionService(ocr, verifier),
+                    CandidateSessionFinalizer(db, sessions, candidates, leases), commit, coordinator,
+                    events, scheduler, CandidateFieldPreflight(control, coordinator)
+                )
+                val result = worker.doWork()
+                if (expireDuringProbe) {
+                    assertTrue(result is androidx.work.ListenableWorker.Result.Retry)
+                    coVerify(exactly = 1) { runtime.ensureCurrentProcessReady() }
+                    coVerify(exactly = 0) { verifier.verify(any(), any(), any()) }
+                    assertTrue(db.couponDao().getAllCoupons().first().isEmpty())
+                    return@runTest
+                }
+                assertTrue(result is androidx.work.ListenableWorker.Result.Success)
+                val count = needsCheck.count { it <= i }
+                coVerify(exactly = minOf(1, count)) { runtime.ensureCurrentProcessReady() }
+                coVerify(exactly = count) { verifier.verify(any(), any(), any()) }
+                val diagnostic = events.getForStage("$session:${cell.candidateId}", 0, "GEMMA_FIELD_DIAGNOSTIC").single()
+                if (i !in needsCheck) assertEquals("NOT_NEEDED", diagnostic.outcome)
+                val savedOcr = candidates.get(session, cell.candidateId)?.cropOcrText.orEmpty()
+                assertTrue(spans.all { it.text in savedOcr })
+            }
+            assertEquals(minOf(1, needsCheck.size),
+                events.getForStage(session, 0, CandidateGemmaPreflightWorker.STAGE).size)
+            assertTrue(events.getForStage(session, 0, CandidateGemmaPreflightWorker.RECOVERY_STAGE).isEmpty())
+            verify(exactly = needsCheck.size) { scheduler.refreshCandidatePreflightDeadline(any(), any(), any(), any(), 1) }
+            verify(exactly = needsCheck.size) { scheduler.refreshCandidateInferenceDeadline(any(), any(), any(), any(), 1) }
+            coVerify(exactly = 0) { commit.invoke(any(), any(), any(), any()) }
+            assertTrue(db.couponDao().getAllCoupons().first().isEmpty())
+        } finally {
+            image.recycle()
+            db.close()
         }
     }
 

@@ -33,7 +33,6 @@ import com.example.coupontracker.domain.processing.CandidateRegionType
 import com.example.coupontracker.domain.usecase.CommitProcessingCandidateUseCase
 import com.example.coupontracker.extraction.candidate.CandidateAutoSavePolicy
 import com.example.coupontracker.extraction.candidate.CandidateBundleValidationInput
-import com.example.coupontracker.extraction.candidate.CandidateFieldOwnershipPolicy
 import com.example.coupontracker.extraction.candidate.CandidateRepeatedSectionCounter
 import com.example.coupontracker.extraction.candidate.CandidateVisualEvidenceMapper
 import com.example.coupontracker.extraction.candidate.CandidateVisualVerification
@@ -114,7 +113,8 @@ class CandidateVerificationWorker @AssistedInject constructor(
     private val commitCandidate: CommitProcessingCandidateUseCase,
     private val stageLeaseCoordinator: CandidateStageLeaseCoordinator,
     private val stageEventDao: CouponProcessingStageEventDao,
-    private val verificationScheduler: CandidateVerificationWorkScheduler
+    private val verificationScheduler: CandidateVerificationWorkScheduler,
+    private val fieldPreflight: CandidateFieldPreflight
 ) : CoroutineWorker(appContext, workerParams) {
     override suspend fun doWork(): Result {
         val sessionId = inputData.getString(KEY_SESSION_ID) ?: return Result.failure()
@@ -240,8 +240,14 @@ class CandidateVerificationWorker @AssistedInject constructor(
                         applicationContext.filesDir, sessionId, candidate.layoutRevision, cropUri
                     )
                     require(file != null && file.extension == "png" && file.name.startsWith("$candidateId-"))
+                    val active = candidateDao.getForRevision(sessionId, candidate.layoutRevision)
+                        .filter { it.supersededByCandidateId == null }
                     cropExtractionService.hybrid.analyze(
-                        bitmap, candidate, session, edge, cropSpanIdPrefix, ownerId, onAdmitted
+                        bitmap, candidate, session, edge, cropSpanIdPrefix, ownerId, onAdmitted,
+                        singleCard = candidate.regionType == CandidateRegionType.CARD.name &&
+                            active.singleOrNull() == candidate,
+                        separatePeers = com.example.coupontracker.extraction.candidate.ReviewIdentityEvidence
+                            .separated(candidate, active)
                     )
                 } else {
                     cropExtractionService.analyze(
@@ -256,8 +262,29 @@ class CandidateVerificationWorker @AssistedInject constructor(
                         reviewContext = applicationContext.takeIf {
                             rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY
                         },
-                        reviewGrid = session.allowsReviewGrid() &&
+                        reviewGrid = session.allowsReviewGrid(sessionDao) &&
                             candidate.hasReviewGridPeers(candidateDao.getForRevision(sessionId, candidate.layoutRevision)),
+                        mixedReviewGrid = runCatching { JSONObject(candidate.ownershipProofJson).optBoolean("mixedReviewGrid") }.getOrDefault(false),
+                        beforeVisualVerification = {
+                            // The DAO renewal itself only checks the active owner. Never revive an expired lease.
+                            check(stageLeaseCoordinator.stillOwns(scope, ownerId))
+                            check(candidateDao.get(sessionId, candidateId) == candidate)
+                            check(
+                                stageLeaseCoordinator.renewOwned(
+                                    scope, ownerId, CandidateStageDeadlinePolicy.gemmaPreflightBudgetMs()
+                                )
+                            )
+                            verificationScheduler.refreshCandidatePreflightDeadline(
+                                sessionId, candidateId, session.pipelineVersion, candidate.layoutRevision, claim.attempt
+                            )
+                            val refusal = fieldPreflight.prepare(
+                                sessionId, candidate.layoutRevision, ownerId,
+                                allowRecovery = claim.attempt == 1 && inputData.getBoolean(KEY_ALLOW_RECOVERY, false)
+                            )
+                            check(stageLeaseCoordinator.stillOwns(scope, ownerId))
+                            check(candidateDao.get(sessionId, candidateId) == candidate)
+                            refusal
+                        },
                         onVisualInferenceAdmitted = onAdmitted
                     )
                 }
@@ -322,8 +349,9 @@ class CandidateVerificationWorker @AssistedInject constructor(
         }
 
         val preparedVisualDiagnostic = if (prepared.analysis is CandidateCropReadyAnalysis) {
-            prepared.analysis.visualVerification?.toDiagnostic()
+            val diagnostic = prepared.analysis.visualVerification?.toDiagnostic()
                 ?: VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED)
+            if (prepared.analysis.customVision) diagnostic.copy(modelIdentity = "LITERT_VISION") else diagnostic
         } else {
             VisualDiagnostic(VisualDiagnosticOutcome.NOT_NEEDED)
         }
@@ -342,6 +370,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 prepared.analysis.ocrAttempt,
                 preparedVisualDiagnostic
             )
+            var retrying = false
             val result = runCatching {
             val cropWidth = prepared.cropWidth
             val cropHeight = prepared.cropHeight
@@ -403,14 +432,12 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 is CandidateVisualVerification.ReviewRequired -> verification.state
                 null -> null
             }
-            val fieldOwnership = CandidateFieldOwnershipPolicy.evaluate(
-                spans = cropSpans,
-                anchorValues = listOfNotNull(
-                    info.storeName.takeIf { it.isNotBlank() },
-                    analysis.offerText.takeIf { it.isNotBlank() }
-                ),
-                code = analysis.code.takeIf { analysis.codeSupported },
-                expiryPresent = analysis.expirySupported
+            val fieldOwnership = analysis.recheckOwnership(
+                prepared.cropSpanIdPrefix, cropWidth, cropHeight,
+                candidate.ownershipSource == HybridCandidateAdapter.SOURCE && candidate.boundaryValidated &&
+                    !candidate.ownershipAmbiguous && candidate.layoutRevision == 0 && session.layoutRevision == 0 &&
+                    session.sourceType == com.example.coupontracker.domain.processing.SourceType.GALLERY.name &&
+                    rolloutMode == CandidatePipelineMode.AUTHORITATIVE_REVIEW_ONLY && !galleryAttempt
             )
             val cropOwnedCode = codeSupported && fieldOwnership.codeOwned
             val codeState = when {
@@ -502,6 +529,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 )
                 return@runCatching when (settlement.action) {
                     CandidateVisualFailureSettlementAction.RETRY -> {
+                        retrying = true
                         Result.retry()
                     }
                     CandidateVisualFailureSettlementAction.REVIEW -> {
@@ -569,7 +597,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 visualStateVerified = analysis.visualVerification is CandidateVisualVerification.Verified,
                 visualStateContradiction = hasVisualContradiction
             )
-            val reviewOnly = requiresCorrection || galleryAttempt && !(
+            val reviewOnly = requiresCorrection || analysis.customVision || galleryAttempt && !(
                 GalleryAutoSavePolicy.enabled && GalleryAutoSavePolicy.inScope(session) &&
                     candidate.ownershipSource == HybridCandidateAdapter.SOURCE &&
                     GalleryAutoSavePolicy.eligible(validation, peers.size == 1, analysis.completeMeasuredFields) &&
@@ -704,6 +732,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
                         candidateDao.update(latest.copy(rejectionReason = reason))
                     }
                     releaseExtractionClaim(sessionId, candidateId)
+                    retrying = true
                     Result.retry()
                 }
                 CandidateWorkerFailureAction.FAIL -> {
@@ -712,7 +741,6 @@ class CandidateVerificationWorker @AssistedInject constructor(
                 }
             }
             }
-            val retrying = result is Result.Retry
             val latestCandidate = candidateDao.get(sessionId, candidateId)
             val terminalOutcome = when {
                 retrying -> CandidateStageTerminalOutcome.RETRYABLE_FAILURE
@@ -743,7 +771,8 @@ class CandidateVerificationWorker @AssistedInject constructor(
         verificationScheduler.cancelCandidateAttemptDeadline(
             sessionId, candidateId, session.pipelineVersion, candidate.layoutRevision
         )
-        if (workResult !is Result.Retry) verificationScheduler.refreshVerificationSequence(
+        val retrying = completedOutcome == CandidateStageTerminalOutcome.RETRYABLE_FAILURE
+        if (!retrying) verificationScheduler.refreshVerificationSequence(
             sessionId,
             session.pipelineVersion,
             candidate.layoutRevision,
@@ -757,7 +786,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
             claim.attempt,
             claim.outcome,
             completedOutcome?.persisted ?: "UNKNOWN",
-            if (workResult is Result.Retry) "RETRY" else "SUCCESS"
+            if (retrying) "RETRY" else "SUCCESS"
         )
         return workResult
     }
@@ -913,6 +942,7 @@ class CandidateVerificationWorker @AssistedInject constructor(
         const val KEY_SESSION_ID = "session_id"
         const val KEY_CANDIDATE_ID = "candidate_id"
         const val KEY_CROP_ARTIFACT_URI = "crop_artifact_uri"
+        const val KEY_ALLOW_RECOVERY = "allow_field_recovery"
         private const val STAGE = "CANDIDATE_VERIFICATION"
         private val TERMINAL_CANDIDATE_STATUSES = setOf(
             "AUTO_SAVED",

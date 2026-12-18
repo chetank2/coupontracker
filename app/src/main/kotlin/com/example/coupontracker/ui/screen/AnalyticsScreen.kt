@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.components.brandGutter
+import com.example.coupontracker.ui.components.*
+import kotlinx.coroutines.flow.flow
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -14,13 +18,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material3.Button
-import androidx.compose.material3.Card
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
@@ -29,20 +29,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.AnalyticsViewModel
 import com.example.coupontracker.util.AnalyticsTracker
-import kotlinx.coroutines.launch
-import org.json.JSONArray
 import org.json.JSONObject
 
 /**
@@ -54,40 +48,33 @@ fun AnalyticsScreen(
     navController: NavController,
     viewModel: AnalyticsViewModel = hiltViewModel()
 ) {
-    val scope = rememberCoroutineScope()
-    var isLoading by remember { mutableStateOf(true) }
-    var eventCounts by remember { mutableStateOf<Map<String, Int>>(emptyMap()) }
-    var processingTimes by remember { mutableStateOf<Map<String, Long>>(emptyMap()) }
-    var recentEvents by remember { mutableStateOf<List<JSONObject>>(emptyList()) }
-    
-    // Load analytics data
-    LaunchedEffect(Unit) {
-        isLoading = true
-        eventCounts = viewModel.getEventCounts()
-        processingTimes = viewModel.getAverageProcessingTimes()
-        recentEvents = viewModel.getRecentEvents(10)
-        isLoading = false
+    var attempt by remember { mutableStateOf(0) }
+    var read by remember { mutableStateOf<ScreenRead<AnalyticsSnapshot>>(ScreenRead.Loading) }
+    LaunchedEffect(attempt) {
+        analyticsReads(viewModel::getEventCounts, viewModel::getAverageProcessingTimes) {
+            viewModel.getRecentEvents(10)
+        }.collect { read = it }
     }
-    
+
+    fun clear() {
+        if (read !is ScreenRead.Loaded) return
+        read = ScreenRead.Loading
+        if (launchAvailable(viewModel::clearAnalyticsData)) attempt++ else read = ScreenRead.Failed
+    }
+
     Scaffold(
         topBar = {
             BrandTopBar(
                 title = "Analytics",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    IconButton(
-                        onClick = {
-                            scope.launch {
-                                viewModel.clearAnalyticsData()
-                                eventCounts = emptyMap()
-                                processingTimes = emptyMap()
-                                recentEvents = emptyList()
-                            }
-                        }
+                    BrandIconAction(
+                        enabled = read is ScreenRead.Loaded,
+                        onClick = ::clear,
                     ) {
                         Icon(Icons.Default.Delete, contentDescription = "Clear Analytics")
                     }
@@ -95,22 +82,19 @@ fun AnalyticsScreen(
             )
         }
     ) { paddingValues ->
-        if (isLoading) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(paddingValues),
-                contentAlignment = Alignment.Center
-            ) {
-                CircularProgressIndicator()
+        val snapshot = (read as? ScreenRead.Loaded)?.value
+        if (snapshot == null) {
+            Box(Modifier.padding(paddingValues)) {
+                ReadingScreen("analytics", read == ScreenRead.Failed) { attempt++ }
             }
         } else {
+            val (eventCounts, processingTimes, recentEvents) = snapshot
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(paddingValues)
-                    .padding(horizontal = BrandSpacing.Medium),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Medium)
+                    .brandGutter(),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Section)
             ) {
                 item {
                     Text(
@@ -119,21 +103,21 @@ fun AnalyticsScreen(
                         modifier = Modifier.padding(top = BrandSpacing.Medium)
                     )
                     
-                    Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                     
                     // Event counts
-                    Card(
+                    BrandCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(BrandSpacing.Medium)
+                            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
                         ) {
                             Text(
                                 text = "Event Counts",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             
-                            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                             
                             if (eventCounts.isEmpty()) {
                                 Text("No events recorded yet")
@@ -142,13 +126,13 @@ fun AnalyticsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 4.dp),
+                                            .padding(vertical = BrandSpacing.Related),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(formatEventName(event))
                                         Text(
                                             text = count.toString(),
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = BrandType.Emphasis
                                         )
                                     }
                                 }
@@ -159,18 +143,18 @@ fun AnalyticsScreen(
                     Spacer(modifier = Modifier.height(BrandSpacing.Medium))
                     
                     // Processing times
-                    Card(
+                    BrandCard(
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier.padding(BrandSpacing.Medium)
+                            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
                         ) {
                             Text(
                                 text = "Average Processing Times",
                                 style = MaterialTheme.typography.titleMedium
                             )
                             
-                            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+                            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                             
                             if (processingTimes.isEmpty()) {
                                 Text("No processing time data available")
@@ -179,13 +163,13 @@ fun AnalyticsScreen(
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .padding(vertical = 4.dp),
+                                            .padding(vertical = BrandSpacing.Related),
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(formatOperationName(operation))
                                         Text(
                                             text = "${time}ms",
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = BrandType.Emphasis
                                         )
                                     }
                                 }
@@ -212,23 +196,16 @@ fun AnalyticsScreen(
                 }
                 
                 item {
-                    Spacer(modifier = Modifier.height(BrandSpacing.Large))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Section))
                     
-                    Button(
-                        onClick = {
-                            scope.launch {
-                                viewModel.clearAnalyticsData()
-                                eventCounts = emptyMap()
-                                processingTimes = emptyMap()
-                                recentEvents = emptyList()
-                            }
-                        },
+                    BrandAction(
+                        onClick = ::clear,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Text("Clear All Analytics Data")
                     }
                     
-                    Spacer(modifier = Modifier.height(BrandSpacing.ExtraLarge))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Major))
                 }
             }
         }
@@ -237,33 +214,33 @@ fun AnalyticsScreen(
 
 @Composable
 private fun EventCard(event: JSONObject) {
-    Card(
+    BrandCard(
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(BrandSpacing.Medium)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
-                    text = formatEventName(event.getString("event_type")),
+                    text = formatEventName(event.optString("event_type")),
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
                 
                 Text(
-                    text = event.getString("formatted_time"),
+                    text = event.optString("formatted_time"),
                     style = MaterialTheme.typography.bodySmall
                 )
             }
             
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Related))
             
             Divider()
             
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Related))
             
             // Display properties
             val properties = event.getJSONObject("properties")
@@ -279,9 +256,9 @@ private fun EventCard(event: JSONObject) {
                         style = MaterialTheme.typography.bodySmall
                     )
                     Text(
-                        text = properties.getString(key),
+                        text = properties.optString(key),
                         style = MaterialTheme.typography.bodySmall,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = BrandType.Medium
                     )
                 }
             }
@@ -331,4 +308,25 @@ private fun formatPropertyName(propertyName: String): String {
  */
 private fun String.capitalize(): String {
     return this.replaceFirstChar { if (it.isLowerCase()) it.titlecase() else it.toString() }
+}
+
+internal data class AnalyticsSnapshot(
+    val counts: Map<String, Int>,
+    val times: Map<String, Long>,
+    val recent: List<JSONObject>,
+)
+
+internal fun analyticsReads(
+    counts: suspend () -> Map<String, Int>,
+    times: suspend () -> Map<String, Long>,
+    recent: suspend () -> List<JSONObject>,
+) = screenReads {
+    flow {
+        val snapshot = AnalyticsSnapshot(counts(), times(), recent())
+        check(snapshot.counts.isNotEmpty() || (snapshot.recent.isEmpty() && snapshot.times.isEmpty()))
+        snapshot.recent.forEach {
+            require(it.has("event_type") && it.has("formatted_time") && it.optJSONObject("properties") != null)
+        }
+        emit(snapshot)
+    }
 }

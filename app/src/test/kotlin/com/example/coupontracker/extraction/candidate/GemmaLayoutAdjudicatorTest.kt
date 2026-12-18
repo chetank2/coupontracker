@@ -102,6 +102,13 @@ class GemmaLayoutAdjudicatorTest {
             assertTrueIdentity(verificationImage, image)
             assertEquals(512, arg<VisionRequestOptions>(3).maxImageEdge)
             assertEquals(Color.GREEN, image.getPixel(320, 256))
+            // Real surrounding pixels on each side of the measured card.
+            assertEquals(Color.BLUE, image.getPixel(200, 256))
+            assertTrue((201..207).any { image.getPixel(it, 256) == Color.MAGENTA })
+            assertEquals(Color.GREEN, image.getPixel(212, 256))
+            assertEquals(Color.BLUE, image.getPixel(440, 256))
+            assertEquals(Color.BLUE, image.getPixel(320, 36))
+            assertEquals(Color.BLUE, image.getPixel(320, 500))
             assertEquals(Color.BLUE, image.getPixel(64, 360))
             assertEquals(Color.BLACK, image.getPixel(170, 256))
             ModelExtractionResult(fixture.response, 7L, false)
@@ -118,6 +125,30 @@ class GemmaLayoutAdjudicatorTest {
     }
 
     @Test
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun `source clipping is preserved and multi proposal cells remain tight`() {
+        val source = Bitmap.createBitmap(200, 200, Bitmap.Config.ARGB_8888)
+        source.eraseColor(Color.BLUE)
+        Canvas(source).drawRect(50f, 0f, 150f, 200f, Paint().apply { color = Color.GREEN })
+        val card = AdjudicationProposal("R1", "card", NormalizedBounds(0.25, 0.0, 0.75, 1.0),
+            setOf(RegionProposalSource.VISUAL_SURFACE), CandidateCompleteness.PARTIAL_TOP)
+        val renderer = MeasuredCropVerificationRenderer()
+        val single = renderer.render(source, listOf(card))
+        val pair = renderer.render(source, listOf(card, card.copy(proposalId = "R2")))
+        try {
+            assertEquals(Color.GREEN, single.getPixel(320, 33))
+            assertEquals(Color.GREEN, single.getPixel(320, 502))
+            assertEquals(Color.BLUE, single.getPixel(194, 256))
+            assertEquals(Color.GREEN, pair.getPixel(140, 256))
+            assertEquals(Color.GREEN, pair.getPixel(500, 256))
+        } finally {
+            single.recycle()
+            pair.recycle()
+            source.recycle()
+        }
+    }
+
+    @Test
     fun `rough seed operation uses supplied exact artifact and strict raw parser`() = runTest {
         val fixture = fixture(
             """{"v":2,"s":[[10,20,70,80]]}"""
@@ -130,6 +161,14 @@ class GemmaLayoutAdjudicatorTest {
             fixture.model.extractRawFromImage(any(), null, any(), any<VisionRequestOptions>())
         } coAnswers {
             receivedBitmap = firstArg()
+            assertEquals(
+                """JSON only. Use {"v":2,"s":[[null,null,null,null]]} as the shape. Replace the four """ +
+                    "nulls with left, top, right, bottom integer percentages of the image (0 to 100). " +
+                    "Use up to 8 arrays, one per coupon offer and redemption area. Box rows are arrays, not objects. " +
+                    "Use the visible outer edges in reading order. Ignore artwork, chrome and dialog background. " +
+                    "Do not box the whole screen. Leave s empty if no coupon is visible.",
+                arg<String>(2)
+            )
             receivedMaxEdge = arg<VisionRequestOptions>(3).maxImageEdge
             ModelExtractionResult(
                 canonicalJson = fixture.response,

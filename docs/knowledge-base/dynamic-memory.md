@@ -8,6 +8,87 @@ here. Dynamic memory should capture dated fixes, commit summaries, device/logcat
 observations, failed approaches, regression tests added, installed APK evidence,
 known current bugs, and open follow-ups.
 
+## 2026-12-18 · Labelled expiry dates with an attached clock
+
+- Incident — A coupon with a supported numeric or full English month expiry lost its date when a clock followed it.
+- First loss — ExpiryDateExtractor returned 31 December 2026 in both regression tests. CandidateExpiryResolutionPolicy.resolve returned null instead of 23:59 for each example. The pre-fix policy run failed these two of ten tests.
+- Root cause — Both the timestamp refinement and the action-boundary review hint reparsed the printed day using only an abbreviated month.
+- Secondary first loss — The real hyphen control 31-12-2026 returned 0037-06-15 before the policy ran because a lenient ISO pattern tried a two-digit year and rolled day 2026 forward. ExpiryDateExtractor now owns strict complete day-first hyphen tokens before the common pattern loops, including date-only input. Tests cover labelled, captured and direct values, ISO, leap days and invalid rollover.
+- Why missed — The previous numeric test supplied a date without a clock. The attached-clock tests used abbreviated months. Neither tested the handoff from the real extractor with these formats.
+- Prevention added — The candidate policy owns strict printed-day validation. Both clock paths now share day-first formats and retain the single-clock and unique-offset checks. The worker still requires the matching instant and source span for a review hint. Tests exercise the real handoff, unsupported formats, mismatches, rolled dates, unrelated evidence, daylight saving and action boundaries.
+- Remaining prevention gap — The extractor still depends on device locale. Other formats can still reach the legacy lenient parser. Missing or mismatched days stay unresolved. This change does not test OCR on a phone or modify the signed 1.1.30 release.
+
+## 2026-12-17 · Consistent expiry countdown for Indus 1.1.30
+
+- Incident — A coupon dated December 20 showed three days left in Vault and two in Details on December 17.
+- First loss — Details formatted a saved date using complete elapsed 24-hour intervals. It also suppressed badges beyond the seven-day warning threshold.
+- Root cause — Vault and Details used different day arithmetic and the Details warning was also its display gate.
+- Why missed — The earlier tests checked reminder and history behavior without comparing countdowns near midnight or outside the warning window.
+- Prevention added — Reuse Vault's dated badge text and calendar-day calculation. Details passes one instant for state, warning and badge. DateFormatterTest exercises fixed local times, exact expiry, absent dates, daylight saving and seven versus eight days. CouponDetailComposeTest covers the ticket at three and eight days, Used, Expired and absent dates.
+- Remaining prevention gap — Rendering reflects the instant sampled on composition. This change adds no timer to refresh a screen left open across midnight. Parsing, stored dates and reminders are unchanged.
+
+## 2026-12-17 · Indus universal APK compatibility
+
+- Incident — An APK named universal excluded ARMv7 and x86_64 and included ARM64 libraries unsafe on 16 KiB devices.
+- First loss — The Gradle default picked an ARM64-only llama.cpp bridge before splitting APKs.
+- Root cause — Legacy prebuilts and older dependencies used 4 KiB pages. Even with 64 KiB segment alignment, parts of tess-two put read-only relocation data and writable data on one 16 KiB page.
+- Why missed — Signing, ZIP alignment and a standard emulator could all pass while native loading failed.
+- Prevention added — The default build uses the dynamic JNI bridge, current bundled ML Kit and CameraX binaries, LiteRT and a flexible-page rebuild of pinned tess-two 9.1.0 JNI with NDK r27. Run `python3 scripts/check_indus_apk.py <universal.apk>` with ANDROID_HOME set before submission. It rejects the original signed APK and checks ABI coverage, ELF machine, load and RELRO boundaries, dependencies and ZIP alignment. Four focused tests cover valid and unsafe layouts.
+- Remaining prevention gap — Static checks cannot prove model or camera behavior. Test the release on actual 16 KiB and 4 KiB devices. LiteRT-LM only ships for 64-bit targets. The legacy GGUF opt-in build remains ARM64-only and unsuitable for this release. No extraction or automatic-save rules changed.
+
+## 2026-12-17 · Optional image verification setup
+
+- Files changed — ModelImportViewModel, ModelSetupPresentation, SettingsScreen, model settings tests and Indus optional Gemma spec revision 1.
+- Incident and why — Indus reported a confusing model prompt and failed self-test. The historical APK and its exact failure are unconfirmed.
+- First loss — Settings set the check flag before reading runtime health without guaranteeing a terminal UI state on exceptions.
+- Root cause — A returned failure was handled, but a thrown probe, control read or preference write could escape. Download progress was posted by detached jobs and the restricted-download hint implied retrying the same request would grant access.
+- Follow-up — The real publisher refusal mentions a .task file. Earlier tests shortened the refusal, obscuring that file guidance won over access guidance. ModelSetupPresentation now prioritizes the publisher refusal. ModelSetupPresentationTest covers the full response and a local file error. ModelImportViewModelGemmaSetupTest checks stale switch actions and preference exceptions after retry.
+- Why previous checks missed it — A successful check on an existing model skips restricted first downloads. Presentation tests supplied settled states.
+- Prevention added — Reserve setup synchronously, scope progress to the operation, clear busy flags on exit and report secure-setting failure separately. Settings explains Back, optional matching and authorized file import. OCR, manual entry and validator rules are unchanged.
+- How good it is — Good for recoverable settings errors. A failure to persist a preference cannot guarantee that subsequent sessions read a disabled preference.
+- Tests and follow-up — Run the modelsettings JVM suite for failure, cancellation, retry and success. The remaining prevention gap is real first installation on supported hardware. Confirm offline and restricted download recovery, verified model activation and saved records independently before resubmitting.
+
+## 2026-12-16 · Grounded offer review in Gallery
+
+- Files changed — CouponFieldHarness, HybridCandidateAdapter, CropOcr, OfferCompletenessPolicy, CandidateCropExtractionService, CandidateCropVisualStateVerifier, the adapter and policy tests, and unfamiliar-coupon-review revision 10.
+- Why and incident/failure — Thirteen offers required editing in prior development runs. A visible discount could be missing its conditions or include edge artifacts, badge counts or duplicate digits. Some unresolved prices never reached the selected reader.
+- First loss — The hybrid adapter ended model routing after finding a merchant caption, while the crop service could accept a parser fragment without reconstructing the rest of its block.
+- Root cause — Role selection, complete line coverage and independent price proof were treated as the same decision.
+- What it solves and how it works — Route a witnessed block and other unresolved roles together. Check ordered crop references and preserve locked values. Use a bounded symbol and digit reread for a single suspected price. Prefer complete contiguous OCR rows near a caption or before a code. Require two independent focused readings before suggesting a changed repeated digit. Retain printed ellipses as hints only.
+- Why the previous process missed it — Counting review rows and accepted offers missed partial text, wrong role boundaries and differences between raw and displayed price notation.
+- Prevention added — Tests cover nested discounts, footer and code exclusion, caption separation, repeated digits, adjacent rows, incomplete labels, joint role routing and wrong digit rejection.
+- How good it is — Bounded review recovery only. No model-generated value is accepted. Automatic-save policy, layout, schema and UI are unchanged.
+- Tests/evidence — The four focused host suites passed 68 tests. Java 17 full host tests passed 1,693 with 7 skipped. Both debug assemblies, candidate invariants, spacing audit and whitespace checks passed on the development tree.
+- Remaining risk and prevention gap — A missing symbol, poor image, mismatched reread, ambiguous line order or unsupported layout can still require editing. The same 23 development screenshots can measure regression on a phone. Fresh layout generalization requires separate data.
+
+## 2026-12-16 · Ownership parity during Gallery verification
+
+- Files changed — HybridCandidateAdapter, CandidateCropExtractionService analysis DTO, CandidateVerificationWorker, HybridCandidateAdapterTest and unfamiliar-coupon-review revision 9.
+- Why and incident/failure — Three isolated crops reached review but lost existing code or expiry evidence during verification.
+- First loss — The second ownership evaluation discarded the witnessed caption or reintroduced a non-price logo as a second offer.
+- Root cause — The adapter and verifier constructed different ownership inputs from the same raw lines.
+- What it solves and how it works — An ephemeral projection binds the retained partition, anchor, role references, code and date to immutable source readings. The verifier reconstructs the partition and reruns ownership only with matching evidence and the same review context. A caption is never a supported store. The original OCR stays intact.
+- Why the previous process missed it — Counting opened review rows did not verify field-by-field continuity.
+- Prevention added — Exercise both projections through the adapter and verification helper. Reject stale prefixes, different dimensions, substituted codes, invalid references and missing caption hints. Preserve original ownership evaluation when no projection applies.
+- How good it is — Good for the bounded verification defect. No schema, model, UI or automatic-save changes.
+- Tests/evidence — Java 17 focused adapter, worker and extraction tests, full host suite, both debug assemblies, pipeline invariants, spacing and whitespace.
+- Remaining risk and prevention gap — Host tests cannot establish phone OCR quality or live persistence.
+- Follow-up — Reconcile exact prefills and saved values separately in the focused six-image Moto run.
+
+## 2026-12-16 · Initial Gallery review on unfamiliar layouts
+
+- Files changed — CandidateLayoutProposalEngine, ReviewCouponSurfaceProposer, MeasuredReviewGridProposer, CandidateCropBoundaryValidator, HybridCandidateAdapter, ReviewIdentityEvidence, CandidateVerificationWorker, targeted tests and unfamiliar-coupon-review revision 8.
+- Why and incident/failure — Of 24 complete coupons on 23 development screenshots, 12 failed before the user could review. The original Moto diagnostic used a separate database.
+- First loss — Nine lacked measured IDs, two reached ownership with expiry alone and one had two apparent bundles.
+- Root cause — Flat offer surfaces and grid captions lacked a dedicated closure and role check. OCR joined a rating to the merchant or confused a logo with a currency symbol. Repeated bundle generation then split ownership.
+- What it solves and how it works — Anchor matching can exclude a letter-only currency-like logo beside an independently repeated merchant while retaining raw OCR. The trusted crop alone supplies rating-caption and award hints, even beside separated padded crops. The new layout route measures closed redemption and date panels or repeated captioned contours before one-shot model selection. Re-measure and require exact positive decisions. Do not change mutation, worker ownership or absence policy.
+- Why the previous process missed it — Aggregate review counts hid missing records and the shared mixed-crop reason obscured the specific veto.
+- Prevention added — Test clipped peers, touching or unknown footprints, ambiguous captions, crossing actions and missing dates. Compare the measured-ID count, selections, crop-local ownership, persisted records and replay identities separately.
+- How good it is — Good for bounded development cases. In scratch Android diagnostics on nine prior misses, three field cases reached review and nine surfaces were measured before model selection. No saves or live model results are implied.
+- Tests/evidence — Focused Robolectric checks, full Java 17 debug unit suite, both APK assemblies, pipeline invariants, spacing and whitespace checks. First incremental checks found stale adapter bytecode and a changed measured diagnostic count. Restore the diagnostic distinction and verify from a fresh compile.
+- Remaining risk and prevention gap — Low-contrast, compressed or ambiguous layouts can still fail. Missing currency and uncertain characters require review. No fresh holdout proof.
+- Follow-up — Run the original 23 through real Gallery and model checks, verify the owner's Vault after restart, and keep simulated answers separate. Never include user images or raw codes in logs committed to source control.
+
 ## 2026-07-01: Static Architecture Scanner Boundary
 
 Files changed:
@@ -8155,3 +8236,1107 @@ Tests/evidence:
   hashes do not detect all visual variants. Previous training included
   21 of 22 hashes, so these are not unseen examples for historical models.
   Use fresh independent data for claims about those models.
+
+## 2026-12-15 — Keep desktop conversion inputs out of Android assets
+
+- Files changed and why — Android packaged `models/india_coupon_model.onnx`
+  and `test_images/{README.md,test_coupon.jpg}` from `app/src/main/assets`.
+  The optimizer consumes ONNX on the desktop. Android references TFLite and
+  its JSON config. The MiniCPM example JPG contained placeholder instructions.
+- What changed — Preserve all three files byte for byte in
+  `coupon-training/archive/india_coupon_model.onnx` and
+  `archive/minicpm/test_images/`. In `coupon-training/scripts/optimize_model.py`
+  resolve the default input relative to the script. Explicit input, output
+  and quantization options stay unchanged. Keep native backend dependencies,
+  Tesseract data, model metadata and runtime bindings.
+- Quality and proof — Good for ARM64 debug packaging. Comparing freshly
+  packaged APKs showed 119,096,811 bytes before and 94,878,998 after. Only
+  these three assets disappeared (28,554,589 raw bytes, 24,217,381 compressed).
+  All 45 other asset hashes matched. Incremental packaging left a large gap
+  in the ZIP, so use fresh packages for size comparisons.
+- Tests — Six CLI checks across three working directories with conversion
+  stubbed, Python syntax, candidate invariants, Java 17 debug assembly and
+  debug unit tests (1,503 passed, 6 skipped).
+- Remaining risk and follow-up — External callers hardcoding the old path
+  must switch to the archive. Check actual model conversion before retraining.
+  Release size and device behavior were outside this packaging check.
+
+## 2026-12-15 — Android release compatibility postmortem
+
+- Incident and first loss — Release lint found nine errors despite passing
+  debug checks. Reminder delivery reached a permission-sensitive call, model
+  validation and the launch theme referenced APIs newer than minSdk 24, and
+  verification depended on restricted WorkManager interfaces.
+- Root cause and previous gap — A notification preference cannot establish
+  runtime permission. Compilation against a current SDK also permitted newer
+  platform calls and AndroidX internals. Debug tests alone did not run the
+  release lint checks that flag those dependencies.
+- Prevention — `CouponReminderWorker` checks notification permission on API
+  33+ and handles revocation at delivery. `GemmaVisionNativeEngine` checks
+  canonical file ancestry before touching the engine. The default and v27
+  launch themes share a dark parent and keep the API 31 splash chain.
+- Worker safety — `CandidateVerificationWorkScheduler` takes the first
+  public tagged-work emission under its existing lock and awaits enqueue.
+  `CandidateVerificationWorker` records retry intent at both owned decisions
+  and uses the settled outcome for refresh and logging. Keep retries out of
+  terminal reconciliation. Ownership loss and cancellation must not cancel
+  another attempt's deadline or advance its sequence.
+- Tests — The scheduler, recovery and crop submission tests use flow mocks.
+  `CandidateVerificationWorkerMixedCropTest` exercises both retry causes,
+  terminal review, cancellation and lost ownership. `GemmaStagedModelPathTest`
+  checks files, directories, sibling prefixes, traversal and symlink escapes.
+  `CouponReminderWorkerTest` adds denied permission and disabled preference
+  cases alongside targeted and boot delivery.
+- Quality and evidence — Good for local compatibility. Java 17 ran 53
+  focused tests. Debug and release each passed 1,509 tests and skipped 6.
+  Both debug packages, packaged style inspection, candidate invariants and
+  whitespace checks passed. Release lint found zero errors and 424 warnings
+  offline. The online comparison included 60 more version warnings. No
+  suppressions or dependency changes were made.
+- Remaining gap and follow-up — Keep release lint in release preparation.
+  Run notification delivery and denial on a device and inspect actual
+  launch appearance across OS versions. Packaging tests do not verify
+  runtime permissions, native inference, signing or store readiness.
+
+## 2026-12-15 — Rough outer-box recovery postmortem
+
+- Incident and first loss — The five Moto diagnostics returned valid
+  percentage hints but no measured proposal. Two had no qualifying joint
+  rectangle and three had composite evidence. Deterministic processing
+  already selected regions on all five. The 28.19-second mean describes
+  extra diagnostic inference, not a production fallback invocation.
+- Root cause — The detector searched outward first, which fits interior OCR
+  components. An approximate outer edge can lie just outside its actual
+  boundary. A qualifying distant panel then prevented nearer inward edges
+  from competing. The prompt also told Gemma to ignore artwork even when
+  it was part of the coupon.
+- Why previous checks missed it — The earlier seed fixture lay inside its
+  surface and the phone report omitted seed geometry. The synthetic nested
+  example reproduced a measured enclosing panel instead of the near card.
+  Original phone coordinates were unavailable, so the earlier individual
+  misses cannot be attributed solely to this mechanism.
+- Prevention — Only rough seeds rank the existing bounded inward and
+  outward edge bands together. Require a unique nearest measured rectangle
+  containing the hint center. Keep pixel closure, peer splitting, near-full
+  exclusion, role evidence and all save gates. The shorter v2 prompt asks
+  for the whole coupon. Phone diagnostics compare both scans on the same
+  generated hint and log geometry and refinement time without a second call.
+- Quality and evidence — 66 focused tests passed, covering oversized and
+  undersized hints, equally near alternatives, neighboring and clipped
+  surfaces, flat pixels, duplicate hints, closure, routing and parsing.
+  Candidate invariants passed.
+- Remaining prevention gap — Device timing and crop quality require an
+  independent matched run. Compare valid calls and safety before claiming
+  speed gains. A separate diagnostic seed cannot demonstrate recovery.
+  Count recovery only when the resolver actually requests assistance and a
+  new measured owned crop survives validation. Unseen evidence and rollout
+  approval remain outstanding.
+
+## 2026-12-15 — Rough-hint endpoint and response postmortem
+
+- Incident and first loss — The first five-case Moto attempt at f1a0de85f
+  stopped early. The first diagnostic response failed strict parsing and
+  the second timed out. No generated hint coordinates were captured.
+  In a separate geometry replay, the new ranking passed 19 of 35
+  simulated hints but selected 16 incorrect rectangles, including two
+  regressions where a horizontal control closed the box 37 pixels early.
+- Root cause — Unquoted axis labels made the example invalid JSON. We do
+  not know what the model generated or what caused the timeout. The
+  independent pixel defect is reproducible. The side test skipped the
+  corners and the long continuation probe diluted short rail extensions.
+  Consequently disconnected button edges or nearby panels could qualify
+  as a closed surface before the distance comparison.
+- Why previous checks missed it — The test pinned the invalid prompt
+  literally. Timing was recorded only after successful generation.
+  Nested panels without internal controls did not exercise near-corner
+  continuity. The earlier device diagnostics omitted coordinates.
+- Prevention — Use a valid v2 shape with explicit null replacement. Time
+  the generation attempt in a finally block and limit parser details to
+  known categories. For rough hints only, check direct endpoint support
+  on each side and reject paired rail continuation immediately beyond a
+  closing edge before ranking. Preserve the existing pixel thresholds,
+  OCR path, strict parser, one-call budget and closed save gates.
+- Quality and evidence — In an external Robolectric replay on the five
+  hash-checked original images, reference bounds were rounded to integer
+  percentages and moved inward and outward by one, two and three points.
+  All 35 simulated hints produced one proposal within two pixels of each
+  reference side. The original outward-first search matched 18 and the
+  previous joint search matched 19. The revised checks retained all 19
+  and restored both regressions. Synthetic tests cover an inset button,
+  short continuation, a disconnected gutter in both orientations and a
+  true, low-contrast gradient. The default OCR behavior is unchanged.
+- Remaining prevention gap — These five images share a layout family.
+  Simulated hints measure boundary selection only. Matched native timings
+  on valid generated responses, real fallback recovery, safety on unseen
+  layouts and separate approval are still needed before rollout.
+
+## 2026-12-15 — Measured classification without local evidence
+
+- Incident — Two development controls each sent one measured region to
+  Gemma and selected none. The recorded calls took 34,956 and 32,956 ms.
+  A four-tile control selected all four after one 82,304 ms request.
+- First loss — When no measured candidate had local evidence, routing
+  substituted the entire measured list, then prepared and reserved Gemma.
+- Root cause — A positive model answer alone cannot give an unowned
+  surface a redemption area. The admission path did not distinguish an
+  uncorroborated measured list from a useful classification request.
+- Why previous checks missed it — A timeout test supplied no local offer
+  or redemption action. It required inference even for a request that
+  could never establish ownership. Device evidence lacked paired counts.
+- Prevention — Before preparation, skip only nonempty measured lists
+  with zero corroborated proposals, no complete unambiguous validated
+  region and no current selection. Keep all geometry and OCR evidence.
+  Counts, request flags and a fixed policy reason distinguish this exit
+  from a failed call. Expiry alone still cannot prove redemption.
+- Evidence — Before the change the offer plus expiry, form and primary
+  restoration fixtures each tried to prepare Gemma. The timeout and gate
+  denial fixtures now supply local redemption evidence. Controls cover rough
+  recovery, mixed and already owned candidates, and corroborated grids.
+- Remaining prevention gap — Device timing and natural recovery need
+  independent checks. An avoided call says nothing about the speed of a
+  request that still runs. Revisit this guard if ownership rules change.
+  No save gate was opened.
+
+## 2026-12-15 — Restore the last parseable rough layout request
+
+- Incident — The revised request timed out after 150,284 ms in the
+  first diagnostic. It supplied no usable seed coordinates. Earlier
+  wording had parsed on five of five images but refined zero proposals.
+- First loss — The native request returned no usable response before
+  the deadline. Pixel refinement never received a hint.
+- Root cause — Prompt wording had changed without matched native evidence
+  of a benefit. The cause of the timeout is unproven. Health-check timing
+  varied from 16,897 to 53,660 ms, and the queue measured zero waiting.
+  The isolated skips of two uncorroborated requests are a routing gain
+  and give no evidence of faster native generation.
+- Why previous checks missed it — Tests checked fragments of the new text
+  and used a supplied model response. Simulated boxes could exercise
+  boundary selection even if the model never produced valid coordinates.
+- Prevention — Restore the prompt file byte for byte from 3f0e569ff.
+  Assert the exact rendered request, including the eight-array limit,
+  at the adapter boundary. Retain the newer timing and geometry checks.
+- Evidence — The adapter assertion reproduced a mismatch before the
+  restoration. File comparison confirms only the rough wording changed.
+- Remaining prevention gap — Ignoring artwork can yield an interior box.
+  A parsed box is still only a hint and cannot replace measured closure.
+  Native reliability, useful fallback recovery and timing on independent
+  examples remain unproven. Automatic saving remains closed.
+
+## 2026-12-15 — Ground rough coupon hints in the current screenshot
+
+- Incident — All five development diagnostics returned the same
+  10–90 percent rectangle. None produced a measured coupon. The
+  26.869 second mean describes those earlier calls only.
+- First loss — The response already ignored changes in coupon position
+  before the original-pixel detector ran.
+- Root cause — The request permitted arbitrary coordinates and offered
+  no visible edge references specific to the current image. The model's
+  internal reason for repeating a box remains unknown.
+- Why previous checks missed it — Parsing a valid response and refining
+  supplied coordinates exercised separate steps. Both could pass without
+  the model choosing a visible edge.
+- Prevention — Sample at most 120 original strips per axis, rank contrast
+  peaks and place up to eight labels per axis outside the screenshot.
+  The marked request only accepts its own printed integer choices on the
+  correct axes. Sparse inputs keep the earlier unframed request. There
+  is no second attempt. Pixel closure and ownership still decide admission.
+- Evidence — Native graphics host replay generated frames before scoring.
+  All 40 rounded reference sides were available across ten cards. The old
+  repeated answer failed on all eight frames. Simulated nearest choices
+  refined five individual cards and the popup within two pixels per side.
+  The same tolerance held for all 35 synthetic geometry controls. All four
+  grid cells failed rough closure with RECTANGLE_ONLY. An empty simulated
+  form response gave no proposals. The grid normally follows measured
+  classification and the popup normally skips inference.
+- Remaining prevention gap — A real model can still choose unsuitable
+  edges, and small or faint edges may be absent. The smaller image inside
+  the frame may affect readability. Host simulation establishes neither
+  model recovery nor latency. Independent unseen recovery and safety
+  evidence are still needed before enabling automatic saving.
+
+## 2026-12-15 — Limit layout decisions to measured coupon IDs
+
+- Incident — Five earlier development diagnostics with printed edge
+  labels took a mean of 113,317 ms per attempt and yielded no usable
+  hints. Three exceeded the output limit and two returned invalid
+  coordinates. On the same grid the measured ID request selected four
+  viable cells, while the diagnostic coordinate request exceeded the
+  output limit. The five images were already handled deterministically.
+- First loss — Layout routing allowed coordinate generation without a
+  measured candidate. Invalid responses failed before original-pixel
+  refinement could establish any crop.
+- Root cause — Providing valid edge choices could not guarantee that the
+  model would produce a bounded array of coordinates. The production
+  route spent a request on this unsupported assumption.
+- Why previous checks missed it — Host replay supplied reference-derived
+  choices. It verified marker availability and pixel refinement, while
+  the model's ability to supply valid choices was still unknown.
+- Prevention — With zero eligible IDs, preserve exclusions and skip
+  before model setup and reservation. Only measured candidates can reach
+  layout classification. Retain primary evidence on failed recovery,
+  recheck closure, isolate the selected crop and leave conflicting OCR
+  code readings for review. Keep historical leases and unmarked explicit
+  diagnostic probes separate from production routing.
+- Evidence — Both zero-ID regression cases reached preflight before this
+  change. Host checks now cover the skipped request, measured admission
+  and cancellation, invalid IDs, grid closure, a real selected crop with
+  conflicting OCR doubles, and independent zero-write worker controls.
+  Static checks reject production coordinate requests and reservations.
+- Remaining prevention gap — A missed measurement still requires review.
+  Removing one route establishes neither faster inference nor additional
+  recoveries. Live selection, field accuracy on unseen images and genuine
+  saves still need separate evidence. Automatic save gates remain closed.
+
+## 2026-12-15 — Independent measurement of bordered tickets
+
+- Incident — The development email ticket never reached isolated crop OCR.
+  An all-letter token following an explicit code label could locate a
+  redemption area without proving the token itself.
+- First loss — The host replay with recorded Vision lines left one
+  unowned card. It cut both sides of the ticket and had no corroborated
+  role. Word input instead produced no eligible ID. The same pixels
+  exposed both skips.
+- Root cause — Axis-aligned scans missed opposing sloped borders. OCR
+  word boxes could also combine a large discount and the smaller code
+  into one reconstructed row.
+- Why missed — Prior measured-ID tests started from known boxes. Line
+  fixtures alone hid the difference between lines and word elements.
+- Prevention — Only on those skips, measure connected gradient contours
+  with real background margins. Require consistent opposing slopes,
+  closed endpoints and no continuing rails, unique anchors and peer
+  safety. Preserve word identities across text bands and require the
+  same anchors to quarantine a prior card. Recheck the original after a
+  positive complete ID decision. Only an isolated source crop reaches
+  field review. Synthetic tests include tilted double borders, competing
+  roles, clipped and continued edges, invalid decisions, changed pixels,
+  cancellation and conflicting code readings.
+- Remaining gap — Development pixels, recorded macOS Vision and a
+  simulated classifier establish no live Android, unseen-layout,
+  inference-time or save result. Both line and word replays selected
+  one ticket (IoU 0.979). Local OCR misread the price prefix as a digit.
+  The accepted role reading conflicted with a rejected currency reading,
+  and the review policy returned CHECK_THIS without prefilling the
+  amount. Grid selection stayed at four in one call. The popup and form
+  stayed unselected. Unproven boundaries and exhausted budgets remain
+  unresolved. Save gates are unchanged.
+
+## 2026-12-15 — Attached dates and separate actions in gallery review
+
+- Incident — A popup ended at its internal divider. A second offer
+  had no outer frame around its panel, dated expiry and separate action.
+  Neither reached crop verification.
+- First loss — Candidate discovery left one short, uncorroborated
+  modal in the first case and no eligible measured ID in the second.
+  The model had no safe choice to classify.
+- Root cause — The previous recovery required a redemption anchor
+  inside one measured contour. An attached expiry alone cannot prove a
+  code, and a separate button falls outside the offer panel.
+- Why previous checks missed it — Bordered tickets, grids and ordinary
+  expiry-only refusals did not exercise a verified physical join.
+  Scripted review crops supplied the missing boundary in advance.
+- Prevention — Initial gallery review can propose a unique extension
+  with continuing rails and an attached date, or aligned offer and action
+  components separated by one date. Require original-pixel closure, peer
+  checks and a repeated measurement after an exact complete coupon ID
+  decision. Preserve the previous layout on refusal. Test clipped peers,
+  detached and ambiguous text, enclosing offers, wrong decisions and
+  ineligible sessions. Only the selected crop can provide field evidence.
+- Remaining prevention gap — The eight development images with recorded
+  line and word OCR and simulated classification recovered both groups.
+  The clipped detail layout stayed unresolved. The form stayed excluded,
+  the grid kept four selections and the three single-card controls kept
+  one each. These checks establish no Android OCR, live model, latency,
+  unseen-layout or save outcome. The isolated Android probe projects
+  review in memory with field-model inference unavailable. All automatic
+  save gates remain closed.
+
+## 2026-12-15 — Keep a separate panel out of ticket recovery
+
+- Incident — The revision 8 Android probe selected the popup and grouped
+  offer with one real layout decision each. Their model times were
+  51,832 and 36,488 ms. Android found 18 and 17 crop spans. The popup
+  lacked a confident code. The group lacked a confident offer, expiry
+  and code. The grid yielded four clean crops without a model call and
+  the form yielded none. The embedded ticket instead took 54,762 ms
+  in layout with no model request and no selection.
+- First loss — One uncorroborated upper panel remained. The lower
+  ticket was never submitted for classification. The earlier probe
+  recorded geometry and an ambiguity reason, without showing the exact
+  prior kind and validation flags.
+- Root cause — Previous recovery expected either no panel or shared
+  anchors inside a weak card. An unrelated, disjoint panel met neither
+  condition even when the ticket was independently measurable.
+- Why previous checks missed it — Recorded desktop OCR produced a
+  different layout. A replay using translated archived Android OCR
+  and a simulated unvalidated upper card reproduces the refusal.
+- Prevention — In eligible gallery review only, retain the unowned
+  exclusion and require a separate closed ticket with its own offer,
+  populated labeled code, distinct ID and clear padding. Confirm just
+  that ID and repeat the measurement. Test competing redemption groups,
+  clipping, changed measurements, refusals and restoration. The private
+  probe reports prior origin, geometry, eligibility and role flags.
+- Remaining prevention gap — Weak promotional text can create a search
+  seed without classified offer and redemption evidence. The panel stays
+  excluded in either case. Incomplete OCR may still miss a competing
+  role or a required label. Simulated classification establishes no live
+  recovery or performance gain. Device proof requires a separate run.
+  The field model was unavailable by design in the probe. Neither clean
+  crops nor prefill flags establish field accuracy or a saved coupon.
+  Automatic saving stays closed.
+
+## Vault lifecycle tickets
+
+December 15, 2026 · [Product brief, revision 1](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** A later Active coupon or a result in Search or History
+  lost the full ticket layout. Live uploads used an unrelated status card.
+- **First loss.** HomeScreen selected index zero for Active and no featured
+  index for other lists, before WalletStack rendered any coupons.
+- **Root cause.** CouponCard tied its Vault layout to that position and a
+  compact flag. CouponUiMapper also rejected short offers by length.
+- **Why previous process missed it.** Queue tests covered counts and recovery
+  callbacks. Mapper tests covered long offers. Neither exercised the same
+  ticket at different list positions with a short offer and a masked code.
+- **Prevention added.** HomeScreen and WalletStack now keep sort controls
+  ahead of the list. CouponCard delegates all Vault rows to VaultTicket.
+  CouponCardModel, CouponUiMapper and strings.xml carry real terms, local
+  calendar expiry and lifecycle labels. Used takes precedence over expiry.
+  There is no time of use. Weak codes direct users to check the details.
+  Only live sessions receive the empty ticket. The queue policy still
+  determines Open and Retry. No save, extraction or eligibility rules changed.
+- **Tests and evidence.** CouponUiMapperTest covers date and offer boundaries.
+  Java 17 passed 17 focused tests, 1,506 full-suite tests with six skips and
+  both debug assemblies. HomeRecoveryComposeTest and VaultTicketComposeTest
+  cover live status, recovery, second and filtered rows, menu actions, timed
+  reveal and synthetic screenshots for light, dark and enlarged type.
+- **Remaining prevention gap.** Good source coverage. The Developer compiled
+  the Android tests. Tester still needs to run them independently, inspect
+  the captures and check real scrolling, search, sorting and navigation.
+
+### Dark queue label follow-up, December 15, 2026
+
+- **Incident/failure.** The first Moto run on e5d4a6067 passed all nine
+  synthetic Compose tests. Its dark live ticket screenshot still showed
+  black “Extracting coupon” text against #141414.
+- **First loss.** CandidateSessionCard in HomeScreen.kt placed the live
+  status directly on the background without choosing a foreground.
+- **Root cause.** Text inherited a black content color in the fixture.
+  The background alone did not supply its matching text color.
+- **Why previous process missed it.** The assertions found the label in
+  the semantics tree but did not measure its contrast. Inspection of the
+  generated PNG exposed the issue.
+- **Prevention added.** Use the theme’s onBackground color explicitly for
+  the live label. The default dark palette gives 17.2:1 calculated contrast
+  and the light palette gives 16.6:1. Queue actions and live announcements
+  are unchanged.
+- **Tests and evidence.** Java 17 passed the 17 focused tests, 1,506 full
+  suite tests with six skips and both debug assemblies after the fix.
+- **Remaining prevention gap.** Good source coverage. Tester must rerun the
+  corrected commit and inspect both live screenshots for legibility.
+
+### History introduction and expired palette, December 15, 2026
+
+[Product brief, revision 2](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** The phone capture showed a crowded History
+  introduction and a gray expired ticket with the same badge as Active.
+- **First loss.** HomeScreen.kt applied only 8 dp below the History
+  introduction. VaultTicket.kt reused the used stub gray and cream chip.
+- **Root cause.** The heading shared one vertical inset and status colors
+  only distinguished the fills. The expired state needed its own palette.
+- **Why previous process missed it.** The earlier tests checked labels and
+  actions on isolated tickets. They did not check status colors or spacing
+  between the heading and the first ticket on the actual screen.
+- **Prevention added.** Keep the top inset at 8 dp and give History 20 dp
+  below its introduction outside Search. Only Expired gets a navy body
+  and stub, rose badge, lighter secondary text and softer artwork. The
+  computed minimum supporting text contrast over the contour is 4.89:1.
+- **Tests and evidence.** VaultTicketComposeTest checks rendered colors
+  in both themes and protects Active, Used and Loading. Java 17 passed 17
+  focused tests, 1,506 full-suite tests with six skips and both debug builds.
+- **Remaining prevention gap.** Good source coverage. Tester must run the
+  new checks on the phone and compare the History spacing with the prior
+  capture. Color assertions alone cannot prove the entire layout.
+
+### Vault design system alignment, December 15, 2026
+
+[Product brief, revision 3](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** Expired tickets introduced a blue cast in the
+  black theme. All states had square outer corners.
+- **First loss.** VaultTicket.kt supplied local colors and a rectangular
+  path. WalletStack.kt supplied a fixed white menu icon.
+- **Root cause.** The reference guided the ticket geometry and palette
+  without checking the existing BrandShapes and BrandColors contracts.
+- **Why previous process missed it.** The previous screenshot assertions
+  enshrined the same literal colors as the renderer. They never checked
+  outer corners or menu visibility against either shared palette.
+- **Prevention added.** Apply the CouponCard radius to the outer corners,
+  keep the seam square and draw both cuts. Use neutral theme surfaces,
+  pill badges, a Divider contour and outline, a Stroke seam and OnSurface
+  menu icons. The minimum calculated contrast over the contour is 5.43:1
+  for supporting text and 10.94:1 for the icon.
+- **Tests and evidence.** VaultTicketComposeTest now samples the rendered
+  fills, badges, text, menu, corners and notches against independent
+  light and dark theme expectations. Java 17 passed 17 focused tests,
+  1,506 full-suite tests with six skips and both debug assemblies.
+- **Remaining prevention gap.** Good source coverage. Tester still needs
+  to inspect the phone captures in both themes. Separate audit findings
+  remain outside this change. OnboardingScreen.kt line 307 uses a 15 dp
+  demo ticket. CouponDetailScreen.kt line 441 uses an 18 dp offer shape.
+  SettingsScreen.kt line 528 uses custom green for the ready state.
+  ExtractionDashboard.kt lines 153, 162 and 218 use custom result colors.
+
+### Android design system and typography
+
+[Product brief, revision 1](../superpowers/specs/2026-12-15-design-system-audit.md) · December 15, 2026
+
+- **Incident/failure.** A coupon changed typeface and corner radius across
+  onboarding, Details and Vault. Scanner controls could disappear on white.
+- **First loss.** BrandTypography.DisplayHero selected a second family.
+  Legacy XML inherited system defaults or forced monospace. Local shapes,
+  text styles and tints bypassed the shared roles, including a white
+  shutter glyph on the dark theme's white primary button.
+- **Root cause.** Screens supplied their own versions of the same visual
+  roles. Camera and photo controls assumed a dark background even where
+  arbitrary image content could show through.
+- **Why previous process missed it.** The last review verified Vault only.
+  It did not compare legacy and Compose typography or exercise media
+  controls against bright images.
+- **Prevention added.** Use bundled DM Sans, weight and size for hierarchy,
+  0.1 and 0.2 sp tracking for medium and small labels, and equivalent XML
+  spacing in em. Use shared card, input and pill shapes. Pair controls
+  with their theme foregrounds and put media text over a strong scrim.
+  Preserve crop outlines, readiness decisions and dashboard thresholds.
+- **Tests and evidence.** Java 17 passed 17 focused tests and 1,506 tests
+  in the full debug suite with six skips. Both debug APKs assembled.
+  Checked 30 XML theme and text styles. The minimum calculated contrast
+  across 44 selected theme pairs was 5.44:1. White text over the preview
+  scrim on white measured 13.58:1 by calculation.
+- **Remaining prevention gap.** Source coverage is good. Independent
+  device checks must run DesignSystemAuditComposeTest in both themes,
+  inspect the 1.6× type sample, fallback glyphs and bright and dark
+  overlays. Synthetic images cannot prove live camera visibility on
+  every scene or glyph coverage on older Android releases.
+
+### Android typography checks on the phone, December 15, 2026
+
+[Design system brief, revision 1](../superpowers/specs/2026-12-15-design-system-audit.md)
+
+- **Incident/failure.** The first independent phone pass succeeded on
+  10 of 11 checks. DesignSystemAuditComposeTest rejected “Active 4”.
+- **First loss.** The layout assertion used hasVisualOverflow on the
+  semantics result of a horizontally scrolling tab.
+- **Root cause.** The reported paragraph used an unbounded width of
+  2,147,483,648 px. The actual line occupied 120.15 of 122 px and all
+  39 px of measured height. At 1.6× the line occupied 190.25 of 192 px.
+  Both images showed the complete label.
+- **Why previous process missed it.** JVM and build checks cannot measure
+  real Android text. The test stopped before writing the first capture.
+- **Prevention added.** Save captures before assertions. Verify complete
+  content, no ellipses, no line limit overflow and every line's positive
+  width and height within the measured box. Allow no pixel tolerance.
+- **Tests and evidence.** Both isolated phone tests passed with 18
+  synthetic captures across light and dark. Java 17 passed 17 focused
+  tests and 1,506 full-suite tests with six skips. Both debug assemblies
+  and whitespace checks passed. Production rendering stayed unchanged.
+- **Remaining prevention gap.** This checks the sampled labels at two
+  sizes on one phone. Other scripts and devices can differ.
+
+### Vault perforations and redeem code sizing, December 15, 2026
+
+[Product brief, revision 4](../superpowers/specs/2026-12-15-vault-ticket-states.md)
+
+- **Incident/failure.** The painted seam hid the wallet background and
+  the 48 dp redeem section crowded the code under a 146 dp offer.
+- **First loss.** VaultTicket drew a dashed line on top of two filled
+  pieces. The stub and its reveal target each requested a 48 dp minimum.
+- **Root cause.** The side notches were cut from the clip, but the small
+  openings had no geometry. The code section ignored the measured offer.
+- **Why previous process missed it.** Existing captures had a uniform
+  background and checked the side notches, colors and text. They did
+  not check the small openings, height ratio or taps near both edges.
+- **Prevention added.** Clip matching halves of 4 dp circles through
+  all ticket layers. Distribute the holes about 8 dp apart and rotate
+  the lower edge with the Used stub. Size the stub from the measured
+  offer divided by the golden ratio. Cap the proportional calculation
+  at 200 dp of offer height and allow wrapped code to grow further.
+  Pass the minimum height through to the centered reveal target.
+- **Tests and evidence.** Java 17 passed 17 focused tests and 1,506
+  full-suite tests with six skips. Debug and instrumentation APKs built.
+  VaultTicketComposeTest now checks both edges against a two-color
+  background, the opaque bridges, the ratio without tilt or gap, both
+  tap locations and clearance below a wrapped Used code at 1.6× type.
+- **Remaining prevention gap.** Independent phone execution and visual
+  inspection are pending. Density and rotation can affect antialiasing
+  at the rims. The pixel checks sample the openings and bridges inside
+  those boundaries.
+
+### Vault search and optional model setup, December 15, 2026
+
+[Product brief, revision 1](../superpowers/specs/2026-12-15-vault-search-model-setup.md) · [Screen inventory](ui-state-matrix.md#android-screen-inventory-december-15-2026)
+
+- **Incident/failure.** Search occupied a separate row and empty results
+  could blame filters even with none applied. Adding a model could end
+  without feedback or leave installation and readiness unclear.
+- **First loss.** HomeScreen rendered the second search entry and reused
+  one empty branch. The setup launchers dropped null picker results,
+  and the panels lacked a safe mapping from setup outcomes to actions.
+- **Root cause.** The UI conflated empty scopes, queries and filters.
+  Model setup mixed file presence, selection and device health, and a
+  missing browser could interrupt the terms dialog.
+- **Why previous process missed it.** Ticket rendering and management
+  tests did not exercise search transitions, cancelled pickers, denied
+  browser launches or how a failed health check appears in settings.
+- **Prevention added.** Keep one Home search owner and preserve its
+  origin. Render distinct empty actions. Convert setup outcomes to
+  app-authored messages with retry, alternative file or device check.
+  Keep terms acceptance independent of opening the model page.
+- **Tests and evidence.** Java 17 passed 23 focused tests and 1,510
+  full-suite tests with six skips. Debug and instrumentation APKs built.
+  VaultSearchComposeTest and ModelSetupComposeTest exercise production
+  controls with synthetic callbacks and save screenshots in target cache.
+- **Remaining prevention gap.** Independent device execution is pending.
+  Synthetic states cannot prove provider behavior, model compatibility
+  or an actual transfer. Manager messages can change, so unfamiliar
+  failures use generic recovery. The inventory records the remaining
+  missing-record, analytics, capture and external-entry gaps.
+
+### Screen state recovery, December 15, 2026
+
+[Product brief, revision 1](../superpowers/specs/2026-12-15-screen-state-recovery.md) · [All 25 destinations](ui-state-matrix.md#android-screen-inventory-december-15-2026)
+
+- **Incident/failure.** A missing coupon deep link left the phone spinning.
+  Vault could appear empty during startup. Several file, camera, sharing
+  and settings failures ended silently or with a short-lived toast.
+  Batch screens could navigate or report success before work finished.
+- **First loss.** HomeViewModel seeded the collection with an empty list.
+  DetailViewModel used null both before and after a missing lookup.
+  Picker and shared-entry callbacks discarded missing results. Individual
+  previews acquired camera resources outside their error handlers.
+- **Root cause.** Presentation did not separate loading, absence, failure
+  and completion. The screen could lose the result or outlive the camera
+  attempt that produced it. Restoring an action can repeat a write.
+- **Why previous process missed it.** Happy-path rendering checked populated
+  data and models. It missed a deleted ID, blocked providers, delayed frames
+  after disposal, rapid taps and the interval before a batch save completes.
+- **Prevention added.** Home, Details, Analytics and policy screens use
+  ScreenRecovery to track reads. Retry restarts failed reads. Vault startup
+  reconciliation runs once. Settings shows backup, notification and cleanup
+  outcomes. A chooser retry cannot itself restore data. MainActivity, Scanner,
+  Batch scanner and Unified upload provide safe feedback on failed or partial
+  input. CameraRecovery scopes use cases to each preview. Smart, QR, scanner
+  and unified capture expose permission, binding and capture recovery.
+  Failed saves direct users to inspect the Vault. A batch may already have
+  written some coupons. Claim, extraction, QR save and repository policies
+  are unchanged.
+- **Tests and evidence.** Java 17 passed 27 focused tests and 1,522 full-suite
+  tests with six skips. Both debug APKs built. Candidate invariants, the
+  registration inventory and diff checks passed. ScreenRecoveryTest exercises
+  read failures, cancellation, shared intake, preparation, duplicate taps,
+  QR restoration and late frame release.
+- **Remaining prevention gap.** Quality is good at the presentation boundary.
+  Independent phone verification of ScreenRecoveryComposeTest and
+  CameraRecoveryComposeTest is pending. Synthetic callbacks cannot prove
+  every camera or provider combination. Upstream failures returned as
+  consistent empty data remain indistinguishable from genuinely empty reads.
+  Keep real restores and uncertain writes out of recovery testing.
+
+### Recovery callback corrections, December 15, 2026
+
+[Product brief, revision 2](../superpowers/specs/2026-12-15-screen-state-recovery.md) · [Screen inventory](ui-state-matrix.md#android-screen-inventory-december-15-2026)
+
+- **Incident/failure.** Independent review found delayed smart camera results,
+  empty Android shares and unreadable batch metadata could still bypass the
+  intended feedback. All 22 phone checks on the preceding commit passed.
+- **First loss.** The two smart camera view models accepted results after
+  a preview had ended. MainActivity lost the share action when the owner
+  returned None. The batch picker guarded launch but missed provider errors
+  while reading the selected files.
+- **Root cause.** The active preview did not own every photo, crop and text
+  observation. The delivery and picker boundaries did not carry enough
+  context to distinguish missing input from an ordinary launch or dismissal.
+- **Why previous process missed it.** The earlier checks used simulated
+  frame disposal and chooser launch failures. They did not delay the actual
+  saved-photo callbacks, replace an analyzer during a crop, distinguish an
+  empty share or inject a failure halfway through reading a batch.
+- **Prevention added.** SmartCamera and SmartCapture invalidate pending work
+  before navigation. Each preview owns its analyzer observations, and a
+  replacement drops stale callbacks, crop fallbacks and errors. MainActivity
+  retains the share kind while awaiting the existing owner. Batch selection
+  propagates provider failures and cancellation. Only a fresh picker result
+  can replace the selection after an access error.
+- **Tests and evidence.** Java 17 passed 22 focused tests and 1,529 full-suite
+  tests with six skips. Debug and instrumentation builds, candidate invariants
+  and diff checks passed. CameraOwnershipTest delays actual camera callbacks
+  and crop completions. BatchSelectedImageManagerTest uses a provider that
+  denies, rejects or cancels metadata access. ScreenRecoveryTest checks
+  empty shares and ordinary launches separately.
+- **Remaining prevention gap.** Quality is good at the tested boundaries.
+  Independent phone verification of this correction remains pending.
+  Synthetic delays and provider failures cannot cover all device timing.
+
+### Extraction motion and decorative card edges, December 15, 2026
+
+- **Incident/failure.** The blank Queue ticket gave little sense of what
+  the app was reading. Upload used a separate progress bar. Heavy outlines
+  and raised examples competed with interactive controls.
+- **First loss.** VaultTicket skipped both content slots while loading.
+  CouponReadingScreen had no field layout. Individual panels reused
+  control outlines or local elevation for decoration.
+- **Root cause.** The loading state lacked a presentation shared with
+  uploads and an explicit condition for motion. Card edges shared styling
+  with controls that need higher contrast.
+- **Why previous process missed it.** Earlier tests checked still images,
+  ticket geometry and actions. A blank ticket could pass them. They never
+  compared frames or exercised a change in the motion setting.
+- **Prevention added.** One draw-time phase crosses the five field masks
+  per live ticket. The status owns the polite announcement. Background
+  handoff, paused screens and zero animation scale leave static masks.
+  Decorative edges use 8% foreground opacity. Only raised onboarding
+  examples use the new 2 dp elevation. The ticket path still cuts holes
+  through both halves. Control, warning and selection roles are unchanged.
+- **Tests and evidence.** Tester passed 24 recovery phone tests on the
+  previous commit 5ccb4110. For revision 5, Java 17 passed eight focused
+  and 1,529 full-suite tests with six skips. The debug and Android test
+  builds, candidate invariants and diff checks passed. The new controlled
+  clock tests compare 32 frames per theme at 48 ms intervals, check each
+  mask and stationary surroundings, and exercise the foreground deadline,
+  larger text, motion settings, lifecycle and actions.
+- **Remaining prevention gap.** Host checks cover build and regression
+  safety. The new animation still needs independent phone playback and
+  visual acceptance. Frame comparisons alone cannot establish smoothness
+  under real extraction load. No processing or save policy changed.
+
+### Vault startup correction, December 15, 2026
+
+- **Incident/failure.** The installed 54de817a build crashed entering the
+  Vault on the phone. The separate QA build reproduced the same SlotTable
+  exception after skipping onboarding. The orchestrator restored the
+  working main app.
+- **First loss.** HomeScreen returned from an inline Column while loading
+  or showing a read failure. Scaffold could fail before the first saved
+  collection appeared. Batch save feedback had the same defect.
+- **Root cause.** In the debug bytecode both paths opened five replaceable
+  groups and closed six. The early exit and shared layout cleanup closed
+  an extra group. The separate shared reading branch was balanced.
+- **Why previous process missed it.** Isolated controls and state tests
+  never launched MainActivity with onboarding complete. The header alone
+  cannot prove the content composed.
+- **Prevention added.** Use mutually exclusive branches in Home and Batch
+  Scanner. Preserve file feedback, save priority and shared reading. The new
+  MainActivityStartupTest guards the exact isolated QA package, restores
+  the onboarding preference and requires resolved tabs and content through
+  recreation, relaunch and a round trip to an unavailable coupon.
+- **Tests and evidence.** Traversing compiled debug paths with javap after
+  the change showed four opens and four closes for Home reading and batch
+  save feedback, eight of each for shared reading. Java 17 passed 18 focused
+  and 1,529 full-suite tests with six skips. Both debug assemblies, candidate
+  invariants and diff checks passed.
+- **Remaining prevention gap.** The generated paths are balanced. Independent
+  phone startup proof remains pending. Hilt instrumentation substitutes the
+  application and initializes a test WorkManager, so retain a separate
+  installed-app launch check. No coupon or processing rules changed.
+
+## 2026-12-15 — Vault and measured recovery integration
+
+The UI and extraction fixes reached separate local branches. The [integration brief](../superpowers/specs/2026-12-15-vault-gemma-integration.md) joins the Vault startup correction with measured recovery revision 9. Keep dark launch styling in the shared parent, light navigation flags in qualified resources and DM Sans on the application styles. File comparisons against both parents protect the two histories. All 39 focused Java 17 tests passed. The full debug suite passed 1,566 tests and skipped six. Both debug assemblies and candidate invariants passed with all three automatic save flags off. The Android launch test was compiled. Live launch, recognition timing and reviewed saves on this combined build remain unverified.
+
+## 2026-12-15 — Grounded amount review on the integrated Vault build
+
+- **Incident.** Seven measured gallery crops across five recorded layouts had only two exact offer prefills per OCR stream. Four wrong offer defaults appeared with word boxes and two with earlier Android line boxes. The fifth screenshot had no selected crop.
+- **First loss.** `CandidateCropExtractionService.focusedReview` rejected multiple numbers, fused currency and line breaks before isolating the amount. The review policy could still present the parser's added symbol or a misread prefix as strong.
+- **Cause.** The old trigger needed a rejected parser currency and the exact accepted offer in one line. A generic pointer also accepted an orphan price reading without its raw span join.
+- **Why missed.** Earlier tests covered typed suggestions and layout ownership separately. They did not compare the actual review draft with measured multi-line crops before a user supplied corrections.
+- **Prevention.** `CandidateReviewAmountResolver` localizes at most two price words in one aligned offer. Every disputed slot must pass the original ink test and both scaled digit reads. `CandidateFieldReviewPolicy` withholds conflicting price defaults and exposes only joined rereads for confirmation. Raw evidence, trust, layout and save gates stay unchanged. The new opt-in gallery replay freezes both projections and code choices before simulated answers, then verifies Room values, invalid requests and idempotency.
+- **Remaining gap.** Existing development inputs, recorded Android geometry, host Tesseract and simulated review cannot establish live accuracy or latency. Mac word boxes yielded four exact suggestions and two unchanged correct percentage defaults with no wrong offer defaults. Earlier Android lines yielded no price suggestions and two correct defaults. Two store fragments still differed in each stream. The word replay required five manual edits and the line replay eleven. Each stream separately produced seven exact simulated saves and seven stable retries. No auto-save or new device proof.
+- **Checks.** All 52 focused Java 17 checks passed. The full suite had 1,574 passes and seven skips, including the opt-in replay executed separately. Both debug assemblies, candidate invariants and whitespace checks passed. For replay, set `GALLERY_FIVE_INPUT` to the externally hash-verified private fixture folder, `GALLERY_FIVE_OUTPUT` to a fresh private folder and `GALLERY_FIVE_TESSERACT` to a local Tesseract CLI using the app language data. Run `GalleryFiveReviewedReplayTest` with fresh test outputs.
+
+## 2026-12-15 — Withhold incomplete merchant defaults in review
+
+- **Incident.** The five-layout development replay showed two wrong strong store defaults per OCR stream. A logo token and a service or minimum-order word reached the editable draft as merchant names.
+- **First loss.** The review policy kept the accepted store fragment when it did not match the entire caption above the discount.
+- **Cause.** The previous caption check handled case differences only. A word's presence inside a crop did not establish that it was the whole name.
+- **Why missed.** Prior layout tests checked ownership and earlier price tests measured offer recovery. Simulated user corrections could hide incorrect original store defaults.
+- **Prevention.** `CandidateFieldReviewPolicy` joins the accepted store to a unique raw OCR record by session, candidate and span IDs. It withholds incomplete names and can show a single printed same-row caption as a typing hint. Policy tests cover stale evidence, ambiguous captions, actions and missing punctuation. `GalleryFiveReviewedReplayTest` counts using a store placeholder as typing.
+- **Remaining gap.** Word-level development OCR yielded four exact store prefills, two exact hints and one blank. The archived lines yielded four exact prefills and three blanks. Neither had a wrong store prefill or hint. This cannot infer missing spelling or establish live recognition on a new device. The same seven simulated reviews and retries succeeded in each stream. All other fields and crop bytes matched the baseline. No save gate changed.
+- **Checks.** The 56 focused tests passed. The full Java 17 suite passed 1,578 tests and skipped seven, including the opt-in replay run separately. Both debug assemblies, candidate invariants and whitespace checks passed.
+
+## 2026-12-15 — Reduce repeated boundary work before Gemma
+
+- **Incident.** Gallery measurement spent much of the five-layout host replay on one multi-band image. A single eligible crop still used the longer batch prompt.
+- **First loss.** The detector sorted RGB values for every candidate perimeter, then the verifier repeated that work for each surviving closure and read redundant adjacent pixels.
+- **Cause.** The code built boxed lists to find an upper median and computed the maximum step when the decision needed only one qualifying step per sampled position. It also evaluated later edges after the first rejection.
+- **Why missed.** Earlier checks tracked selected regions and whole inference time. They could not separate measurement costs from classification or count redundant reads.
+- **Prevention.** Per-ring histograms preserve the sorted channel rank. Primitive strips use the same strict majority. Closure stops across an edge once supported, still visits each position along it, and preserves the first failure and exact spans. Tests check both strides, thresholds, clipping, dimming and pixel reads. The R1 v3 prompt shrank from 664 to 432 characters without hints and from 757 to 475 with OCR.
+- **Remaining gap.** Three paired host runs on five development screenshots and two recorded OCR feeds produced identical layout results apart from timing. The median total fell from 12,054 to 5,003 ms, mostly on the multi-band case. One negative control rose from 56 to 82 ms on the line feed. Simulated classification cannot establish native Gemma behavior, phone latency or performance on new screenshots. All save gates remain unchanged.
+- **Checks.** All 63 focused tests passed. Java 17 passed 1,587 tests with seven skips and built both debug APKs. The separate opt-in run repeated seven exact simulated reviewed saves and retries per stream with identical crops, projections and edit records. Candidate invariants and whitespace checks passed.
+
+## 2026-12-15 — Close the gap between live layout diagnostics and reviewed saves
+
+- **Incident.** The five development screenshots had separate evidence for phone measurement and host review. Neither established whether Android workers carried real model output into persisted review and safe retries.
+- **First loss.** The phone probe stopped after crop diagnostics. The host replay replaced field inference at the crop boundary.
+- **Cause.** Neither harness exercised the real scheduler, review projection and database on the same input with the active model.
+- **Why missed.** Matching geometry or an exact simulated correction could mask a missing review, incorrect default or replay that overwrites edits.
+- **Prevention.** The opt-in Android probe guards a separate user-0 debug target, verifies the private inputs and model, checks the empty database and closed gates, and invokes real gallery workers. It records field availability and stage events before matching measured crops to sealed reference geometry. It separates simulated confirmations and edits from machine accuracy and checks readback, priority retention and stable IDs on retry.
+- **Remaining gap.** Java 17 passed 50 focused tests and 1,587 full tests with seven skips. Both debug assemblies, candidate invariants and whitespace checks passed. The live run requires separate Tester evidence. Room stage events do not measure native token counts. Simulated choices and timestamps on known inputs cannot establish autonomous save quality or fresh-case recovery.
+
+### Separate unresolved gallery area after reviewed saving — R13
+
+- Incident / failure — The isolated R12 phone run saved seven exact coupons using simulated reviewer input and preserved edited rows on retry. One upload stayed in the queue because a distinct upper panel remained unresolved. This is development evidence on known inputs.
+- First loss — Once the owned crop was saved, Home counted zero editable drafts and offered only Retry.
+- Root cause — Home did not distinguish a separate unowned region from a failed extraction. The existing user rejection transaction was unreachable in that state.
+- Why previous checks missed it — Earlier proofs checked individual saves and replay, without checking final queue settlement when a saved coupon had a separate ambiguous peer.
+- Prevention added — Home can show one disjoint area on its own aligned source. Skipping requires a visible highlight and explicit user confirmation. The transaction checks the current source, revision, identity, ownership, geometry, evidence, counters and leases again before calling the existing rejection use case. Room tests cover stale state, cancellation, overlap, conflicting evidence, replay and preservation of edits. The private five-case test gates simulated rejection on the sealed area after projection freeze and verifies terminal queue visibility. The Compose test checks preview failure, cancel and confirmation separately.
+- Remaining prevention gap — Additional unresolved peers and missing or unaligned sources retain existing recovery actions. A real person has not assessed the highlighted area. Host checks cannot establish phone rendering or repeatable model results. All automatic-save gates remain closed.
+- Evidence — 25 focused host tests passed. The full Java 17 debug suite passed 1,594 tests with seven skips. Both debug assemblies, candidate invariants and whitespace passed. Device proof belongs to independent verification of this revision.
+
+### Single-crop layout schema diagnostics — R14
+
+- Incident / failure — The R13 phone check completed a native response for one measured crop but failed before ownership. This case did not reach crop review. The separate synthetic Compose confirmation check passed.
+- First loss — The measured classification boundary returned an argument error with no usable decision. The observed response length cannot identify which check failed or prove a prompt change caused it.
+- Root cause — The compact single-ID request left mandatory keys implicit. Different schema refusals shared one generic diagnostic, preventing a safe diagnosis without retaining generated content.
+- Why previous checks missed it — Earlier host tests used model doubles and accepted responses. A successful prior phone run did not establish repeatability or verify refusal telemetry.
+- Prevention added — Require the five keys explicitly, keep the ID once, and describe the tri-state role, independent quoted edges and both boolean flags. Existing v3 checks report bounded enum reasons through the failed reservation and inference diagnostic. Negative tests cover each missing key, extra keys, wrong types, unknown or duplicate IDs and restoration of the previous unowned regions. The multi-ID prompt stays unchanged.
+- Remaining prevention gap — The prompt cannot guarantee model compliance or establish better latency. Keep the same one-shot request, existing refusal behavior and closed automatic-save gates. Independent phone verification remains necessary.
+- Evidence — The compiled single-ID request measured 516 characters and 559 with the local OCR hint. Java 17 passed 65 focused tests and 1,595 full-suite debug unit tests with seven skips. Both debug assemblies, candidate invariants and whitespace passed locally.
+
+### Restore the shared Gemma layout request — R15
+
+- Incident / failure — All three single-crop model calls on the R14 phone run failed before review on previously accepted development layouts.
+- First loss — The strict v3 boundary refused one invalid completeness value and two invalid role types. No inferred ownership or fallback save was permitted.
+- Root cause — The specialized single-crop request changed the instructions and placeholders sent to the model. The resulting values violated the existing response contract. The evidence cannot isolate which wording affected generation.
+- Why previous checks missed it — Host checks covered prompt contents and parsed controlled responses. They could not establish model compliance or repeatability on Android.
+- Prevention added — Restore the shared request byte for byte from 27b22de7b and pin the full single- and multi-ID outputs with and without OCR hints. Preserve R11 scan improvements, R13 explicit queue confirmation and R14 schema diagnostics.
+- Remaining prevention gap — The shared request is longer. Prior development results cannot establish repeatability, latency or unseen recovery on the integrated build. Keep all automatic-save gates closed pending separate evidence.
+- Evidence — 66 focused tests passed. The Java 17 suite passed 1,596 tests with seven skips. Both debug assemblies, candidate invariants, whitespace and prompt blob equality passed in the implementation worktree. Independent device verification is separate.
+
+### Canonical source identity for the last gallery area — R16
+
+- Incident / failure — The R15 phone run saved seven exact coupons with simulated reviews and preserved edits on retry, but a remaining area was unavailable after one save. The phone’s actual reason is unknown.
+- First loss — A host reproduction using Room and the real source store showed that the projection rejected the readable, aligned source only when the private files root was an alias. The direct root succeeded with the same bytes.
+- Root cause — Staging records the configured path. Reading returns the canonical path. Comparing their URI strings rejected valid aliases of the same private file.
+- Why previous checks missed it — The source mock always returned the supplied URI. A Compose test exercised an already available projection.
+- Prevention added — The source store verifies both the staged and canonical forms against the expected original and normalized filenames under this session. Every child must resolve to its exact expected location. Keep the displayed stored identity and recheck the source, alignment, hash, peers and session in the confirmation transaction.
+- Remaining prevention gap — A simulated root alias demonstrates a reproducible host defect. The phone’s path and full live settlement still require independent evidence. All save gates remain unchanged.
+- Evidence — Before the fix only the alias failed, on both synthetic and existing development inputs. Afterward each run passed 29 focused tests. Java 17 passed 1,599 full-suite tests with seven skips. Both debug assemblies, candidate invariants and whitespace passed locally.
+
+### Deferred field preparation · 15 December 2026
+
+- Incident / failure — A measured phone run logged 29 ms of warm field preparation on four deterministic crops. All four later reported NOT_NEEDED. Preparing a cold process can also start a native health probe.
+- First loss — The scheduler placed preparation ahead of the first ordinary crop and recovery jobs between siblings, before OCR could decide whether any visual evidence was needed.
+- Root cause — Preparing the whole lane made candidate availability stand in for actual visual demand.
+- Why previous checks missed it — Scheduler tests expected preparation and the restart mock only registered work appended after the first request. Crop tests counted verifier calls independently of worker preparation.
+- Prevention added — Schedule only serial candidates. Check ownership and renew the attempt deadline before preparation on demand, then recheck ownership before visual verification. Reuse the original durable one-shot stages, preserve queued workers, bound recovery to eligible later siblings, and keep the verifier's own admission checks. Test the initial and appended requests during restart.
+- Remaining prevention gap — Synthetic host controls cover worker routing, Room and gate behavior. They do not measure cold-device latency, native compatibility or alternate models. Layout and hybrid verification retain their own admission rules. All automatic-save gates remain unchanged.
+- Evidence — In the Room grid replay, four deterministic crops triggered zero health or field calls. When two later crops needed visual evidence they shared one preparation and received two checks. Both scenarios wrote zero coupons. The 51 focused tests and the Java 17 suite passed with seven full-suite skips. Both debug assemblies, candidate invariants and whitespace checks passed locally.
+
+### Private LiteRT-LM image transport · 15 December 2026
+
+- Incident / failure — The custom model path could not check whether a model understood an image. A successful text label alone cannot establish visual capability.
+- First loss — The existing custom IPC method accepts a prompt and numeric label format. Its native session has no image input.
+- Root cause — The default Gemma image service and custom text adapter have different input contracts. Reusing the text adapter for a vision model would discard the crop.
+- Why previous checks missed it — Existing checks covered the default image path and custom text independently. Neither needed an alternate backend to receive the same PNG and prompt together.
+- Prevention added — Use a separate image method on the serial private service with the existing lease, owner callback, cancellation and deadline. Require private digest filenames, per-model caches, one fresh conversation per request and bounded JSON or explicitly typed single-line replies. Recheck Gemma readiness after a switch. Verify underlying API names, image delivery, response rejection, engine reuse and disposal.
+- Remaining prevention gap — The backend is inactive pending separate installation and capability checks. On the Mac JVM the compiled adapter ran real CPU inference on synthetic PNGs. Qwen2-VL read four of four offers exactly and SmolVLM2 read three, appending unrelated text once. Both invented an offer on the negative image. No generated line is sufficient evidence for a field. A future offer suggestion requires unique exact agreement with owned crop OCR. Phone compatibility, Android latency and model accuracy remain unverified. All save gates stay unchanged.
+- Evidence — 39 focused tests passed. The Java 17 suite passed 1,615 tests with seven skips. Both debug assemblies, release R8, candidate invariants and whitespace passed. Both debug app APKs include the arm64 LiteRT-LM and existing inference JNI libraries. The pinned 0.18.1 AAR is runtime-only because of Java 21 bytecode. Its Kotlin 2.4 and coroutines 1.11 transitives broke the existing compiler, so the app keeps its own Kotlin and coroutines versions. R8 reports Kotlin metadata warnings. Verify native signatures and release behavior again before activation.
+
+### Selecting a local coupon image reader · 15 December 2026
+
+- Incident / failure — A compatible image model could not participate in measuring a coupon or checking a crop. The custom text picker could accept only text tasks.
+- First loss — Settings stored a text reader choice. Preflight, measured layout and crop verification still selected Gemma directly.
+- Root cause — The app lacked a verified image capability tied to immutable model bytes at admission and completion. A text compatibility check gives no evidence that a second image will change a model’s answer.
+- Why previous checks missed it — The private image transport and default Gemma tests covered independent endpoints. They did not exercise selection, unsupported roles, model changes during inference or an unresolved printed offer.
+- Prevention added — Test each requested role on changing synthetic pixels before publishing a private digest and generation. Preserve prior selection on failure, check the global switch, and drop stale replies. Keep text priority. Restrict custom layout to measured IDs in review-only routing and require review after custom field assistance. The limited reader can propose only a unique complete owned OCR discount line, with all disputes retained. Serialize digest-scoped release before removing private files. If release cannot be confirmed, keep the files.
+- Remaining prevention gap — Real Android compatibility, latency, fresh screenshots and coupon accuracy remain unmeasured. An interrupted operation or uncertain native close may leave private files. Device-specific activation must still pass. Automatic saving permissions are unchanged.
+- Evidence — 161 focused tests passed. The full Java 17 suite passed 1,633 tests with seven skips. Both debug assemblies and release R8 completed with the known Kotlin metadata warnings. Candidate invariants and whitespace checks passed. A separate Mac JVM run used genuine CPU inference through the compiled engine on synthetic graphics. Comparing those outputs with the compiled OCR pointer resolver accepted four of four Qwen2-VL offers and three of four SmolVLM2 offers. It rejected a merchant suffix and both invented discounts on the negative control. This checks transport and matching only.
+
+### Shorter default Gemma crop prompts · 16 December 2026
+
+- Incident / failure — Field checks send repeated alias metadata and coordinates to native inference even for distinct crop text.
+- First loss — The default field adapter serializes the host evidence table in full after the verifier has already bound each OCR row to its alias.
+- Root cause — The same representation served validation, budgeting, evidence restoration and model input. Native inference received an extra alias list plus four coordinates per row.
+- Why previous checks missed it — Parser, ownership and budget tests exercised full evidence. They did not measure the final default request at the runtime boundary.
+- Prevention added — For unique validated rows, the last default transport step sends each alias and its exact text once, in order. Ambiguous, repeated, malformed or legacy inputs keep their existing behavior. Runtime capture tests protect ID gaps, punctuation, Unicode, ambiguous text, controls and the full host representation. Custom vision and image-only paths retain their requests.
+- Remaining prevention gap — Shorter text alone does not establish a latency or accuracy gain. Compare real device time and review outcomes on the same inputs before drawing conclusions. Automatic saving remains disabled.
+- Evidence — The representative field prompt shrank from 545 to 477 characters. Java 17 checks passed for 80 focused tests and 1,636 full-suite tests with seven skips, both debug assemblies and the candidate invariants.
+
+### Unfamiliar card blocked before visual verification · 16 December 2026
+
+- Incident / failure — A Gallery upload produced one complete measured coupon, yet the queue offered no editable fields. The crop contained separate merchant, product, benefit, code and action rows.
+- First loss — The hybrid adapter stopped at NO_CROP_IDENTITY. It recorded observed OCR without asking the configured reader, leaving no accepted raw crop for the existing review transaction.
+- Root cause — A verified merchant or offer had to exist before the reader could suggest either. Also, a store suggestion appeared only as a placeholder, requiring the user to retype it.
+- Why previous checks missed it — Coverage exercised one unresolved field and rejected unanchored crops. It lacked a fully owned unfamiliar card with both identity fields unresolved and independent redemption structure.
+- Prevention added — Constrain the additional leased JSON request to a single current measured card under review. Require a distinct code row and redemption action. Accept only an in-order complete OCR block with separate merchant and offer roles. Preserve unknown code and expiry, accepted raw crop evidence and two rejected confirmation hints. Let users explicitly copy each suggestion into an empty editable field. A failed request or stale settlement keeps review blocked. No automatic-save permission changes.
+- Remaining prevention gap — Unreadable logos, overlapping rows, missing structure and incomplete answers still block this route. Synthetic projections cannot establish live reader accuracy or latency. Independent phone testing must verify the reported case, the negative and the grid through explicit review, exact save and replay.
+- Evidence — 72 targeted tests passed. A JVM heap failure in the bitmap derivative control required a separate 1,536 MB test heap. The unchanged Java 17 suite passed 1,644 tests with seven skips. Debug app and test assemblies, candidate invariants and whitespace checks passed.
+
+### 16 December 2026 · Review an isolated code and verify a fixed offer partition
+
+- Incident — A measured card reached review on the phone, but the code required manual editing. The prior field request took 38.832 seconds for 98 input and 34 output tokens. The upload took 47.268 seconds, excluding 66.58 seconds of setup.
+- First loss — The unlabelled token check discarded the actual same-cell observations after deciding whether they agreed. The adapter used the code row to corroborate a card and dropped it when proposing the identity fields.
+- Root cause — An agreement threshold for supported values also limited what the user could inspect. The default reader regenerated row identifiers even though the adapter allowed only one exact partition.
+- Why previous checks missed it — Earlier tests proved the two identity pointers and successful reviewed saves. Manual correction could satisfy the save test without any usable code option.
+- Prevention added — Keep real boxed OCR readings separate from field authority. Exclude the copy glyph, refuse split or unrelated text, and require one shared current span for lookalike options. Permit one original-scale word read of the isolated cell only for confusable tokens without a matching alternative. The default reader answers one strict Boolean about the store and whole offer. Any uncertainty or malformed response blocks the new hints. Other reader contracts, supported fields and automatic-save gates are unchanged.
+- Remaining prevention gap — If all readers miss the same glyph or split a token, a user may still need to edit it. A shorter response contract does not establish actual latency or accuracy. Measure the reported card and two controls through explicit reviewed saves and replay on the phone.
+- Evidence — 83 focused checks passed, including positioned Tesseract word boxes, rejected split readings, evidence provenance, explicit confirmation, dismissal, cancellation and strict parsing. Java 17 full suite passed 1,649 tests with seven skips. Both debug assemblies, candidate invariants and whitespace checks passed.
+
+### 16 December 2026 · Bind short role names to original OCR rows
+
+- Incident — The revision 2 phone run completed a field request in 25.779 seconds with 50 input and 16 output tokens. The upload took 33.920 seconds after 70.731 seconds of health setup. The reported card had no review hints. The negative and grid remained stable.
+- First loss — A completed response did not produce a complete identity partition. The adapter therefore never reached the code review options.
+- Root cause — Changing the default request from ordered role arrays to a Boolean made every review hint depend on receiving exactly one affirmative key. A 29-character response alone cannot distinguish a negative answer from an invalid shape.
+- Why previous checks missed it — Synthetic Boolean tests established strict rejection behavior. They did not establish that the phone would return the required answer for a card it had previously identified.
+- Prevention added — Restore the earlier instructions, arrays and strict complete ordered partition. Use shorter names only inside the default identity request. Resolve those names back to original OCR indices including gaps. Use full IDs before inference on collision or exhaustion. Test direct and fenced JSON, exact unique whole-line echoes, mixed and invalid answers, cancellation and access to code choices only after successful identification.
+- Remaining prevention gap — Neither the model's interpretation nor device latency follows from prompt length. Independent phone verification must still measure reviewed saves, option availability, replay and timing. No retry, authority or automatic-save change.
+- Evidence — The three-line synthetic request and expected answer each omit six characters compared with the original short test IDs. The custom request and ordinary path retain their original IDs. Java 17 passed 84 focused and 1,650 full-suite tests with seven skips, both debug assemblies, candidate invariants and whitespace checks.
+
+### 16 December 2026 · Verify a returning session on its first leased crop
+
+- Incident — Revision 3 on the phone completed five reviewed saves and replay. The reported card offered two real code options and the simulated reviewer confirmed the right one. Explicit setup took 61.413 seconds including a 30.274 second synthetic generation. The subsequent warm upload took 41.569 seconds, including 31.376 seconds of native field inference with 89 input and 34 output tokens.
+- First loss — A returning cold hybrid field request enters the same synthetic generation path even when the installation signature is verified and a real image request has already been reserved. The earlier phone setup measured explicit activation separately and was not itself a returning-session measurement.
+- Root cause — Ordinary preflight must prove the process before it schedules work. Applying the same requirement to an already leased, ready-to-send crop adds a redundant generation. The identity request also retained long instructions after its identifiers were shortened.
+- Why previous checks missed it — Tests covered cold health checks and warm extraction separately. Explicit setup before each phone test hid the returning-session cost.
+- Prevention added — Keep ordinary, fresh and recovery preflights. For the leased default field path only, serialize preparation and recheck the installed signature, owner, selection and enabled state. Preparation cannot certify a process. Keep the existing successful inference callback as proof. Shorten instructions only for a complete local alias map, keeping strict role parsing and full-name fallback.
+- Remaining prevention gap — Engine initialization and real generation still cost time. Device timing and correctness need paired warm and returning-process checks. The optimization makes no claim about other layouts, new readers or automatic saving.
+- Evidence — Java 17 passed 128 focused checks and 1,657 full-suite tests with seven skips. Both debug assemblies, candidate invariants and whitespace checks passed. Host checks cover concurrent preparation, ordinary proof after an endpoint change, cancellation, service death, stale admission, opt-out, reader choice, shorter prompts and role integrity.
+
+### 16 December 2026 · Restore the verified identity prompt
+
+- Incident — Revision 4 finished explicit warm setup on the phone. The reported Gallery card took 48.551 seconds, including 39.156 seconds for field verification. Native completion took 39.053 seconds with 60 input and 42 output tokens. The card had no review hints. The negative and grid controls matched.
+- First loss — The completed object did not yield a usable identity partition before the review adapter could offer code confirmation. The payload was not retained.
+- Root cause — Changing the identity instructions removed the previously successful request wording. The new request failed the review contract on this run. A native completion alone cannot distinguish a refusal from a malformed or incomplete field selection.
+- Why previous checks missed it — Host tests measured a shorter input and validated synthetic answers. They could not establish the device reader's role selection, output length or elapsed time.
+- Prevention added — Restore the production field harness byte for byte from revision 3, check the full instruction string with only the row aliases changed and retain the full-ID fallback check. Keep the independent returning-session optimization, owner checks, parser and save gates unchanged.
+- Remaining prevention gap — The warm regression prevented the revision 4 returning-process check. Repeated model output and actual cold startup cost still need independent device proof.
+- Evidence — Production blob a40251768eca96bb24d7a7d3105427174b47b151 matches revision 3. Java 17 passed 128 focused and 1,657 full-suite tests with seven skips. Both debug assemblies, candidate invariants and whitespace checks passed.
+
+### 16 December 2026 · Preserve compact Vault code sections during the Gallery update
+
+- Incident — Installing the Gallery build as originally prepared would have enlarged the code section on an ordinary ticket from 72 dp to about 90 dp.
+- First loss — VaultTicket measured the minimum code height by dividing the capped body height by the artwork ratio.
+- Root cause — The latest Gallery branch and the installed Vault layout had diverged before the code section acquired its own ratio.
+- Why previous checks missed it — Separate UI and Gallery checks covered their respective branches. Neither compared the prospective update against the installed UI source.
+- Prevention added — On 84be10422dd0e00ee647df5d38e0afffeffd33d9 use the renderer and renderer test from ca095a9d0350bd68c2eb4579b62d0934bd95762a. Use 72/146 of the capped body height and preserve natural text growth, tilt and artwork. Shift only the loading sample band in the extraction UI test, retaining all 57 newer lines.
+- Remaining prevention gap — Host checks cannot confirm the installed package, data retention or physical rendering. Independently verify compatibility before an in-place update. Do not clear data or uninstall.
+- Evidence — Java 17, 17 focused passes, 1,657 full-suite passes and seven skips. The ordinary arm64 debug and Android test APKs built and passed signature checks. All three generated automatic-save switches are off. Source parity, candidate invariants and whitespace checks passed.
+
+### 16 December 2026 · Removing an unreadable queue upload
+
+- Incident — Failed uploads and reviews without an editable draft offered only Retry. Dismissing a session would leave the upload records and private files behind.
+- First loss — CandidateSessionCard rendered both Retry states in a generic panel. The recovery boundary offered no confirmed deletion of an authoritative session.
+- Root cause — Queue visibility groups uploads by image hash, but a removable upload belongs to one session with independent revisions, leases and potentially several submitted intake links. Deleting by hash could erase another upload.
+- Why previous checks missed it — Previous recovery tests exercised retry, review and dismissal. They never required destruction of the selected upload or retention of a sibling’s original admission conditions.
+- Prevention added — Use the neutral Vault ticket and offer Remove after Retry. After confirmation repeat the exact visible revision, editable draft, saved links, lease and intake checks in Room. Delete that session’s eight child sets and submitted links together. Preserve historical counts on surviving batches. Recheck original and shared files before cleaning generated private paths, and let the user retry incomplete cleanup.
+- Remaining prevention gap — Cleanup retry lives in the current screen’s ViewModel. A process death after database commit or abandoning the retry can leave private files. Deletion is irreversible and a scoped source revert only withdraws the action. Independent device UI verification remains separate.
+- Evidence — Java 17 passed 22 focused tests, including nine real Room tests, and 1,667 full-suite tests with seven skips. Both debug APKs, candidate invariants and whitespace checks passed. The first 2 GB build failed in APK packaging. A fresh Gradle daemon with a 4 GB heap completed the checks. No device data, extraction or saving behavior changed.
+
+### 16 December 2026 · Uploads inherit the selected appearance
+
+- Incident — People who selected Dark could still see a light reading screen and light uploaded coupon review.
+- First loss — CouponFormScreen entered UploadTaskTheme for reading or review, which supplied a second, always-light palette. MainActivity also initially supplied System despite a current stored mode.
+- Root cause — Revision 12 of the Gallery specification required a light task and status bar restoration. The user's current preference request supersedes that requirement in appearance-inheritance revision 1.
+- Why previous checks missed it — Isolated light screen checks bypassed the form wrapper and did not compare a selected mode with an opposite system preference.
+- Prevention added — Collect the initialized theme StateFlow and keep the existing root theme responsible for colors and status icons. The route regression renders processing and review through CouponFormScreen with synthetic state and checks both overrides and both System appearances.
+- Remaining prevention gap — Host checks compile the visual regression. Independent API 36 execution and actual Settings changes remain separate. Other screens and OS-owned dialogs are outside the synthetic route test.
+- Evidence — Java 17 passed 1,667 full-suite tests with seven skips. Both debug assemblies, candidate invariants and whitespace checks passed. No extraction or saving changes.
+
+### 16 December 2026 · Gallery review without model authority
+
+- Incident — A complete single card and the active section of a mixed voucher list both sent the user to manual entry with Gemma off. Retry kept the grid unresolved.
+- First loss — HybridCandidateAdapter required a model response even with an independently located code and ordered identity rows. CandidateLayoutProposalEngine required every primary box to match the active lattice. Both workers excluded later layout revisions.
+- Root cause — The path conflated field acceptance with eligibility to show an OCR reading. A second OCR pass could duplicate expired labels, group a detached copy control with a code or confuse a currency mark with a digit.
+- Why previous checks missed it — Homogeneous grids and successful model responses did not exercise inactive rows, clipped peers, reader discrepancies or a previously measured retry. Replaying only the stored whole lines missed differences in the live bounded word pass.
+- Prevention added — Check the user switch before claiming a Gemma field request. Preserve independent, owned crop options as rejected evidence needing explicit review. Require the primary section and expired labels, fresh direct measurements, an isolated active lattice, local actions and codes, and a separate reading of each persisted crop. Keep glyph and digit checks for currency and actual same-span alternatives for ambiguous codes. Retry remeasures the same source only after an undecided measurement snapshot. No schema or automatic-save changes.
+- Remaining prevention gap — OCR and icon spacing vary. Weak cells or inconsistent histories can still require manual entry. The two reported examples are development evidence. Independent exact-commit acceptance and wider unseen layouts remain separate.
+- Evidence — Java 17 passed 151 focused tests and 1,676 full-suite tests with seven skips, both debug assemblies, candidate invariants and whitespace checks. A private replay exercised the original mixed image with recorded lines. On isolated precommit builds the orchestrator reported one single-card and four active grid saves after explicit taps via Retry, with database readback. The two builds were checked separately. No customer content or temporary diagnostics ship in this change.
+
+### 2026-12-16 · Vault ticket typography and visible codes (revision 8)
+
+- Incident — Similar offers appeared at different sizes. Codes required a tap, disappeared after four seconds and occupied extra space below longer offers.
+- First loss — VaultCouponCard selected type by string length. CouponCard controlled a shared reveal timer. VaultTicket based code height on offer height.
+- Root cause — Three display decisions relied on character counts, elapsed time and unrelated artwork dimensions instead of the actual text layout.
+- Why previous checks missed it — Existing tests specifically required the old masking and proportions. They did not compare short and long offers across both renderers.
+- Prevention added — Both renderers wrap the full offer at 26/32 sp and show the mapped code or absence or trust label directly. Vault centers the code in an independent 52 dp minimum band. A subtle exterior shadow and themed edge preserve open perforations. Compose tests cover sizing, wrapping, visibility beyond four seconds, taps, tilted stubs, edges and loading motion.
+- Remaining prevention gap — Visible codes can be seen by nearby people, a tradeoff of the requested at-a-glance display. No storage, trust, logging, copying or extraction changes. Independent emulator checks remain separate.
+- Evidence — Java 17 passed six focused mapper tests and 1,676 full-suite tests with seven skipped. Both debug assemblies, candidate invariants and whitespace checks passed. All three automatic-save flags remained off.
+
+### 2026-12-16 · Verify complete text in narrow Vault tickets
+
+- Incident — The 268 dp Compose test reported overflow on the short offer in both renderers.
+- First loss — The assertion interpreted the paragraph width returned by GetTextLayoutResult as the visible extent of the text.
+- Root cause — On the disposable emulator the short line ended at 136.75 px within a 138 px node. Semantics reported 610 or 620 px of available paragraph width. The extra blank width set the overflow flag.
+- Why previous checks missed it — Host builds compiled this Android test but could not exercise its text layout. The original failure gave no axis or line dimensions.
+- Prevention added — Check the actual node, full input text, both axes of every line, contiguous character coverage, final character, no ellipsis and no vertical overflow. Keep the original wrapping and typography checks. No production behavior changed.
+- Remaining prevention gap — Other font engines and scripts need their own rendering evidence. Visible-code privacy remains unchanged.
+- Evidence — The targeted emulator rerun and all 12 ticket and extraction Compose tests passed. Java 17 confirmed the unchanged unit suite and both assemblies up to date or built successfully. Candidate invariants and whitespace passed.
+
+### 2026-12-16 · Gallery crop labels after local review evidence
+
+- Incident — A measured upload waited 47.023 seconds for model field labels plus 3.337 seconds of preparation for the only permitted identity partition. Code alternatives still needed user review.
+- First loss — HybridCandidateAdapter.project selected a vision reader and requested identity before checking the independent code token. Ordinary suggestions could also be requested when every usable line would fail the adapter's postfilter.
+- Root cause — The local identity partition was a fallback after model selection. Reader capability therefore controlled access to independent OCR evidence.
+- Why previous checks missed it — Prior cases verified resulting readings and rejection of bad replies without measuring provider calls across every reader or testing an unresolved field with no free evidence.
+- Prevention added — Require trusted field admission before any single-card identity options. Check the existing ordered block and bounded token once. All five reader modes preserve the same local readings for explicit review. Without that token, only field-capable vision can suggest identity through the existing strict selection. Ordinary labeling needs an unused, nonblank, contained OCR line and still rejects reserved picks.
+- Remaining prevention gap — Good for the measured review path. Incorrect OCR remains possible and options still require user action. No model permission, ownership, field acceptance or save authority changed. Actual latency and wider layout coverage need separate evidence.
+- Evidence — HybridCandidateAdapterTest reproduced one redundant request in each of two cases before the change. Afterwards both were zero. Useful requests still reached the provider and malformed, reordered, missing and foreign answers failed closed. Java 17 passed 33 focused tests and 1,679 full-suite tests with seven skipped, both debug assemblies, candidate invariants and whitespace checks. No device or corpus run.
+
+### 2026-12-16 · Global Compose spacing
+
+- Incident — Unequal gaps made related labels and values look disconnected. A nested Vault list could apply an additional gutter and stack its child padding on the list spacing.
+- First loss — BrandSpacing combined 2 dp label gaps and line widths with the spacing scale. Composables also used literal padding, including 18 dp ticket insets and 6 dp gaps.
+- Root cause — Renderers chose distances independently without defining whether the container or child owned a gap.
+- Why previous checks missed it — Card tests exercised visibility, dimensions and actions but did not enforce a spacing scale across Compose.
+- Prevention added — BrandSpacing defines a four-dp scale with 4 dp label, 8 dp inline, 12 dp sibling, 16 dp inset, 20 dp gutter, 24 dp section and 32 dp major-group defaults. The Vault list owns its gaps. Loading and populated tickets share an inset. BrandStroke preserves thin widths. Run python3 scripts/check_compose_spacing.py to catch off-grid tokens and direct literal spacing, including multiline and conditional arguments.
+- Remaining prevention gap — A source check cannot infer grouping or catch every indirectly computed gap. Inspect nested surfaces, narrow layouts, large type and both themes on-device. No changes to extraction, persistence or automatic saving.
+- Evidence — Seven synthetic spacing probes, spacing and candidate invariant checks and whitespace checks passed. After a heap failure in OriginalCorpusMetamorphicTest, a Java 17 rerun with a temporary 2 GB test heap and one fork passed 1,679 tests with seven skipped and built both debug assemblies. Device acceptance remains separate.
+
+## 2026-12-16 · Compose design ownership, revision 2
+
+- Incident. CouponTracker screens could look inconsistent despite shared spacing.
+- First loss. Rendering code chose private dimensions, opacity and control variants after reading the Brand theme.
+- Root cause. Shared components lacked a surface navigation variant and a wrapping control group. Screen authors independently supplied presentation defaults.
+- Why missed. The original guard recognized fixed padding and gaps only. It ignored size, type, color, opacity and control ownership.
+- Prevention added. Brand dimensions and artwork roles now own geometry, with shared gutters, wrapping controls, button and chip reuse. The source guard checks literal styles, repeated controls and unused new roles. The Compose audit pins the content gutter, target, ticket stub and offer typography.
+- Evidence. Java 17 debug unit tests recorded 1686 tests, 7 skipped, zero failed. Both debug APK builds, the guard over 61 Compose files, candidate invariants and whitespace checks passed locally.
+- Remaining prevention gap. The scanner is lexical. It cannot prove visual consistency or understand every Kotlin expression. Independent rendered checks of narrow layouts, large text and both themes are still needed. Legacy XML and platform views are outside this revision. No extraction or save behavior changed.
+
+## 2026-12-17 · Review fidelity and sibling replay
+
+- Incident. The 23 development images included missing code options, a shortened store, midnight replacing a printed time and a no-code pair sharing one saved ID.
+- First loss. Expiry resolution kept only a calendar day. Field review discarded labelled tokens and ignored merchant footers. Reviewed readback expected an empty date even after a sibling already supplied one.
+- Root cause. OCR evidence can be line-based or token-based. The old checks assumed one format and treated the incoming review as the entire final record.
+- Why missed. Date-only and single-candidate checks could pass while losing clock precision or rejecting a richer existing record.
+- Prevention added. Bind a labelled clock to the parsed local day. Gate compact day headers on trusted review grids and reliable capture. Require explicit selection for an action-separated time, a longer merchant caption or disputed OCR alternatives. Reuse a richer exact reviewed sibling in the same revision and reject conflicting dates transactionally.
+- Evidence. 109 focused tests passed. Java 17 full host suite ran 1,709 tests with seven skipped and no failures. Both debug assemblies, candidate invariants, Compose spacing and whitespace checks passed locally.
+- Remaining prevention gap. Local coverage only. Verify real OCR segmentation, the time choice, review ordering and saved IDs on the original phone screenshots. Ambiguous glyphs still require review. Reject partial surfaces and leave automatic saves gated.
+
+## 2026-12-17 · Android design system and focus contours
+
+- Incident. The design review found rectangular focus on rounded tabs and tickets and inconsistent control states between Compose, the older XML layouts and the widget.
+- First loss. At the rendering boundary, each screen chose a Material control or input modifier separately. The rectangular hit target did not describe the visible pill or either piece of the ticket.
+- Root cause. Visual roles, interaction sources and drawing geometry had separate owners. The old guard checked a subset of direct calls and skipped XML, the widget and non-Compose views.
+- Why missed. Earlier checks covered spacing, resting colors and tap results. They did not focus the production controls or examine the pixels around notches and the rotated stub.
+- Prevention added. Brand controls and semantic roles now share type, state ink, depth and shape. The Vault observes the same source that handles input. Ordinary controls use a 2 dp ring with 3 dp clearance. Tickets use their own clipped edge at zero offset, including the notch lip and separate Used stub, and preserve the 146 dp body, 52 dp code band and transparent holes. The style guard checks direct controls and XML aliases against both palettes. Native calendar, checkbox, radio and crop slider calls have narrow Material exceptions for focus, selection and drag semantics.
+- Evidence. MCP status available. The linked graph omitted Android Kotlin symbols, so targeted source confirmed the owners. Eight focused JVM tests passed. Java 17 with a temporary 2 GB test heap and one fork recorded 1,712 tests, seven skipped and zero failures or errors. Debug and Android test APKs built. The style guard covering 103 Kotlin files and visual XML, candidate invariants and whitespace checks passed.
+- Remaining prevention gap. The guard is lexical and cannot prove rendered geometry. BrandInteractionComposeTest and VaultTicketComposeTest compile. Independent light and dark device checks of focus, presses, selection, open cuts and narrow or large type layouts remain pending. Crop math, review choices, extraction and storage retain their existing owners. Revert this commit to roll back the presentation change.
+
+## 2026-12-17 · Focus inside clipped control hosts
+
+- Incident. Host review of the initial design-system change identified hidden focus around rows in Settings, queue recovery buttons and camera or preview actions. The Save test also expected background at a point inside its focus ring.
+- First loss. The ring extended past the clipping boundary of a panel or ticket. On camera controls, a clip or padding modifier preceded the ring and changed its available area.
+- Root cause. The external 3 dp gap assumed clear space around every face. The corner probe ignored the radius and width of the expanded curve.
+- Why missed. The previous isolated fixture supplied generous padding. Host compilation did not exercise the raster assertions.
+- Prevention added. Clipped hosts now draw the 2 dp ring with contrasting ink and a 3 dp internal gap. The sheet close action has top clearance. The shutter retains its 72 dp face and recovery stays in the 52 dp band. Regressions cover all four inset edges on a production settings row and retry and remove actions, explicit exterior and arc samples, and one Enter activation. The geometry fixture uses standard font scale. Large type remains covered separately.
+- Evidence. MCP status available. The graph lacked the Compose test symbol, so source and geometric checks supplied the proof. A host calculation checked three radii at eight densities. Java 17 recorded 1,712 unit tests with seven skipped, zero failed or errored. Debug and Android test assemblies, the Android style guard, candidate invariants and whitespace checks passed.
+- Remaining prevention gap. No device or emulator ran. Independent rendered checks remain pending, including controls over live camera content. The follow-up changes presentations and their tests only. Revert the follow-up commit to roll them back.
+
+## 2026-12-17 · Camera guides and shared animation roles
+
+- Incident. Camera hints, image loading and extraction animations still carried screen-specific timing or defaults after the first visual ownership pass.
+- First loss. The overlay converted a literal touch target to pixels. Hint renderers chose delays, draw order, offset and animation specs at their call sites.
+- Root cause. The design system exposed spacing and colors but did not own all animation policies or a shared XML touch role.
+- Why missed. The guard matched literal dp values and some control calls. It missed TypedValue conversion, z-order, nonliteral animation builders, implicit transitions and repeated image crossfade flags.
+- Prevention added. Shared motion specs retain the existing hint, skeleton, expansion, image and zoom treatments. A 48 dp XML touch target matches Compose. The guide keeps its 2 dp foreground and 4 dp backing. Dashboard ink uses the same strict threshold, without changing extraction quality scoring. The guard checks these patterns, with limited exceptions for scanner navigation and ViewModel status clearing.
+- Evidence. MCP status available. The linked graph lacked the Android Kotlin symbols, so source and local Compose 1.6.2 bytecode established the defaults. Four focused JVM tests passed. A concurrent APK build coincided with duplicate generated classes during the initial host run. The Java 17 retry used separate build and project cache directories, a 2 GB test heap and one fork. The full suite recorded 1,714 tests with seven skipped and zero failures or errors. Debug and Android test APKs, the Android style guard, candidate invariants and whitespace checks passed.
+- Remaining prevention gap. A lexical guard cannot certify live rendering. Phone fixtures use the device density and text scale, with twelve independent synthetic screenshots plus guide checks against bright and dark imagery. The extracting ticket stays passive while the queue tab has focus. Instrumentation compiled locally. Device and installation evidence belongs to the separate acceptance run. Revert the scoped commit to roll back.
+
+## 2026-12-17 · Open Vault ticket notches
+
+- Incident. Prior phone captures showed a narrow vertical line across both side cuts, even where the parent was visible inside the card.
+- First loss. The outer shadow in `ticketPiece` excluded the uncut exterior but continued through the part of each circular opening beyond the card edge.
+- Root cause. The paper and shadow passes used different clipping geometry.
+- Why missed. Earlier edge assertions checked the inside of each cut and the shadow elsewhere. Neither sampled the mouth spanning the edge.
+- Prevention added. The shadow now excludes each piece’s original notch path before the shadow offset. The padded, split-color test samples 480 points across both mouths, above and below the seam, for active, expired, loading and tilted used tickets in both themes. The existing controls still check perforations and opaque bridges.
+- Evidence. MCP status available. The graph lacked `ticketPiece`, so the local source and phone evidence established the cause. Java 17 recorded 1,714 tests with seven skipped and zero failures or errors. Both debug APK assemblies, the Android style guard, candidate invariants and whitespace checks passed.
+- Remaining prevention gap. The expanded pixel assertions compiled on the host. Independent device verification is pending. Revert the scoped change to roll back.
+
+## 2026-12-17 · Image-first Coupon Details
+
+- Incident. The saved image came after the offer, code, expiry and reminder. The reminder scrolled away with the rest of the details.
+- First loss. CouponDetailContent emitted the viewer last among the main fields and owned the reminder sheet inside a body row.
+- Root cause. The reading order followed individual cards. Usage history shared the reminder control, making it easy to lose when moving the action.
+- Why missed. The old visual audit checked the isolated offer component. It could not distinguish order on the full screen, persistent header actions or which source was open.
+- Prevention added. The matched source preview now comes first. The original stays view-only and only the saved image has a share action. With no image the store leads. The offer, compact metadata and usage precede the code. Copy sends the exact nonblank code only when the previous trust and cleanup checks permit it. A missing value has its own label alongside the distinct not-visible and no-code-needed states. The alarm owns the same reminder sheet and eligibility, with a scheduled description. Mark used stays separate. Used takes precedence over Expired.
+- Evidence. MCP status available. The linked graph lacked the Kotlin symbols, so direct inspection confirmed the screen, ViewModel and shared viewer. Java 17 recorded 1,707 passed and seven skipped with no failures or errors. Debug and Android test assemblies, style guard, candidate invariants and whitespace checks passed. Four synthetic Compose tests compiled for selection guards, preview order and sharing, copy and reminder callbacks, and both themes including 320 dp with enlarged type.
+- Remaining prevention gap. The callback fixture avoids real clipboard writes and the share chooser. Device rendering is pending independent acceptance. Revert the scoped commit to roll back without changing stored data.
+
+## 2026-12-17 · One Vault ticket in Coupon Details
+
+- Incident. Coupon Details put the original screenshot, offer and code in independent sections. A saved coupon could be only a small part of that screenshot.
+- First loss. The scrolling column picked the source preview before the saved image and rendered the code in a separate card.
+- Root cause. Reordering the sections did not give them the shared Vault ticket structure or distinguish the selected coupon from its wider source.
+- Why missed. The existing tests asserted order, viewer ownership and actions, without checking visible image corners or the shape between sections.
+- Prevention added. Details now calls the same VaultTicket as the list. It fits the selected record’s complete saved image, presents the offer and code together below the seam and keeps used details attached. With no saved image the offer fills the upper slot and the code fills the lower one. The matched original remains separately viewable without a Share action. Copy eligibility, alarm, usage, navigation and storage remain unchanged.
+- Evidence. MCP status available. Missing Kotlin symbols required direct inspection of the renderer, fitted image and existing viewer. The updated Compose suite checks perforations, paper bridges, open notches, four markers on a tall saved image, keyboard focus clearance, long codes, both themes and the manual fallback. Java 17 recorded 1,707 tests passed, seven skipped and no failures or errors. Both debug assemblies, style and candidate guards and whitespace checks passed.
+- Remaining prevention gap. Phone rendering is pending separate acceptance. Synthetic tests do not exercise a real share destination or clipboard. Revert the scoped UI commit to roll back.
+
+## 2026-12-17 · Shared preview, ghost controls and Vault headings
+
+- Incident. Details led with the saved crop, the code repeated its label, Active had an extra inset, and icon-only buttons mixed filled and transparent surfaces.
+- First loss. Details bypassed the review preview when picking the image. SectionHeader applied a second horizontal gutter. The two Compose icon wrappers and local camera or image modifiers selected different backgrounds.
+- Root cause. The previous component pass centralized spacing and focus without enforcing one transparent icon owner. The previous details layout explicitly preferred a saved crop. This revision supersedes that display preference.
+- Why missed. Earlier tests checked an isolated heading and focused glyphs, without comparing neighboring section origins or resting and disabled backgrounds. Every production list position already used the same offer style.
+- Prevention added. Details and saving share the fitted review preview. Matched originals are view only. A saved fallback and the separate saved crop viewer keep sharing confined to the coupon image. Open and Fit sit below the image. The bottom strip uses white content on black with an accessible code description. Copy keeps the same trust checks. Ghost actions share a transparent owner, focus and pressure feedback. Two-tone camera glyphs preserve contrast without painting a button background. Active, History, queue and search share a heading and use one page gutter. The guard checks icon ownership, overrides, icon-only text buttons and XML styles.
+- Evidence. MCP status available. Kotlin symbols were missing, so targeted source established the rendering paths. Java 17 recorded 1,708 tests passed and seven skipped with no failures or errors, including five token checks. Both APK assemblies, style guard self-tests, candidate invariants and whitespace checks passed. New Compose coverage exercises original and fallback viewers, code strip contrast, transparent controls and aligned headings.
+- Remaining prevention gap. Device screenshots, live camera contrast and legacy fragment rendering require independent verification. The source guard cannot resolve every indirect modifier. Revert the scoped change to roll back. No coupon data or extraction policy changed.
+
+### 2026-12-17 · Review preview and resting icon test correction
+
+- Incident. Physical QA on 52f02cd66 passed eight of twelve checks, including the two real coupon cases. Four assertions in the synthetic fixtures failed.
+- First loss. Two selectors looked for “Fit width” while the preview exposed “Fit to width”. Two pixel probes tested the inside of a focused Material icon as if it were resting.
+- Root cause. The fixtures duplicated localized text and conflated transparent containers with transient focus feedback.
+- Why missed. Host assembly verified compilation. Only the phone run exercised the shared accessibility labels and composed focus layers. Independent resting captures showed black beneath Copy in both themes.
+- Prevention added. Use the preview action resources and bring controls onscreen before tapping. Check transparency before requesting focus. Keep separate checks for focus rings, pressed states, the white glyph and both black strip edges.
+- Evidence. MCP was available but did not index these Kotlin symbols. Confirmed against source and the twelve-test device log. Java 17 rebuilt the instrumentation APK. Unit and debug assembly tasks were up to date. Both static guards and whitespace checks passed.
+- Remaining prevention gap. Repeat the corrected fixtures on the device. This change only affects instrumentation and its evidence.
+
+## 2026-12-17 · Vault ticket alignment and dark surfaces
+
+- Incident. Short offers started lower than wrapped offers. Queue mixed tickets with rectangular panels. Dark tickets were hard to distinguish from the Vault canvas.
+- First loss. The shared body centered content in its minimum height. CandidateSessionCard sent review, area checks and loading through a separate Surface. Both ticket faces used the generic surface palette.
+- Root cause. The shared ticket lacked a Vault presentation option covering alignment and state-specific surface roles.
+- Why missed. Prior tests measured font size, wrapping and clip geometry independently. They omitted comparisons of header origins and Queue silhouettes across states.
+- Prevention added. Vault tickets use the same top inset for short and long content. All Queue states share the existing perforated renderer and policy-controlled actions. The skeleton composites its masks over its actual paper. Dark active and Queue use #363636, History uses #303030 with #A0A0A0 supporting text and the canvas remains #141414. Light colors, the neutral Details and reading screens and the black code band are unchanged.
+- Evidence. MCP status available. The Kotlin graph returned no matching symbols, so source established the paths. Six token tests passed including contrast and fill checks. Java 17 recorded 1,709 tests passed, seven skipped and zero failures or errors. Both debug assemblies, Android style guard, candidate invariants and whitespace checks passed. Added phone fixtures for offer offsets, lifecycle colors and pending, ready, area, failed and recovery ticket geometry.
+- Remaining prevention gap. Device comparisons across the three tabs and both themes are pending. This presentation change leaves persistence, extraction and action policy untouched. Revert the scoped commit to roll back.
+
+## 2026-12-17 · Layout reply format and focused crop review
+
+- Incident. One layout reply was malformed, six offers needed edits, and two codes had a lookalike without the correct option in the Moto run.
+- First loss. The request showed unquoted placeholders. Focused offers depended on merchant recognition or incomplete row references. A page reading could miss the entire alternative code.
+- Root cause. The model template violated the response syntax, though the exact malformed output was unavailable. Text order mixed logos into offers. Sparse OCR and whole-page segmentation struggled on isolated numbers and codes.
+- Why previous checks missed it. Tests locked the previous prompt, assumed contiguous lines and exercised a pre-read alternative.
+- Prevention added. Use a valid neutral JSON template and strict parser. Check contiguous rows in one column, preserve matched digits and independently verify currency. Reread the isolated code as a word and expose only observed lookalikes. Preserve the raw clipped offer and space its terminal dots in the review hint.
+- Evidence. 123 focused tests passed. Java 17 ran 1,717 tests with 1,710 passes and seven skips. Both debug assemblies, candidate invariants, spacing and whitespace checks passed.
+- Remaining prevention gap. Model output can still be malformed. OCR engines can agree incorrectly or fail to see the currency. Verify the nine affected images and four controls on the Moto. Review actions stay explicit.
+
+## 2026-12-17 · Positioned currency and isolated code choices
+
+- Incident. Review lost a proven currency sign, withheld price readings and missed an ambiguous character despite whole-word agreement.
+- First loss. Projection discarded the parser's sign proof. Tight token edges clipped digits. Column segmentation combined touching digits and word segmentation concealed a code ambiguity.
+- Root cause. Review repeated OCR even when a price already had positional evidence, and required separate ink runs for every digit. A labelled code had no independent character reading.
+- Why previous checks missed it. Fixtures used separated digits and assumed at least one whole-word reading included the correct choice.
+- Prevention added. Carry a single aligned currency proof, check the entire digit band independently and restrict margins to owned space. Require ordered disconnected components, matching separators and two matching unrestricted single-character readings before offering one alternative. Keep both choices under explicit review.
+- Evidence. Host geometry reproduced 18 distinct components and one isolated ambiguous glyph in the affected token. All 127 focused tests passed. Java 17 ran 1,720 tests with 1,713 passes and seven skips. Debug and instrumentation assemblies, candidate invariants, spacing and diff checks passed.
+- Remaining prevention gap. Host OCR cannot establish on-device recovery. Merged glyphs or differing engine outputs may still require typing. Verify affected images and controls on the Moto. Automatic saving remains unchanged.
+
+## 2026-12-17 · Measured card edge context
+
+- Incident. A previously complete coupon was classified as occluded on repeat, leaving the layout unresolved.
+- First loss. The model received a tight crop without surrounding edge contrast and a prefilled occlusion answer.
+- Root cause. The enlarged view hid the visible transition from card to background. The request template supplied a decision before inspection. Which signal affected this inference remains unknown.
+- Why previous checks missed it. The renderer test checked central pixels and the prompt test preserved the prior template. Neither required visible exterior evidence.
+- Prevention added. Show only available surrounding source pixels for a single proposal. Position the guide and label outside the enlarged card, preserve clipping and require an explicit completeness choice. A copied template is rejected. Multi-card rendering, selection, the parser and save policy stay unchanged.
+- Evidence. All 61 focused tests passed. Java 17 ran 1,721 tests with 1,714 passes and seven skips. Both debug assemblies, candidate invariants, spacing and diff checks passed.
+- Remaining prevention gap. A model may still misunderstand the visible edges or return malformed JSON. Check the affected layout and controls on the Moto before claiming recovery.
+
+## 2026-12-17 · Price window and disputed prefix recovery
+
+- Incident. Four offers still needed price edits in the targeted run.
+- First loss. On two crops, the first visible ink was a sliver from the preceding word. Touching digits failed confirmation on a third. The fourth passed a direct reread but one OCR prefix blocked projection.
+- Root cause. Word boxes can end before their final stroke. Column counts conflate touching digits, and a single unsupported secondary prefix was treated as corroborated currency.
+- Why previous checks missed it. Text fixtures passed resolved prices and isolated synthetic signs. They lacked neighbouring overhang and a secondary foreign prefix with matching digits.
+- Prevention added. In the focused offer path, trim only ink connected to the previous word within the added margin, before blank columns. Require a positive sign match and exact whole numbers at two scales and segmentation modes. Permit a secondary foreign prefix only with a bare primary number, matched digits, no positive competing proof and isolated review.
+- Evidence. The private Android probe separated projection and OCR failures. All 131 focused tests passed. Java 17 ran 1,724 tests with 1,717 passes and seven skips. Both debug assemblies, candidate invariants, spacing and diff checks passed.
+- Remaining prevention gap. Two configurations of one engine can agree incorrectly. Keep the suggestion editable, require a user decision and probe the four affected crops before the targeted Gallery test.

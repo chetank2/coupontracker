@@ -1,6 +1,7 @@
 package com.example.coupontracker.extraction.candidate
 
 import android.graphics.Bitmap
+import com.example.coupontracker.model.VisionSelection
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -54,7 +55,8 @@ data class LayoutAdjudicationRequest(
     val sessionId: String,
     val verificationImage: Bitmap,
     val proposals: List<AdjudicationProposal>,
-    val offerEvidenceIds: Set<String> = emptySet()
+    val offerEvidenceIds: Set<String> = emptySet(),
+    val vision: VisionSelection? = null
 )
 
 data class ProposalAdjudication(
@@ -153,19 +155,43 @@ class MeasuredCropVerificationRenderer @Inject constructor() {
             canvas.save()
             canvas.clipRect(0f, 0f, CONTEXT_WIDTH, MAX_IMAGE_EDGE.toFloat())
             canvas.drawRect(mapBounds, outline)
-            val mapLabel = RectF(
-                mapBounds.left, mapBounds.top,
-                mapBounds.left + label.measureText(proposal.proposalId) + 4f, mapBounds.top + 22f
-            )
-            canvas.drawRect(mapLabel, image)
-            canvas.drawText(proposal.proposalId, mapLabel.left + 2f, mapLabel.top + 18f, label)
+            if (proposals.size > 1) {
+                val mapLabel = RectF(
+                    mapBounds.left, mapBounds.top,
+                    mapBounds.left + label.measureText(proposal.proposalId) + 4f, mapBounds.top + 22f
+                )
+                canvas.drawRect(mapLabel, image)
+                canvas.drawText(proposal.proposalId, mapLabel.left + 2f, mapLabel.top + 18f, label)
+            }
             canvas.restore()
 
             val left = CONTEXT_WIDTH + (index % columns) * cellWidth
             val top = (index / columns) * cellHeight
             val cell = RectF(left + 8f, top + 32f, left + cellWidth - 8f, top + cellHeight - 8f)
             canvas.drawText(proposal.proposalId, cell.left, top + 24f, label)
-            canvas.drawBitmap(source, pixels, fit(pixels.width(), pixels.height(), cell), image)
+            if (proposals.size > 1) {
+                canvas.drawBitmap(source, pixels, fit(pixels.width(), pixels.height(), cell), image)
+            } else {
+                // A tight crop hides the transition between the card and its background.
+                // Keep source clipping visible. Draw guides only where real margin exists.
+                val margin = maxOf(1, minOf(pixels.width(), pixels.height()) / 16)
+                val window = Rect(pixels).apply {
+                    inset(-margin, -margin)
+                    intersect(0, 0, source.width, source.height)
+                }
+                val frame = fit(window.width(), window.height(), cell)
+                canvas.drawBitmap(source, window, frame, image)
+                val scale = frame.width() / window.width()
+                val x1 = frame.left + (pixels.left - window.left) * scale
+                val x2 = frame.left + (pixels.right - window.left) * scale
+                val y1 = frame.top + (pixels.top - window.top) * scale
+                val y2 = frame.top + (pixels.bottom - window.top) * scale
+                val gap = 2f * outline.strokeWidth
+                if (x1 - frame.left > gap * 2) canvas.drawLine(x1 - gap, y1, x1 - gap, y2, outline)
+                if (frame.right - x2 > gap * 2) canvas.drawLine(x2 + gap, y1, x2 + gap, y2, outline)
+                if (y1 - frame.top > gap * 2) canvas.drawLine(x1, y1 - gap, x2, y1 - gap, outline)
+                if (frame.bottom - y2 > gap * 2) canvas.drawLine(x1, y2 + gap, x2, y2 + gap, outline)
+            }
         }
         return output
     }
@@ -186,32 +212,33 @@ class MeasuredCropVerificationRenderer @Inject constructor() {
     }
 }
 
+internal enum class LayoutSchemaReason {
+    ROOT_KEYS, VERSION, ITEMS_TYPE, ITEM_TYPE, MISSING_KEYS, EXTRA_KEYS,
+    UNEXPECTED_ID, DUPLICATE_ID, MISSING_ID, ROLE_TYPE, COMPLETENESS
+}
+
+internal class LayoutSchemaException(val reason: LayoutSchemaReason) : IllegalArgumentException(reason.name)
+
 /** Strict ID-only parser. Any geometry or coupon-field output rejects the whole response. */
 class LayoutAdjudicationJsonParser {
     fun parse(raw: String, expectedProposalIds: Set<String>): LayoutAdjudication {
         require(expectedProposalIds.isNotEmpty()) { "No proposals supplied for adjudication" }
         val root = JSONObject(extractJsonObject(raw))
-        require(root.keySet() == ROOT_KEYS) {
-            "layout-adjudication-v3 root keys must be exactly $ROOT_KEYS"
-        }
-        require(root.getInt("v") == CONTRACT_VERSION) {
-            "Unsupported layout-adjudication contract version"
-        }
-        val items = requireNotNull(root.optJSONArray("p")) {
-            "layout-adjudication-v3 p must be an array"
-        }
+        if (root.keySet() != ROOT_KEYS) throw LayoutSchemaException(LayoutSchemaReason.ROOT_KEYS)
+        if (root.getInt("v") != CONTRACT_VERSION) throw LayoutSchemaException(LayoutSchemaReason.VERSION)
+        val items = root.optJSONArray("p") ?: throw LayoutSchemaException(LayoutSchemaReason.ITEMS_TYPE)
         val seen = linkedSetOf<String>()
         val parsed = buildList {
             for (index in 0 until items.length()) {
-                val item = requireNotNull(items.optJSONObject(index)) {
-                    "layout-adjudication-v3 proposal $index must be an object"
-                }
+                val item = items.optJSONObject(index) ?: throw LayoutSchemaException(LayoutSchemaReason.ITEM_TYPE)
                 require(item.keySet() - "q" == REQUIRED_ITEM_KEYS) {
-                    "layout-adjudication-v3 proposal $index contains missing or forbidden keys"
+                    val reason = if (REQUIRED_ITEM_KEYS.all(item::has)) LayoutSchemaReason.EXTRA_KEYS
+                        else LayoutSchemaReason.MISSING_KEYS
+                    throw LayoutSchemaException(reason)
                 }
                 val id = item.getString("id")
-                require(id in expectedProposalIds) { "Unknown proposal ID '$id'" }
-                require(seen.add(id)) { "Duplicate proposal ID '$id'" }
+                if (id !in expectedProposalIds) throw LayoutSchemaException(LayoutSchemaReason.UNEXPECTED_ID)
+                if (!seen.add(id)) throw LayoutSchemaException(LayoutSchemaReason.DUPLICATE_ID)
                 val confidence = (item.opt("q") as? Number)?.toDouble()
                     ?.takeIf { it.isFinite() && it in 0.0..1.0 }
                 add(
@@ -221,13 +248,13 @@ class LayoutAdjudicationJsonParser {
                             true -> VisualRole.COUPON
                             false -> VisualRole.NON_COUPON
                             JSONObject.NULL -> VisualRole.UNKNOWN
-                            else -> throw IllegalArgumentException("Invalid boolean role for proposal '$id'")
+                            else -> throw LayoutSchemaException(LayoutSchemaReason.ROLE_TYPE)
                         },
-                        completeness = enumValue(
-                            item.getString("c"),
-                            "completeness",
-                            id
-                        ),
+                        completeness = try {
+                            CandidateCompleteness.valueOf(item.getString("c").trim().uppercase(Locale.ROOT))
+                        } catch (_: IllegalArgumentException) {
+                            throw LayoutSchemaException(LayoutSchemaReason.COMPLETENESS)
+                        },
                         // Modal ranking needs positive booleans. A bad flag
                         // cannot promote a proposal or invalidate its role.
                         foreground = item.opt("f") == true,
@@ -237,20 +264,8 @@ class LayoutAdjudicationJsonParser {
                 )
             }
         }
-        require(seen == expectedProposalIds) {
-            "Missing proposal IDs: ${(expectedProposalIds - seen).sorted().joinToString()}"
-        }
+        if (seen != expectedProposalIds) throw LayoutSchemaException(LayoutSchemaReason.MISSING_ID)
         return LayoutAdjudication(parsed)
-    }
-
-    private inline fun <reified T : Enum<T>> enumValue(
-        raw: String,
-        field: String,
-        proposalId: String
-    ): T = runCatching {
-        enumValueOf<T>(raw.trim().uppercase(Locale.ROOT))
-    }.getOrElse {
-        throw IllegalArgumentException("Invalid $field for proposal '$proposalId'")
     }
 
     private fun JSONObject.keySet(): Set<String> = buildSet {

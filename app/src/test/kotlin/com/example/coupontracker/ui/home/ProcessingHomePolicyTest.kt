@@ -8,6 +8,28 @@ import org.junit.Test
 
 class ProcessingHomePolicyTest {
     @Test
+    fun removeFollowsRetryOnlyOnEligibleFailedUploads() {
+        for (status in listOf("FAILED", "REVIEW_REQUIRED")) {
+            assertEquals(listOf(ProcessingHomeAction.RETRY, ProcessingHomeAction.REMOVE),
+                ProcessingHomePolicy.actions(status, 0, removable = true).toList())
+            assertFalse(ProcessingHomeAction.REMOVE in ProcessingHomePolicy.actions(status, 1, removable = true))
+            assertFalse(ProcessingHomeAction.REMOVE in ProcessingHomePolicy.actions(status, 0, true, true))
+        }
+        for (status in ProcessingHomePolicy.liveStatuses + "COMPLETED") {
+            assertTrue(ProcessingHomePolicy.actions(status, 0, removable = true).isEmpty())
+        }
+    }
+
+    @Test
+    fun separateAreaOnlyReplacesRetryWhenNoDraftIsEditable() {
+        assertEquals(setOf(ProcessingHomeAction.CHECK_AREA), ProcessingHomePolicy.actions("REVIEW_REQUIRED", 0, true))
+        assertEquals(setOf(ProcessingHomeAction.REVIEW), ProcessingHomePolicy.actions("REVIEW_REQUIRED", 1, true))
+        assertEquals(setOf(ProcessingHomeAction.RETRY), ProcessingHomePolicy.actions("REVIEW_REQUIRED", 0, false))
+        assertEquals(setOf(ProcessingHomeAction.RETRY), ProcessingHomePolicy.actions("FAILED", 0, true))
+        assertTrue(ProcessingHomePolicy.actions("COMPLETED", 0, true).isEmpty())
+    }
+
+    @Test
     fun `only authoritative active work is live`() {
         assertEquals(ProcessingHomeClassification.LIVE, classify("EXTRACTING"))
         assertEquals(ProcessingHomeClassification.HIDDEN, classify("EXTRACTING", "SHADOW"))

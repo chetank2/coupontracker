@@ -39,9 +39,9 @@ sealed interface CouponCardState {
  *        [com.example.coupontracker.ui.theme.BrandColors.Stroke] when null
  *        (e.g. no screenshot available for color extraction).
  * @param valueLabel Pre-formatted value string ("$50", "20% OFF", "Free"). The card
- *        renders it verbatim as the hero numeral with [com.example.coupontracker.ui.theme.BrandTypography.DisplayHero].
- * @param code The redeem code; rendered masked until the user taps to reveal.
- * @param expiresAt Pre-formatted expiry date ("Aug 14, 2026").
+ *        wraps it using [com.example.coupontracker.ui.theme.BrandTypography.HeadlineMedium].
+ * @param code Visible redeem code or the trust or absence label supplied by the mapper.
+ * @param expiresAt Formatted expiry or absence label.
  */
 data class CouponCardModel(
     val brandName: String,
@@ -57,4 +57,5 @@ data class CouponCardModel(
     val canMarkUsed: Boolean = false,
     val canRestore: Boolean = false,
     val canDelete: Boolean = false,
+    val condition: String? = null,
 )

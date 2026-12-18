@@ -113,6 +113,28 @@ class CandidateSourceArtifactStore @Inject constructor(
             sha256(original) == artifact.contentHash
     }
 
+    /** Permit an alias of filesDir itself, but no alternate path below that private root. */
+    internal suspend fun matchesReviewSource(sessionId: String, artifact: CandidateSourceArtifact): Boolean =
+        withContext(Dispatchers.IO) {
+            if (!sessionId.matches(SAFE_ID) || sessionId == "." || sessionId == "..") return@withContext false
+            val stored = sessionDirectory(sessionId)
+            val canonical = File(File(context.filesDir.canonicalFile, DIRECTORY), sessionId)
+            fun matches(uri: String, name: String): Boolean {
+                val staged = File(stored, name)
+                val expected = File(canonical, name)
+                return (uri == Uri.fromFile(staged).toString() || uri == Uri.fromFile(expected).toString()) &&
+                    staged.canonicalFile == expected && expected.canonicalFile == expected
+            }
+
+            val normalizedName = when (artifact.orientationDegrees) {
+                0 -> ORIGINAL_FILE
+                90, 180, 270 -> NORMALIZED_FILE
+                else -> return@withContext false
+            }
+            matches(artifact.originalUri, ORIGINAL_FILE) && matches(artifact.normalizedUri, normalizedName) &&
+                readableSourceUri(sessionId, artifact.normalizedUri) == Uri.fromFile(File(canonical, normalizedName)).toString()
+        }
+
     /** Read only the complete, readable source file owned by this exact session. */
     suspend fun readableSourceUri(sessionId: String, uri: String?): String? =
         withContext(Dispatchers.IO) {

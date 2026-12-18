@@ -502,7 +502,7 @@ class AddFragment : Fragment() {
                 binding.llmDownloadButton.visibility = View.GONE
                 binding.llmDeleteButton.visibility = View.VISIBLE
                 binding.llmStatusText.setTextColor(
-                    ContextCompat.getColor(requireContext(), android.R.color.darker_gray)
+                    ContextCompat.getColor(requireContext(), R.color.text_secondary)
                 )
             }
             modelStatus.isDownloaded && modelStatus.filesPresent -> {
@@ -510,7 +510,7 @@ class AddFragment : Fragment() {
                 binding.llmSizeText.text = String.format("%.1f MB", modelStatus.sizeMB)
                 binding.llmDownloadButton.visibility = View.GONE
                 binding.llmDeleteButton.visibility = View.VISIBLE
-                binding.llmStatusText.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.holo_green_dark))
+                binding.llmStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.success))
             }
             modelStatus.isDownloaded && !modelStatus.filesPresent -> {
                 binding.llmStatusText.text = "Offline reader needs setup again"
@@ -518,7 +518,7 @@ class AddFragment : Fragment() {
                 binding.llmDownloadButton.visibility = View.VISIBLE
                 binding.llmDeleteButton.visibility = View.VISIBLE
                 binding.llmDownloadButton.text = "Set up again"
-                binding.llmStatusText.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.holo_red_dark))
+                binding.llmStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.error))
             }
             else -> {
                 binding.llmStatusText.text = "Offline reader not set up"
@@ -526,7 +526,7 @@ class AddFragment : Fragment() {
                 binding.llmDownloadButton.visibility = View.VISIBLE
                 binding.llmDeleteButton.visibility = View.GONE
                 binding.llmDownloadButton.text = "Set up offline scanning"
-                binding.llmStatusText.setTextColor(ContextCompat.getColor(requireContext(), android.R.color.darker_gray))
+                binding.llmStatusText.setTextColor(ContextCompat.getColor(requireContext(), R.color.text_secondary))
             }
         }
     }

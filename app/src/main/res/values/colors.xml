@@ -1,83 +1,65 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Vault tokens (Light palette) -->
-    <color name="primary">#00D69E</color>
-    <color name="primary_variant">#00B488</color>
-    <color name="on_primary">#0D0C10</color>
+    <!-- Matches BrandColors.Light. Resource aliases inherit night qualifiers. -->
+    <color name="primary">#171717</color>
+    <color name="primary_variant">#414141</color>
+    <color name="on_primary">#FFFFFF</color>
+    <color name="secondary">#E9E9E9</color>
+    <color name="secondary_variant">#F0F0F0</color>
+    <color name="on_secondary">@color/on_surface</color>
+    <color name="background">#F6F6F6</color>
+    <color name="surface">#FFFFFF</color>
+    <color name="on_background">@color/on_surface</color>
+    <color name="on_surface">#171717</color>
+    <color name="on_surface_variant">#494949</color>
+    <color name="text_tertiary">#656565</color>
+    <color name="stroke">#808080</color>
+    <color name="divider">#DDDDDD</color>
+    <color name="success">#006B46</color>
+    <color name="warning">#775200</color>
+    <color name="error">#B4233C</color>
+    <color name="on_error">@color/on_primary</color>
+    <color name="error_container">#FCE5E8</color>
+    <color name="info">#225EA8</color>
 
-    <!-- Secondary holds the surface variant so M2 widgets receive a tonal neutral. -->
-    <color name="secondary">#EAE4D9</color>
-    <color name="secondary_variant">#D9D2C5</color>
-    <color name="on_secondary">#1B1A1F</color>
+    <!-- Constant media and launch backdrops. -->
+    <color name="media_scrim">#A6000000</color>
+    <color name="on_media">#FFFFFF</color>
+    <color name="crop_active">#80DAB2</color>
+    <color name="transparent">#00000000</color>
+    <color name="launch_background">#000000</color>
 
-    <!-- Background / Surface -->
-    <color name="background">#F2EDE4</color>
-    <color name="background_light">#FFFCF5</color>
-    <color name="surface">#FFFCF5</color>
-    <color name="on_background">#0D0C10</color>
-    <color name="on_surface">#1B1A1F</color>
-    <color name="on_surface_variant">#6E6A60</color>
+    <!-- Existing XML and widget consumers. -->
+    <color name="background_light">@color/surface</color>
+    <color name="expired">@color/error</color>
+    <color name="expiring_soon">@color/warning</color>
+    <color name="valid">@color/success</color>
+    <color name="card_background">@color/surface</color>
+    <color name="card_stroke">@color/divider</color>
+    <color name="bottom_nav_icon">@color/on_surface_variant</color>
+    <color name="bottom_nav_text">@color/on_surface</color>
+    <color name="coupon_complete">@color/success</color>
+    <color name="coupon_partial_top">@color/warning</color>
+    <color name="coupon_partial_bottom">@color/warning</color>
+    <color name="colorPrimary">@color/primary</color>
+    <color name="colorPrimaryDark">@color/primary_variant</color>
+    <color name="colorAccent">@color/primary</color>
+    <color name="accent_green">@color/success</color>
+    <color name="accent_red">@color/error</color>
+    <color name="accent_yellow">@color/warning</color>
+    <color name="text_primary">@color/on_surface</color>
+    <color name="text_secondary">@color/on_surface_variant</color>
+    <color name="text_on_dark">@color/on_media</color>
+    <color name="card">@color/surface</color>
+    <color name="white">@color/on_media</color>
+    <color name="black">@color/launch_background</color>
 
-    <!-- Stroke / Divider -->
-    <color name="stroke">#D9D2C5</color>
-    <color name="divider">#E6E1D5</color>
-
-    <!-- Status Colors -->
-    <color name="success">#00D69E</color>
-    <color name="warning">#D9A800</color>
-    <color name="error">#DC3553</color>
-    <color name="on_error">#FFFFFF</color>
-    <color name="info">#3B82F6</color>
-
-    <!-- Coupon Status Colors -->
-    <color name="expired">#DC3553</color>
-    <color name="expiring_soon">#D9A800</color>
-    <color name="valid">#00D69E</color>
-
-    <!-- Cards -->
-    <color name="card_background">#FFFCF5</color>
-    <color name="card_stroke">#D9D2C5</color>
-
-    <!-- Navigation Colors -->
-    <color name="bottom_nav_icon">#6E6A60</color>
-    <color name="bottom_nav_text">#1B1A1F</color>
-
-    <!-- Launcher Icon Colors -->
+    <!-- Asset and field-identification swatches remain independent of the theme. -->
     <color name="ic_launcher_background">#0D0C10</color>
-
-    <!-- Field Detection Colors -->
+    <color name="text_on_dark_secondary">#E6E2D9</color>
     <color name="field_code">#FF6B6B</color>
     <color name="field_benefit">#4ECDC4</color>
     <color name="field_expiry">#45B7D1</color>
     <color name="field_app">#F9CA24</color>
     <color name="field_terms">#A55EEA</color>
-
-    <!-- Coupon Status Colors -->
-    <color name="coupon_complete">#00D69E</color>
-    <color name="coupon_partial_top">#F2C84B</color>
-    <color name="coupon_partial_bottom">#D9A800</color>
-
-    <!-- Legacy Colors (kept for AppCompat / older XML references) -->
-    <color name="colorPrimary">@color/primary</color>
-    <color name="colorPrimaryDark">@color/primary_variant</color>
-    <color name="colorAccent">@color/primary</color>
-
-    <!-- Accent Colors (Default - Light Mode) -->
-    <color name="accent_green">#00D69E</color>
-    <color name="accent_red">#DC3553</color>
-    <color name="accent_yellow">#D9A800</color>
-
-    <!-- Text Colors (Default - Light Mode) -->
-    <color name="text_primary">#0D0C10</color>
-    <color name="text_secondary">#6E6A60</color>
-    <color name="text_tertiary">#A39E92</color>
-    <color name="text_on_dark">#F7F4EE</color>
-    <color name="text_on_dark_secondary">#E6E2D9</color>
-
-    <!-- Card Colors (Default - Light Mode) -->
-    <color name="card">#FFFCF5</color>
-
-    <!-- Basic Colors -->
-    <color name="black">#0D0C10</color>
-    <color name="white">#F7F4EE</color>
 </resources>

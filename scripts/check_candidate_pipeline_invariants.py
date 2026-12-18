@@ -190,8 +190,29 @@ def main() -> int:
     if missing_recovery_guards:
         fail("rough-seed recovery lacks deterministic guard(s): " +
              ", ".join(missing_recovery_guards))
-    if "RoughSeedSurfaceRefiner.refine" not in proposal_engine:
-        fail("rough Gemma seeds do not terminate in deterministic surface refinement")
+    # The old adapter remains available to explicit instrumentation diagnostics.
+    forbidden_layout = re.compile(
+        r"\b(generateRoughSeeds(?:AfterGate)?|GENERATE_ROUGH_SEEDS)\b|RoughSeedSurfaceRefiner\s*\.\s*refine"
+    )
+    for source in MAIN.rglob("*.kt"):
+        if source == MAIN / "extraction/candidate/GemmaLayoutAdjudicator.kt":
+            continue
+        if forbidden_layout.search(source.read_text(encoding="utf-8")):
+            fail(f"production rough layout generation is forbidden in {source.name}")
+    routing = (MAIN / "extraction/candidate/LayoutGemmaRouting.kt").read_text(encoding="utf-8")
+    for token in ("RoughLayoutSeedRequest", "ROUGH_SEED_RECOVERY"):
+        if token in proposal_engine or token in routing:
+            fail(f"production layout routing must not request or reserve {token}")
+    measured_steps = (
+        "fused.toGemmaAdjudicationProposals(", "LayoutGemmaRoute.CLASSIFY_MEASURED_IDS",
+        "NO_MEASURED_CANDIDATES", "LayoutGemmaRequestKind.PROPOSAL_ID_CLASSIFICATION",
+        "layoutAdjudicator.prepareLayoutSessionInference()", "gemmaOneShot.reserve(requestKind)",
+        "cropVerificationRenderer.render(bitmap, adjudicationProposals)",
+        "layoutAdjudicator.adjudicateAfterGate(", "ProposalAdjudicationPolicy.apply(",
+    )
+    positions = [proposal_engine.find(step) for step in measured_steps]
+    if -1 in positions or positions != sorted(positions):
+        fail("layout classification must gate, reserve and verify measured IDs in order")
     if re.search(
         r"RoughSeedSurfaceRefiner[\s\S]*?source\s*=\s*RegionProposalSource\.GEMMA_LAYOUT",
         rough_refinement,
@@ -225,7 +246,7 @@ def main() -> int:
         and "maxAttempts = 1" in one_shot
         and "inputArtifactIdentity = kind.name" in one_shot
     ):
-        fail("layout Gemma classification and recovery lack one durable request reservation")
+        fail("layout Gemma classification lacks one durable request reservation")
     if not (
         "LayoutGemmaOneShot" in layout_worker
         and "claimLayoutGemmaOneShot" in layout_worker

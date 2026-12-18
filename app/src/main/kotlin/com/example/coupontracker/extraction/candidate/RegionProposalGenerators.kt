@@ -8,7 +8,7 @@ import com.example.coupontracker.extraction.layout.CouponLayoutDetection
 import com.example.coupontracker.ml.HybridCouponDetector
 import com.example.coupontracker.ocr.OcrTextSpan
 
-private const val EDGE_GRADIENT_RADIUS_PX = 2
+internal const val EDGE_GRADIENT_RADIUS_PX = 2
 
 data class ProposalContext(
     val sessionId: String,
@@ -599,7 +599,8 @@ object RoughSeedSurfaceRefiner {
                 width = width,
                 height = height,
                 seed = sourceSeed,
-                searchWindow = viewport
+                searchWindow = viewport,
+                approximateOuterBounds = true
             )
             val measured = detection.measurement
             if (measured == null) {
@@ -1251,7 +1252,8 @@ object SeedRelativeBoundarySelector {
         seed: PixelBounds,
         candidates: Map<SurfaceSide, List<BoundaryPositionCandidate>>,
         qualifies: (PixelBounds) -> Boolean,
-        rankingReference: PixelBounds = seed
+        rankingReference: PixelBounds = seed,
+        requireUniqueNearest: Boolean = false
     ): SeedRelativeBoundarySelection? {
         val lefts = candidates[SurfaceSide.LEFT].orEmpty().filter {
             it.position <= seed.left || it.inwardFallback
@@ -1267,7 +1269,7 @@ object SeedRelativeBoundarySelector {
         }
         if (listOf(lefts, tops, rights, bottoms).any { it.isEmpty() }) return null
 
-        return buildList {
+        val choices = buildList {
             for (left in lefts) for (top in tops) for (right in rights) for (bottom in bottoms) {
                 if (right.position <= left.position || bottom.position <= top.position) continue
                 val bounds = PixelBounds(left.position, top.position, right.position, bottom.position)
@@ -1284,9 +1286,11 @@ object SeedRelativeBoundarySelector {
                     )
                 )
             }
-        }.minWithOrNull(compareBy<Triple<Int, Double, PixelBounds>> { it.first }
-            .thenByDescending { it.second })
-            ?.let { SeedRelativeBoundarySelection(it.third, it.second) }
+        }
+        val best = choices.minWithOrNull(compareBy<Triple<Int, Double, PixelBounds>> { it.first }
+            .thenByDescending { it.second }) ?: return null
+        if (requireUniqueNearest && choices.any { it.first == best.first && it.third != best.third }) return null
+        return SeedRelativeBoundarySelection(best.third, best.second)
     }
 }
 
@@ -1308,7 +1312,8 @@ object VisualSurfaceBoundaryDetector {
         height: Int,
         seed: PixelBounds,
         searchWindow: PixelBounds = PixelBounds(0, 0, width, height),
-        requiredEnvelope: PixelBounds? = null
+        requiredEnvelope: PixelBounds? = null,
+        approximateOuterBounds: Boolean = false
     ): SurfaceBoundaryDetectionResult {
         if (width < 8 || height < 8 || pixels.size != width * height) {
             return rejected(SurfaceProposalRejectionReason.INVALID_ANALYSIS_INPUT)
@@ -1375,7 +1380,8 @@ object VisualSurfaceBoundaryDetector {
                         width,
                         height,
                         bounds,
-                        searchWindow
+                        searchWindow,
+                        requireConnectedEnds = approximateOuterBounds
                     )
                 ) {
                     FullSurfaceClosure.FULL_SURFACE -> true
@@ -1391,7 +1397,20 @@ object VisualSurfaceBoundaryDetector {
             (outward[side].orEmpty() + inwardFallback[side].orEmpty())
                 .distinctBy { it.position }
         }
-        val selection = if (requiredEnvelope != null) {
+        val selection = if (approximateOuterBounds) {
+            // Unlike interior OCR components, an estimated exterior may overshoot a
+            // real edge. A farther enclosing panel must not win just by being outside.
+            val centerX = seed.left + seed.width / 2
+            val centerY = seed.top + seed.height / 2
+            SeedRelativeBoundarySelector.select(
+                seed, combinedCandidates,
+                qualifies = { bounds ->
+                    centerX in bounds.left until bounds.right && centerY in bounds.top until bounds.bottom &&
+                        qualifies(bounds)
+                },
+                requireUniqueNearest = true
+            )
+        } else if (requiredEnvelope != null) {
             SeedRelativeBoundarySelector.select(
                 seed = seed,
                 candidates = combinedCandidates,
@@ -1552,7 +1571,7 @@ object VisualSurfaceBoundaryDetector {
         return if (count == 0) 0.0 else total / count
     }
 
-    private fun colorDistance(first: Int, second: Int): Double {
+    internal fun colorDistance(first: Int, second: Int): Double {
         val red = kotlin.math.abs(((first shr 16) and 0xff) - ((second shr 16) and 0xff))
         val green = kotlin.math.abs(((first shr 8) and 0xff) - ((second shr 8) and 0xff))
         val blue = kotlin.math.abs((first and 0xff) - (second and 0xff))
@@ -1564,7 +1583,7 @@ object VisualSurfaceBoundaryDetector {
     // All four independently measured sides must still clear this floor, and
     // weak multi-card surfaces require visual-role adjudication before they
     // can own fields.
-    private const val MIN_EDGE_SCORE = 12.0
+    internal const val MIN_EDGE_SCORE = 12.0
     private const val MIN_FOUR_EDGE_CONFIDENCE = 0.72
     private const val CONFIDENCE_NORMALIZER = 80.0
     private const val MIN_WIDTH_RATIO = 0.12

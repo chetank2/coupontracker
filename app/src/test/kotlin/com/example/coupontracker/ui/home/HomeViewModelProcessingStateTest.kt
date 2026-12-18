@@ -6,6 +6,18 @@ import org.junit.Test
 
 class HomeViewModelProcessingStateTest {
     @Test
+    fun separatePendingAreaKeepsItsSourceAndRevisionUntilSettlement() {
+        val upload = session("saved", "REVIEW_REQUIRED").copy(
+            layoutRevision = 2, sourceUri = "source", persistedCouponCount = 1, reviewCandidateCount = 1
+        )
+        val card = processingHomeDisplay(emptyList(), listOf(upload)).single()
+        assertEquals(2, card.layoutRevision)
+        assertEquals("source", card.sourceUri)
+        val completed = upload.copy(status = "COMPLETED", reviewCandidateCount = 0)
+        assertEquals(emptyList<CandidateSessionUiModel>(), processingHomeDisplay(emptyList(), listOf(completed)))
+    }
+
+    @Test
     fun threeActionableUploadsCountWithoutLiveWork() {
         val queue = processingHomeDisplay(emptyList(), listOf(
             session("review", "REVIEW_REQUIRED"), session("failed", "FAILED"), session("other", "REVIEW_REQUIRED")

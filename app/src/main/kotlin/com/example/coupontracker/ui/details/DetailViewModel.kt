@@ -1,5 +1,6 @@
 package com.example.coupontracker.ui.details
 
+import com.example.coupontracker.ui.components.*
 import android.util.Log
 import androidx.lifecycle.Observer
 import androidx.lifecycle.ViewModel
@@ -46,6 +47,8 @@ class DetailViewModel @Inject constructor(
         private const val TAG = "DetailViewModel"
     }
 
+    private val _lookup = MutableStateFlow<ScreenRead<Coupon?>>(ScreenRead.Loading)
+    internal val lookup = _lookup.asStateFlow()
     private val _coupon = MutableStateFlow<Coupon?>(null)
     val coupon: StateFlow<Coupon?> = _coupon.asStateFlow()
 
@@ -95,6 +98,9 @@ class DetailViewModel @Inject constructor(
     private var verificationQueueObserver: Observer<CouponVerificationQueueState>? = null
 
     fun loadCoupon(id: Long) {
+        couponObserverJob?.cancel()
+        _coupon.value = null
+        _lookup.value = ScreenRead.Loading
         couponId = id
         currentCouponId.value = id
         clearVerificationQueueObserver()
@@ -106,10 +112,11 @@ class DetailViewModel @Inject constructor(
         verificationQueueLiveData = queueLiveData
         verificationQueueObserver = queueObserver
         queueLiveData.observeForever(queueObserver)
-        couponObserverJob?.cancel()
         couponObserverJob = viewModelScope.launch {
-            repository.observeCouponById(id).collect { couponData ->
-                _coupon.value = couponData
+            screenReads { repository.observeCouponById(id) }.collect { read ->
+                if (couponId != id) return@collect
+                _coupon.value = (read as? ScreenRead.Loaded)?.value?.takeIf { it.id == id }
+                _lookup.value = if (read is ScreenRead.Loaded) ScreenRead.Loaded(_coupon.value) else read
             }
         }
     }

@@ -4,13 +4,13 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:padding="16dp">
+    android:padding="@dimen/spacing_inset">
 
     <TextView
         android:id="@+id/usageText"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="16dp"
+        android:layout_marginBottom="@dimen/spacing_inset"
         android:textAppearance="?attr/textAppearanceBodyMedium"
         android:textColor="@color/text_primary"
         android:visibility="gone"

@@ -7,7 +7,7 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
 import java.util.concurrent.CancellationException
 
-internal enum class FieldReply(val maxChars: Int) { NUMBER(16), JSON(512) }
+internal enum class FieldReply(val maxChars: Int) { NUMBER(16), JSON(512), OFFER_LINE(256) }
 
 internal data class CouponFieldRequest(val format: FieldReply, val prompt: String)
 
@@ -19,6 +19,21 @@ internal fun interface CouponFieldProvider {
 internal object CouponFieldHarness {
     // Conservative UTF-8 input bound under the runner context, reserving vision and output space.
     const val PROMPT_BYTES = 1536 - 256 - 512
+
+    const val OFFER_PROMPT = "What is the discount on this coupon? Reply only with the printed offer."
+    private val discount = Regex(
+        """(?i)(?:flat +)?(?:(?:100|[1-9][0-9]?) *%|(?:[₹$€£]|Rs\.?|INR|USD) *[1-9][0-9]{0,5}(?:\.[0-9]{2})?) +(?:off|cashback|back)"""
+    )
+
+    private val offerSignal = Regex("""(?i)\d\s*%|\b(?:off|cashback|discount|back)\b""")
+    private fun offerLine(lines: Map<Int, String>) =
+        lines.entries.singleOrNull { offerSignal.containsMatchIn(it.value) }?.takeIf { discount.matches(it.value) }
+
+    /** The generated text never becomes a value. Only a unique complete OCR line can be proposed. */
+    fun offerPointer(reply: String, lines: Map<Int, String>): Int? {
+        val pointer = offerLine(lines) ?: return null
+        return pointer.key.takeIf { reply.trim(' ', '\r', '\n', '\t') == pointer.value }
+    }
 
     fun disputedPrice(description: FieldDiagnostic) = with(description) {
         failure == FieldFailureReason.DESCRIPTION_CURRENCY_UNREAD ||
@@ -70,7 +85,6 @@ internal object CouponFieldHarness {
             candidate.reviewCandidate()?.outcome != CandidateReviewOutcome.NEEDS_REVIEW
         ) return emptyMap()
 
-        val proposal = candidate.proposal
         val fields = requireNotNull(candidate.reviewCandidate()).fields
         val requested = linkedMapOf(
             "store" to fields.store, "description" to fields.description,
@@ -79,15 +93,67 @@ internal object CouponFieldHarness {
             if (disputedPrice(candidate.diagnostics.description)) remove("description")
         }.filterValues { it.state != ReviewFieldState.VERIFIED && it.state != ReviewFieldState.NOT_PRESENT }.keys
 
+        return request(candidate, format, requested, provider)
+    }
+
+    /** One request for the complete offer and any other unresolved roles. The
+     * description selection is only a pointer for local proof, never price evidence. */
+    suspend fun reviewRoles(
+        candidate: CandidateResult, rows: List<Int>, available: List<Int>, provider: CouponFieldProvider
+    ): Map<String, List<Int>> {
+        if (candidate.proposal.fieldAdmission != FieldAdmission.TRUSTED || rows.isEmpty() ||
+            candidate.reviewCandidate()?.outcome != CandidateReviewOutcome.NEEDS_REVIEW ||
+            !available.containsAll(rows)
+        ) return emptyMap()
+        val fields = requireNotNull(candidate.reviewCandidate()).fields
+        val requested = linkedMapOf(
+            "store" to fields.store, "description" to fields.description,
+            "expiry" to fields.expiry, "redeem_code" to fields.redeemCode
+        ).filter { (key, field) ->
+            key == "description" || field.state !in setOf(ReviewFieldState.VERIFIED, ReviewFieldState.NOT_PRESENT)
+        }.keys
+        return request(candidate, FieldReply.JSON, requested, provider, identityRows = available, shortIds = true)
+            .filter { (key, ids) -> if (key == "description") ids == rows else ids.none { it in rows } }
+    }
+
+    /** Only the measured single-card adapter may nominate a complete block for identity review. */
+    suspend fun identity(
+        candidate: CandidateResult, indices: List<Int>, provider: CouponFieldProvider, shortIds: Boolean = false
+    ): Map<String, List<Int>> {
+        if (candidate.proposal.fieldAdmission != FieldAdmission.TRUSTED || candidate.reviewCandidate() != null ||
+            disputedPrice(candidate.diagnostics.description) || indices.size < 2
+        ) return emptyMap()
+        val roles = linkedSetOf("store", "description")
+        val picks = request(candidate, FieldReply.JSON, roles, provider, identityRows = indices, shortIds = shortIds)
+        if (picks["store"] != indices.take(1) || picks["description"] != indices.drop(1)) return emptyMap()
+        return picks
+    }
+
+    private suspend fun request(
+        candidate: CandidateResult,
+        format: FieldReply,
+        requested: Set<String>,
+        provider: CouponFieldProvider,
+        identityRows: List<Int>? = null,
+        shortIds: Boolean = false
+    ): Map<String, List<Int>> {
+        val proposal = candidate.proposal
         val lines = candidate.mlkit.lines
-        val ids = lines.indices.filter { i ->
+        val originalIds = lines.indices.filter { i ->
+            if (identityRows != null && i !in identityRows) return@filter false
             val line = lines[i]
             line.text.isNotBlank() && !line.bounds.isEmpty &&
                 line.bounds.left >= 0 && line.bounds.top >= 0 &&
                 line.bounds.right <= proposal.bounds.width() && line.bounds.bottom <= proposal.bounds.height()
         }.associateBy { i -> "${proposal.id}:$i" }
-        if (ids.isEmpty()) return emptyMap()
+        if (originalIds.isEmpty() || identityRows != null && originalIds.values.toList() != identityRows) return emptyMap()
 
+        // Short names apply to this request only. Whole-line echoes must remain unambiguous.
+        val ids = if (shortIds && identityRows != null) {
+            val aliases = ('A'..'Z').take(identityRows.size).map { it.toString() }
+            if (aliases.size != identityRows.size || lines.any { it.text in aliases }) originalIds
+            else aliases.zip(identityRows).toMap()
+        } else originalIds
         val offered = ids.mapValues { (_, i) -> lines[i].text }
         if (requested.isEmpty()) return emptyMap()
         suspend fun ask(prompt: String): String? {
@@ -107,6 +173,26 @@ internal object CouponFieldHarness {
         }
 
         val budget = VisionVerificationConfig.FIELD_LABEL_RESPONSE_TIMEOUT_MS
+        if (format == FieldReply.OFFER_LINE) {
+            val diagnostic = candidate.diagnostics.description
+            val fields = candidate.reviewCandidate()?.fields ?: return emptyMap()
+            if ("description" !in requested || fields.description.rawValue != null ||
+                diagnostic.failure !in setOf(
+                    FieldFailureReason.DESCRIPTION_MISSING,
+                    FieldFailureReason.DESCRIPTION_LINE_UNSUPPORTED
+                ) || proposal.closure == null || proposal.admissionBasis !in TRUSTED_ADMISSION_BASES ||
+                ids.size != lines.size
+            ) return emptyMap()
+            val contained = ids.values.associateWith { lines[it].text }
+            val line = offerLine(contained) ?: return emptyMap()
+            if (diagnostic.evidence.any {
+                    it.kind == OcrEvidenceKind.WITHHOLDING_VETO && it.text != "W1" ||
+                        it.kind == OcrEvidenceKind.MLKIT_LINE && it.lineIndex != line.key
+                }) return emptyMap()
+            val reply = withTimeoutOrNull(budget) { ask(OFFER_PROMPT) } ?: return emptyMap()
+            val index = offerPointer(reply, contained) ?: return emptyMap()
+            return mapOf("description" to listOf(index))
+        }
         if (format == FieldReply.NUMBER) {
             // Keep completed picks on timeout. If two roles claim a line, neither wins by order.
             val picks = linkedMapOf<String, Int>()
@@ -119,7 +205,11 @@ internal object CouponFieldHarness {
             return picks.filterValues { pick -> picks.values.count { it == pick } == 1 }
                 .mapValues { listOf(it.value) }
         }
-        val reply = withTimeoutOrNull(budget) { ask(prompt(requested, offered)) } ?: return emptyMap()
+        val instructions = if (identityRows == null) "" else if ("store" !in requested)
+            "Select the entire offer including conditions in reading order. Keep buttons and codes out of description. "
+        else
+            "Identify the merchant logo and the complete offer. Include every product and benefit line in description. "
+        val reply = withTimeoutOrNull(budget) { ask(instructions + prompt(requested, offered)) } ?: return emptyMap()
         val raw = reply.trim(' ', '\t', '\r', '\n')
         val body = if ((raw.startsWith("```json\n") || raw.startsWith("```json\r\n")) && raw.endsWith("\n```")) {
             raw.substringAfter('\n').removeSuffix("```").trim(' ', '\t', '\r', '\n')

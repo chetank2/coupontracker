@@ -1,8 +1,8 @@
 package com.example.coupontracker.ui.modelsettings
 
+import com.example.coupontracker.ui.components.brandGutter
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -15,10 +15,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.BrandButtonTier
 import com.example.coupontracker.ui.components.BrandTopBar
+import com.example.coupontracker.ui.components.decorativeCardBorder
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
@@ -90,7 +90,7 @@ fun LicenseGateScreen(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Text(
                 text = "Complete the model provider steps once before downloading offline scanning files.",
@@ -100,19 +100,19 @@ fun LicenseGateScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Large))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
 
         Surface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BrandSpacing.ContentEdge),
+                .brandGutter(),
             shape = BrandShapes.Large,
-            border = BorderStroke(BrandSpacing.Hairline, MaterialTheme.colorScheme.outline),
+            border = decorativeCardBorder(),
             color = MaterialTheme.colorScheme.surface
         ) {
             Column(
-                modifier = Modifier.padding(BrandSpacing.Medium),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
+                modifier = Modifier.padding(BrandSpacing.SurfaceInset),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
             ) {
                 Text(
                     text = config.checklistTitle,
@@ -132,32 +132,37 @@ fun LicenseGateScreen(
 
         Spacer(modifier = Modifier.height(BrandSpacing.Medium))
 
+        var pageNotice by remember { mutableStateOf<SetupNotice?>(null) }
         BrandButton(
             text = "View model page",
             onClick = {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(config.modelPageUrl))
-                context.startActivity(intent)
+                pageNotice = launchSetupAction(SetupNotice.BROWSER) { context.startActivity(intent) }
             },
             tier = BrandButtonTier.Secondary,
             leadingIcon = Icons.AutoMirrored.Filled.OpenInNew,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BrandSpacing.ContentEdge)
+                .brandGutter()
         )
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Large))
+        pageNotice?.let {
+            SetupMessage(it, Modifier.padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.ExtraSmall))
+        }
+
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
 
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BrandSpacing.ContentEdge),
+                .brandGutter(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Checkbox(
                 checked = agreedToTerms,
                 onCheckedChange = { agreedToTerms = it }
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text(
                 text = "I agree to the model provider terms",
                 style = BrandTypography.BodyMedium,
@@ -165,7 +170,7 @@ fun LicenseGateScreen(
             )
         }
 
-        Spacer(modifier = Modifier.height(BrandSpacing.Large))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
 
         BrandButton(
             text = "Accept and continue",
@@ -182,17 +187,17 @@ fun LicenseGateScreen(
             leadingIcon = Icons.Default.Check,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = BrandSpacing.ContentEdge)
+                .brandGutter()
         )
 
         persistenceError?.let { message ->
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
             Text(
                 text = message,
                 style = BrandTypography.BodySmall,
                 color = MaterialTheme.colorScheme.error,
                 textAlign = TextAlign.Center,
-                modifier = Modifier.padding(horizontal = BrandSpacing.ContentEdge)
+                modifier = Modifier.brandGutter()
             )
         }
 
@@ -203,7 +208,7 @@ fun LicenseGateScreen(
             style = BrandTypography.BodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
-            modifier = Modifier.padding(horizontal = BrandSpacing.ContentEdge)
+            modifier = Modifier.brandGutter()
         )
     }
 }

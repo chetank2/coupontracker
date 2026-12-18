@@ -1,31 +1,36 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandMotion
+import com.example.coupontracker.ui.theme.LocalBrandPalette
+import com.example.coupontracker.ui.theme.rateInk
+import com.example.coupontracker.ui.theme.trendInk
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
 import androidx.compose.animation.animateContentSize
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.util.*
 import kotlin.math.max
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandColors
 
 /**
  * Comprehensive dashboard for extraction performance monitoring
@@ -44,8 +49,8 @@ fun ExtractionDashboard(
 
     LazyColumn(
         modifier = modifier.fillMaxSize(),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-        contentPadding = PaddingValues(16.dp)
+        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
+        contentPadding = PaddingValues(BrandSpacing.SurfaceInset)
     ) {
         // Header with refresh button
         item {
@@ -57,15 +62,15 @@ fun ExtractionDashboard(
                 Text(
                     text = "Extraction Performance",
                     style = MaterialTheme.typography.headlineMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
                 
                 Row {
-                    IconButton(onClick = onRefresh) {
+                    BrandIconAction(onClick = onRefresh) {
                         Icon(Icons.Default.Refresh, contentDescription = "Refresh")
                     }
                     
-                    IconButton(onClick = { showOptimizationControls = !showOptimizationControls }) {
+                    BrandIconAction(onClick = { showOptimizationControls = !showOptimizationControls }) {
                         Icon(Icons.Default.Settings, contentDescription = "Optimization")
                     }
                 }
@@ -102,7 +107,7 @@ fun ExtractionDashboard(
             Text(
                 text = "Extraction Methods",
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold
+                fontWeight = BrandType.Emphasis
             )
         }
 
@@ -130,10 +135,10 @@ fun ExtractionDashboard(
 }
 
 @Composable
-private fun SystemOverviewCards(systemPerformance: SystemPerformance) {
+internal fun SystemOverviewCards(systemPerformance: SystemPerformance) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(12.dp)
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
     ) {
         // Total extractions
         MetricCard(
@@ -149,8 +154,7 @@ private fun SystemOverviewCards(systemPerformance: SystemPerformance) {
             title = "Success Rate",
             value = "${(systemPerformance.overallSuccessRate * 100).toInt()}%",
             icon = Icons.Default.CheckCircle,
-            color = if (systemPerformance.overallSuccessRate > 0.8f) 
-                Color(0xFF4CAF50) else Color(0xFFFF9800),
+            color = LocalBrandPalette.current.rateInk(systemPerformance.overallSuccessRate),
             modifier = Modifier.weight(1f)
         )
 
@@ -159,7 +163,7 @@ private fun SystemOverviewCards(systemPerformance: SystemPerformance) {
             title = "Best Method",
             value = systemPerformance.topPerformingMethod?.name?.replace("_", " ") ?: "N/A",
             icon = Icons.Default.Star,
-            color = Color(0xFFFFD700),
+            color = BrandColors.OnSurface,
             modifier = Modifier.weight(1f)
         )
     }
@@ -167,14 +171,15 @@ private fun SystemOverviewCards(systemPerformance: SystemPerformance) {
 
 @Composable
 private fun LearningProgressCard(learningProgress: LearningProgress) {
-    Card(
+    BrandCard(
+        shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically
@@ -184,15 +189,15 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text(
                     text = "Learning Progress",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -214,8 +219,7 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
                     label = "Improvement",
                     value = "${(learningProgress.improvementRate * 100).toInt()}%",
                     icon = Icons.Default.TrendingUp,
-                    color = if (learningProgress.improvementRate > 0) 
-                        Color(0xFF4CAF50) else Color(0xFFFF5722)
+                    color = LocalBrandPalette.current.trendInk(learningProgress.improvementRate)
                 )
             }
         }
@@ -224,19 +228,20 @@ private fun LearningProgressCard(learningProgress: LearningProgress) {
 
 @Composable
 private fun PerformanceTrendChart(trends: List<TrendPoint>) {
-    Card(
+    BrandCard(
+        shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Text(
                 text = "Performance Trend (Last 7 Days)",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = BrandType.Emphasis
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             if (trends.isNotEmpty()) {
                 SimpleLineChart(
@@ -244,13 +249,13 @@ private fun PerformanceTrendChart(trends: List<TrendPoint>) {
                     labels = trends.map { it.date.takeLast(5) }, // Show MM-DD
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp)
+                        .height(BrandDimensions.ChartHeight)
                 )
             } else {
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(120.dp),
+                        .height(BrandDimensions.ChartHeight),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
@@ -271,11 +276,12 @@ private fun MethodPerformanceCard(
     isSelected: Boolean,
     onClick: () -> Unit
 ) {
-    Card(
+    BrandCard(
+        shape = BrandShapes.CardShape,
         onClick = onClick,
         modifier = Modifier
             .fillMaxWidth()
-            .animateContentSize(),
+            .animateContentSize(BrandMotion.ContentSize),
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) 
                 MaterialTheme.colorScheme.primaryContainer 
@@ -283,7 +289,7 @@ private fun MethodPerformanceCard(
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -294,7 +300,7 @@ private fun MethodPerformanceCard(
                     Text(
                         text = method.name.replace("_", " "),
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = BrandType.Emphasis
                     )
                     Text(
                         text = "${performance.totalAttempts} attempts",
@@ -309,12 +315,11 @@ private fun MethodPerformanceCard(
                     Text(
                         text = "${(performance.successRate * 100).toInt()}%",
                         style = MaterialTheme.typography.titleLarge,
-                        fontWeight = FontWeight.Bold,
-                        color = if (performance.successRate > 0.8f) 
-                            Color(0xFF4CAF50) else Color(0xFFFF9800)
+                        fontWeight = BrandType.Emphasis,
+                        color = LocalBrandPalette.current.rateInk(performance.successRate)
                     )
                     
-                    Spacer(modifier = Modifier.width(8.dp))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                     
                     Icon(
                         if (isSelected) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -324,7 +329,7 @@ private fun MethodPerformanceCard(
             }
 
             // Quick stats row
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Inline))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween
@@ -341,32 +346,33 @@ private fun MethodDetailCard(
     method: ExtractionMethod,
     performance: MethodPerformance
 ) {
-    Card(
+    BrandCard(
+        shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Text(
                 text = "${method.name.replace("_", " ")} - Detailed Stats",
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.Bold
+                fontWeight = BrandType.Emphasis
             )
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             // Field accuracy breakdown
             if (performance.fieldAccuracy.isNotEmpty()) {
                 Text(
                     text = "Field Accuracy",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = BrandType.Medium
                 )
                 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                 
                 performance.fieldAccuracy.entries.forEach { (field, accuracy) ->
                     FieldAccuracyBar(
@@ -378,22 +384,22 @@ private fun MethodDetailCard(
 
             // Learning trend mini chart
             if (performance.learningTrend.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                 
                 Text(
                     text = "Learning Trend",
                     style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.Medium
+                    fontWeight = BrandType.Medium
                 )
                 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                 
                 SimpleLineChart(
                     data = performance.learningTrend.map { it.value },
                     labels = performance.learningTrend.map { it.date.takeLast(5) },
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(80.dp)
+                        .height(BrandDimensions.ChartCompactHeight)
                 )
             }
         }
@@ -405,14 +411,15 @@ private fun OptimizationControls(
     onCleanupOldStats: () -> Unit,
     onOptimizeLearning: () -> Unit
 ) {
-    Card(
+    BrandCard(
+        shape = BrandShapes.CardShape,
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.3f)
+            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = BrandOpacity.Muted)
         )
     ) {
         Column(
-            modifier = Modifier.padding(16.dp)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically
@@ -422,40 +429,40 @@ private fun OptimizationControls(
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.error
                 )
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Inline))
                 Text(
                     text = "System Optimization",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
             ) {
-                OutlinedButton(
+                BrandAction(tier = BrandButtonTier.Secondary,
                     onClick = onCleanupOldStats,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Default.CleaningServices, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Related))
                     Text("Cleanup Stats")
                 }
 
-                Button(
+                BrandAction(
                     onClick = onOptimizeLearning,
                     modifier = Modifier.weight(1f)
                 ) {
                     Icon(Icons.Default.AutoFixHigh, contentDescription = null)
-                    Spacer(modifier = Modifier.width(4.dp))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Related))
                     Text("Optimize Learning")
                 }
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
             Text(
                 text = "• Cleanup removes statistics older than 30 days\n• Optimize Learning recalibrates pattern weights",
@@ -476,27 +483,29 @@ private fun MetricCard(
     color: Color,
     modifier: Modifier = Modifier
 ) {
-    Card(
+    BrandCard(
+        shape = BrandShapes.CardShape,
         modifier = modifier,
         colors = CardDefaults.cardColors(
-            containerColor = color.copy(alpha = 0.1f)
+            containerColor = BrandColors.Surface,
+            contentColor = BrandColors.OnSurface
         )
     ) {
         Column(
-            modifier = Modifier.padding(12.dp),
+            modifier = Modifier.padding(BrandSpacing.Sibling),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Icon(
                 icon,
                 contentDescription = null,
                 tint = color,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(BrandDimensions.Icon)
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Related))
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleLarge,
-                fontWeight = FontWeight.Bold,
+                fontWeight = BrandType.Emphasis,
                 color = color
             )
             Text(
@@ -523,13 +532,13 @@ private fun LearningMetric(
             icon,
             contentDescription = null,
             tint = color,
-            modifier = Modifier.size(20.dp)
+            modifier = Modifier.size(BrandDimensions.IconToolbar)
         )
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Related))
         Text(
             text = value,
             style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold,
+            fontWeight = BrandType.Emphasis,
             color = color
         )
         Text(
@@ -547,7 +556,7 @@ private fun QuickStat(label: String, value: String) {
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium
+            fontWeight = BrandType.Medium
         )
         Text(
             text = label,
@@ -574,19 +583,19 @@ private fun FieldAccuracyBar(
             Text(
                 text = "${(accuracy * 100).toInt()}%",
                 style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium
+                fontWeight = BrandType.Medium
             )
         }
         
-        Spacer(modifier = Modifier.height(4.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Related))
         
         LinearProgressIndicator(
             progress = accuracy,
             modifier = Modifier.fillMaxWidth(),
-            color = if (accuracy > 0.8f) Color(0xFF4CAF50) else Color(0xFFFF9800)
+            color = LocalBrandPalette.current.rateInk(accuracy)
         )
         
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Inline))
     }
 }
 
@@ -603,7 +612,7 @@ private fun SimpleLineChart(
         
         val canvasWidth = size.width
         val canvasHeight = size.height
-        val padding = 40.dp.toPx()
+        val padding = BrandDimensions.ChartInset.toPx()
         
         val chartWidth = canvasWidth - padding * 2
         val chartHeight = canvasHeight - padding * 2
@@ -625,7 +634,7 @@ private fun SimpleLineChart(
                 color = primaryColor,
                 start = points[i],
                 end = points[i + 1],
-                strokeWidth = 3.dp.toPx()
+                strokeWidth = BrandDimensions.ChartStroke.toPx()
             )
         }
         
@@ -633,7 +642,7 @@ private fun SimpleLineChart(
         points.forEach { point ->
             drawCircle(
                 color = primaryColor,
-                radius = 4.dp.toPx(),
+                radius = BrandDimensions.ChartPointRadius.toPx(),
                 center = point
             )
         }

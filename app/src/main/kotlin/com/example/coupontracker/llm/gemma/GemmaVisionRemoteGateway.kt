@@ -43,7 +43,9 @@ internal class GemmaVisionRemoteGateway(
         budget: GemmaVisionGenerationBudget,
         resetEndpoint: Boolean = false
     ) {
-        execute(stage, timeoutMs, resetEndpoint = resetEndpoint) { service, requestId, callback, _ ->
+        execute(
+            stage, timeoutMs, resetEndpoint = resetEndpoint, onSuccessSettled = { ready = true }
+        ) { service, requestId, callback, _ ->
             service.prepare(
                 requestId,
                 stage,
@@ -52,7 +54,6 @@ internal class GemmaVisionRemoteGateway(
                 callback
             )
         }
-        ready = true
     }
 
     suspend fun validateModel(stagedModelPath: String, timeoutMs: Long) {
@@ -102,7 +103,10 @@ internal class GemmaVisionRemoteGateway(
                 }
             },
             onAdmitted = onAdmitted,
-            onSuccessSettled = onSuccessSettled,
+            onSuccessSettled = {
+                onSuccessSettled()
+                ready = true
+            },
             onFailureSettled = onFailureSettled
         ) { service, id, callback, artifact ->
             val ownedArtifact = requireNotNull(artifact)
@@ -114,7 +118,40 @@ internal class GemmaVisionRemoteGateway(
                 callback
             )
             ownedArtifact.closeDescriptor()
-        }.also { ready = true }
+        }
+    }
+
+    suspend fun inferLiteRt(
+        bitmap: Bitmap,
+        request: LiteRtVisionRequest,
+        timeoutMs: Long,
+        onAdmitted: suspend () -> Unit
+    ): String {
+        val id = nextRequestId.getAndIncrement()
+        return execute(
+            stage = "litert_vision",
+            timeoutMs = timeoutMs,
+            fixedRequestId = id,
+            artifactFactory = { artifacts.create(bitmap, request.maxImageEdge, id) },
+            onAdmitted = {
+                onAdmitted()
+                ready = false
+            }
+        ) { service, requestId, callback, artifact ->
+            val owned = requireNotNull(artifact)
+            service.inferLiteRt(
+                requestId, request.filename, owned.descriptor, request.prompt, request.reply.name,
+                request.maxOutputTokens, callback
+            )
+            owned.closeDescriptor()
+        }
+    }
+
+    suspend fun releaseLiteRt(filename: String) {
+        val result = execute("litert_release", timeoutMs = 5_000L, existingOnly = true) {
+            service, requestId, callback, _ -> service.releaseLiteRt(requestId, filename, callback)
+        }
+        check(result == "RELEASED")
     }
 
     fun shutdown() {
@@ -131,6 +168,7 @@ internal class GemmaVisionRemoteGateway(
         onSuccessSettled: () -> Unit = {},
         onFailureSettled: (Throwable) -> Unit = {},
         resetEndpoint: Boolean = false,
+        existingOnly: Boolean = false,
         start: (IGemmaVisionService, Long, IGemmaVisionCallback, GemmaVisionArtifactStore.Artifact?) -> Unit
     ): String {
         require(timeoutMs > 0L) { "responseTimeoutMs must be positive" }
@@ -162,7 +200,9 @@ internal class GemmaVisionRemoteGateway(
             var nativeStartedAtNanos: Long? = null
             try {
                 withTimeout(timeoutMs) {
-                    val connected = bindEndpoint().also { current = it }
+                    val connected = if (existingOnly) endpoint ?: return@withTimeout "RELEASED"
+                        else bindEndpoint()
+                    current = connected
                     Log.i(
                         TAG,
                         "GEMMA_REMOTE_PHASE request=$fixedRequestId stage=$stage phase=BOUND " +
@@ -226,7 +266,7 @@ internal class GemmaVisionRemoteGateway(
                 )
                 current?.let { connected ->
                     lease?.fail(fixedRequestId, connected.generation, timeout)
-                    terminate(connected)
+                    if (!existingOnly) terminate(connected)
                 }
                 cleanup()
                 throw timeout
@@ -239,7 +279,7 @@ internal class GemmaVisionRemoteGateway(
                 )
                 current?.let { connected ->
                     lease?.fail(fixedRequestId, connected.generation, cancelled)
-                    terminate(connected)
+                    if (!existingOnly) terminate(connected)
                 }
                 cleanup()
                 throw cancelled

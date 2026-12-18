@@ -20,25 +20,6 @@ class LayoutAdjudicationTest {
     }
 
     @Test
-    fun `rough recovery preserves existing crops and admits only independently proven additions`() {
-        val existing = region().copy(boundaryValidated = true, ownershipAmbiguous = false)
-        val sentinel = region().copy(
-            candidateId = "sentinel",
-            bounds = PixelBounds(0, 0, 400, 800),
-            regionType = CandidateRegionType.FULL_IMAGE_SENTINEL,
-            completeness = CandidateCompleteness.OCCLUDED
-        )
-        val adjacent = existing.copy(candidateId = "new", bounds = PixelBounds(10, 510, 300, 700))
-        val overlap = adjacent.copy(candidateId = "overlap", bounds = PixelBounds(10, 200, 300, 640))
-        val prior = listOf(existing, sentinel)
-
-        assertEquals(prior, mergeRecoveredSurfaces(prior, emptyList()))
-        assertEquals(prior, mergeRecoveredSurfaces(prior, listOf(overlap)))
-        assertEquals(prior, mergeRecoveredSurfaces(prior, listOf(adjacent.copy(boundaryValidated = false))))
-        assertEquals(prior + adjacent, mergeRecoveredSurfaces(prior, listOf(adjacent)))
-    }
-
-    @Test
     fun `strict parser accepts every supplied ID exactly once`() {
         val parsed = parser.parse(
             raw = """{"v":3,"p":[
@@ -91,7 +72,7 @@ class LayoutAdjudicationTest {
     }
 
     @Test
-    fun `fragment and mixed geometry select recovery instead of ID classification`() {
+    fun `fragment and mixed geometry are excluded from ID classification`() {
         val fragment = region().copy(surfaceComposition = CouponSurfaceComposition.FRAGMENT)
         val mixed = region().copy(
             candidateId = "mixed",
@@ -111,6 +92,37 @@ class LayoutAdjudicationTest {
                 ownershipRejectionReason = PEER_BOUNDARY_OVERLAP
             )).toGemmaAdjudicationProposals(400, 800).isEmpty()
         )
+    }
+
+    @Test
+    fun schemaRefusalsExposeOnlyABoundedReason() {
+        fun refused(raw: String, reason: LayoutSchemaReason) {
+            val error = runCatching { parser.parse(raw, setOf("R1")) }.exceptionOrNull()
+            assertTrue(error is LayoutSchemaException)
+            assertEquals(reason, (error as LayoutSchemaException).reason)
+            assertEquals(reason.name, error.message)
+        }
+        val row = item("R1")
+        val good = response("R1")
+        refused("""{"v":3,"p":[],"unexpected":"secret"}""", LayoutSchemaReason.ROOT_KEYS)
+        refused(good.replace("\"v\":3", "\"v\":2"), LayoutSchemaReason.VERSION)
+        refused("""{"v":3,"p":{}}""", LayoutSchemaReason.ITEMS_TYPE)
+        refused("""{"v":3,"p":[false]}""", LayoutSchemaReason.ITEM_TYPE)
+        for (key in listOf("id", "r", "c", "f", "m")) {
+            val missing = org.json.JSONObject(row).apply { remove(key) }
+            refused("""{"v":3,"p":[$missing]}""", LayoutSchemaReason.MISSING_KEYS)
+        }
+        refused(good.replace("\"q\"", "\"secret\""), LayoutSchemaReason.EXTRA_KEYS)
+        refused(response("secret"), LayoutSchemaReason.UNEXPECTED_ID)
+        refused("""{"v":3,"p":[$row,$row]}""", LayoutSchemaReason.DUPLICATE_ID)
+        refused("""{"v":3,"p":[]}""", LayoutSchemaReason.MISSING_ID)
+        refused(good.replace("true", "\"secret\""), LayoutSchemaReason.ROLE_TYPE)
+        refused(good.replace("COMPLETE", "secret"), LayoutSchemaReason.COMPLETENESS)
+        for (edge in CandidateCompleteness.entries) {
+            val parsed = parser.parse(good.replace("COMPLETE", edge.name), setOf("R1")).proposals.single()
+            assertEquals(edge, parsed.completeness)
+            assertFalse(parsed.foreground || parsed.modal)
+        }
     }
 
     @Test

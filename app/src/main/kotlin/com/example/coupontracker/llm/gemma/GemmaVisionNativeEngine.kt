@@ -13,6 +13,15 @@ import kotlinx.coroutines.runBlocking
 import java.io.File
 import java.lang.reflect.Proxy
 
+internal fun resolveStagedGemmaModel(filesDir: File, path: String): File {
+    val model = File(path).canonicalFile
+    val root = filesDir.canonicalFile
+    require(model.isFile && generateSequence(model.parentFile) { it.parentFile }.any { it == root }) {
+        "Gemma staging model is unavailable"
+    }
+    return model
+}
+
 /** Owns all MediaPipe/native Gemma objects inside the dedicated Gemma process. */
 internal class GemmaVisionNativeEngine(private val context: Context) {
     private val owner = GemmaVisionEngineOwner(
@@ -87,10 +96,7 @@ internal class GemmaVisionNativeEngine(private val context: Context) {
     }
 
     fun validateModel(path: String, contextCapacityTokens: Int) {
-        val model = File(path).canonicalFile
-        require(model.toPath().startsWith(context.filesDir.canonicalFile.toPath()) && model.isFile) {
-            "Gemma staging model is unavailable"
-        }
+        val model = resolveStagedGemmaModel(context.filesDir, path)
         release()
         val probe = createInference(contextCapacityTokens, model)
         (probe as AutoCloseable).close()

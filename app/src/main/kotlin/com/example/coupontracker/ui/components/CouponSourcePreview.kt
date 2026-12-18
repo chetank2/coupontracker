@@ -1,5 +1,10 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandLayout
+import com.example.coupontracker.ui.theme.brandClickable
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.MediaOverlay
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -7,12 +12,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.outlined.FitScreen
 import androidx.compose.material.icons.outlined.SwapHoriz
-import androidx.compose.material3.IconButton
-import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -47,12 +49,12 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.LayoutDirection
-import androidx.compose.ui.unit.dp
 import coil.compose.SubcomposeAsyncImage
 import coil.compose.SubcomposeAsyncImageContent
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.theme.BrandShapes
 import com.example.coupontracker.ui.theme.BrandSpacing
+import com.example.coupontracker.ui.theme.BrandStroke
 import com.example.coupontracker.ui.theme.BrandTypography
 import kotlin.math.roundToInt
 
@@ -121,47 +123,47 @@ fun CouponSourcePreview(
     val openImage = stringResource(R.string.ticket_wallet_view_source)
     if (review) {
         var width by remember(imageUri, selection) { mutableStateOf(false) }
-        Surface(
-            modifier = modifier.fillMaxWidth().aspectRatio(350f / 270f),
-            color = colors.surfaceVariant,
-            shape = BrandShapes.InputShape,
-            border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant)
-        ) {
-            Box {
-                FittedCouponSourceImage(imageUri, label, selection, Modifier.fillMaxSize(), fitWidth = width)
-                Row(Modifier.align(Alignment.TopEnd).padding(4.dp)) {
-                    val buttons = IconButtonDefaults.iconButtonColors(containerColor = colors.surface.copy(alpha = 0.94f))
-                    IconButton(onClick = { showViewer = true }, colors = buttons) {
-                        Icon(Icons.Outlined.OpenInFull, openImage, Modifier.size(18.dp))
-                    }
-                    IconButton(onClick = { width = !width }, colors = buttons) {
-                        Icon(
-                            if (width) Icons.Outlined.FitScreen else Icons.Outlined.SwapHoriz,
-                            stringResource(if (width) R.string.review_fit_height else R.string.review_fit_width),
-                            Modifier.size(22.dp)
-                        )
-                    }
+        // Keep the controls outside the fitted pixels, including the four image corners.
+        Column(modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
+            FittedCouponSourceImage(
+                imageUri, label, selection, Modifier.fillMaxWidth().aspectRatio(BrandLayout.SourceAspect),
+                fitWidth = width,
+            )
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    label, Modifier.weight(1f).clearAndSetSemantics {},
+                    style = BrandTypography.LabelLarge, color = colors.onSurfaceVariant,
+                )
+                BrandIconAction(onClick = { showViewer = true }) {
+                    Icon(Icons.Outlined.OpenInFull, openImage, Modifier.size(BrandDimensions.IconAction))
+                }
+                BrandIconAction(onClick = { width = !width }) {
+                    Icon(
+                        if (width) Icons.Outlined.FitScreen else Icons.Outlined.SwapHoriz,
+                        stringResource(if (width) R.string.review_fit_height else R.string.review_fit_width),
+                        Modifier.size(BrandDimensions.IconFit),
+                    )
                 }
             }
         }
     } else Surface(
-        modifier = modifier.fillMaxWidth(),
+        modifier = modifier.fillMaxWidth()
+            .brandClickable(role = Role.Button, onClickLabel = openImage) { showViewer = true },
         shape = BrandShapes.InputShape,
         color = colors.surface,
         contentColor = colors.onSurface,
-        border = BorderStroke(BrandSpacing.Hairline, colors.outlineVariant),
+        border = BorderStroke(BrandStroke.Hairline, colors.outlineVariant),
     ) {
         Column(
             modifier = Modifier
-                .clickable(role = Role.Button, onClickLabel = openImage) { showViewer = true }
                 .padding(BrandSpacing.Small),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(label, modifier = Modifier.weight(1f).clearAndSetSemantics {}, style = BrandTypography.LabelLarge)
-                Icon(Icons.Outlined.OpenInFull, null, Modifier.size(BrandSpacing.Medium), tint = colors.onSurfaceVariant)
+                Icon(Icons.Outlined.OpenInFull, null, Modifier.size(BrandDimensions.IconInline), tint = colors.onSurfaceVariant)
             }
-            FittedCouponSourceImage(imageUri, label, selection, Modifier.fillMaxWidth().height(192.dp))
+            FittedCouponSourceImage(imageUri, label, selection, Modifier.fillMaxWidth().height(BrandDimensions.SourcePreview))
         }
     }
     if (showViewer) {
@@ -183,7 +185,8 @@ internal fun FittedCouponSourceImage(
     modifier: Modifier = Modifier,
     indicatorColor: Color = MaterialTheme.colorScheme.primary,
     messageColor: Color = MaterialTheme.colorScheme.onSurface,
-    fitWidth: Boolean = false
+    fitWidth: Boolean = false,
+    onHighlightReady: ((Boolean) -> Unit)? = null
 ) {
     val layoutDirection = LocalLayoutDirection.current
     val description = if (selection == null) label else {
@@ -213,6 +216,12 @@ internal fun FittedCouponSourceImage(
                     maxOf(maxHeight, maxWidth * (imageSize.height / imageSize.width))
                 } else maxHeight
                 val viewport = with(LocalDensity.current) { Size(maxWidth.toPx(), height.toPx()) }
+                if (onHighlightReady != null) {
+                    DisposableEffect(imageUri, imageSize, viewport, selection, layoutDirection) {
+                        onHighlightReady(selection?.fit(imageSize, viewport, layoutDirection) != null)
+                        onDispose { onHighlightReady(false) }
+                    }
+                }
                 val visible = constraints.maxHeight
                 LaunchedEffect(fitWidth, viewport, selection) {
                     val center = selection?.fit(imageSize, viewport, layoutDirection)?.center?.y
@@ -223,8 +232,8 @@ internal fun FittedCouponSourceImage(
                     if (selection != null) {
                         Canvas(Modifier.fillMaxSize()) {
                             val bounds = selection.fit(imageSize, size, layoutDirection) ?: return@Canvas
-                            drawRect(Color.Black, bounds.topLeft, bounds.size, style = Stroke(4.dp.toPx()))
-                            drawRect(Color.White, bounds.topLeft, bounds.size, style = Stroke(2.dp.toPx()))
+                            drawRect(MediaOverlay.Backdrop, bounds.topLeft, bounds.size, style = Stroke(BrandDimensions.GuideStroke.toPx()))
+                            drawRect(MediaOverlay.OnScrim, bounds.topLeft, bounds.size, style = Stroke(BrandStroke.Selected.toPx()))
                         }
                     }
                 }

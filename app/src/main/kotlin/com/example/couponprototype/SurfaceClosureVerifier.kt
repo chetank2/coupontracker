@@ -43,14 +43,11 @@ internal class SurfaceClosureVerifier(
 
     fun verify(bounds: Rect, peers: List<Rect>, foreground: (Rect) -> Boolean = { false }): SurfaceClosureVerdict {
         if (peers.any { isInnerFragment(bounds, it, radius) }) return downgrade(AdmissionBasis.INNER_FRAGMENT)
-        val spans = Side.entries.associateWith { measuredSpan(bounds, it) }
-        Side.entries.firstOrNull { spans[it] == null }?.let { return downgrade(it.edgeBasis) }
-        val evidence = SurfaceClosureEvidence(
-            left = requireNotNull(spans[Side.LEFT]),
-            right = requireNotNull(spans[Side.RIGHT]),
-            top = requireNotNull(spans[Side.TOP]),
-            bottom = requireNotNull(spans[Side.BOTTOM])
-        )
+        val top = measuredSpan(bounds, Side.TOP) ?: return downgrade(Side.TOP.edgeBasis)
+        val bottom = measuredSpan(bounds, Side.BOTTOM) ?: return downgrade(Side.BOTTOM.edgeBasis)
+        val left = measuredSpan(bounds, Side.LEFT) ?: return downgrade(Side.LEFT.edgeBasis)
+        val right = measuredSpan(bounds, Side.RIGHT) ?: return downgrade(Side.RIGHT.edgeBasis)
+        val evidence = SurfaceClosureEvidence(left, right, top, bottom)
         val surround = surroundColor(bounds)
         Side.entries.firstOrNull { !surroundConsistent(bounds, it, surround) }?.let { failed ->
             if (foreground(bounds) && Side.entries.all { dimmedSurround(bounds, it) }) {
@@ -103,10 +100,18 @@ internal class SurfaceClosureVerifier(
 
     private fun measuredSpan(bounds: Rect, side: Side): Rect? {
         val samples = positions(bounds, side)
-        val supported = samples.filter { strongestStep(bounds, side, it) > SURFACE_COLOR_TOLERANCE }
-        if (supported.isEmpty() || supported.size * 2 <= samples.count()) return null
-        val first = supported.first()
-        val last = supported.last() + 1
+        var total = 0
+        var supported = 0
+        var first = 0
+        var last = 0
+        for (along in samples) {
+            total++
+            if (!hasStep(bounds, side, along)) continue
+            if (supported == 0) first = along
+            supported++
+            last = along + 1
+        }
+        if (supported * 2 <= total) return null
         return when (side) {
             Side.TOP -> Rect(first, bounds.top, last, bounds.top + 1)
             Side.BOTTOM -> Rect(first, bounds.bottom - 1, last, bounds.bottom)
@@ -115,8 +120,8 @@ internal class SurfaceClosureVerifier(
         }
     }
 
-    /** Largest step between neighbouring pixels across any boundary within [radius] of the side. */
-    private fun strongestStep(bounds: Rect, side: Side, along: Int): Int {
+    /** One step above tolerance suffices for this position. The entire side still contributes to the span. */
+    private fun hasStep(bounds: Rect, side: Side, along: Int): Boolean {
         val boundary = when (side) {
             Side.TOP -> bounds.top
             Side.BOTTOM -> bounds.bottom
@@ -124,17 +129,17 @@ internal class SurfaceClosureVerifier(
             Side.RIGHT -> bounds.right
         }
         val limit = if (side.horizontal) imageHeight else imageWidth
-        var strongest = -1
-        for (across in boundary - radius..boundary + radius) {
-            if (across - 1 < 0 || across >= limit) continue
-            val step = if (side.horizontal) {
-                colorDistance(pixel(along, across - 1), pixel(along, across))
-            } else {
-                colorDistance(pixel(across - 1, along), pixel(across, along))
-            }
-            strongest = maxOf(strongest, step)
+        val start = maxOf(1, boundary - radius)
+        val end = minOf(limit - 1, boundary + radius)
+        if (start > end) return false
+        fun sample(across: Int) = if (side.horizontal) pixel(along, across) else pixel(across, along)
+        var previous = sample(start - 1)
+        for (across in start..end) {
+            val current = sample(across)
+            if (colorDistance(previous, current) > SURFACE_COLOR_TOLERANCE) return true
+            previous = current
         }
-        return strongest
+        return false
     }
 
     /** Ring sample [radius] pixels outside a side, or null when it falls outside the image. */
@@ -150,12 +155,13 @@ internal class SurfaceClosureVerifier(
     }
 
     private fun surroundColor(bounds: Rect): Int? {
-        val ring = Side.entries.flatMap { side ->
-            positions(bounds, side).mapNotNull { ringSample(bounds, side, it) }
+        val ring = RgbMedianHistogram()
+        for (side in Side.entries) {
+            for (along in positions(bounds, side)) {
+                ringSample(bounds, side, along)?.let { ring.add(it) }
+            }
         }
-        if (ring.isEmpty()) return null
-        fun median(shift: Int): Int = ring.map { (it shr shift) and CHANNEL }.sorted()[ring.size / 2]
-        return (median(RED_SHIFT) shl RED_SHIFT) or (median(GREEN_SHIFT) shl GREEN_SHIFT) or median(BLUE_SHIFT)
+        return ring.median()
     }
 
     private fun surroundConsistent(bounds: Rect, side: Side, surround: Int?): Boolean {
@@ -188,7 +194,6 @@ internal class SurfaceClosureVerifier(
         private const val CHANNEL = 0xFF
         private const val RED_SHIFT = 16
         private const val GREEN_SHIFT = 8
-        private const val BLUE_SHIFT = 0
 
         /**
          * True when [container] strictly contains [proposal] and extends more than [margin]

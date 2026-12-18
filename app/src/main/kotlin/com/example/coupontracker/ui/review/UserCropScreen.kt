@@ -1,5 +1,9 @@
 package com.example.coupontracker.ui.review
 
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandStroke
+import com.example.coupontracker.ui.theme.MediaOverlay
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -16,7 +20,6 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
@@ -35,7 +38,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
@@ -45,15 +47,15 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import coil.compose.AsyncImage
 import com.example.coupontracker.R
 import com.example.coupontracker.ui.components.BrandButton
 import com.example.coupontracker.ui.components.BrandIconButton
-import com.example.coupontracker.ui.theme.BrandTypography
+import com.example.coupontracker.ui.theme.BrandSpacing
 import kotlin.math.roundToInt
+import com.example.coupontracker.ui.theme.BrandShapes
+import com.example.coupontracker.ui.theme.BrandColors
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -73,7 +75,7 @@ fun UserCropScreen(
                 title = {
                     Text(
                         stringResource(R.string.ticket_wallet_crop_title),
-                        style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
+                        style = BrandType.Title,
                     )
                 },
                 navigationIcon = {
@@ -95,21 +97,21 @@ fun UserCropScreen(
                     leadingPainter = painterResource(R.drawable.ticket_wallet_check),
                     modifier = Modifier.fillMaxWidth()
                         .navigationBarsPadding()
-                        .padding(horizontal = 20.dp, vertical = 9.dp)
-                        .heightIn(min = 52.dp),
+                        .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline)
+                        .heightIn(min = BrandDimensions.PrimaryAction),
                 )
             }
         },
     ) { padding ->
         BoxWithConstraints(
-            Modifier.fillMaxSize().padding(padding).padding(start = 20.dp, end = 20.dp, bottom = 10.dp),
+            Modifier.fillMaxSize().padding(padding).padding(start = BrandSpacing.ContentEdge, end = BrandSpacing.ContentEdge, bottom = BrandSpacing.Inline),
         ) {
             // A short window scrolls the body while keeping the header and action pinned.
-            val scrollBody = maxHeight < 400.dp
+            val scrollBody = maxHeight < BrandDimensions.ShortViewport
             Column(
                 modifier = if (scrollBody) Modifier.fillMaxSize().verticalScroll(rememberScrollState())
                 else Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
             ) {
                 Text(
                     stringResource(R.string.ticket_wallet_crop_intro),
@@ -118,7 +120,7 @@ fun UserCropScreen(
                 )
                 CropPreview(
                     state = state,
-                    modifier = if (scrollBody) Modifier.height(160.dp) else Modifier.weight(1f),
+                    modifier = if (scrollBody) Modifier.height(BrandDimensions.ShortPreview) else Modifier.weight(1f),
                 )
                 Column {
                     CropSlider(stringResource(R.string.ticket_wallet_crop_left), state.left) {
@@ -143,10 +145,10 @@ fun UserCropScreen(
 }
 
 @Composable
-private fun CropPreview(state: UserCropUiState, modifier: Modifier = Modifier) {
+internal fun CropPreview(state: UserCropUiState, modifier: Modifier = Modifier) {
     Box(
-        modifier = modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF292929)).padding(8.dp),
+        modifier = modifier.fillMaxWidth().clip(BrandShapes.CouponCard)
+            .background(BrandColors.SurfaceVariant).padding(BrandSpacing.Inline),
         contentAlignment = Alignment.Center,
     ) {
         if (state.sourceWidth > 0 && state.sourceHeight > 0) {
@@ -164,8 +166,8 @@ private fun CropPreview(state: UserCropUiState, modifier: Modifier = Modifier) {
                         (state.right - state.left) * size.width,
                         (state.bottom - state.top) * size.height,
                     )
-                    drawRect(Color.Black, topLeft, cropSize, style = Stroke(4.dp.toPx()))
-                    drawRect(Color.White, topLeft, cropSize, style = Stroke(2.dp.toPx()))
+                    drawRect(MediaOverlay.Backdrop, topLeft, cropSize, style = Stroke(BrandDimensions.GuideStroke.toPx()))
+                    drawRect(MediaOverlay.OnScrim, topLeft, cropSize, style = Stroke(BrandStroke.Selected.toPx()))
                 }
             }
         }
@@ -176,19 +178,19 @@ private fun CropPreview(state: UserCropUiState, modifier: Modifier = Modifier) {
 private fun CropSlider(label: String, value: Float, onValueChange: (Float) -> Unit) {
     val percentage = cropBoundaryPercentage(value)
     Row(
-        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-        horizontalArrangement = Arrangement.spacedBy(12.dp),
+        modifier = Modifier.fillMaxWidth().heightIn(min = BrandDimensions.TouchTarget),
+        horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Text(
             label,
-            modifier = Modifier.width(68.dp).clearAndSetSemantics {},
+            modifier = Modifier.width(BrandDimensions.CropLabelWidth).clearAndSetSemantics {},
             style = MaterialTheme.typography.bodyMedium,
         )
         Slider(
             value = value,
             onValueChange = onValueChange,
-            modifier = Modifier.weight(1f).heightIn(min = 48.dp)
+            modifier = Modifier.weight(1f).heightIn(min = BrandDimensions.TouchTarget)
                 .semantics {
                     contentDescription = "$label crop boundary"
                     stateDescription = "$percentage percent"
@@ -196,7 +198,7 @@ private fun CropSlider(label: String, value: Float, onValueChange: (Float) -> Un
         )
         Text(
             text = "$percentage%",
-            modifier = Modifier.width(50.dp).clearAndSetSemantics {},
+            modifier = Modifier.width(BrandDimensions.CropValueWidth).clearAndSetSemantics {},
             textAlign = TextAlign.End,
             style = MaterialTheme.typography.bodyMedium,
         )

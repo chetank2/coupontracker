@@ -22,7 +22,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.theme.BrandTypography
 import kotlinx.coroutines.launch
@@ -51,13 +50,13 @@ fun SimpleCaptureBottomSheet(
         GlassSurface(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BrandSpacing.Medium),
+                .padding(BrandSpacing.SurfaceInset),
             shape = MaterialTheme.shapes.large,
         ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(BrandSpacing.CardPadding),
+                .padding(BrandSpacing.ContentEdge),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Text(
@@ -79,7 +78,7 @@ fun SimpleCaptureBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
             )
 
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             BrandButton(
                 text = "Batch scan",
@@ -93,7 +92,7 @@ fun SimpleCaptureBottomSheet(
                 tier = BrandButtonTier.Secondary,
             )
 
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             BrandButton(
                 text = "QR code",
@@ -107,7 +106,7 @@ fun SimpleCaptureBottomSheet(
                 tier = BrandButtonTier.Secondary,
             )
 
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             BrandButton(
                 text = "Manual entry",

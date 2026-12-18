@@ -1,22 +1,23 @@
 package com.example.coupontracker.ui.screen
 
+import com.example.coupontracker.ui.components.BrandFloatingAction
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.components.*
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import android.Manifest
-import android.content.Context
 import android.content.Intent
-import android.net.Uri
 import android.util.Log
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
-import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -25,11 +26,9 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.unit.dp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.navigation.NavController
 import coil.compose.rememberAsyncImagePainter
@@ -37,12 +36,14 @@ import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.util.DescriptionUtils
 import com.example.coupontracker.ui.components.BrandTopBar
 import com.example.coupontracker.ui.navigation.Screen
+import com.example.coupontracker.ui.theme.BrandSpacing
 import com.example.coupontracker.ui.viewmodel.BatchScannerViewModel
 import com.example.coupontracker.ui.viewmodel.ImageProcessingStatus
 import com.example.coupontracker.ui.viewmodel.SelectedImage
 import com.google.accompanist.permissions.ExperimentalPermissionsApi
 import com.google.accompanist.permissions.isGranted
 import com.google.accompanist.permissions.rememberPermissionState
+import com.example.coupontracker.ui.theme.BrandShapes
 
 /**
  * Screen for batch scanning of multiple coupons
@@ -61,13 +62,24 @@ fun BatchScannerScreen(
     LaunchedEffect(intakeBatchId) { intakeBatchId?.let(viewModel::consumeIntakeBatch) }
 
     // Camera permission state
-    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA)
+    var denied by remember { mutableStateOf(false) }
+    val cameraPermissionState = rememberPermissionState(Manifest.permission.CAMERA) { granted ->
+        denied = !granted
+        if (granted) navController.navigate(Screen.UnifiedCamera.route)
+    }
+    val choice = remember { FileChoice() }
+    var chosePdf by remember { mutableStateOf(false) }
+    val shared by viewModel.shared.collectAsState()
+    val busy = uiState.isProcessing || uiState.isSaving || uiState.saveFailed || uiState.saved
+    val canScan = !busy && shared != SharedRead.Reading && uiState.selectedImages.isNotEmpty() && uiState.processedCoupons.isEmpty() &&
+        uiState.processingSessionIds.isEmpty()
 
     // Image picker launcher for multiple images
     val multipleImagePickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenMultipleDocuments()
     ) { uris ->
-        if (uris.isNotEmpty()) {
+        chosePdf = false
+        choice.receiveBatch(uris) {
             uris.forEach { uri ->
                 try {
                     context.contentResolver.takePersistableUriPermission(
@@ -75,7 +87,7 @@ fun BatchScannerScreen(
                         Intent.FLAG_GRANT_READ_URI_PERMISSION
                     )
                 } catch (e: SecurityException) {
-                    Log.w("BatchScannerScreen", "Unable to persist permission for uri=$uri", e)
+                    Log.w("BatchScannerScreen", "Using temporary file access")
                 }
             }
             viewModel.addImages(uris)
@@ -86,15 +98,15 @@ fun BatchScannerScreen(
     val pdfPickerLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.GetContent()
     ) { uri ->
-        uri?.let {
-            viewModel.addPdf(it)
-        }
+        chosePdf = true
+        choice.receiveBatch(uri, viewModel::addPdf)
     }
 
-    // Reset state when leaving the screen
-    DisposableEffect(Unit) {
-        onDispose {
-            viewModel.resetState()
+    // Navigation and rotation can dispose this composition while the batch is still active.
+    LaunchedEffect(uiState.saved) {
+        if (uiState.saved) {
+            Toast.makeText(context, "All coupons saved", Toast.LENGTH_SHORT).show()
+            navController.popBackStack()
         }
     }
 
@@ -103,13 +115,13 @@ fun BatchScannerScreen(
             BrandTopBar(
                 title = "Batch scanner",
                 navigationIcon = {
-                    IconButton(onClick = { navController.popBackStack() }) {
+                    BrandIconAction(onClick = { navController.popBackStack() }) {
                         Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Back")
                     }
                 },
                 actions = {
-                    if (uiState.selectedImages.isNotEmpty()) {
-                        IconButton(
+                    if (canScan) {
+                        BrandIconAction(
                             onClick = { viewModel.clearImages() }
                         ) {
                             Icon(Icons.Default.Clear, contentDescription = "Clear All")
@@ -119,13 +131,11 @@ fun BatchScannerScreen(
             )
         },
         floatingActionButton = {
-            if (uiState.selectedImages.isNotEmpty()) {
-                ExtendedFloatingActionButton(
+            if (canScan) {
+                BrandFloatingAction(
                     onClick = { viewModel.processImages() },
                     icon = { Icon(Icons.Default.Scanner, contentDescription = null) },
                     text = { Text("Scan All") },
-                    containerColor = MaterialTheme.colorScheme.primary,
-                    contentColor = MaterialTheme.colorScheme.onPrimary
                 )
             }
         }
@@ -135,155 +145,176 @@ fun BatchScannerScreen(
                 .fillMaxSize()
                 .padding(paddingValues)
         ) {
-            val usingFallback = viewModel.isOcrFallbackActive()
-
-            if (usingFallback) {
-                BatchScanningFallbackBanner(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-            }
-
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .weight(1f, fill = true)
-            ) {
-                val batchScanningSupported = viewModel.isBatchScanningSupported()
-
-                if (!batchScanningSupported && uiState.selectedImages.isNotEmpty() && !uiState.isProcessing) {
-                    // Show warning about batch scanning unavailability
-                    BatchScanningUnavailableWarning(
-                        onUseSingleScan = {
-                            Toast.makeText(context, "Please use single scan mode", Toast.LENGTH_SHORT).show()
-                            navController.popBackStack()
-                        },
-                        onClearImages = {
-                            viewModel.clearImages()
-                        }
-                    )
-                } else when {
-                uiState.isProcessing -> {
-                    // Show loading indicator
-                    Box(
-                        modifier = Modifier.fillMaxSize(),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Column(
-                            horizontalAlignment = Alignment.CenterHorizontally,
-                            verticalArrangement = Arrangement.Center
-                        ) {
-                            CircularProgressIndicator()
-                            Spacer(modifier = Modifier.height(16.dp))
-                            val currentLabel = uiState.currentlyProcessingImage?.displayName
-                            Text(
-                                text = buildString {
-                                    append("Processing ${uiState.processedCount}/${uiState.selectedImages.size} images")
-                                    if (!currentLabel.isNullOrBlank()) {
-                                        append("\n")
-                                        append(currentLabel)
-                                    }
-                                },
-                                style = MaterialTheme.typography.bodyLarge,
-                                textAlign = TextAlign.Center
-                            )
+            if (uiState.isSaving || uiState.saveFailed || uiState.saved) {
+                BatchSaveFeedback(uiState.isSaving, uiState.saveFailed) { navController.popBackStack() }
+            } else {
+                Column(Modifier.fillMaxWidth().heightIn(max = BrandDimensions.ListLimit).verticalScroll(rememberScrollState())) {
+                    SharedFeedback(shared)
+                    FileFeedback(choice) {
+                        choice.open {
+                            if (chosePdf) pdfPickerLauncher.launch("application/pdf")
+                            else multipleImagePickerLauncher.launch(arrayOf("image/*"))
                         }
                     }
+                    if (denied && !cameraPermissionState.status.isGranted) {
+                        PermissionHelp("Allow camera access or choose a file") { cameraPermissionState.launchPermissionRequest() }
+                    }
                 }
-                uiState.processingSessionIds.isNotEmpty() -> {
-                    Column(
+                if (shared != SharedRead.Reading) {
+                    if (uiState.error != null) {
+                        ScreenMessage("Couldn’t finish scanning", "Check the selected files and scan again, or choose another image.")
+                    }
+                    val usingFallback = viewModel.isOcrFallbackActive() && uiState.error == null && !busy
+                    if (!usingFallback && uiState.notice != null && uiState.error == null) {
+                        ScreenMessage("Scanning options changed", "Check the reader settings if results are incomplete.")
+                    }
+
+                    if (usingFallback) {
+                        BatchScanningFallbackBanner(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = BrandSpacing.SurfaceInset, vertical = BrandSpacing.Inline)
+                        )
+                    }
+
+                    Box(
                         modifier = Modifier
                             .fillMaxSize()
-                            .padding(24.dp),
-                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                            .weight(1f, fill = true)
                     ) {
-                        Text(
-                            text = "Batch accepted",
-                            style = MaterialTheme.typography.headlineSmall
-                        )
-                        Text(
-                            text = "Open an image to edit the coupon details.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        uiState.processingSessionIds.forEachIndexed { index, sessionId ->
-                            OutlinedButton(
-                                onClick = {
-                                    navController.navigate(Screen.CandidateSession.createRoute(sessionId))
+                        val batchScanningSupported = viewModel.isBatchScanningSupported()
+
+                        if (!batchScanningSupported && uiState.selectedImages.isNotEmpty() && !uiState.isProcessing) {
+                            // Show warning about batch scanning unavailability
+                            BatchScanningUnavailableWarning(
+                                onUseSingleScan = {
+                                    Toast.makeText(context, "Please use single scan mode", Toast.LENGTH_SHORT).show()
+                                    navController.popBackStack()
                                 },
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text("Open image ${index + 1}")
+                                onClearImages = {
+                                    viewModel.clearImages()
+                                }
+                            )
+                        } else when {
+                            uiState.isProcessing -> {
+                                // Show loading indicator
+                                Box(
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.Center
+                                    ) {
+                                        CircularProgressIndicator()
+                                        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
+                                        val currentLabel = uiState.currentlyProcessingImage?.displayName
+                                        Text(
+                                            text = buildString {
+                                                append("Processing ${uiState.processedCount}/${uiState.selectedImages.size} images")
+                                                if (!currentLabel.isNullOrBlank()) {
+                                                    append("\n")
+                                                    append(currentLabel)
+                                                }
+                                            },
+                                            style = MaterialTheme.typography.bodyLarge,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    }
+                                }
+                            }
+                            uiState.processingSessionIds.isNotEmpty() -> {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(BrandSpacing.Section),
+                                    verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
+                                ) {
+                                    Text(
+                                        text = "Batch accepted",
+                                        style = MaterialTheme.typography.headlineSmall
+                                    )
+                                    Text(
+                                        text = "Open an image to edit the coupon details.",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    uiState.processingSessionIds.forEachIndexed { index, sessionId ->
+                                        BrandAction(tier = BrandButtonTier.Secondary,
+                                            onClick = {
+                                                navController.navigate(Screen.CandidateSession.createRoute(sessionId))
+                                            },
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            Text("Open image ${index + 1}")
+                                        }
+                                    }
+                                }
+                            }
+                            uiState.processedCoupons.isNotEmpty() -> {
+                                // Show processed coupons
+                                ProcessedCouponsView(
+                                    coupons = uiState.processedCoupons,
+                                    imageStatuses = uiState.imageProcessingStatuses,
+                                    onSaveAll = viewModel::saveAllCoupons,
+                                    onEditCoupon = { index ->
+                                        // Navigate to CouponFormScreen with the coupon image
+                                        val coupon = uiState.processedCoupons[index]
+                                        coupon.imageUri?.let { imageUri ->
+                                            navController.navigate(
+                                                Screen.CouponForm.createRoute(
+                                                    imageUri = imageUri,
+                                                    isBatchMode = true,
+                                                    sourceType = com.example.coupontracker.domain.processing.SourceType.BATCH
+                                                )
+                                            )
+                                        }
+                                    },
+                                    onRemoveCoupon = { index ->
+                                        viewModel.removeCoupon(index)
+                                    },
+                                    onScanMore = {
+                                        viewModel.resetProcessedCoupons()
+                                    }
+                                )
+                            }
+                            uiState.selectedImages.isEmpty() -> {
+                                // Show empty state with options to add images
+                                EmptyBatchScannerView(
+                                    onAddFromGallery = {
+                                        choice.open { multipleImagePickerLauncher.launch(arrayOf("image/*")) }
+                                    },
+                                    onAddFromCamera = {
+                                        if (cameraPermissionState.status.isGranted) {
+                                            navController.navigate(Screen.UnifiedCamera.route)
+                                        } else {
+                                            denied = !launchAvailable { cameraPermissionState.launchPermissionRequest() }
+                                        }
+                                    },
+                                    onAddFromPdf = {
+                                        choice.open { pdfPickerLauncher.launch("application/pdf") }
+                                    }
+                                )
+                            }
+                            else -> {
+                                // Show selected images
+                                SelectedImagesView(
+                                    images = uiState.selectedImages,
+                                    onRemoveImage = { index ->
+                                        viewModel.removeImage(index)
+                                    },
+                                    onAddMore = {
+                                        choice.open { multipleImagePickerLauncher.launch(arrayOf("image/*")) }
+                                    }
+                                )
                             }
                         }
                     }
-                }
-                uiState.processedCoupons.isNotEmpty() -> {
-                    // Show processed coupons
-                    ProcessedCouponsView(
-                        coupons = uiState.processedCoupons,
-                        imageStatuses = uiState.imageProcessingStatuses,
-                        onSaveAll = {
-                            viewModel.saveAllCoupons()
-                            Toast.makeText(context, "All coupons saved", Toast.LENGTH_SHORT).show()
-                            navController.popBackStack()
-                        },
-                        onEditCoupon = { index ->
-                            // Navigate to CouponFormScreen with the coupon image
-                            val coupon = uiState.processedCoupons[index]
-                            coupon.imageUri?.let { imageUri ->
-                                navController.navigate(
-                                    Screen.CouponForm.createRoute(
-                                        imageUri = imageUri,
-                                        isBatchMode = true,
-                                        sourceType = com.example.coupontracker.domain.processing.SourceType.BATCH
-                                    )
-                                )
-                            }
-                        },
-                        onRemoveCoupon = { index ->
-                            viewModel.removeCoupon(index)
-                        },
-                        onScanMore = {
-                            viewModel.resetProcessedCoupons()
-                        }
-                    )
-                }
-                uiState.selectedImages.isEmpty() -> {
-                    // Show empty state with options to add images
-                    EmptyBatchScannerView(
-                        onAddFromGallery = {
-                            multipleImagePickerLauncher.launch(arrayOf("image/*"))
-                        },
-                        onAddFromCamera = {
-                            if (cameraPermissionState.status.isGranted) {
-                                navController.navigate(Screen.UnifiedCamera.route)
-                            } else {
-                                cameraPermissionState.launchPermissionRequest()
-                            }
-                        },
-                        onAddFromPdf = {
-                            pdfPickerLauncher.launch("application/pdf")
-                        }
-                    )
-                }
-                else -> {
-                    // Show selected images
-                    SelectedImagesView(
-                        images = uiState.selectedImages,
-                        onRemoveImage = { index ->
-                            viewModel.removeImage(index)
-                        },
-                        onAddMore = {
-                            multipleImagePickerLauncher.launch(arrayOf("image/*"))
-                        }
-                    )
                 }
             }
         }
     }
-}
 }
 
 
@@ -291,7 +322,7 @@ fun BatchScannerScreen(
 
 @Composable
 fun BatchScanningFallbackBanner(modifier: Modifier = Modifier) {
-    Card(
+    BrandCard(
         modifier = modifier,
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer
@@ -300,7 +331,7 @@ fun BatchScanningFallbackBanner(modifier: Modifier = Modifier) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
+                .padding(BrandSpacing.SurfaceInset),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Icon(
@@ -309,21 +340,21 @@ fun BatchScanningFallbackBanner(modifier: Modifier = Modifier) {
                 tint = MaterialTheme.colorScheme.secondary
             )
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Sibling))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = "Batch reader limited",
                     style = MaterialTheme.typography.titleMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
+                    fontWeight = BrandType.Emphasis
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Related))
                 Text(
                     text = "Multi-coupon scanning is using the basic reader in this build. For best results, scan one coupon at a time.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer
                 )
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Related))
                 Text(
                     text = "You can edit missing details before saving.",
                     style = MaterialTheme.typography.bodySmall,
@@ -342,18 +373,18 @@ fun BatchScanningUnavailableWarning(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(24.dp),
+            .padding(BrandSpacing.Section),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
             imageVector = Icons.Default.Warning,
             contentDescription = null,
-            modifier = Modifier.size(80.dp),
+            modifier = Modifier.size(BrandDimensions.EmptyIllustration),
             tint = MaterialTheme.colorScheme.error
         )
         
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         
         Text(
             text = "Batch Scanning Unavailable",
@@ -362,31 +393,31 @@ fun BatchScanningUnavailableWarning(
             color = MaterialTheme.colorScheme.error
         )
         
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         
-        Card(
+        BrandCard(
             modifier = Modifier.fillMaxWidth(),
             colors = CardDefaults.cardColors(
                 containerColor = MaterialTheme.colorScheme.errorContainer
             )
         ) {
             Column(
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier.padding(BrandSpacing.SurfaceInset)
             ) {
                 Text(
                     text = "Multi-coupon scanning is limited",
                     style = MaterialTheme.typography.titleMedium
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                 Text(
                     text = "This build checks one coupon most reliably. Use a clear single-coupon screenshot for best results.",
                     style = MaterialTheme.typography.bodyMedium
                 )
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
                 Text(
                     text = "Please use:",
                     style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
                 Text(
                     text = "• Scan individual coupons\n• Upload clear screenshots\n• Use manual entry for bulk additions",
@@ -395,27 +426,27 @@ fun BatchScanningUnavailableWarning(
             }
         }
         
-        Spacer(modifier = Modifier.height(24.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Section))
         
-        Button(
+        BrandAction(
             onClick = onUseSingleScan,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.CameraAlt, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text("Use Single Scan Mode")
         }
         
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         
-        OutlinedButton(
+        BrandAction(tier = BrandButtonTier.Secondary,
             onClick = onClearImages,
             modifier = Modifier.fillMaxWidth()
         ) {
             Text("Clear Images")
         }
         
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         
         Text(
             text = "See CRITICAL_PRODUCTION_BLOCKERS.md for details",
@@ -434,19 +465,19 @@ fun EmptyBatchScannerView(
 ) {
     Column(
         modifier = Modifier
-            .fillMaxSize()
-            .padding(16.dp),
+            .fillMaxSize().verticalScroll(rememberScrollState())
+            .padding(BrandSpacing.SurfaceInset),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {
         Icon(
             imageVector = Icons.Default.Collections,
             contentDescription = null,
-            modifier = Modifier.size(100.dp),
+            modifier = Modifier.size(BrandDimensions.LargeIllustration),
             tint = MaterialTheme.colorScheme.primary
         )
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         Text(
             text = "No Images Selected",
@@ -454,7 +485,7 @@ fun EmptyBatchScannerView(
             textAlign = TextAlign.Center
         )
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
         Text(
             text = "Add images to scan multiple coupons at once",
@@ -463,37 +494,37 @@ fun EmptyBatchScannerView(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
 
-        Spacer(modifier = Modifier.height(32.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Major))
 
         // Option buttons
-        Button(
+        BrandAction(
             onClick = onAddFromGallery,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.PhotoLibrary, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text("Select from Gallery")
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
-        Button(
+        BrandAction(
             onClick = onAddFromCamera,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.Camera, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text("Take Photo")
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
-        Button(
+        BrandAction(
             onClick = onAddFromPdf,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.PictureAsPdf, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text("Import from PDF")
         }
     }
@@ -508,7 +539,7 @@ fun SelectedImagesView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .padding(BrandSpacing.SurfaceInset)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -520,7 +551,7 @@ fun SelectedImagesView(
                 style = MaterialTheme.typography.titleMedium
             )
 
-            Button(
+            BrandAction(
                 onClick = onAddMore,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -528,16 +559,16 @@ fun SelectedImagesView(
                 )
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Related))
                 Text("Add More")
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         LazyColumn(
             modifier = Modifier.fillMaxWidth(),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
         ) {
             itemsIndexed(
                 items = images,
@@ -557,11 +588,11 @@ fun ImageItem(
     image: SelectedImage,
     onRemove: () -> Unit
 ) {
-    Card(
+    BrandCard(
         modifier = Modifier
             .fillMaxWidth()
-            .height(120.dp),
-        shape = RoundedCornerShape(8.dp)
+            .height(BrandDimensions.ThumbnailHeight),
+        shape = BrandShapes.CardShape
     ) {
         Box(
             modifier = Modifier.fillMaxSize()
@@ -586,7 +617,7 @@ fun ImageItem(
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.primary
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(BrandSpacing.Inline))
                     Text(
                         text = image.displayName,
                         style = MaterialTheme.typography.bodyMedium,
@@ -596,33 +627,23 @@ fun ImageItem(
             }
 
             // Remove button
-            IconButton(
+            BrandIconAction(
                 onClick = onRemove,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(4.dp)
-                    .size(32.dp)
-                    .background(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                        shape = RoundedCornerShape(16.dp)
-                    )
+                insetFocus = true,
+                overMedia = true,
+                modifier = Modifier.align(Alignment.TopEnd).padding(BrandSpacing.Related),
             ) {
-                Icon(
-                    imageVector = Icons.Default.Close,
-                    contentDescription = "Remove",
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(16.dp)
-                )
+                MediaIcon(Icons.Default.Close, "Remove", BrandDimensions.IconSmall)
             }
 
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomStart)
                     .background(
-                        color = MaterialTheme.colorScheme.surface.copy(alpha = 0.8f),
-                        shape = RoundedCornerShape(topEnd = 8.dp)
+                        color = MaterialTheme.colorScheme.surface,
+                        shape = BrandShapes.Sharp.copy(topEnd = BrandShapes.Small.topEnd)
                     )
-                    .padding(horizontal = 8.dp, vertical = 4.dp)
+                    .padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related)
             ) {
                 Text(
                     text = image.displayName,
@@ -647,7 +668,7 @@ fun ProcessedCouponsView(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(16.dp)
+            .padding(BrandSpacing.SurfaceInset)
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -659,7 +680,7 @@ fun ProcessedCouponsView(
                 style = MaterialTheme.typography.titleMedium
             )
 
-            Button(
+            BrandAction(
                 onClick = onScanMore,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.secondaryContainer,
@@ -667,23 +688,23 @@ fun ProcessedCouponsView(
                 )
             ) {
                 Icon(Icons.Default.Add, contentDescription = null)
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(BrandSpacing.Related))
                 Text("Scan More")
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
         if (imageStatuses.isNotEmpty()) {
             ProcessingSummary(statuses = imageStatuses)
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
         }
 
         LazyColumn(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
         ) {
             items(coupons.size) { index ->
                 CouponItem(
@@ -694,14 +715,14 @@ fun ProcessedCouponsView(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
-        Button(
+        BrandAction(
             onClick = onSaveAll,
             modifier = Modifier.fillMaxWidth()
         ) {
             Icon(Icons.Default.Save, contentDescription = null)
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Inline))
             Text("Save All Coupons")
         }
     }
@@ -713,21 +734,21 @@ fun CouponItem(
     onEdit: () -> Unit,
     onRemove: () -> Unit
 ) {
-    Card(
+    BrandCard(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 4.dp),
-        shape = RoundedCornerShape(8.dp)
+            .padding(vertical = BrandSpacing.Related),
+        shape = BrandShapes.CouponCard
     ) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp)
+                .padding(BrandSpacing.SurfaceInset)
         ) {
             Box(
                 modifier = Modifier
-                    .size(72.dp)
-                    .clip(RoundedCornerShape(8.dp))
+                    .size(BrandDimensions.Shutter)
+                    .clip(BrandShapes.Small)
                     .background(MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 coupon.imageUri?.let { imageUri ->
@@ -743,13 +764,13 @@ fun CouponItem(
                         contentDescription = null,
                         modifier = Modifier
                             .align(Alignment.Center)
-                            .size(32.dp),
+                            .size(BrandDimensions.IconTile),
                         tint = MaterialTheme.colorScheme.primary
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(BrandSpacing.Sibling))
 
             Column(
                 modifier = Modifier.weight(1f)
@@ -765,33 +786,33 @@ fun CouponItem(
                     )
 
                     Row {
-                        IconButton(
+                        BrandIconAction(
                             onClick = onEdit,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(BrandDimensions.TouchTarget)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Edit,
                                 contentDescription = "Edit",
                                 tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(BrandDimensions.IconToolbar)
                             )
                         }
 
-                        IconButton(
+                        BrandIconAction(
                             onClick = onRemove,
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.size(BrandDimensions.TouchTarget)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "Remove",
                                 tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp)
+                                modifier = Modifier.size(BrandDimensions.IconToolbar)
                             )
                         }
                     }
                 }
 
-                Spacer(modifier = Modifier.height(4.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Related))
 
                 Text(
                     text = coupon.description,
@@ -799,7 +820,7 @@ fun CouponItem(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
 
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(BrandSpacing.Inline))
 
                 val expiryText = remember(coupon.expiryDate) {
                     coupon.expiryDate?.let {
@@ -816,7 +837,7 @@ fun CouponItem(
                     }
 
                     coupon.redeemCode?.let {
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(BrandSpacing.Related))
                         Text(
                             text = "Code: $it",
                             style = MaterialTheme.typography.bodySmall,
@@ -825,7 +846,7 @@ fun CouponItem(
                     }
 
                     expiryText?.let { formattedDate ->
-                        Spacer(modifier = Modifier.height(4.dp))
+                        Spacer(modifier = Modifier.height(BrandSpacing.Related))
                         Text(
                             text = "Expiry: $formattedDate",
                             style = MaterialTheme.typography.bodySmall,
@@ -840,7 +861,7 @@ fun CouponItem(
 
 @Composable
 fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
-    Card(
+    BrandCard(
         modifier = Modifier.fillMaxWidth(),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceVariant
@@ -849,8 +870,8 @@ fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(BrandSpacing.SurfaceInset),
+            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
         ) {
             Text(
                 text = "Processing Summary",
@@ -861,7 +882,7 @@ fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)
                 ) {
                     val icon = if (status.success) Icons.Default.Check else Icons.Default.Error
                     val iconTint = if (status.success) {
@@ -886,7 +907,7 @@ fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
                             text = if (status.success) {
                                 "${status.couponsFound} coupon(s) extracted"
                             } else {
-                                status.message ?: "Extraction failed"
+                                "Couldn’t read this image. Try a clearer copy."
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -895,5 +916,18 @@ fun ProcessingSummary(statuses: List<ImageProcessingStatus>) {
                 }
             }
         }
+    }
+}
+
+@Composable
+internal fun BatchSaveFeedback(saving: Boolean, failed: Boolean, back: () -> Unit) {
+    when {
+        saving -> ScreenMessage("Saving coupons…")
+        failed -> ScreenMessage(
+            "Couldn’t save every coupon",
+            "Some coupons may already be saved. Check the Vault before adding any again.",
+            "Go back", back,
+        )
+        else -> ScreenMessage("Coupons saved")
     }
 }

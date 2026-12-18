@@ -1,5 +1,16 @@
 package com.example.coupontracker.ui.theme
 
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.ui.unit.IntSize
 import android.os.Build
 import androidx.compose.animation.core.CubicBezierEasing
 import androidx.compose.animation.core.Spring
@@ -24,6 +35,13 @@ import com.example.coupontracker.R
 /** Shared Ticket Wallet palette and compatibility aliases. */
 object BrandColors {
     @Immutable
+    data class TicketSurfaces(
+        val active: Color,
+        val history: Color,
+        val usedBody: Color = history,
+    )
+
+    @Immutable
     data class Palette(
         val Background: Color,
         val Surface: Color,
@@ -33,6 +51,8 @@ object BrandColors {
         val OnSurface: Color,
         val OnSurfaceVariant: Color,
         val Muted: Color,
+        val HistoryOffer: Color,
+        val Disabled: Color,
         val Stroke: Color,
         val Divider: Color,
         val Highlight: Color,
@@ -47,7 +67,12 @@ object BrandColors {
         val ErrorContainer: Color,
         val OnErrorContainer: Color,
         val Info: Color,
+        val depth: CardDepth,
+        val tickets: TicketSurfaces = TicketSurfaces(active = Surface, history = SurfaceVariant, usedBody = Surface),
     ) {
+        val HistoryText: Color get() = Muted
+        val CardKeyline: Color get() = OnSurface.copy(alpha = depth.keyline)
+
         // Legacy aliases for any consumer that still references "Primary".
         val Primary: Color get() = Accent
         val PrimaryVariant: Color get() = AccentVariant
@@ -62,26 +87,30 @@ object BrandColors {
     val Dark = Palette(
         Background = Color(0xFF141414),
         Surface = Color(0xFF1F1F1F),
-        SurfaceVariant = Color(0xFF292929),
-        SurfaceElevated = Color(0xFF242424),
-        OnBackground = Color(0xFFF7F7F7),
-        OnSurface = Color(0xFFF7F7F7),
-        OnSurfaceVariant = Color(0xFFB8B8B8),
-        Muted = Color(0xFFA4A4A4),
-        Stroke = Color(0xFFA4A4A4),
+        SurfaceVariant = Color(0xFF222222),
+        SurfaceElevated = Color(0xFF292929),
+        OnBackground = Color(0xFFF3F3F3),
+        OnSurface = Color(0xFFF3F3F3),
+        OnSurfaceVariant = Color(0xFFC4C4C4),
+        Muted = Color(0xFFA0A0A0),
+        HistoryOffer = Color(0xFFB2B2B2),
+        tickets = TicketSurfaces(active = Color(0xFF363636), history = Color(0xFF303030)),
+        Disabled = Color(0xFF818181),
+        Stroke = Color(0xFF848484),
         Divider = Color(0xFF383838),
         Highlight = Color(0xFF343434),
-        Accent = Color(0xFFFFFFFF),
+        Accent = Color(0xFFF4F4F4),
         AccentVariant = Color(0xFFD4D4D4),
         OnAccent = Color(0xFF141414),
-        AccentContainer = Color(0xFF292929),
-        Success = Color(0xFF00D69E),
-        Warning = Color(0xFFF2C84B),
-        Error = Color(0xFFFF7890),
+        AccentContainer = Color(0xFF303030),
+        Success = Color(0xFF80DAB2),
+        Warning = Color(0xFFEFC575),
+        Error = Color(0xFFFF899B),
         OnError = Color(0xFF141414),
         ErrorContainer = Color(0xFF5C2630),
         OnErrorContainer = Color(0xFFFFCAD3),
         Info = Color(0xFF7BB9F2),
+        depth = CardDepth.Dark,
     )
 
     val Light = Palette(
@@ -91,10 +120,12 @@ object BrandColors {
         SurfaceElevated = Color(0xFFFFFFFF),
         OnBackground = Color(0xFF171717),
         OnSurface = Color(0xFF171717),
-        OnSurfaceVariant = Color(0xFF555555),
+        OnSurfaceVariant = Color(0xFF494949),
         Muted = Color(0xFF656565),
-        Stroke = Color(0xFF6A6A6A),
-        Divider = Color(0xFFDCDCDC),
+        HistoryOffer = Color(0xFF535353),
+        Disabled = Color(0xFF737373),
+        Stroke = Color(0xFF808080),
+        Divider = Color(0xFFDDDDDD),
         Highlight = Color(0xFFE7E7E7),
         Accent = Color(0xFF171717),
         AccentVariant = Color(0xFF414141),
@@ -107,6 +138,7 @@ object BrandColors {
         ErrorContainer = Color(0xFFFCE5E8),
         OnErrorContainer = Color(0xFF76172A),
         Info = Color(0xFF225EA8),
+        depth = CardDepth.Light,
     )
 
     /** Neutral highlight for the existing featured-card border and halo. */
@@ -156,9 +188,18 @@ private fun variableFont(resourceId: Int, weight: FontWeight) = Font(
     variationSettings = FontVariation.Settings(FontVariation.weight(weight.weight)),
 )
 
-val DisplayFamily: FontFamily = FontFamily(
-    variableFont(R.font.playfair_display_variable, FontWeight.Normal),
-)
+/** The redeem band is independent of the page theme. */
+internal object RedeemBand {
+    val Surface = Color.Black
+    val Ink = Color.White
+}
+
+/** Fixed contrast over user images, independent of the surrounding theme. */
+internal object MediaOverlay {
+    val Backdrop = Color.Black
+    val Scrim = Backdrop.copy(alpha = 0.82f)
+    val OnScrim = Color.White
+}
 
 val BodyFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
     FontFamily(
@@ -172,12 +213,12 @@ val BodyFamily: FontFamily = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
     FontFamily(Font(R.font.dm_sans_variable))
 }
 
-/** Apply tabular figures to any numeric body / title / label style. */
+/** Request tabular figures when supported by the resolved face. */
 fun TextStyle.tabularNumerals(): TextStyle = copy(fontFeatureSettings = "tnum")
 
 object BrandTypography {
     val DisplayHero = TextStyle(
-        fontFamily = DisplayFamily,
+        fontFamily = BodyFamily,
         fontWeight = FontWeight.Normal,
         fontSize = 72.sp,
         lineHeight = 76.sp,
@@ -233,15 +274,15 @@ object BrandTypography {
     )
     val LabelLarge = TextStyle(
         fontFamily = BodyFamily, fontWeight = FontWeight.SemiBold,
-        fontSize = 14.sp, lineHeight = 18.sp, letterSpacing = 0.4.sp,
+        fontSize = 14.sp, lineHeight = 20.sp, letterSpacing = 0.4.sp,
     )
     val LabelMedium = TextStyle(
         fontFamily = BodyFamily, fontWeight = FontWeight.Medium,
-        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 1.4.sp,
+        fontSize = 12.sp, lineHeight = 16.sp, letterSpacing = 0.1.sp,
     )
     val LabelSmall = TextStyle(
         fontFamily = BodyFamily, fontWeight = FontWeight.Medium,
-        fontSize = 10.sp, lineHeight = 14.sp, letterSpacing = 1.6.sp,
+        fontSize = 10.sp, lineHeight = 14.sp, letterSpacing = 0.2.sp,
     )
 }
 
@@ -252,7 +293,7 @@ object BrandShapes {
     val Medium       = RoundedCornerShape(12.dp)
     val Large        = RoundedCornerShape(16.dp)
     val XLarge       = RoundedCornerShape(20.dp)
-    val CouponCard   = RoundedCornerShape(14.dp)
+    val CouponCard   = RoundedCornerShape(BrandDimensions.CardRadius)
     val Pill         = RoundedCornerShape(percent = 50)
 
     // Backwards compatibility for existing consumers
@@ -268,30 +309,34 @@ object BrandShapes {
     val DialogShape           = Large
 }
 
+/** One grid. Use relationship tokens for layouts and let the parent own each gap. */
 object BrandSpacing {
-    val Micro      = 2.dp
-    val Tiny       = 4.dp
+    val Tiny = 4.dp
     val ExtraSmall = 8.dp
-    val Small      = 12.dp
-    val Medium     = 16.dp
-    val Large      = 24.dp
+    val Small = 12.dp
+    val Medium = 16.dp
+    val Gutter = 20.dp
+    val Large = 24.dp
     val ExtraLarge = 32.dp
-    val Huge       = 48.dp
-    val Giant      = 64.dp
+    val Huge = 48.dp
+    val Giant = 64.dp
 
-    val Hairline           = 1.dp
-    val Hairline2          = 1.5.dp
-    val ContentEdge        = 24.dp
-    val WalletCardOverlap  = (-16).dp
-    val WalletCardSpacing  = 24.dp
-    val HeroSpacing        = 48.dp
+    val Related = Tiny
+    val Inline = ExtraSmall
+    val Sibling = Small
+    val SurfaceInset = Medium
+    val Section = Large
+    val Major = ExtraLarge
+    val ButtonPadding = Small
+    val ContentEdge = Gutter
+    val ButtonHorizontal = Gutter
+    val CameraTrayClearance = 96.dp
+}
 
-    val ContentPadding   = Large
-    val CardPadding      = 20.dp
-    val ButtonPadding    = Small
-    val ListItemSpacing  = ExtraSmall
-    val SectionSpacing   = ExtraLarge
-    val GridSpacing      = ExtraSmall
+object BrandStroke {
+    val Hairline = 1.dp
+    val Focused = BrandInteraction.FocusWidth
+    val Selected = 2.dp
 }
 
 object BrandElevation {
@@ -302,6 +347,7 @@ object BrandElevation {
 
     // Component-specific
     val CardElevation             = None
+    val RaisedCard                = Lifted
     val FabElevation              = Hero
     val FloatingActionButtonElevation = FabElevation
     val BottomSheetElevation      = Subtle
@@ -323,6 +369,9 @@ object BrandAnimationDuration {
     const val Medium   = 280
     const val Slow     = 420
     const val VerySlow = 600
+    const val Hint = 500
+    const val CouponPulse = 1_200
+    const val ExtractionSweep = 1_536
 }
 
 object BrandEasing {
@@ -341,3 +390,34 @@ object BrandSpring {
         stiffness = Spring.StiffnessLow,
     )
 }
+
+
+/** Shared animation specs. Screens still own when each transition runs. */
+internal object BrandMotion {
+    const val ImageCrossfade = true
+    val ContentSize = spring<IntSize>(stiffness = Spring.StiffnessMediumLow)
+    val FadeIn = fadeIn()
+    val FadeOut = fadeOut()
+    val Expand = FadeIn + expandVertically()
+    val Collapse = FadeOut + shrinkVertically()
+    val HintScrim = tween<Float>(BrandAnimationDuration.Hint)
+    val HintEnter = fadeIn(HintScrim) + slideInVertically(spring(stiffness = Spring.StiffnessLow))
+    val HintExit = fadeOut(HintScrim) + slideOutVertically(tween(BrandAnimationDuration.Hint))
+    val HintPulse = spring<Float>(
+        dampingRatio = Spring.DampingRatioMediumBouncy,
+        stiffness = Spring.StiffnessLow,
+    )
+    val CouponPulse = infiniteRepeatable(
+        animation = tween<Float>(BrandAnimationDuration.CouponPulse),
+        repeatMode = RepeatMode.Reverse,
+    )
+    val ExtractionSweep = infiniteRepeatable(
+        animation = tween<Float>(BrandAnimationDuration.ExtractionSweep, easing = LinearEasing),
+        repeatMode = RepeatMode.Restart,
+    )
+}
+
+/** Presentation only. No contribution to review eligibility or extraction scoring. */
+internal fun BrandColors.Palette.rateInk(rate: Float) = if (rate > 0.8f) Success else Warning
+
+internal fun BrandColors.Palette.trendInk(change: Float) = if (change > 0f) Success else Error

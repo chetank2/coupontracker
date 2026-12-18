@@ -49,6 +49,9 @@ class GemmaVisionControl @Inject constructor(
     private val runtime: GemmaVisionRuntime,
     private val preferences: SecurePreferencesManager
 ) {
+    /** Check the user's choice before a field claim, independently of cold-start readiness. */
+    internal fun enabledByUser(): Boolean = preferences.isGemmaVisionVerifierEnabled()
+
     fun current(): GemmaVisionControlSnapshot {
         val health = runtime.currentHealth()
         if (health.state != GemmaVisionRuntimeState.READY) {
@@ -103,7 +106,16 @@ class GemmaVisionControl @Inject constructor(
         return gate()
     }
 
-    /** Session preflight is the only ordinary path allowed to prepare and probe a cold process. */
+    /** Returning verified installations can use the immediately following owned crop as proof. */
+    internal suspend fun prepareOwnedField(): GemmaVisionGateDecision {
+        if (!preferences.isGemmaVisionVerifierEnabled() ||
+            runtime.currentHealth().state != GemmaVisionRuntimeState.READY
+        ) return prepareSessionInference()
+        runtime.prepareOwnedField()
+        return gate()
+    }
+
+    /** Ordinary preflight still proves a cold process before scheduling work. */
     suspend fun prepareSessionInference(): GemmaVisionGateDecision {
         if (!preferences.isGemmaVisionVerifierEnabled()) {
             return GemmaVisionGateDecision(

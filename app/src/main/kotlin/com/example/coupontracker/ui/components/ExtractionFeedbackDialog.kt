@@ -1,5 +1,7 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandLayout
+import com.example.coupontracker.ui.theme.BrandType
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -10,7 +12,6 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.window.Dialog
 import com.example.coupontracker.data.model.Coupon
@@ -42,7 +43,7 @@ fun ExtractionFeedbackDialog(
     ) }
 
     Dialog(onDismissRequest = onDismiss) {
-        Card(
+        BrandCard(
             modifier = modifier.fillMaxWidth(),
             shape = BrandShapes.Large,
             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -54,7 +55,7 @@ fun ExtractionFeedbackDialog(
                 Text(
                     text = "How did we do?",
                     style = BrandTypography.TitleLarge,
-                    fontWeight = FontWeight.Bold
+                    fontWeight = BrandType.Emphasis
                 )
                 
                 Text(
@@ -64,14 +65,14 @@ fun ExtractionFeedbackDialog(
                 )
 
                 // Show extracted information
-                Card(
+                BrandCard(
                     colors = CardDefaults.cardColors(
                         containerColor = MaterialTheme.colorScheme.surfaceVariant
                     )
                 ) {
                     Column(
-                        modifier = Modifier.padding(BrandSpacing.Medium),
-                        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small)
+                        modifier = Modifier.padding(BrandSpacing.SurfaceInset),
+                        verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling)
                     ) {
                         ExtractionField("Store", coupon.storeName)
                         ExtractionField("Code", coupon.redeemCode ?: "Not found")
@@ -109,7 +110,7 @@ fun ExtractionFeedbackDialog(
                     Text(
                         text = "Please correct the fields below:",
                         style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = BrandType.Medium
                     )
 
                     BrandTextField(
@@ -170,7 +171,7 @@ fun ExtractionFeedbackDialog(
                 }
 
                 // Skip button
-                TextButton(
+                BrandAction(tier = BrandButtonTier.Tertiary,
                     onClick = onDismiss,
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -202,8 +203,8 @@ private fun ExtractionField(
         Text(
             text = value,
             style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
-            modifier = Modifier.weight(2f)
+            fontWeight = BrandType.Medium,
+            modifier = Modifier.weight(BrandLayout.FeedbackWeight)
         )
     }
 }

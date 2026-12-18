@@ -1,9 +1,11 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandLayout
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.BrandDimensions
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
@@ -14,7 +16,6 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -30,7 +31,6 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
 import com.example.coupontracker.data.SortOrder
@@ -71,7 +71,7 @@ fun FilterSortBottomSheet(
 
     val canReset = selectedSortOrder != SortOrder.EXPIRY_DATE || currentSortOrder != SortOrder.EXPIRY_DATE ||
         selectedFilterState.hasActiveFilters() || currentFilterState.hasActiveFilters()
-    val sheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * 0.82f
+    val sheetMaxHeight = LocalConfiguration.current.screenHeightDp.dp * BrandLayout.FilterSheet
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -81,16 +81,16 @@ fun FilterSortBottomSheet(
     ) {
         Column(
             modifier = Modifier.fillMaxWidth().heightIn(max = sheetMaxHeight).imePadding()
-                .padding(horizontal = BrandSpacing.CardPadding),
+                .brandGutter(),
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
                     stringResource(R.string.ticket_wallet_filter_title),
-                    style = BrandTypography.HeadlineSmall.copy(fontWeight = FontWeight.Bold),
+                    style = BrandType.Title,
                     modifier = Modifier.weight(1f).semantics { heading() },
                 )
                 BrandIconButton(
@@ -108,7 +108,7 @@ fun FilterSortBottomSheet(
                 modifier = Modifier.fillMaxWidth().weight(1f, fill = false)
                     .verticalScroll(rememberScrollState())
                     .padding(top = BrandSpacing.ExtraSmall, bottom = BrandSpacing.Medium),
-                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+                verticalArrangement = Arrangement.spacedBy(BrandSpacing.Sibling),
             ) {
                 FilterChoices(stringResource(R.string.ticket_wallet_filter_sort_by)) {
                     SortOrder.values().forEach { sortOrder ->
@@ -201,35 +201,30 @@ fun FilterSortBottomSheet(
 
             Row(
                 modifier = Modifier.fillMaxWidth().padding(vertical = BrandSpacing.ExtraSmall),
-                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
+                horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
             ) {
                 BrandButton(
                     text = stringResource(R.string.ticket_wallet_filter_reset),
                     onClick = onReset,
                     tier = BrandButtonTier.Secondary,
                     enabled = canReset,
-                    modifier = Modifier.weight(1f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(1f).heightIn(min = BrandDimensions.TouchTarget),
                 )
                 BrandButton(
                     text = stringResource(R.string.ticket_wallet_filter_apply),
                     onClick = { onApply(selectedSortOrder, selectedFilterState.normalizeRange()) },
-                    modifier = Modifier.weight(1.65f).heightIn(min = 48.dp),
+                    modifier = Modifier.weight(BrandLayout.PrimaryWeight).heightIn(min = BrandDimensions.TouchTarget),
                 )
             }
         }
     }
 }
 
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FilterChoices(title: String, content: @Composable () -> Unit) {
-    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny)) {
+    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Related)) {
         Text(title, style = BrandTypography.TitleSmall, modifier = Modifier.semantics { heading() })
-        FlowRow(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall),
-            verticalArrangement = Arrangement.spacedBy(BrandSpacing.Tiny),
-        ) { content() }
+        BrandChipGroup(content = content)
     }
 }
 
@@ -240,7 +235,7 @@ private fun ValueRangeSection(
     onMinChange: (String) -> Unit,
     onMaxChange: (String) -> Unit,
 ) {
-    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.ExtraSmall)) {
+    Column(verticalArrangement = Arrangement.spacedBy(BrandSpacing.Inline)) {
         Text(
             stringResource(R.string.ticket_wallet_filter_range),
             style = BrandTypography.TitleSmall,
@@ -248,15 +243,15 @@ private fun ValueRangeSection(
         )
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Small),
+            horizontalArrangement = Arrangement.spacedBy(BrandSpacing.Inline),
         ) {
-            OutlinedTextField(
+            BrandOutlinedField(
                 value = minValueText,
                 onValueChange = onMinChange,
                 label = { Text(stringResource(R.string.ticket_wallet_filter_min)) },
                 modifier = Modifier.weight(1f),
             )
-            OutlinedTextField(
+            BrandOutlinedField(
                 value = maxValueText,
                 onValueChange = onMaxChange,
                 label = { Text(stringResource(R.string.ticket_wallet_filter_max)) },

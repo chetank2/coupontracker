@@ -6,26 +6,26 @@
     android:layout_height="match_parent"
     android:background="@drawable/widget_background"
     android:orientation="vertical"
-    android:padding="16dp"
+    android:padding="@dimen/spacing_inset"
     android:gravity="center">
 
     <!-- App Icon -->
     <ImageView
         android:id="@+id/widget_icon"
-        android:layout_width="32dp"
-        android:layout_height="32dp"
+        android:layout_width="@dimen/icon_size_large"
+        android:layout_height="@dimen/icon_size_large"
         android:src="@drawable/ic_app_icon"
         android:contentDescription="@string/app_name"
-        android:layout_marginBottom="8dp" />
+        android:layout_marginBottom="@dimen/spacing_inline" />
 
     <!-- Expiring Count (Large) -->
     <TextView
         android:id="@+id/widget_expiring_count"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textSize="48sp"
+        android:textSize="@dimen/text_size_display_medium"
         android:textStyle="bold"
-        android:textColor="#FF9800"
+        android:textColor="@color/warning"
         tools:text="3" />
 
     <!-- Expiring Text -->
@@ -33,21 +33,19 @@
         android:id="@+id/widget_expiring_text"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textSize="14sp"
-        android:textColor="#FFFFFF"
-        android:alpha="0.87"
-        android:layout_marginTop="4dp"
+        android:textSize="@dimen/text_size_caption"
+        android:textColor="@color/on_surface"
+        android:layout_marginTop="@dimen/spacing_related"
         android:gravity="center"
         tools:text="coupons expiring soon" />
 
     <!-- Divider -->
     <ImageView
-        android:layout_width="40dp"
-        android:layout_height="1dp"
-        android:background="#FFFFFF"
-        android:alpha="0.3"
-        android:layout_marginTop="12dp"
-        android:layout_marginBottom="8dp"
+        android:layout_width="@dimen/widget_divider"
+        android:layout_height="@dimen/stroke_hairline"
+        android:background="@color/divider"
+        android:layout_marginTop="@dimen/spacing_sibling"
+        android:layout_marginBottom="@dimen/spacing_inline"
         android:contentDescription="@null" />
 
     <!-- Total Count Row -->
@@ -61,20 +59,18 @@
             android:id="@+id/widget_total_count"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:textSize="20sp"
+            android:textSize="@dimen/text_size_h3"
             android:textStyle="bold"
-            android:textColor="#FFFFFF"
-            android:alpha="0.87"
+            android:textColor="@color/on_surface"
             tools:text="15" />
 
         <TextView
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:text="@string/widget_total_coupons"
-            android:textSize="14sp"
-            android:textColor="#FFFFFF"
-            android:alpha="0.6"
-            android:layout_marginStart="4dp" />
+            android:textSize="@dimen/text_size_caption"
+            android:textColor="@color/on_surface_variant"
+            android:layout_marginStart="@dimen/spacing_related" />
     </LinearLayout>
 
 </LinearLayout>

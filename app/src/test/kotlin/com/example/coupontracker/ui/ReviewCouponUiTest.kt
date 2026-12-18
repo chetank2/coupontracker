@@ -112,4 +112,20 @@ class ReviewCouponUiTest {
         draft.edit("manual")
         assertEquals(false, draft.needsAbsenceChoice(null))
     }
+
+    @Test fun dismissingABoxedCodeLeavesItBlankAndManualEntryStillWorks() {
+        val disputed = CandidateCodeReviewClass.Disputed(listOf(
+            CandidateCodeAlternative("SOUTH14", setOf("HYBRID_CODE_TOKEN")),
+            CandidateCodeAlternative("SOUTHI4", setOf("HYBRID_CODE_MLKIT"))
+        ))
+        val draft = ReviewCodeDraft("", evidence(disputed))
+        draft.next()
+        assertEquals("SOUTHI4", draft.pending)
+        assertEquals("", draft.accepted)
+        draft.edit("")
+        draft.confirm { error("Dismissed token") }
+        assertEquals(null, draft.pending)
+        draft.edit("typed")
+        assertEquals("typed", draft.accepted)
+    }
 }

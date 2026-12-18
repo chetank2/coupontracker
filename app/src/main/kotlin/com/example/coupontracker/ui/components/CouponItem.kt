@@ -1,8 +1,13 @@
 package com.example.coupontracker.ui.components
 
+import com.example.coupontracker.ui.theme.BrandType
+import com.example.coupontracker.ui.theme.brandClickable
+import com.example.coupontracker.ui.theme.BrandElevation
+import com.example.coupontracker.ui.theme.BrandDimensions
+import com.example.coupontracker.ui.theme.BrandOpacity
+import com.example.coupontracker.ui.theme.BrandStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -13,15 +18,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -31,13 +33,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
 import com.example.coupontracker.R
 import com.example.coupontracker.data.model.Coupon
 import com.example.coupontracker.data.model.CouponFieldKey
@@ -80,19 +79,19 @@ fun CouponItem(
     }
     val statusText = DateFormatter.getExpiryText(coupon.expiryDate)
 
-    Card(
+    BrandCard(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick)
-            .padding(horizontal = BrandSpacing.Medium, vertical = BrandSpacing.ExtraSmall),
-        shape = BrandShapes.CardShape,
-        elevation = CardDefaults.cardElevation(defaultElevation = BrandSpacing.Tiny),
+            .padding(horizontal = BrandSpacing.ContentEdge, vertical = BrandSpacing.Inline),
+        onClick = onClick,
+        shape = BrandShapes.CouponCard,
+        elevation = CardDefaults.cardElevation(defaultElevation = BrandElevation.RaisedCard),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         )
     ) {
         Column(
-            modifier = Modifier.padding(BrandSpacing.Medium)
+            modifier = Modifier.padding(BrandSpacing.SurfaceInset)
         ) {
             // Store name and status
             Row(
@@ -106,9 +105,9 @@ fun CouponItem(
                     // Store icon placeholder
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)),
+                            .size(BrandDimensions.IconTile)
+                            .clip(BrandShapes.PillShape)
+                            .background(MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.Tint)),
                         contentAlignment = Alignment.Center
                     ) {
                         Text(
@@ -118,7 +117,7 @@ fun CouponItem(
                         )
                     }
 
-                    Spacer(modifier = Modifier.width(BrandSpacing.Small))
+                    Spacer(modifier = Modifier.width(BrandSpacing.Sibling))
 
                     Text(
                         text = coupon.storeName,
@@ -131,18 +130,18 @@ fun CouponItem(
                 // Status chip
                 Surface(
                     shape = BrandShapes.PillShape,
-                    color = statusColor.copy(alpha = 0.1f)
+                    color = statusColor.copy(alpha = BrandOpacity.Tint)
                 ) {
                     Text(
                         text = statusText,
                         style = MaterialTheme.typography.labelSmall,
                         color = statusColor,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(BrandSpacing.Small))
+            Spacer(modifier = Modifier.height(BrandSpacing.Sibling))
 
             // Description
             Row(
@@ -157,12 +156,12 @@ fun CouponItem(
                     overflow = if (descriptionExpanded.value) TextOverflow.Clip else TextOverflow.Ellipsis,
                     modifier = Modifier
                         .weight(1f)
-                        .clickable { descriptionExpanded.value = !descriptionExpanded.value }
+                        .brandClickable { descriptionExpanded.value = !descriptionExpanded.value }
                 )
 
-                IconButton(
+                BrandIconAction(
                     onClick = { descriptionExpanded.value = !descriptionExpanded.value },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier.size(BrandDimensions.TouchTarget)
                 ) {
                     Icon(
                         imageVector = if (descriptionExpanded.value) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
@@ -194,11 +193,11 @@ fun CouponItem(
                         modifier = Modifier
                             .clip(BrandShapes.PillShape)
                             .border(
-                                width = 1.dp,
+                                width = BrandStroke.Hairline,
                                 color = MaterialTheme.colorScheme.outline,
                                 shape = BrandShapes.PillShape
                             )
-                            .padding(start = 8.dp, end = 4.dp, top = 2.dp, bottom = 2.dp)
+                            .padding(start = BrandSpacing.Inline, end = BrandSpacing.Related, top = BrandSpacing.Related, bottom = BrandSpacing.Related)
                     ) {
                         Text(
                             text = code,
@@ -206,15 +205,15 @@ fun CouponItem(
                         )
 
                         if (actionableCode != null) {
-                            IconButton(
+                            BrandIconAction(
                                 onClick = { clipboardManager.setText(AnnotatedString(actionableCode)) },
-                                modifier = Modifier.size(24.dp)
+                                modifier = Modifier.size(BrandDimensions.TouchTarget)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.ContentCopy,
                                     contentDescription = "Copy code",
                                     tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(14.dp)
+                                    modifier = Modifier.size(BrandDimensions.IconTiny)
                                 )
                             }
                         }
@@ -226,13 +225,13 @@ fun CouponItem(
                 if (cashbackDisplayText.isNotBlank()) {
                     Surface(
                         shape = BrandShapes.MediumCornerShape,
-                        color = MaterialTheme.colorScheme.primary.copy(alpha = 0.1f)
+                        color = MaterialTheme.colorScheme.primary.copy(alpha = BrandOpacity.Tint)
                     ) {
                         Text(
                             text = cashbackDisplayText, // Shows "75%" or "₹500" correctly
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                            style = BrandType.Label,
                             color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = BrandSpacing.Inline, vertical = BrandSpacing.Related)
                         )
                     }
                 }
