@@ -4,7 +4,7 @@ CouponTracker is an Android app for keeping offers, redeem codes and expiry date
 
 [Download the signed Android APK · v1.1.30](https://github.com/chetank2/coupontracker/releases/download/v1.1.30/CouponTracker-1.1.30-10130-Indus-16KB-universal.apk) · [SHA-256 checksum](https://github.com/chetank2/coupontracker/releases/download/v1.1.30/CouponTracker-1.1.30-10130-Indus-16KB-universal.apk.sha256) · [Release notes](https://github.com/chetank2/coupontracker/releases/tag/v1.1.30)
 
-Build 10130 works without a login or model download. The APK comes from a local Android build. The public tag’s source archive differs from the code used to build it.
+Build 10130 works without a login or model download. [Browse the Android commit used for this APK](https://github.com/chetank2/coupontracker/commit/a300227695745de6e8e333f00a711b578cab3b94) or [download its source ZIP](https://github.com/chetank2/coupontracker/archive/a300227695745de6e8e333f00a711b578cab3b94.zip). The automatic source archives on the release page point to a different commit.
 
 ## Why run a language model on a phone?
 
