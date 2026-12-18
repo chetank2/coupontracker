@@ -61,3 +61,7 @@ Keep Scroll to explore and all release verification links. Check equal control h
 The earlier prose left the checks between OCR, optional AI and saving implicit. From 8c9bacf54752a5d7430e6b4aca874f4bdcceee7c, show one portable diagram in the README and Pages before the developer example. The portfolio can reuse the same SVG. Point AI suggestions back to evidence checks, keep manual recovery separate and require explicit saving.
 
 Verify XML, relative links, equivalent text, existing destinations, narrow rendering and the full-size link. The diagram explains the workflow and does not guarantee extraction success. Low-risk documentation change only. Retain previous publication gates and roll back with a scoped revert.
+
+## Revision 11 · Four-sided boundary checks
+
+From 29b0d52e2a8bf87e5df66dca4239a9b4b02603e3, show how the app uses ML Kit text positions and pixel contrast along each edge. Distinguish optional layout assessment from optional field suggestions. Both return to app validation. Keep manual recovery and explicit review and saving. Pages keeps the clickable diagram without a separate caption. The README uses plain Markdown prose instead of embedding the diagram. Validate SVG geometry, equivalent text, image links and existing unrelated destinations. Previous approval and rollback gates apply.

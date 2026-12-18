@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="480" height="1060" viewBox="0 0 480 1060" role="img" aria-labelledby="title desc">
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="1348" viewBox="0 0 480 1348" role="img" aria-labelledby="title desc">
   <title id="title">From screenshot to Vault</title>
-  <desc id="desc">Track an upload in the queue. If a coupon cannot be isolated, retry or enter it manually. ML Kit and Tesseract read each validated crop. The app checks the store, offer, code and expiry against that crop, including any optional on-device AI suggestions. Review each coupon and tap Save coupon to store it locally in Room. Used and expired coupons go to History. Other saved coupons stay in Active.</desc>
+  <desc id="desc">Track uploads in the queue. ML Kit OCR positions suggest cards. The app checks pixel contrast on all four sides. Optional Gemma can assess a proposed card, but the app validates its boundaries. Retry or enter manually if isolation fails. ML Kit and Tesseract read each crop. Gemma can suggest a line for a field. The app checks every suggestion against the crop. Review each coupon, correct mistakes and tap Save coupon. Room stores it locally in Active or, if used or expired, History.</desc>
   <defs>
     <style>
       text { font-family: Arial, Helvetica, sans-serif; font-size: 20px; fill: #514d45 }
@@ -15,18 +15,20 @@
       <path d="M1 1l7 4-7 4" fill="none" stroke="#196354" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
     </marker>
   </defs>
-  <rect x=".75" y=".75" width="478.5" height="1058.5" rx="23" fill="#faf8f2" stroke="#dcd7cc" stroke-width="1.5"/>
+  <rect x=".75" y=".75" width="478.5" height="1346.5" rx="23" fill="#faf8f2" stroke="#dcd7cc" stroke-width="1.5"/>
   <text class="heading" x="27" y="57">From screenshot to Vault</text>
   <path d="M28 81H452" stroke="#d6d1c6"/>
   <g class="line">
     <path d="M49 155V207"/>
-    <path d="M49 264V413"/>
-    <path d="M49 469V544"/>
-    <path d="M49 601V789"/>
-    <path d="M49 846V915"/>
-    <path d="M89 275v41q0 9 9 9h16"/>
-    <path d="M89 637v39q0 9 9 9h16"/>
-    <path d="M421 671h16q10 0 10-10v-78q0-10-10-10h-29"/>
+    <path d="M49 264V649"/>
+    <path d="M49 705V780"/>
+    <path d="M49 837V1077"/>
+    <path d="M49 1134V1203"/>
+    <path d="M89 352v39q0 9 9 9h16"/>
+    <path d="M421 385h16q10 0 10-10V242q0-10-10-10h-114"/>
+    <path d="M89 493v59q0 9 9 9h16"/>
+    <path d="M89 873v39q0 9 9 9h16"/>
+    <path d="M421 907h16q10 0 10-10v-78q0-10-10-10h-29"/>
   </g>
   <g class="icons">
     <g transform="translate(49 128)">
@@ -38,18 +40,18 @@
       <path d="M-17-7v-10h10m14 0h10v10M-17 7v10h10m14 0h10V7"/>
       <rect x="-10" y="-8" width="20" height="16" rx="2"/>
     </g>
-    <g transform="translate(49 441)">
+    <g transform="translate(49 677)">
       <path d="M-17-14H2m-19 8h12m-12 8h8m-8 8h9"/>
       <circle cx="6" cy="4" r="9"/><path d="M12 11l6 6"/>
     </g>
-    <g transform="translate(49 573)">
+    <g transform="translate(49 809)">
       <rect x="-16" y="-16" width="32" height="32" rx="6"/>
       <path d="M-10-6l3 3 5-6m-8 15 3 3 5-6M4-6h6M4 6h6"/>
     </g>
-    <g transform="translate(49 818)">
+    <g transform="translate(49 1106)">
       <path d="M-16 16l2-10L9-17l8 8L-6 14zM4-12l8 8M-14 6l8 8"/>
     </g>
-    <g transform="translate(49 944)">
+    <g transform="translate(49 1232)">
       <ellipse cx="0" cy="-11" rx="16" ry="6"/>
       <path d="M-16-11v22c0 8 32 8 32 0v-22M-16 0c0 8 32 8 32 0"/>
     </g>
@@ -57,27 +59,37 @@
   <text class="step" x="86" y="128">Upload a screenshot</text>
   <text x="86" y="159">Track it in the “In queue” tab.</text>
   <text class="step" x="86" y="232">Find each coupon</text>
-  <text x="86" y="260">Check the edges of each crop.</text>
-  <rect x="124" y="285" width="329" height="86" rx="12" fill="#e1eee8"/>
-  <text class="caption" x="141" y="318">Can’t isolate a coupon?</text>
-  <text x="141" y="347">Retry or enter it manually.</text>
-  <text class="step" x="86" y="435">Read each crop</text>
-  <text x="86" y="466">ML Kit and Tesseract read the</text>
-  <text x="86" y="492">text and where it appears.</text>
-  <text class="step" x="86" y="567">Check the evidence</text>
-  <text x="86" y="597">Match the store, offer, code and</text>
-  <text x="86" y="623">expiry to the same coupon.</text>
-  <rect x="124" y="646" width="297" height="111" rx="12" fill="#e1eee8"/>
-  <text class="caption" x="141" y="678">Optional on-device AI</text>
-  <text x="141" y="707">Suggestions go back for</text>
-  <text x="141" y="733">the same checks.</text>
-  <text class="step" x="86" y="814">Review each coupon</text>
-  <text x="86" y="845">Compare it with the image and</text>
-  <text x="86" y="871">correct any mistakes.</text>
-  <text class="step" x="86" y="940">Tap Save coupon</text>
-  <text x="86" y="970">Room stores it on your phone.</text>
-  <text class="caption" x="86" y="1006">Active</text>
-  <text x="176" y="1006">Available coupons</text>
-  <text class="caption" x="86" y="1033">History</text>
-  <text x="176" y="1033">Expired or used coupons</text>
+  <text x="86" y="260">ML Kit OCR uses text positions to</text>
+  <text x="86" y="286">suggest cards. The app checks</text>
+  <text x="86" y="312">pixel contrast at the top, bottom,</text>
+  <text x="86" y="338">left and right edges.</text>
+  <rect x="124" y="360" width="297" height="137" rx="12" fill="#e1eee8"/>
+  <text class="caption" x="141" y="392">Optional layout check</text>
+  <text x="141" y="421">Gemma can assess a</text>
+  <text x="141" y="447">proposed card. The app</text>
+  <text x="141" y="473">validates its boundaries.</text>
+  <rect x="124" y="521" width="329" height="86" rx="12" fill="#e1eee8"/>
+  <text class="caption" x="141" y="554">Can’t isolate a coupon?</text>
+  <text x="141" y="583">Retry or enter it manually.</text>
+  <text class="step" x="86" y="671">Read each crop</text>
+  <text x="86" y="702">ML Kit and Tesseract read the</text>
+  <text x="86" y="728">text and where it appears.</text>
+  <text class="step" x="86" y="803">Check the evidence</text>
+  <text x="86" y="833">Match the store, offer, code and</text>
+  <text x="86" y="859">expiry to the same coupon.</text>
+  <rect x="124" y="882" width="297" height="163" rx="12" fill="#e1eee8"/>
+  <text class="caption" x="141" y="914">Optional field check</text>
+  <text x="141" y="943">Gemma can suggest which</text>
+  <text x="141" y="969">line belongs to a field.</text>
+  <text x="141" y="995">The app checks that line</text>
+  <text x="141" y="1021">against the crop.</text>
+  <text class="step" x="86" y="1102">Review each coupon</text>
+  <text x="86" y="1133">Compare it with the image and</text>
+  <text x="86" y="1159">correct any mistakes.</text>
+  <text class="step" x="86" y="1228">Tap Save coupon</text>
+  <text x="86" y="1258">Room stores it on your phone.</text>
+  <text class="caption" x="86" y="1294">Active</text>
+  <text x="176" y="1294">Available coupons</text>
+  <text class="caption" x="86" y="1321">History</text>
+  <text x="176" y="1321">Expired or used coupons</text>
 </svg>

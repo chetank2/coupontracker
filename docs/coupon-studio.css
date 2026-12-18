@@ -125,7 +125,6 @@ h2 { font-size: clamp(48px, 5.5vw, 86px); margin: .36em 0 }
 .developers .pipeline-copy p + p { margin-top: 1em }
 .developers #pipeline { margin: 0 auto; width: min(100%, 480px); scroll-margin-top: 20px }
 .developers #pipeline > a, .developers #pipeline img { display: block; width: 100%; height: auto }
-.developers #pipeline figcaption { margin-top: 14px; text-align: center; font-size: 15px }
 @media (max-width: 800px) {
   .developers .pipeline-layout { grid-template-columns: 1fr }
   .developers .pipeline-copy p { max-width: none }

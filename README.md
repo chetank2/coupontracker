@@ -14,11 +14,9 @@ I changed the job I gave the model. The app isolates each coupon and checks its 
 
 ## From screenshot to Vault
 
-[![From screenshot to Vault. Each crop passes through text recognition, evidence checks and user review before local saving. Optional AI suggestions return for validation.](docs/assets/coupon-pipeline.svg)](docs/assets/coupon-pipeline.svg)
+The app uses text positions from ML Kit OCR to locate each coupon. It checks pixel contrast along the top, bottom, left and right edges. Optional Gemma Vision can assess a proposed card. The app validates the boundaries before reading the crop. If that fails, retry or enter the coupon manually.
 
-Track uploads in the queue. If the app can’t isolate a coupon, retry or enter it manually. ML Kit and Tesseract read each crop. The app checks each field against its position in the image, including suggestions from optional on-device AI.
-
-Review each coupon against the image and correct mistakes. Tap **Save coupon** to store it locally in Room. Used or expired coupons go to History. Other saved coupons stay in Active.
+ML Kit and Tesseract read each crop separately. Gemma can suggest which line contains a field. The app checks that line against the crop so a nearby coupon’s code stays with its own offer. You review each coupon and tap **Save coupon** to store it locally in Room.
 
 ## Add a screenshot
 
